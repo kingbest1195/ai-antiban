@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, Link, Row, Rows } from "../../ui";
+import { Badge, Button, Card, Icon, Link, Row, Rows, cx } from "../../ui";
+import type { IconName } from "../../ui";
 import { getCatalogManifest, type CatalogItemV2 } from "../../utils/api/supporter";
 import { openExternal } from "../../utils/opener";
 import { ZASTAVA_GIFT_72H_URL, ZASTAVA_SITE_UTILITIES } from "../supporter";
@@ -13,6 +14,16 @@ interface DisplayCatalogItem {
   ctaLabel: string;
   url: string;
   priceHint?: string | null;
+}
+
+interface ActionStackItem {
+  id: string;
+  icon: IconName;
+  tone?: "ok" | "neutral";
+  title: string;
+  sub: string;
+  ctaLabel: string;
+  url: string;
 }
 
 function toDisplayItems(manifestItems: CatalogItemV2[]): DisplayCatalogItem[] {
@@ -55,6 +66,26 @@ export function CatalogAndToolsCard() {
     };
   }, []);
 
+  const actionItems: ActionStackItem[] = [
+    {
+      id: "gift-72h",
+      icon: "zap",
+      tone: "ok",
+      title: "Подарить другу 3 дня VPN для ИИ",
+      sub: "Готовый пропуск на 3 дня VPN для работы с ИИ через Telegram — сама Застава всегда бесплатна",
+      ctaLabel: "Подарить 3 дня в Telegram",
+      url: ZASTAVA_GIFT_72H_URL,
+    },
+    ...items.map((item) => ({
+      id: item.id,
+      icon: "key" as const,
+      title: item.title,
+      sub: item.priceHint ? `${item.subtitle} · ${item.priceHint}` : item.subtitle,
+      ctaLabel: item.ctaLabel,
+      url: item.url,
+    })),
+  ];
+
   return (
     <>
       <Card
@@ -62,29 +93,24 @@ export function CatalogAndToolsCard() {
         aside={<Badge tone="ok">3 дня VPN и помощь</Badge>}
       >
         <Rows>
-          <Row
-            icon="zap"
-            tone="ok"
-            title="Подарить другу 3 дня VPN для ИИ"
-            sub="Готовый пропуск на 3 дня VPN для работы с ИИ через Telegram — сама Застава всегда бесплатна"
-            trail={
-              <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-                Подарить другу 3 дня VPN для ИИ
-              </Button>
-            }
-          />
-          {items.map((item) => (
-            <Row
-              key={item.id}
-              icon="key"
-              title={item.title}
-              sub={item.priceHint ? `${item.subtitle} · ${item.priceHint}` : item.subtitle}
-              trail={
-                <Button size="sm" variant="secondary" onClick={() => void openExternal(item.url)}>
-                  {item.ctaLabel}
+          {actionItems.map((entry) => (
+            <li
+              key={entry.id}
+              className="flex flex-col gap-2 py-3 border-t border-line first:border-t-0 first:pt-1 last:pb-1"
+            >
+              <div className="flex items-center gap-3">
+                <span className={cx("zs-row__icon", entry.tone === "ok" && "zs-row__icon--ok")}>
+                  <Icon name={entry.icon} />
+                </span>
+                <p className="zs-row__title">{entry.title}</p>
+              </div>
+              <p className="zs-row__sub">{entry.sub}</p>
+              <div>
+                <Button size="sm" variant="secondary" onClick={() => void openExternal(entry.url)}>
+                  {entry.ctaLabel}
                 </Button>
-              }
-            />
+              </div>
+            </li>
           ))}
         </Rows>
       </Card>

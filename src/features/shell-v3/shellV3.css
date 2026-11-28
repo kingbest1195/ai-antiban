@@ -412,33 +412,40 @@
   flex: 1;
 }
 
-/* Компактная тихая строка «Поддержать» + «GitHub» (<= 24px, только вне кризиса) */
+/* Сбалансированная 2-колоночная строка «Поддержать» + «GitHub» (только вне кризиса) */
 .zs-v3-community-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
-  height: 24px;
+  width: 100%;
 }
 .zs-v3-community-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
   color: var(--ink-2);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   font-weight: 500;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .zs-v3-community-pill:hover {
-  background: var(--bg-3);
+  background: var(--bg-2);
   color: var(--ink);
   border-color: var(--line-strong);
+}
+@media (prefers-reduced-motion: reduce) {
+  .zs-v3-community-pill {
+    transition: none;
+  }
 }

@@ -3,6 +3,7 @@ import "./mascot.css";
 
 export type MascotState = "protected" | "scanning" | "alert" | "sleep" | "warmup" | "night";
 export type MascotSize = 48 | 64 | 96 | number;
+export type MascotExpressiveMood = "curious" | "happy" | "talking";
 
 export interface WatchdogMascotProps {
   state: MascotState;
@@ -13,6 +14,8 @@ export interface WatchdogMascotProps {
   decorative?: boolean;
   /** Отображать золотой щит «Стража Заставы» (добровольная поддержка). */
   guardian?: boolean;
+  /** Выразительное настроение персонажа (для подсказок и диалогов). */
+  expressive?: MascotExpressiveMood;
   label?: string;
   className?: string;
 }
@@ -96,6 +99,7 @@ export function WatchdogMascot({
   paused = false,
   decorative = false,
   guardian = false,
+  expressive,
   label,
   className,
 }: WatchdogMascotProps) {
@@ -105,6 +109,7 @@ export function WatchdogMascot({
     "zs-mascot",
     `zs-mascot--${state}`,
     guardian ? "zs-mascot--guardian" : "",
+    expressive ? `zs-mascot--expressive zs-mascot--expressive-${expressive}` : "",
     autoPaused ? "zs-mascot--paused" : "",
     className ?? "",
   ]
@@ -120,6 +125,7 @@ export function WatchdogMascot({
       style={{ width: size, height: size }}
       data-mascot-state={state}
       data-mascot-guardian={guardian ? "true" : undefined}
+      data-mascot-expressive={expressive}
       data-mascot-paused={autoPaused ? "true" : "false"}
       role={decorative ? undefined : "img"}
       aria-label={ariaLabel}
@@ -174,35 +180,61 @@ export function WatchdogMascot({
             </g>
 
             {/* Голова и уши корги/лайки */}
-            <g className="zs-mascot__head" transform={`translate(0 ${earsUp})`}>
-              <path d="M32 36L28 19L41 28Z" fill={p.furShade} />
-              <path d="M33 34L30.5 23L39 29Z" fill={p.muzzle} opacity="0.7" />
-              <path d="M64 36L68 19L55 28Z" fill={p.furShade} />
-              <path d="M63 34L65.5 23L57 29Z" fill={p.muzzle} opacity="0.7" />
+            <g transform={earsUp !== 0 ? `translate(0 ${earsUp})` : undefined}>
+              <g className="zs-mascot__head">
+                <g className="zs-mascot__ear-l">
+                  <path d="M32 36L28 19L41 28Z" fill={p.furShade} />
+                  <path d="M33 34L30.5 23L39 29Z" fill={p.muzzle} opacity="0.7" />
+                </g>
+                <g className="zs-mascot__ear-r">
+                  <path d="M64 36L68 19L55 28Z" fill={p.furShade} />
+                  <path d="M63 34L65.5 23L57 29Z" fill={p.muzzle} opacity="0.7" />
+                </g>
 
-              <path
-                d="M30 40C30 30 38 25 48 25C58 25 66 30 66 40C66 50 58 56 48 56C38 56 30 50 30 40Z"
-                fill={p.fur}
-              />
-              <path
-                d="M36 44C36 39.5 41 37 48 37C55 37 60 39.5 60 44C60 51 55 55.5 48 55.5C41 55.5 36 51 36 44Z"
-                fill={p.muzzle}
-              />
-              <path d="M46 27H50L49 41H47L46 27Z" fill={p.muzzle} />
+                <path
+                  d="M30 40C30 30 38 25 48 25C58 25 66 30 66 40C66 50 58 56 48 56C38 56 30 50 30 40Z"
+                  fill={p.fur}
+                />
+                <path
+                  d="M36 44C36 39.5 41 37 48 37C55 37 60 39.5 60 44C60 51 55 55.5 48 55.5C41 55.5 36 51 36 44Z"
+                  fill={p.muzzle}
+                />
+                <path d="M46 27H50L49 41H47L46 27Z" fill={p.muzzle} />
 
-              <g className="zs-mascot__eyes">
-                <circle cx="41" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
-                <circle cx="55" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
-                <circle cx="41.7" cy="38.8" r="0.8" fill="var(--ink)" />
-                <circle cx="55.7" cy="38.8" r="0.8" fill="var(--ink)" />
+                {expressive && (
+                  <g className="zs-mascot__brows">
+                    <path d="M38 35Q41 32.8 44 34.5" stroke="var(--mascot-eye)" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
+                    <path d="M52 34.5Q55 32.8 58 35" stroke="var(--mascot-eye)" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
+                  </g>
+                )}
+
+                <g className="zs-mascot__eyes">
+                  <circle cx="41" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
+                  <circle cx="55" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
+                  <g className="zs-mascot__pupils">
+                    <circle cx="41.7" cy="38.8" r="0.8" fill="var(--ink)" />
+                    <circle cx="55.7" cy="38.8" r="0.8" fill="var(--ink)" />
+                  </g>
+                </g>
+
+                <path d="M45.5 44.5H50.5L48 48Z" fill="var(--mascot-eye)" />
+                <g className="zs-mascot__mouth">
+                  {state === "alert" ? (
+                    <path d="M44 51.5L48 49.5L52 51.5" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  ) : expressive === "happy" ? (
+                    <>
+                      <path d="M43.5 49.5Q48 54.5 52.5 49.5Z" fill="var(--mascot-eye)" />
+                      <path d="M45.5 51.2Q48 53.3 50.5 51.2" stroke="var(--danger-text)" strokeWidth="1.3" strokeLinecap="round" />
+                    </>
+                  ) : expressive === "talking" ? (
+                    <ellipse cx="48" cy="50.8" rx="2.6" ry="1.8" fill="var(--mascot-eye)" />
+                  ) : expressive === "curious" ? (
+                    <path d="M44.5 50.8Q48 52.3 51.5 49.8" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" />
+                  ) : (
+                    <path d="M45 50.5Q48 52.5 51 50.5" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" />
+                  )}
+                </g>
               </g>
-
-              <path d="M45.5 44.5H50.5L48 48Z" fill="var(--mascot-eye)" />
-              {state === "alert" ? (
-                <path d="M44 51.5L48 49.5L52 51.5" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              ) : (
-                <path d="M45 50.5Q48 52.5 51 50.5" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" />
-              )}
             </g>
 
             {/* Сканер-луч в состоянии scanning */}

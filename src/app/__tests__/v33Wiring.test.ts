@@ -469,6 +469,10 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
   it("GuidesScreen и Connect flow содержат подарок 3 дня VPN для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
     const guidesHtml = renderToStaticMarkup(createElement(GuidesScreen));
     expect(guidesHtml).toContain("Подарить другу 3 дня VPN для ИИ");
+    expect(guidesHtml).toContain("Подарить 3 дня в Telegram");
+    expect(guidesHtml).not.toMatch(
+      /zs-row__trail[^>]*>[^<]*<button[^>]*>(?:Подарить|Получить 3 дня|Выбрать пакет|Открыть сценарий|Оставить заявку|Перейти в Kupikod)/,
+    );
     expect(GIFT_72H_BOT_URL).toBe(ZASTAVA_GIFT_72H_URL);
     expect(ZASTAVA_GIFT_72H_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
     expect(guidesHtml).toContain("3 дня VPN для ИИ бесплатно");

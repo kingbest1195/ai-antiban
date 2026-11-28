@@ -1,5 +1,5 @@
 export { WatchdogMascot } from "./WatchdogMascot";
-export type { MascotSize, MascotState, WatchdogMascotProps } from "./WatchdogMascot";
+export type { MascotExpressiveMood, MascotSize, MascotState, WatchdogMascotProps } from "./WatchdogMascot";
 export { useMascotPause, shouldPauseMascot } from "./useMascotPause";
 export type { MascotPauseInput } from "./useMascotPause";
 export { SplitRoutingAnim } from "./SplitRoutingAnim";
