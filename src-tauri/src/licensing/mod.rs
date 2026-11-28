@@ -5,8 +5,11 @@ use thiserror::Error;
 
 use crate::core::supporter::{SupporterParseError, SupporterPayload, parse_supporter_deep_link};
 
-/// PROVISIONING REQUIRED BEFORE v3.3.0 RELEASE: replace with production public key from @zastava_app_bot.
-pub const SUPPORTER_ED25519_PUBLIC_KEY: [u8; 32] = [0u8; 32];
+/// Production Ed25519 public key for `zastava://supporter/...` tokens issued by @zastava_app_bot.
+pub const SUPPORTER_ED25519_PUBLIC_KEY: [u8; 32] = [
+    0x40, 0x4e, 0x4d, 0x84, 0xae, 0xb7, 0x33, 0x54, 0x26, 0xaf, 0x81, 0x60, 0xe9, 0x47, 0x20, 0x89,
+    0x0b, 0x1b, 0x56, 0xda, 0x39, 0x71, 0xc3, 0x5c, 0x8f, 0xfd, 0xbf, 0xb0, 0x25, 0x33, 0x56, 0x16,
+];
 
 /// Returns `true` when a non-zero production Ed25519 public key has been provisioned.
 pub fn is_supporter_pubkey_configured() -> bool {

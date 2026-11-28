@@ -14,9 +14,12 @@ use crate::core::catalog_manifest::{
 };
 use crate::core::sanitize::write_private_file;
 
-/// PROVISIONING REQUIRED BEFORE v3.3.0 RELEASE: dedicated Ed25519 public key for `catalog_manifest.json` v2.
+/// Production Ed25519 public key for `catalog_manifest.json` v2.
 /// Strictly isolated from `PAYSHIELD_ED25519_PUBLIC_KEY` and `SUPPORTER_ED25519_PUBLIC_KEY`.
-pub const CATALOG_ED25519_PUBLIC_KEY: [u8; 32] = [0u8; 32];
+pub const CATALOG_ED25519_PUBLIC_KEY: [u8; 32] = [
+    0x10, 0x0e, 0xeb, 0x36, 0x82, 0x2b, 0x58, 0x0e, 0xc6, 0x11, 0xfe, 0x68, 0xbd, 0xc0, 0xe9, 0x04,
+    0xf0, 0x24, 0xe9, 0x65, 0x7e, 0x4b, 0x4b, 0xcf, 0x0b, 0x0e, 0x17, 0xf1, 0x4c, 0xd1, 0xa3, 0xae,
+];
 
 pub const CATALOG_MANIFEST_FILE_NAME: &str = "catalog_manifest_v2.json";
 pub const DEFAULT_CATALOG_MANIFEST_URL: &str = "https://zastava.site/rules/catalog_manifest_v2.json";
