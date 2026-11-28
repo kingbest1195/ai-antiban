@@ -120,6 +120,9 @@ impl ProxyServer {
                 if alias_route_is_stale(&self.state, &r).await {
                     return send_routing_changed(client).await;
                 }
+                if !is_canary {
+                    self.ai_dna.record_domain_hit(host);
+                }
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                     .await?;
@@ -158,6 +161,9 @@ impl ProxyServer {
                         return Err(e);
                     }
                 };
+                if !is_canary {
+                    self.ai_dna.record_domain_hit(host);
+                }
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                     .await?;

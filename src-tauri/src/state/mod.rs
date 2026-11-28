@@ -28,7 +28,7 @@ pub use ai_dna::{
     ProductUsageItem, classify_ai_product,
 };
 pub(crate) use exceptions::normalize_ip_str;
-pub use schema_v33::{SupporterState, V33State};
+pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use persistence::init_app_state;
 pub use pinning::{ip_history_key_for_selection, ip_history_scope_key};
 pub use schema::{
