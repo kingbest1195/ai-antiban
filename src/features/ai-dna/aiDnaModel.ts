@@ -134,7 +134,7 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
     ? `Связка: ${stackLine}`
     : summary.product_totals[0]
       ? `Доля в ритме: ${summary.product_totals[0].share_pct}%`
-      : "Откройте любой ИИ-сервис";
+      : "Открой Claude, Gemini или ChatGPT";
 
   const peakLabel = isNightHour(summary.peak_local_hour) ? "Пиковый ночной час" : "Пиковый час в ИИ";
   const hoursHint = hasData ? `${formatEstimatedHours(summary.estimated_ai_hours)} ${windowLabel}` : "Данные появятся после сессии";
@@ -143,35 +143,35 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
   const payments = Math.max(0, summary.payments_without_kyc);
   const streakValue = `${streakDays} ${pluralRu(streakDays, "день", "дня", "дней")}`;
   const streakHint = payments > 0
-    ? `${payments} ${pluralRu(payments, "оплата", "оплаты", "оплат")} без запроса верификации`
-    : "Без лишних проверок и сбоев";
+    ? `${payments} ${pluralRu(payments, "оплата", "оплаты", "оплат")} без проверки и бана`
+    : "Тихо, без проверок";
 
   const winLeaks = Math.max(0, summary.window_intercepted_leaks);
   const totalLeaks = Math.max(0, summary.total_intercepted_leaks);
   const metric4: AiRhythmMetric = hideVpn
     ? {
         id: "shields",
-        label: "Сработало щитов",
+        label: "Поймано сбоев",
         value: String(winLeaks),
-        hint: winLeaks > 0 ? "Защита сработала незаметно" : "Штатная работа в фоне",
+        hint: winLeaks > 0 ? "Тормознул в фоне — сессия цела" : "Сеть не подводила",
       }
     : {
         id: "shields",
-        label: "Перехватов VPN",
+        label: "Поймано отвалов VPN",
         value: String(winLeaks),
         hint: winLeaks > 0
-          ? (totalLeaks > winLeaks ? `Всего удержано: ${totalLeaks}` : "0 байт утекло мимо")
-          : "Соединение держалось ровно",
+          ? (totalLeaks > winLeaks ? `Всего спасено: ${totalLeaks}` : "Домашний IP не засветился")
+          : "VPN не отваливался",
       };
 
   const title = windowDays === 30 ? "Твой месяц в ИИ" : "Твоя неделя в ИИ";
   const subtitle = hideVpn
-    ? (isFirstSession ? "Первая сессия — личный ритм работы с ИИ уже собирается" : `Личный ритм и любимая связка моделей ${windowLabel}`)
-    : (isFirstSession ? "Первая сессия — ритм в ИИ и чистота домашнего маршрута" : `Личный AI-ритм и страховка маршрута ${windowLabel}`);
+    ? (isFirstSession ? "Первый заход — уже собираем твой ритм в нейронках" : `Когда ты в потоке и какие модели в связке ${windowLabel}`)
+    : (isFirstSession ? "Первый заход — ритм в нейронках и страховка от вылетов VPN" : `Твой AI-ритм и сколько раз не подвёл VPN ${windowLabel}`);
 
   const calmProtectionLine = hideVpn
-    ? "Застава работает тихо в фоне — без лишних переключений и сбоев."
-    : "Защита активна: 0 байт мимо туннеля, стабильный домашний маршрут без лишних проверок.";
+    ? "Застава страхует в фоне — сессия не рвётся, лишних проверок нет."
+    : "Застава на страже: при отвале VPN домашний IP не утечёт, работа идёт без банов.";
 
   return {
     windowDays,
@@ -187,7 +187,7 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
     metrics: [
       { id: "stack", label: "Топ-модель и связка", value: topProductName, hint: stackHint },
       { id: "peak_hour", label: peakLabel, value: formatPeakHour(summary.peak_local_hour), hint: hoursHint },
-      { id: "streak", label: "Дней без верификации", value: streakValue, hint: streakHint },
+      { id: "streak", label: "Дней без проверок", value: streakValue, hint: streakHint },
       metric4,
     ],
     calmProtectionLine,
@@ -205,23 +205,23 @@ export function buildVpnBetrayalsViewModel(summary: AiRhythmSummary, hideVpn: bo
   const streakWord = pluralRu(streak, "день", "дня", "дней");
 
   const trustBadge = payments > 0
-    ? `${streak} ${streakWord} · ${payments} ${pluralRu(payments, "оплата", "оплаты", "оплат")} без запроса верификации`
-    : `${streak} ${streakWord} без запроса верификации`;
+    ? `${streak} ${streakWord} · ${payments} ${pluralRu(payments, "оплата", "оплаты", "оплат")} без паспорта и бана`
+    : `${streak} ${streakWord} без проверки паспорта`;
 
   if (hideVpn) {
     return {
       visible,
       hideVpn,
       totalInterceptedLeaks: total,
-      title: "Перехваты в фоне",
-      subtitle: "Сводка срабатываний тихой страховки без привязки к маршрутам",
-      summaryLine: `Пока шла работа, защита сработала ${total} ${timesWord} и удержала все сессии ровно.`,
+      title: "Спасённые сессии",
+      subtitle: "Сколько раз автопауза не дала работе слететь",
+      summaryLine: `За время работы защита ${total} ${timesWord} подхватила сессию в последний момент — ничего не слетело.`,
       triggers: [
-        "Удержал сессию при пробуждении Mac (Wi-Fi подключился раньше защиты)",
-        "Изолировал случайную стороннюю вкладку во время рабочей сессии",
+        "Ноутбук проснулся, сеть моргнула — поставил запрос на паузу до возврата связи",
+        "Отсёк случайную лишнюю вкладку в браузере, чтобы не сбить рабочую сессию",
       ],
       trustBadge,
-      calmFooter: "Ни одного лишнего запроса верификации — работа не прервалась.",
+      calmFooter: "Ни одного вылета и лишней проверки — всё ровно.",
     };
   }
 
@@ -230,13 +230,13 @@ export function buildVpnBetrayalsViewModel(summary: AiRhythmSummary, hideVpn: bo
     hideVpn,
     totalInterceptedLeaks: total,
     title: "Предательства моего VPN",
-    subtitle: "Реальные перехваты при обрывах и случайных кликах",
-    summaryLine: `Пока шла работа, мой VPN отваливался ${total} ${timesWord}. Застава удержала все ${total} — 0 байт утекло мимо.`,
+    subtitle: "Сколько раз VPN подводил в работе, а Застава успела прикрыть",
+    summaryLine: `Пока работал, мой VPN отваливался ${total} ${timesWord}. Застава поймала все ${total} — домашний IP не ушёл в сеть.`,
     triggers: [
-      "Поймал обрыв при пробуждении Mac (Wi-Fi проснулся раньше VPN)",
-      "Изолировал случайную РФ-вкладку (Авито / Озон) во время сессии",
+      "Открыл крышку Mac: Wi-Fi проснулся раньше VPN — Застава тормознула запрос",
+      "Забыл закрыть Авито/Озон рядом с Клодом — вкладка не спалила реальный регион",
     ],
     trustBadge,
-    calmFooter: "0 байт утекло мимо туннеля — сессия осталась чистой.",
+    calmFooter: "Домашний IP ни разу не ушёл наружу — акк не спалился.",
   };
 }

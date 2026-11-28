@@ -293,6 +293,8 @@ describe("HomeHub & HeaderBar & NotificationStack", () => {
     expect(html).toContain("Проверки и гайды");
     expect(html).toContain("Риск: Высокий");
     expect(html).toContain("Остановить сеть");
+    expect(html).toContain("❤️ Поддержать");
+    expect(html).toContain("★ GitHub");
   });
 
   it("maps mascot and persona pill states accurately", () => {
@@ -542,5 +544,35 @@ describe("HomeHub & HeaderBar & NotificationStack", () => {
     expect(htmlBroken).toContain("zs-v3-trust__num--danger");
     expect(htmlBroken).not.toContain("100 из 100");
     expect(htmlBroken).toContain("Заблокированы: Claude");
+    expect(htmlBroken).not.toContain("❤️ Поддержать");
+    expect(htmlBroken).not.toContain("★ GitHub");
+
+    const htmlFrozen = renderToStaticMarkup(
+      createElement(HomeHub, {
+        togglingSysproxy: false,
+        coworkGuard: {
+          status: null,
+          needsRepair: false,
+          repairing: false,
+          error: null,
+          repair: vi.fn(async () => null),
+          refresh: vi.fn(async () => null),
+        },
+        personaRisk: null,
+        gatewayStats: null,
+        state: null,
+        routeUnavailableBanner: null,
+        onPushRoute: vi.fn(),
+        onDismissRouteUnavailable: vi.fn(),
+        onRefreshRoutes: vi.fn(async () => {}),
+        onRefreshState: vi.fn(async () => {}),
+        onAuditRefresh: vi.fn(),
+        version: "3.3.0",
+        overview: makeBaseOverview({ killswitchFrozen: true }),
+        view: makeBaseView({ model: { ...makeBaseView().model, tone: "ok" } }),
+      }),
+    );
+    expect(htmlFrozen).not.toContain("❤️ Поддержать");
+    expect(htmlFrozen).not.toContain("★ GitHub");
   });
 });

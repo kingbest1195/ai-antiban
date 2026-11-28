@@ -121,7 +121,7 @@ function drawAiRhythmCard(ctx: CanvasRenderingContext2D, m: AiRhythmViewModel, p
   drawWrapped(ctx, m.subtitle, pad, 214, SHARE_CARD_WIDTH - pad * 2 - 140, 34, 2);
 
   box(ctx, pad, 286, SHARE_CARD_WIDTH - pad * 2, 168, 24, p.bg2);
-  ctx.fillStyle = p.infoText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText("АРХЕТИП НЕДЕЛИ", pad + 32, 330);
+  ctx.fillStyle = p.infoText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText(m.windowDays === 30 ? "АРХЕТИП МЕСЯЦА" : "АРХЕТИП НЕДЕЛИ", pad + 32, 330);
   ctx.fillStyle = p.ink; ctx.font = `600 38px ${p.fontSans}`; ctx.fillText(m.archetype.title, pad + 32, 380);
   ctx.fillStyle = p.ink2; ctx.font = `400 22px ${p.fontSans}`;
   drawWrapped(ctx, m.archetype.tagline, pad + 32, 418, SHARE_CARD_WIDTH - pad * 2 - 64, 28, 2);
@@ -141,7 +141,7 @@ function drawAiRhythmCard(ctx: CanvasRenderingContext2D, m: AiRhythmViewModel, p
   const chartY = 980;
   box(ctx, pad, chartY, SHARE_CARD_WIDTH - pad * 2, 160, 24, p.bg2);
   ctx.fillStyle = p.ink3; ctx.font = `500 20px ${p.fontSans}`;
-  ctx.fillText("Ритм активности по часам суток (00:00 — 23:00)", pad + 28, chartY + 38);
+  ctx.fillText("В какие часы ты чаще всего в ИИ (00:00 — 23:00)", pad + 28, chartY + 38);
   const maxHits = Math.max(1, ...m.hourlyActivity);
   const barStep = (SHARE_CARD_WIDTH - pad * 2 - 56) / 24;
   m.hourlyActivity.forEach((hits, hour) => {
@@ -161,7 +161,7 @@ function drawVpnBetrayalsCard(ctx: CanvasRenderingContext2D, b: VpnBetrayalsView
   box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, p.dangerSoft);
   drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 124, 68, 124, "alert");
 
-  ctx.fillStyle = p.dangerText; ctx.font = `600 22px ${p.fontMono}`; ctx.fillText("ЗАСТАВА · БОЕВАЯ СВОДКА", pad, 106);
+  ctx.fillStyle = p.dangerText; ctx.font = `600 22px ${p.fontMono}`; ctx.fillText(b.hideVpn ? "ЗАСТАВА · СПАСЁННЫЕ СЕССИИ" : "ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN", pad, 106);
   ctx.fillStyle = p.ink; ctx.font = `600 48px ${p.fontSans}`; ctx.fillText(b.title, pad, 172);
   ctx.fillStyle = p.ink2; ctx.font = `400 26px ${p.fontSans}`;
   drawWrapped(ctx, b.subtitle, pad, 220, SHARE_CARD_WIDTH - pad * 2 - 140, 34, 2);
@@ -174,7 +174,7 @@ function drawVpnBetrayalsCard(ctx: CanvasRenderingContext2D, b: VpnBetrayalsView
   b.triggers.slice(0, 2).forEach((trigger, i) => {
     const y = 576 + i * 172;
     box(ctx, pad, y, SHARE_CARD_WIDTH - pad * 2, 146, 22, p.bg2);
-    ctx.fillStyle = p.brandText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText("СРАБОТАЛ ПЕРЕХВАТ", pad + 32, y + 44);
+    ctx.fillStyle = p.brandText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText(b.hideVpn ? "УДЕРЖАНО В ФОНЕ" : "СРАБОТАЛ ПЕРЕХВАТ", pad + 32, y + 44);
     ctx.fillStyle = p.ink; ctx.font = `500 26px ${p.fontSans}`;
     drawWrapped(ctx, trigger, pad + 32, y + 86, SHARE_CARD_WIDTH - pad * 2 - 64, 34, 2);
   });

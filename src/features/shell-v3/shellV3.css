@@ -411,3 +411,34 @@
 .zs-v3-stop .zs-btn {
   flex: 1;
 }
+
+/* Компактная тихая строка «Поддержать» + «GitHub» (<= 24px, только вне кризиса) */
+.zs-v3-community-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 24px;
+}
+.zs-v3-community-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.zs-v3-community-pill:hover {
+  background: var(--bg-3);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}

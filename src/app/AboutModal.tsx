@@ -117,7 +117,7 @@ export function AboutModal({
             <Row
               icon="zap"
               title="Telegram-бот @zastava_app_bot"
-              sub="Готовые маршруты, 72ч подарок другу и поддержка проекта"
+              sub="Готовые маршруты, подарок другу (3 дня VPN для ИИ) и поддержка проекта"
               trail={
                 <Link
                   href={ZASTAVA_BOT_URL}

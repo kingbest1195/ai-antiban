@@ -59,17 +59,17 @@ export function CatalogAndToolsCard() {
     <>
       <Card
         title="Готовые маршруты и помощь"
-        aside={<Badge tone="ok">72ч тест и поддержка</Badge>}
+        aside={<Badge tone="ok">3 дня VPN и помощь</Badge>}
       >
         <Rows>
           <Row
             icon="zap"
             tone="ok"
-            title="Подарить другу 72ч чистого выхода"
-            sub="Одноразовая ссылка в Telegram для спокойной проверки работы ИИ"
+            title="Подарить другу 3 дня VPN для ИИ"
+            sub="Готовый пропуск на 3 дня VPN для работы с ИИ через Telegram — сама Застава всегда бесплатна"
             trail={
               <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-                Подарить 72ч
+                Подарить другу 3 дня VPN для ИИ
               </Button>
             }
           />

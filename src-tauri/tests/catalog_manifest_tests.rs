@@ -92,7 +92,7 @@ fn catalog_signing_verification_and_fail_closed_when_unconfigured() {
     assert!(verify_catalog_manifest_json_with_key(&signed_json, &other_pubkey).is_err());
 
     // Tampered payload rejected
-    let tampered = signed_json.replace("Тест-драйв 72 часа", "Подмена ссылки");
+    let tampered = signed_json.replace("3 дня VPN для ИИ бесплатно", "Подмена ссылки");
     assert!(verify_catalog_manifest_json_with_key(&tampered, &pubkey).is_err());
 }
 

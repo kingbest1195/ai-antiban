@@ -274,6 +274,8 @@ export function AppShell() {
             }
             version={version}
             guardian={v33.isGuardian}
+            hasInterceptAlert={Boolean(payload)}
+            onOpenSupporter={() => v33.setSupporterOpen(true)}
           />
         </div>
 

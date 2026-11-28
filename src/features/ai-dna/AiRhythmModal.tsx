@@ -146,7 +146,7 @@ export function AiRhythmModal({
   const maxHourHits = rhythmModel ? Math.max(1, ...rhythmModel.hourlyActivity) : 1;
 
   return (
-    <Modal open={open} onClose={onClose} title="Твой AI-ритм" className="zs-aidna-modal" footer={<Button onClick={onClose}>Закрыть</Button>}>
+    <Modal open={open} onClose={onClose} title="Твой ритм в ИИ" className="zs-aidna-modal" footer={<Button onClick={onClose}>Закрыть</Button>}>
       <div className="zs-aidna">
         <div className="zs-aidna__toolbar">
           <Segmented aria-label="Период статистики AI-ритма" options={WINDOW_OPTIONS} value={windowChoice} onChange={handleWindowChange} />
@@ -156,7 +156,7 @@ export function AiRhythmModal({
         <div className="zs-aidna__privacy">
           <div className="zs-aidna__privacy-copy">
             <span className="zs-aidna__privacy-title">Скрыть упоминание VPN/страны</span>
-            <span className="zs-aidna__privacy-sub">Убирает лишние детали с карточки перед публикацией</span>
+            <span className="zs-aidna__privacy-sub">Убирает упоминания VPN и страны с карточки — можно смело постить</span>
           </div>
           <Switch checked={hideVpn} onChange={handleToggleHideVpn} aria-label="Скрыть упоминание VPN/страны" />
         </div>
@@ -186,7 +186,7 @@ export function AiRhythmModal({
             </div>
 
             <div className="zs-aidna-archetype">
-              <span className="zs-aidna-archetype__label">Архетип ритма</span>
+              <span className="zs-aidna-archetype__label">Твой архетип</span>
               <h4 className="zs-aidna-archetype__name">{rhythmModel.archetype.title}</h4>
               <p className="zs-aidna-archetype__tag">{rhythmModel.archetype.tagline}</p>
             </div>
@@ -202,7 +202,7 @@ export function AiRhythmModal({
             </div>
 
             <div className="zs-aidna-hours" aria-label="Активность по часам суток">
-              <div className="zs-aidna-hours__head"><span>00:00</span><span>Ритм по часам</span><span>23:00</span></div>
+              <div className="zs-aidna-hours__head"><span>00:00</span><span>Когда сидишь в ИИ</span><span>23:00</span></div>
               <div className="zs-aidna-hours__bars">
                 {rhythmModel.hourlyActivity.map((hits, hour) => (
                   <span

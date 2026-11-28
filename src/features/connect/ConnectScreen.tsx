@@ -175,11 +175,11 @@ export function ConnectScreen({
           <Row
             icon="zap"
             tone="ok"
-            title="Подарить другу 72ч чистого выхода"
-            sub="Передайте ссылку на 72 часа спокойной работы в ИИ через Telegram"
+            title="Подарить другу 3 дня VPN для ИИ"
+            sub="Готовый пропуск на 3 дня VPN для нейросетей через Telegram — сама Застава всегда бесплатна"
             trail={
               <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-                Подарить 72ч
+                Подарить другу 3 дня VPN для ИИ
               </Button>
             }
           />

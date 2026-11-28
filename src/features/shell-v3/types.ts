@@ -74,4 +74,6 @@ export interface HomeHubProps {
   onAuditRefresh: (providerId?: ProviderId) => Promise<void> | void;
   version: string;
   guardian?: boolean;
+  hasInterceptAlert?: boolean;
+  onOpenSupporter?: () => void;
 }
