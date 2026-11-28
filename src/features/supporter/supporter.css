@@ -1,0 +1,117 @@
+/* Стили модуля supporter: строго CSS-переменные токенов, 0 сырых hex/rgb. */
+
+.zs-supporter-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+
+.zs-supporter-hero__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.zs-supporter-hero__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.zs-supporter-goal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.zs-supporter-goal__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.zs-supporter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.zs-supporter-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.zs-supporter-form__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.zs-supporter-form__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.zs-star-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+}
+
+.zs-star-nudge__copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zs-star-nudge__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.zs-preset-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.zs-preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.zs-preset-row__label {
+  color: var(--ink-2);
+}
+
+.zs-preset-row__value {
+  color: var(--ink);
+  font-weight: 600;
+}

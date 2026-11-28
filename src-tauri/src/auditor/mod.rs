@@ -1,6 +1,7 @@
 pub mod bin_radar_verify;
 pub mod cache;
 pub mod cache_cleaner;
+pub mod catalog_manifest;
 pub mod claude_exporter;
 pub mod dnsbl;
 mod evaluate;

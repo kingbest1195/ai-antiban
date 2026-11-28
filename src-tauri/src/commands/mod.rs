@@ -17,6 +17,7 @@ pub mod routes;
 pub mod routes_sub;
 pub mod sos;
 pub mod state_v3;
+pub mod supporter;
 pub mod sysproxy;
 pub mod updates;
 pub mod upstream;

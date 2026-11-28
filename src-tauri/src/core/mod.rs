@@ -2,6 +2,7 @@
 //! `app`, `proxy`, `sysproxy`, `auditor`, or `state`.
 
 pub mod bin_radar;
+pub mod catalog_manifest;
 pub mod context_teleport;
 mod context_teleport_redact;
 pub mod country;
