@@ -1,0 +1,282 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import aiDnaCss from "./aiDna.css?raw";
+
+vi.mock("../../ui/Modal", () => ({
+  Modal: ({
+    open,
+    title,
+    children,
+    footer,
+  }: {
+    open: boolean;
+    title: string;
+    children?: unknown;
+    footer?: unknown;
+  }) => (open ? createElement("div", { "data-modal": title }, children as never, footer as never) : null),
+}));
+
+import {
+  dismissStarPrompt,
+  getAiRhythmStats,
+  getV33State,
+  setAiDnaHideVpn,
+} from "../../utils/api/aiDna";
+import type { AiRhythmSummary } from "../../utils/api/aiDna";
+import {
+  AiRhythmModal,
+  SHARE_CARD_HEIGHT,
+  SHARE_CARD_WIDTH,
+  VpnBetrayalsCard,
+  buildAiRhythmViewModel,
+  buildVpnBetrayalsViewModel,
+  formatShareSummaryText,
+  renderShareCardToCanvas,
+  resolveShareCardPalette,
+} from "./index";
+
+function makeSummary(overrides: Partial<AiRhythmSummary> = {}): AiRhythmSummary {
+  const hours = Array(24).fill(0);
+  hours[23] = 28;
+  hours[0] = 14;
+  return {
+    window_days: 7,
+    product_totals: [
+      { product: "claude", hits: 140, share_pct: 70 },
+      { product: "chatgpt", hits: 60, share_pct: 30 },
+    ],
+    top_product: "claude",
+    top_stack: ["claude", "chatgpt"],
+    peak_local_hour: 23,
+    hours_local: hours,
+    total_ai_hits: 200,
+    active_days: 7,
+    estimated_ai_hours: 16,
+    total_intercepted_leaks: 0,
+    window_intercepted_leaks: 0,
+    leak_free_streak_days: 9,
+    payments_without_kyc: 1,
+    is_first_session: false,
+    ...overrides,
+  };
+}
+
+const JARGON_RE = /\b(ASN|DNSBL|SOCKS5|Clean Room|WebRTC)\b/i;
+const VPN_COUNTRY_RE = /(vpn|впн|стран[аеыуой]|обход|\bip\b)/i;
+const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![0-9a-zA-Z_-])/;
+const RGB_RE = /\brgba?\s*\(/i;
+
+function createMockCanvas() {
+  const calls: string[] = [];
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    font: "",
+    globalAlpha: 1,
+    save: () => calls.push("save"),
+    restore: () => calls.push("restore"),
+    translate: () => {},
+    scale: () => {},
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    bezierCurveTo: () => {},
+    arc: () => {},
+    ellipse: () => {},
+    roundRect: () => {},
+    fillRect: () => calls.push("fillRect"),
+    fill: () => calls.push("fill"),
+    stroke: () => calls.push("stroke"),
+    fillText: (text: string) => calls.push(`text:${text}`),
+    measureText: (text: string) => ({ width: text.length * 10 }),
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  return { canvas, calls };
+}
+
+describe("aiDnaModel: архетипы, 4 метрики и гейт перехватов", () => {
+  it("распознаёт все 4 не-технических архетипа без жаргона", () => {
+    const night = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 2 }), false);
+    expect(night.archetype.title).toBe("Ночной стратег");
+
+    const claude = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 14, top_product: "claude" }), false);
+    expect(claude.archetype.title).toBe("Монтажёр с Клодом");
+
+    const hunter = buildAiRhythmViewModel(
+      makeSummary({
+        peak_local_hour: 15,
+        top_product: "chatgpt",
+        product_totals: [{ product: "chatgpt", hits: 220, share_pct: 100 }],
+        top_stack: ["chatgpt"],
+      }),
+      false,
+    );
+    expect(hunter.archetype.title).toBe("Охотник за лимитами");
+
+    const multi = buildAiRhythmViewModel(
+      makeSummary({
+        peak_local_hour: 16,
+        top_product: "claude",
+        product_totals: [
+          { product: "claude", hits: 90, share_pct: 40 },
+          { product: "antigravity", hits: 75, share_pct: 33 },
+          { product: "chatgpt", hits: 60, share_pct: 27 },
+        ],
+        top_stack: ["claude", "antigravity", "chatgpt"],
+      }),
+      false,
+    );
+    expect(multi.archetype.title).toBe("Мульти-модельный маньяк");
+
+    for (const vm of [night, claude, hunter, multi]) {
+      expect(vm.metrics).toHaveLength(4);
+      expect(JSON.stringify(vm)).not.toMatch(JARGON_RE);
+    }
+  });
+
+  it("поддерживает ранних пользователей <7д (is_first_session) и переключение окна 7/30 дней", () => {
+    const first = buildAiRhythmViewModel(makeSummary({ is_first_session: true, active_days: 1, window_days: 7 }), false);
+    expect(first.isFirstSession).toBe(true);
+    expect(first.sessionBadge).toBe("Первая сессия");
+    expect(first.title).toBe("Твоя неделя в ИИ");
+
+    const monthly = buildAiRhythmViewModel(makeSummary({ is_first_session: false, active_days: 18, window_days: 30 }), false);
+    expect(monthly.windowDays).toBe(30);
+    expect(monthly.title).toBe("Твой месяц в ИИ");
+    expect(monthly.sessionBadge).toBeNull();
+  });
+
+  it("жёстко скрывает «Предательства моего VPN» при 0 и 1 перехвате и показывает при >= 2", () => {
+    const zero = buildVpnBetrayalsViewModel(makeSummary({ total_intercepted_leaks: 0 }), false);
+    const one = buildVpnBetrayalsViewModel(makeSummary({ total_intercepted_leaks: 1 }), false);
+    const two = buildVpnBetrayalsViewModel(makeSummary({ total_intercepted_leaks: 2 }), false);
+
+    expect(zero.visible).toBe(false);
+    expect(one.visible).toBe(false);
+    expect(two.visible).toBe(true);
+    expect(two.triggers.join(" ")).toContain("Wi-Fi проснулся раньше VPN");
+    expect(two.triggers.join(" ")).toContain("Авито / Озон");
+    expect(two.trustBadge).toContain("без запроса верификации");
+
+    expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: zero }))).toBe("");
+    expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: one }))).toBe("");
+
+    const htmlTwo = renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: two }));
+    expect(htmlTwo).toContain("Предательства моего VPN");
+    expect(htmlTwo).toContain("Wi-Fi проснулся раньше VPN");
+    expect(htmlTwo).not.toMatch(JARGON_RE);
+  });
+
+  it("hideVpn полностью удаляет упоминания VPN, страны и IP из обеих карточек и текста", () => {
+    const summary = makeSummary({ total_intercepted_leaks: 4, window_intercepted_leaks: 3, payments_without_kyc: 2 });
+    const rhythmHidden = buildAiRhythmViewModel(summary, true);
+    const betrayalsHidden = buildVpnBetrayalsViewModel(summary, true);
+
+    expect(rhythmHidden.metrics[3].label).toBe("Сработало щитов");
+    const visibleRhythmText = [
+      rhythmHidden.title,
+      rhythmHidden.subtitle,
+      rhythmHidden.sessionBadge ?? "",
+      rhythmHidden.archetype.title,
+      rhythmHidden.archetype.tagline,
+      rhythmHidden.stackLine,
+      rhythmHidden.calmProtectionLine,
+      ...rhythmHidden.metrics.flatMap((m) => [m.label, m.value, m.hint]),
+    ].join("\n");
+    expect(visibleRhythmText).not.toMatch(VPN_COUNTRY_RE);
+
+    expect(betrayalsHidden.visible).toBe(true);
+    const visibleBetrayalText = [
+      betrayalsHidden.title,
+      betrayalsHidden.subtitle,
+      betrayalsHidden.summaryLine,
+      betrayalsHidden.trustBadge,
+      betrayalsHidden.calmFooter,
+      ...betrayalsHidden.triggers,
+    ].join("\n");
+    expect(visibleBetrayalText).not.toMatch(VPN_COUNTRY_RE);
+
+    expect(formatShareSummaryText({ variant: "ai-rhythm", model: rhythmHidden })).not.toMatch(VPN_COUNTRY_RE);
+    expect(formatShareSummaryText({ variant: "vpn-betrayals", model: betrayalsHidden })).not.toMatch(VPN_COUNTRY_RE);
+  });
+});
+
+describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("рендерит AiRhythmModal со всеми 4 метриками и скрывает VpnBetrayalsCard при 1 перехвате", () => {
+    const htmlOne = renderToStaticMarkup(
+      createElement(AiRhythmModal, {
+        open: true,
+        onClose: () => {},
+        initialSummary: makeSummary({ total_intercepted_leaks: 1, window_intercepted_leaks: 1 }),
+        initialHideVpn: false,
+      }),
+    );
+    expect(htmlOne).toContain("Твоя неделя в ИИ");
+    expect(htmlOne).toContain("Топ-модель и связка");
+    expect(htmlOne).toContain("Перехватов VPN");
+    expect(htmlOne).not.toContain('data-testid="vpn-betrayals-card"');
+    expect(htmlOne).not.toMatch(JARGON_RE);
+    expect(htmlOne).not.toMatch(HEX_RE);
+    expect(htmlOne).not.toMatch(RGB_RE);
+
+    const htmlThree = renderToStaticMarkup(
+      createElement(AiRhythmModal, {
+        open: true,
+        onClose: () => {},
+        initialSummary: makeSummary({ total_intercepted_leaks: 3, window_intercepted_leaks: 2 }),
+        initialHideVpn: false,
+      }),
+    );
+    expect(htmlThree).toContain('data-testid="vpn-betrayals-card"');
+    expect(htmlThree).toContain("Предательства моего VPN");
+    expect(htmlThree).not.toMatch(JARGON_RE);
+  });
+
+  it("отрисовывает PNG-карточки 1080x1350 (4:5) без сырых hex/rgb в палитре и CSS", () => {
+    expect(aiDnaCss).not.toMatch(HEX_RE);
+    expect(aiDnaCss).not.toMatch(RGB_RE);
+
+    const palette = resolveShareCardPalette();
+    for (const val of Object.values(palette)) {
+      expect(val).not.toMatch(HEX_RE);
+      expect(val).not.toMatch(RGB_RE);
+    }
+
+    const summary = makeSummary({ total_intercepted_leaks: 3, window_intercepted_leaks: 2 });
+    const { canvas: c1, calls: calls1 } = createMockCanvas();
+    renderShareCardToCanvas(c1, { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, false) }, palette);
+    expect(c1.width).toBe(SHARE_CARD_WIDTH);
+    expect(c1.height).toBe(SHARE_CARD_HEIGHT);
+    expect(calls1.some((c) => c.startsWith("text:Твоя неделя в ИИ"))).toBe(true);
+
+    const { canvas: c2, calls: calls2 } = createMockCanvas();
+    renderShareCardToCanvas(c2, { variant: "vpn-betrayals", model: buildVpnBetrayalsViewModel(summary, false) }, palette);
+    expect(c2.width).toBe(1080);
+    expect(c2.height).toBe(1350);
+    expect(calls2.some((c) => c.startsWith("text:Предательства моего VPN"))).toBe(true);
+  });
+
+  it("обёртки src/utils/api/aiDna.ts работают в браузерном режиме без Tauri", async () => {
+    const stats = await getAiRhythmStats(30);
+    expect(stats.window_days).toBe(30);
+    expect(stats.top_stack.length).toBeGreaterThan(0);
+
+    const initial = await getV33State();
+    expect(initial.ai_dna_hide_vpn).toBe(false);
+
+    const hidden = await setAiDnaHideVpn(true);
+    expect(hidden.ai_dna_hide_vpn).toBe(true);
+
+    const dismissed = await dismissStarPrompt();
+    expect(dismissed.star_prompt_dismissed).toBe(true);
+
+    await setAiDnaHideVpn(false);
+  });
+});
