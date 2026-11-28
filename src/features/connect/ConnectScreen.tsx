@@ -1,7 +1,9 @@
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
-import { Banner, Button, HintCard } from "../../ui";
+import { Banner, Button, Card, HintCard, Row, Rows } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
+import { openExternal } from "../../utils/opener";
+import { ZASTAVA_GIFT_72H_URL } from "../supporter";
 import { ConnectDefaultVpnCard, ConnectSalesCards } from "./ConnectSalesCards";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { RouteDisableModals } from "./RouteDisableModals";
@@ -167,6 +169,22 @@ export function ConnectScreen({
           onBindProvider={c.handleBindProvider}
         />
       )}
+
+      <Card>
+        <Rows>
+          <Row
+            icon="zap"
+            tone="ok"
+            title="Подарить другу 72ч чистого выхода"
+            sub="Передайте ссылку на 72 часа спокойной работы в ИИ через Telegram"
+            trail={
+              <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
+                Подарить 72ч
+              </Button>
+            }
+          />
+        </Rows>
+      </Card>
 
       <RouteDisableModals
         pendingDisable={c.pendingDisable}

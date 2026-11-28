@@ -1,15 +1,29 @@
-import { Button, Modal, Mono } from "../ui";
+import { Badge, Button, Card, Link, Modal, Mono, Row, Rows } from "../ui";
 import { about as copy } from "../shared/copy/ru";
+import { WatchdogMascot } from "../features/mascot";
+import { ZASTAVA_BOT_URL, ZASTAVA_SITE_UTILITIES } from "../features/supporter";
+import { openExternal } from "../utils/opener";
 
-interface AboutModalProps {
+export interface AboutModalProps {
   open: boolean;
   onClose: () => void;
   version: string;
   onSupport: () => void;
+  isGuardian?: boolean;
+  onOpenAiRhythm?: () => void;
+  onOpenSupporter?: () => void;
 }
 
-/** «О программе»: версия, что делает Застава, связь с поддержкой. */
-export function AboutModal({ open, onClose, version, onSupport }: AboutModalProps) {
+/** «О программе»: версия, статус Стража, AI-ритм, поддержка, полезные ссылки zastava.site и связь с поддержкой. */
+export function AboutModal({
+  open,
+  onClose,
+  version,
+  onSupport,
+  isGuardian = false,
+  onOpenAiRhythm,
+  onOpenSupporter,
+}: AboutModalProps) {
   return (
     <Modal
       open={open}
@@ -24,11 +38,102 @@ export function AboutModal({ open, onClose, version, onSupport }: AboutModalProp
         </>
       }
     >
-      <p className="zs-modal-text">
-        {copy.version} <Mono>v{version}</Mono>
-      </p>
-      <p className="zs-modal-text">{copy.text}</p>
-      <p className="zs-modal-text">{copy.privacy}</p>
+      <div className="zs-stack">
+        <div className="zs-supporter-hero">
+          <WatchdogMascot state="protected" size={48} guardian={isGuardian} decorative />
+          <div className="zs-supporter-hero__body">
+            <div className="zs-supporter-hero__title">
+              <span className="zs-t-heading">
+                {copy.version} <Mono>v{version}</Mono>
+              </span>
+              {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}
+            </div>
+            <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
+              {copy.text}
+            </p>
+          </div>
+        </div>
+
+        <p className="zs-modal-text">{copy.privacy}</p>
+
+        {(onOpenAiRhythm || onOpenSupporter) && (
+          <Card>
+            <Rows>
+              {onOpenAiRhythm && (
+                <Row
+                  icon="pulse"
+                  title="Твоя неделя в ИИ / AI-ритм"
+                  sub="Локальная карточка вашего ритма и сработавших щитов"
+                  trail={
+                    <Button size="sm" variant="secondary" onClick={onOpenAiRhythm}>
+                      Открыть
+                    </Button>
+                  }
+                />
+              )}
+              {onOpenSupporter && (
+                <Row
+                  icon="shield"
+                  tone={isGuardian ? "warn" : "neutral"}
+                  title="Поддержать проект ❤️"
+                  sub={
+                    isGuardian
+                      ? "Статус «Страж Заставы» активен на этом устройстве"
+                      : "Цель #1: подпись macOS ($99/год) · вся защита бесплатна навсегда"
+                  }
+                  trail={
+                    <Button size="sm" variant="secondary" onClick={onOpenSupporter}>
+                      Открыть
+                    </Button>
+                  }
+                />
+              )}
+            </Rows>
+          </Card>
+        )}
+
+        <Card title="Веб-инструменты и Telegram">
+          <Rows>
+            {ZASTAVA_SITE_UTILITIES.map((item) => (
+              <Row
+                key={item.id}
+                icon="globe"
+                title={item.title}
+                sub={item.sub}
+                trail={
+                  <Link
+                    href={item.url}
+                    chevron
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void openExternal(item.url);
+                    }}
+                  >
+                    Открыть
+                  </Link>
+                }
+              />
+            ))}
+            <Row
+              icon="zap"
+              title="Telegram-бот @zastava_app_bot"
+              sub="Готовые маршруты, 72ч подарок другу и поддержка проекта"
+              trail={
+                <Link
+                  href={ZASTAVA_BOT_URL}
+                  chevron
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void openExternal(ZASTAVA_BOT_URL);
+                  }}
+                >
+                  @zastava_app_bot
+                </Link>
+              }
+            />
+          </Rows>
+        </Card>
+      </div>
     </Modal>
   );
 }

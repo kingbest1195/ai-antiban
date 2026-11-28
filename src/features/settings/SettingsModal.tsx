@@ -10,6 +10,7 @@ import { APP_VERSION } from "../../shared/version";
 import { Button, ConfirmModal, Modal } from "../../ui";
 import { settings as copy } from "../../shared/copy/ru";
 import { BehaviorSection } from "./sections/BehaviorSection";
+import { CommunitySection } from "./sections/CommunitySection";
 import { MonitoringSection } from "./sections/MonitoringSection";
 import { SystemGuardSection } from "./sections/SystemGuardSection";
 import { TerminalSection } from "./sections/TerminalSection";
@@ -43,6 +44,9 @@ export interface SettingsModalProps {
   onLoadRollbackVersions?: () => Promise<void>;
   onInstallRollback?: (version: string) => Promise<void>;
   onReplayOnboarding?: () => void;
+  isGuardian?: boolean;
+  onOpenAiRhythm?: () => void;
+  onOpenSupporter?: () => void;
 }
 
 /** Настройки: поведение при обрыве VPN, домены ИИ, автообновление, приватность, сброс системного прокси. */
@@ -71,6 +75,9 @@ export function SettingsModal({
   onLoadRollbackVersions,
   onInstallRollback,
   onReplayOnboarding,
+  isGuardian = false,
+  onOpenAiRhythm,
+  onOpenSupporter,
 }: SettingsModalProps) {
   const ctrl = useSettingsController({
     open,
@@ -191,6 +198,12 @@ export function SettingsModal({
                   }
                 : undefined
             }
+          />
+
+          <CommunitySection
+            isGuardian={isGuardian}
+            onOpenAiRhythm={onOpenAiRhythm}
+            onOpenSupporter={onOpenSupporter}
           />
         </div>
       </Modal>

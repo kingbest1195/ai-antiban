@@ -1,10 +1,13 @@
 import { isTauri } from "../utils/api/client";
+import { AiRhythmModal } from "../features/ai-dna";
 import { AlertOverlay } from "../features/alert";
 import { CrashTestModal } from "../features/crash-test";
 import { hasBrowserTraffic } from "../features/coverage/coverageModel";
+import { WatchdogMascot } from "../features/mascot";
 import { OnboardingFlow } from "../features/onboarding";
 import { SettingsModal } from "../features/settings";
 import { WhatsNewSheet, shouldShowWhatsNew } from "../features/shell-v3";
+import { PresetImportModal, SupporterModal } from "../features/supporter";
 import { AboutModal } from "./AboutModal";
 import { DeepLinkModal } from "./DeepLinkModal";
 import { EventsModal } from "./EventsModal";
@@ -55,6 +58,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
     version,
     hideIpMode,
     whatsNewBusy,
+    v33,
     handleConfirmDeepLink,
     handleCancelDeepLink,
     handleOpenSupport,
@@ -92,6 +96,15 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         onLoadRollbackVersions={updater.handleLoadRollbackVersions}
         onInstallRollback={updater.handleInstallRollback}
         onReplayOnboarding={onboarding.start}
+        isGuardian={v33.isGuardian}
+        onOpenAiRhythm={() => {
+          setSettingsOpen(false);
+          v33.setAiRhythmOpen(true);
+        }}
+        onOpenSupporter={() => {
+          setSettingsOpen(false);
+          v33.setSupporterOpen(true);
+        }}
       />
       <CrashTestModal open={crashTestOpen} onClose={() => setCrashTestOpen(false)} onToast={showToast} />
       <TimezoneModal
@@ -112,7 +125,21 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         status={updater.updaterStatus}
         onInstall={updater.handleInstallUpdate}
       />
-      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} version={version} onSupport={handleOpenSupport} />
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        version={version}
+        onSupport={handleOpenSupport}
+        isGuardian={v33.isGuardian}
+        onOpenAiRhythm={() => {
+          setAboutOpen(false);
+          v33.setAiRhythmOpen(true);
+        }}
+        onOpenSupporter={() => {
+          setAboutOpen(false);
+          v33.setSupporterOpen(true);
+        }}
+      />
       <EventsModal open={eventsOpen} onClose={() => setEventsOpen(false)} stats={stats.gatewayStats} />
       <DeepLinkModal
         deepLinkKey={pendingDeepLinkKey}
@@ -120,6 +147,25 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         onClose={handleCancelDeepLink}
         onConfirm={handleConfirmDeepLink}
         submitting={submittingDeepLink}
+      />
+      <AiRhythmModal
+        open={v33.aiRhythmOpen}
+        onClose={() => v33.setAiRhythmOpen(false)}
+        onToast={showToast}
+        mascotSlot={<WatchdogMascot state="night" size={48} guardian={v33.isGuardian} decorative />}
+      />
+      <SupporterModal
+        open={v33.supporterOpen || Boolean(v33.supporterDeepLink)}
+        onClose={v33.closeSupporter}
+        supporter={v33.v33State?.supporter ?? null}
+        onSupporterChange={(next) => void v33.handleSupporterChange(next)}
+        onNotify={showToast}
+        initialKeyUrl={v33.supporterDeepLink ?? ""}
+      />
+      <PresetImportModal
+        deepLinkUrl={v33.presetDeepLink}
+        onClose={v33.clearPresetDeepLink}
+        onApply={v33.handleApplyPreset}
       />
 
       {onboarding.open && (

@@ -29,3 +29,9 @@
 .zs-shutdown__step--active{color:var(--ink);font-weight:500}
 .zs-shutdown__step-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px}
 .zs-shutdown__dot{width:6px;height:6px;border-radius:var(--radius-pill);background:var(--line-strong)}
+
+/* Сворачиваемая секция «Для продвинутых» (VPS и 2-шаговые каскады). */
+.zs-advanced-details{display:flex;flex-direction:column;gap:var(--space-2)}
+.zs-advanced-details__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);cursor:pointer;list-style:none;font-size:13px;line-height:18px;font-weight:600;color:var(--ink)}
+.zs-advanced-details__summary::-webkit-details-marker{display:none}
+.zs-advanced-details__body{display:flex;flex-direction:column;gap:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--line)}

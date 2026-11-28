@@ -108,6 +108,7 @@ export function AppShell() {
     backup,
     version,
     menuItems,
+    v33,
     handleToggleHideIp,
     handleDismissHint,
   } = ctrl;
@@ -272,11 +273,19 @@ export function AppShell() {
               providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true)
             }
             version={version}
+            guardian={v33.isGuardian}
           />
         </div>
 
         <div className="zs-stack" hidden={page !== "services"}>
-          <ServicesPage overview={overviewProps} view={overviewView} onDismissHint={handleDismissHint} />
+          <ServicesPage
+            overview={overviewProps}
+            view={overviewView}
+            onDismissHint={handleDismissHint}
+            v33State={v33.v33State}
+            onStarPromptDismiss={v33.handleStarPromptDismiss}
+            hasInterceptAlert={Boolean(payload)}
+          />
         </div>
 
         <div className="zs-stack" hidden={page !== "clean-room"}>

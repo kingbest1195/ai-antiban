@@ -94,6 +94,9 @@ const hookRuntime = vi.hoisted(() => {
       }
       return (slots[idx] as Extract<HookSlot, { kind: "ref" }>).value as { current: T };
     },
+    useCallback<T extends (...args: never[]) => unknown>(fn: T, deps: unknown[]): T {
+      return this.useMemo(() => fn, deps);
+    },
     useMemo<T>(factory: () => T, deps: unknown[]): T {
       const idx = cursor++;
       if (idx >= slots.length) {
@@ -133,6 +136,7 @@ vi.mock("react", async () => {
     ...actual,
     useState: hookRuntime.useState.bind(hookRuntime),
     useRef: hookRuntime.useRef.bind(hookRuntime),
+    useCallback: hookRuntime.useCallback.bind(hookRuntime),
     useMemo: hookRuntime.useMemo.bind(hookRuntime),
     useEffect: hookRuntime.useEffect.bind(hookRuntime),
   };
