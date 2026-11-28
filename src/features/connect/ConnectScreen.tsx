@@ -121,11 +121,13 @@ export function ConnectScreen({
           onOpenGuide={onOpenGuide}
         />
       ) : (
-        <ConnectDefaultVpnCard
-          hasRoutes={hasRoutes}
-          isLegacyConfigured={isLegacyConfigured}
-          onOpenGuide={onOpenGuide}
-        />
+        <div data-tour="connect-vps">
+          <ConnectDefaultVpnCard
+            hasRoutes={hasRoutes}
+            isLegacyConfigured={isLegacyConfigured}
+            onOpenGuide={onOpenGuide}
+          />
+        </div>
       )}
 
       {(layout !== "sales" || hasRoutes || isLegacyConfigured) && (

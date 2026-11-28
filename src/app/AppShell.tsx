@@ -13,6 +13,7 @@ import { BackupScreen } from "../features/backup";
 import { ChecksScreen } from "../features/checks";
 import { CleanRoomScreen } from "../features/clean-room";
 import { GuidesScreen } from "../features/guides";
+import { MicroTourOverlay } from "../features/micro-tour";
 import {
   HeaderBar,
   HomeHub,
@@ -459,6 +460,7 @@ export function AppShell() {
       </div>
 
       <NotificationStack toasts={toasts} onDismiss={dismissToast} />
+      <MicroTourOverlay page={page === "checks" && checksSubTab === "guides" ? "guides" : page} ctrl={ctrl} />
       <AppShellDialogs ctrl={ctrl} />
     </div>
   );

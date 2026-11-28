@@ -31,10 +31,11 @@ export function ConnectSalesCards({
   return (
     <>
       <p className="zs-t-caption text-ink-3">{PROMO_COPY.salesOrientation}</p>
-      <Card
-        title={copy.key.title}
-        aside={<Badge tone="neutral">{PROMO_COPY.keyPriceLabel}</Badge>}
-      >
+      <div data-tour="connect-key">
+        <Card
+          title={copy.key.title}
+          aside={<Badge tone="neutral">{PROMO_COPY.keyPriceLabel}</Badge>}
+        >
         <p className="zs-t-body mb-2 text-ink-2">{copy.key.text}</p>
         <ul className="zs-sale__list">
           {PROMO_COPY.keyBenefits.map((item) => (
@@ -67,8 +68,10 @@ export function ConnectSalesCards({
           />
         </div>
       </Card>
+      </div>
 
-      <Card title="Для продвинутых: свой сервер (VPS)">
+      <div data-tour="connect-vps">
+        <Card title="Для продвинутых: свой сервер (VPS)">
         <details className="zs-advanced-details">
           <summary className="zs-advanced-details__summary">
             <span>{copy.vpn.title}</span>
@@ -107,6 +110,7 @@ export function ConnectSalesCards({
           </div>
         </details>
       </Card>
+      </div>
     </>
   );
 }

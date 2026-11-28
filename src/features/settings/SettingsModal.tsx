@@ -9,6 +9,7 @@ import type { ShowToast } from "../../shared/hooks";
 import { APP_VERSION } from "../../shared/version";
 import { Button, ConfirmModal, Modal } from "../../ui";
 import { settings as copy } from "../../shared/copy/ru";
+import { resetAllMicroTours } from "../micro-tour";
 import { BehaviorSection } from "./sections/BehaviorSection";
 import { CommunitySection } from "./sections/CommunitySection";
 import { MonitoringSection } from "./sections/MonitoringSection";
@@ -190,9 +191,18 @@ export function SettingsModal({
             onRequestCleanProxy={() => ctrl.setConfirmProxy(true)}
             hintsResetBusy={ctrl.hintsResetBusy}
             onResetDismissedHints={ctrl.handleResetDismissedHints}
+            onResetMicroTours={() => {
+              resetAllMicroTours();
+              onToast?.(
+                "Подсказки на вкладках сброшены",
+                "Собачка-помощник снова подскажет про разделы при их открытии.",
+                "success",
+              );
+            }}
             onReplayOnboarding={
               onReplayOnboarding
                 ? () => {
+                    resetAllMicroTours();
                     onClose();
                     onReplayOnboarding();
                   }

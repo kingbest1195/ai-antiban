@@ -83,22 +83,26 @@ export function GuidesScreen({
   return (
     <GuideContext.Provider value={ctx}>
       <div className="zs-stack">
-        <Segmented<GuideSection>
-          aria-label={copy.nav.label}
-          value={section}
-          onChange={setSection}
-          options={[
-            { value: "vps", label: copy.nav.vps },
-            { value: "payment", label: copy.nav.payment },
-            { value: "os", label: copy.nav.os },
-          ]}
-        />
+        <div data-tour="guides-nav">
+          <Segmented<GuideSection>
+            aria-label={copy.nav.label}
+            value={section}
+            onChange={setSection}
+            options={[
+              { value: "vps", label: copy.nav.vps },
+              { value: "payment", label: copy.nav.payment },
+              { value: "os", label: copy.nav.os },
+            ]}
+          />
+        </div>
 
         {section === "vps" && <VpsGuide method={method} onMethodChange={setMethod} />}
         {section === "payment" && <PaymentGuide onOpenPaymentTools={onOpenPaymentTools} />}
         {section === "os" && <OsGuide part={part} onPartChange={setPart} />}
 
-        <CatalogAndToolsCard />
+        <div data-tour="guides-tools">
+          <CatalogAndToolsCard />
+        </div>
 
         <Card>
           <Rows>

@@ -305,6 +305,7 @@ describe("Onboarding v3 steps & OnboardingFlow", () => {
     );
     expect(protectHtml).toContain(copy.welcome.goals.protect.note);
     expect(protectHtml).toContain("Чистой комнате");
+    expect(protectHtml).toContain("отдельный чистый браузер только для нейросетей");
     expect(protectHtml).toContain("Claude Desktop");
   });
 
@@ -345,6 +346,7 @@ describe("Onboarding v3 steps & OnboardingFlow", () => {
     expect(htmlBoth).toContain("Браузеры и десктопные приложения");
     expect(htmlBoth).toContain("Редакторы кода и терминал");
     expect(htmlBoth).toContain("Бесплатный локальный Бункер данных");
+    expect(htmlBoth).toContain("Копия переписок на вашем компьютере");
     expect(htmlBoth).toContain("Claude Desktop и обычные браузеры видят системный часовой пояс ОС");
     expect(htmlBoth).toContain("синхронизируйте часовой пояс ОС на главном экране");
     expect(htmlBoth).not.toContain("В 1 клик");
@@ -383,6 +385,7 @@ describe("Onboarding v3 steps & OnboardingFlow", () => {
       expect(html).toContain("Серый");
       expect(html).toContain("zs-onb__tray-dot--gray");
       expect(html).toContain(copy.done.ctaByGoal[goal]);
+      expect(html).toContain(copy.done.microHints.title);
     }
   });
 
