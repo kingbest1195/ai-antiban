@@ -394,6 +394,37 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
       }),
     );
     expect(homeHtml).toContain('data-mascot-guardian="true"');
+    expect(homeHtml).toContain("❤️ Поддержать");
+    expect(homeHtml).toContain("★ GitHub");
+
+    const homeCrisisHtml = renderToStaticMarkup(
+      createElement(HomeHub, {
+        overview: makeOverview({ killswitchFrozen: true }),
+        view: makeView("danger"),
+        togglingSysproxy: false,
+        coworkGuard: {
+          status: null,
+          needsRepair: false,
+          repairing: false,
+          error: null,
+          repair: vi.fn(async () => null),
+          refresh: vi.fn(async () => null),
+        },
+        personaRisk: null,
+        gatewayStats: null,
+        state: null,
+        routeUnavailableBanner: null,
+        onPushRoute: vi.fn(),
+        onDismissRouteUnavailable: vi.fn(),
+        onRefreshRoutes: vi.fn(async () => {}),
+        onRefreshState: vi.fn(async () => {}),
+        onAuditRefresh: vi.fn(),
+        version: "3.3.0",
+        guardian: true,
+      }),
+    );
+    expect(homeCrisisHtml).not.toContain("❤️ Поддержать");
+    expect(homeCrisisHtml).not.toContain("★ GitHub");
 
     const aboutHtml = renderToStaticMarkup(
       createElement(AboutModal, {
@@ -435,13 +466,12 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     }
   });
 
-  it("GuidesScreen и Connect flow содержат подарок 72ч, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
+  it("GuidesScreen и Connect flow содержат подарок 3 дня VPN для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
     const guidesHtml = renderToStaticMarkup(createElement(GuidesScreen));
-    expect(guidesHtml).toContain("Подарить другу 72ч чистого выхода");
-    expect(guidesHtml).toContain("Подарить 72ч");
+    expect(guidesHtml).toContain("Подарить другу 3 дня VPN для ИИ");
     expect(GIFT_72H_BOT_URL).toBe(ZASTAVA_GIFT_72H_URL);
     expect(ZASTAVA_GIFT_72H_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
-    expect(guidesHtml).toContain("Тест-драйв 72 часа");
+    expect(guidesHtml).toContain("3 дня VPN для ИИ бесплатно");
     expect(guidesHtml).toContain("IPRoyal");
     expect(guidesHtml).toContain("Gemini / Antigravity");
     expect(guidesHtml).toContain("Настройка под ключ");
@@ -481,7 +511,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
         onToast: vi.fn(),
       }),
     );
-    expect(connectHtml).toContain("Подарить другу 72ч чистого выхода");
+    expect(connectHtml).toContain("Подарить другу 3 дня VPN для ИИ");
     expect((connectHtml.match(/zs-btn--primary/g) ?? []).length).toBeLessThanOrEqual(1);
   });
 

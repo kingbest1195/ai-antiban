@@ -170,8 +170,8 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
     expect(one.visible).toBe(false);
     expect(two.visible).toBe(true);
     expect(two.triggers.join(" ")).toContain("Wi-Fi проснулся раньше VPN");
-    expect(two.triggers.join(" ")).toContain("Авито / Озон");
-    expect(two.trustBadge).toContain("без запроса верификации");
+    expect(two.triggers.join(" ")).toContain("Авито/Озон");
+    expect(two.trustBadge).toContain("без паспорта и бана");
 
     expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: zero }))).toBe("");
     expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: one }))).toBe("");
@@ -187,7 +187,7 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
     const rhythmHidden = buildAiRhythmViewModel(summary, true);
     const betrayalsHidden = buildVpnBetrayalsViewModel(summary, true);
 
-    expect(rhythmHidden.metrics[3].label).toBe("Сработало щитов");
+    expect(rhythmHidden.metrics[3].label).toBe("Поймано сбоев");
     const visibleRhythmText = [
       rhythmHidden.title,
       rhythmHidden.subtitle,
@@ -213,6 +213,16 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
 
     expect(formatShareSummaryText({ variant: "ai-rhythm", model: rhythmHidden })).not.toMatch(VPN_COUNTRY_RE);
     expect(formatShareSummaryText({ variant: "vpn-betrayals", model: betrayalsHidden })).not.toMatch(VPN_COUNTRY_RE);
+
+    const allCardCopy = [
+      visibleRhythmText,
+      visibleBetrayalText,
+      JSON.stringify(buildAiRhythmViewModel(summary, false)),
+      JSON.stringify(buildVpnBetrayalsViewModel(summary, false)),
+    ].join("\n");
+    for (const banned of ["чистота домашнего маршрута", "0 байт", "страховка маршрута", "Сработало щитов"]) {
+      expect(allCardCopy).not.toContain(banned);
+    }
   });
 });
 
@@ -234,7 +244,7 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     );
     expect(htmlOne).toContain("Твоя неделя в ИИ");
     expect(htmlOne).toContain("Топ-модель и связка");
-    expect(htmlOne).toContain("Перехватов VPN");
+    expect(htmlOne).toContain("Поймано отвалов VPN");
     expect(htmlOne).not.toContain('data-testid="vpn-betrayals-card"');
     expect(htmlOne).not.toMatch(JARGON_RE);
     expect(htmlOne).not.toMatch(HEX_RE);
@@ -269,12 +279,18 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(c1.width).toBe(SHARE_CARD_WIDTH);
     expect(c1.height).toBe(SHARE_CARD_HEIGHT);
     expect(calls1.some((c) => c.startsWith("text:Твоя неделя в ИИ"))).toBe(true);
+    expect(calls1.some((c) => c === "text:АРХЕТИП НЕДЕЛИ")).toBe(true);
+
+    const { canvas: c30, calls: calls30 } = createMockCanvas();
+    renderShareCardToCanvas(c30, { variant: "ai-rhythm", model: buildAiRhythmViewModel(makeSummary({ window_days: 30 }), true) }, palette);
+    expect(calls30.some((c) => c === "text:АРХЕТИП МЕСЯЦА")).toBe(true);
 
     const { canvas: c2, calls: calls2 } = createMockCanvas();
     renderShareCardToCanvas(c2, { variant: "vpn-betrayals", model: buildVpnBetrayalsViewModel(summary, false) }, palette);
     expect(c2.width).toBe(1080);
     expect(c2.height).toBe(1350);
     expect(calls2.some((c) => c.startsWith("text:Предательства моего VPN"))).toBe(true);
+    expect(calls2.some((c) => c === "text:ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN")).toBe(true);
   });
 
   it("обёртки src/utils/api/aiDna.ts работают в браузерном режиме без Tauri", async () => {

@@ -30,7 +30,7 @@ export function VpnBetrayalsCard({
         <div className="zs-aidna-card__titles">
           <div className="zs-aidna-card__kicker">
             <Badge tone="danger" icon="alert">
-              Боевая сводка
+              {model.hideVpn ? "Спасённые моменты" : "Чуть не спалился"}
             </Badge>
           </div>
           <h3 className="zs-aidna-card__title">{model.title}</h3>
@@ -78,7 +78,7 @@ export function VpnBetrayalsCard({
           )}
           {onCopyText && (
             <Button size="sm" variant="quiet" icon="copy" disabled={busy} onClick={onCopyText}>
-              Текст
+              Скопировать текст
             </Button>
           )}
         </div>

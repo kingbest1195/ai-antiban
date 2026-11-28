@@ -49,19 +49,6 @@ export interface CatalogManifestV2 {
   signature_ed25519_b64: string;
 }
 
-export interface Goal1Progress {
-  goal_id: string;
-  target_rub: number;
-  raised_rub: number;
-  percent: number;
-  guardians_count: number;
-  supporters: number;
-  updated_at_utc?: string;
-  updated_at?: number;
-}
-
-export const GOAL1_STATUS_URL = "https://zastava.site/status/goal1.json";
-
 let mockV33State: V33State = { star_prompt_dismissed: false, ai_dna_hide_vpn: false, supporter: null };
 
 export async function getV33State(): Promise<V33State> {
@@ -127,30 +114,4 @@ export async function getCatalogManifest(): Promise<CatalogManifestV2> {
     schema_version: 2, generated_at_utc: "2026-11-28T00:00:00Z",
     ttl_seconds: 21600, items: [], signature_ed25519_b64: "",
   };
-}
-
-/** Разовый запрос прогресса Цели #1 при явном открытии окна поддержки (0 фоновых пингов). */
-export async function fetchGoal1Progress(
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<Goal1Progress | null> {
-  if (typeof fetchImpl !== "function") return null;
-  try {
-    const resp = await fetchImpl(GOAL1_STATUS_URL, { cache: "no-store" });
-    if (!resp.ok) return null;
-    const raw = (await resp.json()) as Record<string, unknown>;
-    const target = Number(raw.target_rub) || 10000;
-    const raised = Math.max(0, Number(raw.raised_rub) || 0);
-    const count = Math.max(0, Number(raw.guardians_count ?? raw.supporters ?? 0));
-    const percent = typeof raw.percent === "number"
-      ? Math.max(0, Math.min(100, Math.round(raw.percent)))
-      : Math.max(0, Math.min(100, Math.round((raised / target) * 100)));
-    return {
-      goal_id: typeof raw.goal_id === "string" ? raw.goal_id : "goal1_apple_dev",
-      target_rub: target, raised_rub: raised, percent, guardians_count: count, supporters: count,
-      updated_at_utc: typeof raw.updated_at_utc === "string" ? raw.updated_at_utc : undefined,
-      updated_at: typeof raw.updated_at === "number" ? raw.updated_at : undefined,
-    };
-  } catch {
-    return null;
-  }
 }

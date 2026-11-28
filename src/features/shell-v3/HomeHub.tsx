@@ -3,6 +3,8 @@ import { overview as copy, shell as shellCopy } from "../../shared/copy/ru";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp, formatNumber } from "../../shared/lib/format";
+import { openExternal } from "../../utils/opener";
+import { GITHUB_REPO_URL } from "../supporter/StarNudgeBanner";
 import { WatchdogMascot } from "../mascot";
 import type { MascotState } from "../mascot";
 import { AlertStrip } from "./AlertStrip";
@@ -71,6 +73,8 @@ export function HomeHub({
   onAuditRefresh,
   version,
   guardian = false,
+  hasInterceptAlert = false,
+  onOpenSupporter,
 }: HomeHubProps) {
   const sharedOsTz = useOsTimezoneSync(overview.activeReport?.telemetry?.timezone);
   const osTz = osTzProp ?? sharedOsTz;
@@ -96,6 +100,12 @@ export function HomeHub({
   const reqs = gatewayStats ? formatNumber(gatewayStats.protected_ai_requests) : "—";
   const leaks = gatewayStats ? formatNumber(gatewayStats.intercepted_leaks) : "—";
   const direct = gatewayStats ? formatNumber(gatewayStats.direct_bypassed_requests) : "—";
+  const showCommunityBar =
+    mascotState !== "alert" &&
+    model.tone !== "danger" &&
+    !overview.killswitchFrozen &&
+    !routeBroken &&
+    !hasInterceptAlert;
 
   return (
     <div className="zs-v3-home">
@@ -213,6 +223,25 @@ export function HomeHub({
       />
 
       <StopNetwork p={overview} />
+
+      {showCommunityBar && (
+        <div className="zs-v3-community-bar" role="group" aria-label="Поддержка и GitHub">
+          <button
+            type="button"
+            className="zs-v3-community-pill"
+            onClick={() => onOpenSupporter?.()}
+          >
+            ❤️ Поддержать
+          </button>
+          <button
+            type="button"
+            className="zs-v3-community-pill"
+            onClick={() => void openExternal(GITHUB_REPO_URL)}
+          >
+            ★ GitHub
+          </button>
+        </div>
+      )}
 
       <footer className="zs-app__foot">
         <span>{shellCopy.footer}</span>

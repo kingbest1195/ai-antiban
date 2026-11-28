@@ -228,13 +228,13 @@ export interface OfflineCatalogItem {
 export const OFFLINE_CATALOG_ITEMS: OfflineCatalogItem[] = [
   {
     id: "trial_72h",
-    title: "Тест-драйв 72 часа",
-    subtitle: "Готовый чистый маршрут в 1 клик без настройки своего сервера.",
-    badge: "72ч бесплатно",
-    ctaLabel: "Получить 72ч в боте",
+    title: "3 дня VPN для ИИ бесплатно",
+    subtitle: "Готовый 3-дневный пропуск VPN для нейросетей в 1 клик (сама Застава всегда бесплатна).",
+    badge: "3 дня VPN для ИИ",
+    ctaLabel: "Получить 3 дня VPN в боте",
     url: "https://t.me/zastava_app_bot?start=trial_72h",
-    priceHint: "0 ₽ на 72 часа",
-    notes: ["Удобно для первой спокойной проверки работы ИИ-сервисов без смены адреса."],
+    priceHint: "0 ₽ на 3 дня",
+    notes: ["Готовый пропуск VPN для спокойной проверки работы ИИ — не платный триал бесплатной Заставы."],
   },
   {
     id: "proxy_iproyal",

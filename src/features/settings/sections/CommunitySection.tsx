@@ -68,7 +68,7 @@ export function CommunitySection({
         <Row
           icon="zap"
           title="Telegram-бот @zastava_app_bot"
-          sub="72ч тест-драйв, готовые маршруты и помощь с настройкой"
+          sub="3 дня VPN для ИИ, готовые маршруты и помощь с настройкой"
           trail={
             <Link
               href={ZASTAVA_BOT_URL}

@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Badge, Banner, Button, Card, Field, Modal, Progress } from "../../ui";
+import { useEffect, useState } from "react";
+import { Badge, Banner, Button, Card, Field, Modal } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import { openExternal } from "../../utils/opener";
 import {
   activateSupporterKey,
   clearSupporterKey,
-  fetchGoal1Progress,
-  type Goal1Progress,
   type SupporterState,
 } from "../../utils/api/supporter";
 import "./supporter.css";
@@ -40,62 +38,24 @@ export function SupporterModal({
   onNotify,
   initialKeyUrl = "",
 }: SupporterModalProps) {
-  const [goal1, setGoal1] = useState<Goal1Progress | null>(null);
-  const [goalLoading, setGoalLoading] = useState(open);
-  const [goalAttempted, setGoalAttempted] = useState(false);
   const [keyInput, setKeyInput] = useState(initialKeyUrl);
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [unconfiguredNotice, setUnconfiguredNotice] = useState(false);
-  const prevOpenRef = useRef(false);
 
   useEffect(() => {
     if (open && initialKeyUrl) {
       setKeyInput(initialKeyUrl);
     } else if (!open) {
       setKeyInput("");
+      setStatusError(null);
+      setUnconfiguredNotice(false);
     }
   }, [open, initialKeyUrl]);
-
-  useEffect(() => {
-    const wasOpen = prevOpenRef.current;
-    prevOpenRef.current = open;
-    if (!open) {
-      if (wasOpen) {
-        setKeyInput("");
-        setStatusError(null);
-        setUnconfiguredNotice(false);
-        setGoalLoading(false);
-        setGoalAttempted((prev) => (goal1 ? prev : false));
-      }
-      return;
-    }
-    if (wasOpen) return;
-
-    let active = true;
-    setGoalLoading(true);
-    fetchGoal1Progress()
-      .then((data) => {
-        if (active && data) setGoal1(data);
-      })
-      .finally(() => {
-        if (active) {
-          setGoalLoading(false);
-          setGoalAttempted(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, goal1]);
 
   if (!open) return null;
 
   const isGuardian = Boolean(supporter);
-  const isFetchingGoal = goalLoading || (!goal1 && !goalAttempted);
-  const raisedText = goal1 ? `${goal1.raised_rub.toLocaleString("ru-RU")} ₽` : "—";
-  const targetText = goal1 ? `${goal1.target_rub.toLocaleString("ru-RU")} ₽` : "10 000 ₽";
-  const guardiansCount = goal1?.guardians_count ?? goal1?.supporters ?? 0;
 
   async function handleActivate() {
     const trimmed = keyInput.trim();
@@ -147,11 +107,11 @@ export function SupporterModal({
           <WatchdogMascot state="protected" size={48} guardian={isGuardian} decorative />
           <div className="zs-supporter-hero__body">
             <div className="zs-supporter-hero__title">
-              <span className="zs-t-heading">Застава остаётся бесплатной</span>
+              <span className="zs-t-heading">Застава всегда бесплатна</span>
               {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}
             </div>
             <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-              Вся защита от утечек и проверка маршрутов открыты навсегда. Добровольная поддержка ускоряет выпуск подписей и сборок.
+              Вся защита от вылетов и блокировок открыта для всех без подписок и ограничений.
             </p>
           </div>
         </div>
@@ -159,34 +119,21 @@ export function SupporterModal({
         <Card>
           <div className="zs-supporter-goal">
             <div className="zs-supporter-hero__title">
-              <span className="zs-t-heading">Цель #1: Apple Developer ID</span>
-              <span className="zs-t-data">$99/год ≈ 10 000 ₽</span>
+              <span className="zs-t-heading">Цель #1: сертификат разработчика Apple</span>
+              <span className="zs-t-data">10 000 ₽ в год</span>
             </div>
             <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-              Официальная подпись приложения на macOS без предупреждений при запуске и выход в каталог Homebrew.
+              Донаты собираем на сертификат разработчика Apple (10 000 ₽ в год), чтобы Mac не пугал надписью «неизвестный разработчик» при первом запуске.
             </p>
-            <Progress
-              value={goal1 ? goal1.percent : undefined}
-              label={isFetchingGoal ? "Загружаем прогресс Цели #1…" : `Собрано ${raisedText} из ${targetText}`}
-              showValue={Boolean(goal1)}
-              tone="warn"
-            />
-            <div className="zs-supporter-goal__meta">
-              <span>
-                {goal1
-                  ? `Стражей Заставы: ${guardiansCount}`
-                  : isFetchingGoal
-                    ? "Обновляем данные с сервера…"
-                    : "Офлайн-режим: данные обновятся при открытии с сетью"}
-              </span>
-              <span>От 490 ₽ выдаётся ключ Стража</span>
-            </div>
+            <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
+              Живой прогресс-бар сбора — в Telegram-боте, а при поддержке от 490 ₽ бот сразу выдаёт ключ к золотому щиту для маскота.
+            </p>
             <div className="zs-supporter-actions">
               <Button variant="primary" onClick={() => openExternal(SUPPORT_GOAL1_BOT_URL)}>
-                Поддержать в Telegram
+                Открыть сбор в Telegram
               </Button>
               <Button variant="quiet" onClick={() => openExternal(GIFT_72H_BOT_URL)}>
-                Подарить другу 72ч
+                Подарить другу 3 дня VPN для ИИ
               </Button>
             </div>
           </div>

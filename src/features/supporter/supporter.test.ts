@@ -157,8 +157,6 @@ vi.mock("../../ui/Modal", () => ({
 import { OFFLINE_CATALOG_ITEMS } from "../guides/providers";
 import {
   applyPresetDeepLink,
-  fetchGoal1Progress,
-  GOAL1_STATUS_URL,
   previewPresetDeepLink,
   type SupporterState,
 } from "../../utils/api/supporter";
@@ -222,17 +220,29 @@ describe("SupporterModal & Goal #1 progress", () => {
     vi.unstubAllGlobals();
   });
 
-  it("рендерит Цель #1, форму активации ключа, бота и золотой щит Стража без сырых цветов", () => {
+  it("рендерит Цель #1, форму активации ключа, бота и золотой щит Стража без офлайн-прогресса и сырых цветов", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
     const guestHtml = renderToStaticMarkup(
       createElement(SupporterModal, { open: true, onClose: vi.fn(), supporter: null }),
     );
     expect(guestHtml).toContain("Поддержать проект ❤️");
-    expect(guestHtml).toContain("Цель #1: Apple Developer ID");
-    expect(guestHtml).toContain("$99/год ≈ 10 000 ₽");
+    expect(guestHtml).toContain("Застава всегда бесплатна");
+    expect(guestHtml).toContain("Цель #1: сертификат разработчика Apple");
+    expect(guestHtml).toContain("10 000 ₽ в год");
+    expect(guestHtml).toContain("Живой прогресс-бар сбора — в Telegram-боте");
+    expect(guestHtml).toContain("Открыть сбор в Telegram");
     expect(guestHtml).toContain("zastava://supporter/...");
-    expect(guestHtml).toContain("Подарить другу 72ч");
+    expect(guestHtml).toContain("Подарить другу 3 дня VPN для ИИ");
+    expect(guestHtml).not.toContain('role="progressbar"');
+    expect(guestHtml).not.toContain("Офлайн-режим");
+    expect(guestHtml).not.toContain("Загружаем прогресс");
+    expect(guestHtml).not.toContain("подписей и сборок");
+    expect(guestHtml).not.toContain("каталог Homebrew");
     expect(guestHtml).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
     expect(guestHtml).not.toMatch(/\brgba?\s*\(/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
 
     const guardianHtml = renderToStaticMarkup(
       createElement(SupporterModal, { open: true, onClose: vi.fn(), supporter: SAMPLE_SUPPORTER }),
@@ -244,57 +254,9 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(GIFT_72H_BOT_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
   });
 
-  it("fetchGoal1Progress поддерживает оба поля guardians_count и supporters и безопасно обрабатывает ошибки", async () => {
-    const fetchGuardians = vi.fn(async (url: RequestInfo | URL) => {
-      expect(String(url)).toBe(GOAL1_STATUS_URL);
-      return new Response(
-        JSON.stringify({
-          goal_id: "goal1_apple_dev",
-          target_rub: 10000,
-          raised_rub: 6500,
-          guardians_count: 14,
-          updated_at_utc: "2026-11-28T12:00:00Z",
-        }),
-        { status: 200 },
-      );
-    });
-    const res1 = await fetchGoal1Progress(fetchGuardians as unknown as typeof fetch);
-    expect(res1?.guardians_count).toBe(14);
-    expect(res1?.supporters).toBe(14);
-    expect(res1?.percent).toBe(65);
-
-    const fetchSupporters = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          goal_id: "goal1_apple_dev",
-          target_rub: 10000,
-          raised_rub: 6200,
-          supporters: 19,
-        }),
-        { status: 200 },
-      ),
-    );
-    const res2 = await fetchGoal1Progress(fetchSupporters as unknown as typeof fetch);
-    expect(res2?.guardians_count).toBe(19);
-    expect(res2?.percent).toBe(62);
-
-    const fetchFail = vi.fn(async () => {
-      throw new Error("offline");
-    });
-    expect(await fetchGoal1Progress(fetchFail as unknown as typeof fetch)).toBeNull();
-  });
-
-  it("показывает загрузку во время запроса Цели #1, офлайн-заметку только после ошибки и сбрасывает input/error при закрытии", async () => {
-    let resolveFetch!: (value: Response) => void;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            resolveFetch = resolve;
-          }),
-      ),
-    );
+  it("не делает сетевых запросов при открытии и сбрасывает input/error при закрытии", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
 
     let isOpen = true;
     let tree: ReactNode = null as ReactNode;
@@ -305,16 +267,12 @@ describe("SupporterModal & Goal #1 progress", () => {
     hookRuntime.reset(render);
     render();
     hookRuntime.flushEffects();
-
-    const loadingHtml = renderToStaticMarkup(tree as ReactElement);
-    expect(loadingHtml).toContain("Загружаем прогресс Цели #1…");
-    expect(loadingHtml).not.toContain("Офлайн-режим: данные обновятся при открытии с сетью");
-
-    // Завершаем загрузку ошибкой (503) -> появляется офлайн-заметка
-    resolveFetch(new Response("down", { status: 503 }));
     await tick();
-    const offlineHtml = renderToStaticMarkup(tree as ReactElement);
-    expect(offlineHtml).toContain("Офлайн-режим: данные обновятся при открытии с сетью");
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const openHtml = renderToStaticMarkup(tree as ReactElement);
+    expect(openHtml).not.toContain('role="progressbar"');
+    expect(openHtml).not.toContain("Офлайн-режим");
 
     // Вводим некорректный ключ и получаем transient error
     const fields = findElements(tree, (el) => typeof el.props.onChange === "function" && el.props.placeholder === "zastava://supporter/...");
@@ -336,7 +294,6 @@ describe("SupporterModal & Goal #1 progress", () => {
     hookRuntime.flushEffects();
     await tick();
 
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
     isOpen = true;
     render();
     hookRuntime.flushEffects();
@@ -344,6 +301,7 @@ describe("SupporterModal & Goal #1 progress", () => {
     const reopenedHtml = renderToStaticMarkup(tree as ReactElement);
     expect(reopenedHtml).not.toContain("bad-key");
     expect(reopenedHtml).not.toContain("Не удалось активировать ключ");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 

@@ -46,7 +46,9 @@
 .zs-supporter-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .zs-supporter-form {
@@ -68,9 +70,9 @@
 
 .zs-star-nudge {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--bg-1);
@@ -78,18 +80,18 @@
 }
 
 .zs-star-nudge__copy {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .zs-star-nudge__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0;
 }
 
 .zs-preset-grid {
