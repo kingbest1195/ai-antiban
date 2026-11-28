@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +12,9 @@ import {
   shouldPauseMascot,
   useMascotPause,
 } from "./index";
-import type { MascotState } from "./index";
+import type { MascotExpressiveMood, MascotState } from "./index";
+
+const mascotCssRaw = readFileSync(new URL("./mascot.css", import.meta.url), "utf8");
 
 describe("WatchdogMascot 6-state FSM", () => {
   const states: MascotState[] = ["protected", "scanning", "alert", "sleep", "warmup", "night"];
@@ -55,6 +59,45 @@ describe("WatchdogMascot 6-state FSM", () => {
     expect(guardianHtml).toContain("var(--warn-text)");
     expect(guardianHtml).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
     expect(guardianHtml).not.toMatch(/\brgba?\s*\(/i);
+  });
+
+  it("поддерживает expressive-режимы (curious / talking / happy), независимую анатомию SVG и паузу анимаций", () => {
+    const moods: MascotExpressiveMood[] = ["curious", "talking", "happy"];
+    for (const expressive of moods) {
+      const html = renderToStaticMarkup(
+        createElement(WatchdogMascot, { state: "protected", size: 40, expressive, guardian: true }),
+      );
+      expect(html).toContain("zs-mascot--expressive");
+      expect(html).toContain(`zs-mascot--expressive-${expressive}`);
+      expect(html).toContain(`data-mascot-expressive="${expressive}"`);
+      expect(html).toContain("zs-mascot__ear-l");
+      expect(html).toContain("zs-mascot__ear-r");
+      expect(html).toContain("zs-mascot__head");
+      expect(html).toContain("zs-mascot__brows");
+      expect(html).toContain("zs-mascot__eyes");
+      expect(html).toContain("zs-mascot__pupils");
+      expect(html).toContain("zs-mascot__mouth");
+      expect(html).toContain("zs-mascot__guardian-shield");
+      expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+      expect(html).not.toMatch(/\brgba?\s*\(/i);
+    }
+
+    const pausedExpr = renderToStaticMarkup(
+      createElement(WatchdogMascot, { state: "protected", expressive: "talking", paused: true }),
+    );
+    expect(pausedExpr).toContain("zs-mascot--paused");
+    expect(pausedExpr).toContain("zs-mascot--expressive-talking");
+
+    expect(mascotCssRaw).toContain(".zs-mascot--expressive-curious");
+    expect(mascotCssRaw).toContain(".zs-mascot--expressive-talking");
+    expect(mascotCssRaw).toContain(".zs-mascot--expressive-happy");
+    expect(mascotCssRaw).toContain("transform-origin:35px 31px");
+    expect(mascotCssRaw).toContain("transform-origin:61px 31px");
+    expect(mascotCssRaw).toContain(".zs-mascot--paused *");
+    expect(mascotCssRaw).toContain("prefers-reduced-motion:reduce");
+    const mascotCssNoComments = mascotCssRaw.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(mascotCssNoComments).not.toMatch(/\b(?:blur|drop-shadow)\s*\(/i);
+    expect(mascotCssNoComments).not.toMatch(/\bfilter\s*:/i);
   });
 });
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../ui";
 import { WatchdogMascot } from "../mascot";
+import type { MascotExpressiveMood } from "../mascot/WatchdogMascot";
 import type { TourStep } from "./tourSteps";
 import "./microTour.css";
 
@@ -48,7 +49,7 @@ function scrollTargetIntoView(el: HTMLElement): void {
 
 const useSafeLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-/** Ненавязчивый говорящий и подпрыгивающий маскот с речевым пузырём возле активной секции. */
+/** Ненавязчивый выразительный маскот с речевым пузырём возле активной секции. */
 export function MascotTourBubble({
   step,
   stepIndex,
@@ -61,6 +62,8 @@ export function MascotTourBubble({
 }: MascotTourBubbleProps) {
   const bubbleRef = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<AnchorLayout>({ mode: "dock" });
+  const expressiveMood: MascotExpressiveMood =
+    stepIndex === totalSteps - 1 ? "happy" : stepIndex % 2 === 0 ? "talking" : "curious";
 
   useSafeLayoutEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
@@ -149,8 +152,14 @@ export function MascotTourBubble({
         />
       )}
 
-      <div className="zs-tour-mascot-wrap">
-        <WatchdogMascot state="protected" size={40} guardian={guardian} decorative />
+      <div key={step.id} className="zs-tour-mascot-wrap">
+        <WatchdogMascot
+          state="protected"
+          size={40}
+          expressive={expressiveMood}
+          guardian={guardian}
+          decorative
+        />
       </div>
 
       <div className="zs-tour-content">

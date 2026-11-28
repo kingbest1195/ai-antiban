@@ -18,6 +18,33 @@
 .zs-mascot--night .zs-mascot__halo{animation:zs-mascot-halo 5s ease-in-out infinite}
 .zs-mascot--night .zs-mascot__night-badge{transform-origin:76px 72px;animation:zs-mascot-warmup-pulse 3.2s ease-in-out infinite}
 .zs-mascot--guardian .zs-mascot__guardian-shield{transform-origin:48px 62px}
+.zs-mascot__ear-l{transform-origin:35px 31px}
+.zs-mascot__ear-r{transform-origin:61px 31px}
+.zs-mascot__brows{transform-origin:48px 34px}
+.zs-mascot__pupils{transform-origin:48px 39.5px}
+.zs-mascot__mouth{transform-origin:48px 50.8px}
+
+/* Выразительные эмоции персонажа (curious / talking / happy) — только GPU transform/opacity */
+.zs-mascot--expressive .zs-mascot__chest{transform-origin:48px 66px;animation:zs-mascot-breathe 2.4s ease-in-out infinite}
+.zs-mascot--expressive .zs-mascot__guardian-shield{transform-origin:48px 62px;animation:zs-mascot-shield-gleam 2.4s ease-in-out infinite}
+.zs-mascot--expressive .zs-mascot__eyes{transform-origin:48px 39.5px;animation:zs-mascot-blink 3.8s ease-in-out infinite}
+.zs-mascot--expressive .zs-mascot__pupils{animation:zs-mascot-glance 3.4s ease-in-out infinite}
+.zs-mascot--expressive .zs-mascot__brows{animation:zs-mascot-brows 2.4s ease-in-out infinite}
+
+.zs-mascot--expressive-curious .zs-mascot__head{transform-origin:48px 46px;animation:zs-mascot-head-curious 2.8s ease-in-out infinite}
+.zs-mascot--expressive-curious .zs-mascot__ear-l{animation:zs-mascot-ear-curious-l 2.2s ease-in-out infinite}
+.zs-mascot--expressive-curious .zs-mascot__ear-r{animation:zs-mascot-ear-curious-r 2.2s ease-in-out infinite .2s}
+.zs-mascot--expressive-curious .zs-mascot__mouth{animation:zs-mascot-mouth-curious 2.8s ease-in-out infinite}
+
+.zs-mascot--expressive-talking .zs-mascot__head{transform-origin:48px 46px;animation:zs-mascot-head-talk 2.1s ease-in-out infinite}
+.zs-mascot--expressive-talking .zs-mascot__ear-l{animation:zs-mascot-ear-talk-l 1.5s ease-in-out infinite}
+.zs-mascot--expressive-talking .zs-mascot__ear-r{animation:zs-mascot-ear-talk-r 1.5s ease-in-out infinite .25s}
+.zs-mascot--expressive-talking .zs-mascot__mouth{animation:zs-mascot-talk-mouth .62s ease-in-out infinite}
+
+.zs-mascot--expressive-happy .zs-mascot__head{transform-origin:48px 46px;animation:zs-mascot-head-happy 1.9s ease-in-out infinite}
+.zs-mascot--expressive-happy .zs-mascot__ear-l{animation:zs-mascot-ear-happy-l 1.15s ease-in-out infinite}
+.zs-mascot--expressive-happy .zs-mascot__ear-r{animation:zs-mascot-ear-happy-r 1.15s ease-in-out infinite .18s}
+.zs-mascot--expressive-happy .zs-mascot__mouth{animation:zs-mascot-mouth-happy 1.6s ease-in-out infinite}
 
 @keyframes zs-mascot-breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.025)}}
 @keyframes zs-mascot-halo{0%,100%{opacity:.45;transform:scale(1)}50%{opacity:.8;transform:scale(1.03)}}
@@ -26,6 +53,21 @@
 @keyframes zs-mascot-tilt{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-3deg)}}
 @keyframes zs-mascot-alert-snap{0%{transform:scale(.92);opacity:.75}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}
 @keyframes zs-mascot-warmup-pulse{0%,100%{opacity:.55;transform:scale(.95)}50%{opacity:1;transform:scale(1.08)}}
+@keyframes zs-mascot-shield-gleam{0%,100%{opacity:.86;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes zs-mascot-glance{0%,100%{transform:translate(.8px,-.2px)}45%{transform:translate(1.3px,-.4px)}75%{transform:translate(.2px,0)}}
+@keyframes zs-mascot-brows{0%,100%{transform:translateY(0);opacity:.85}50%{transform:translateY(-1.2px);opacity:1}}
+@keyframes zs-mascot-head-curious{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(3deg) translateY(-1px)}}
+@keyframes zs-mascot-ear-curious-l{0%,100%{transform:rotate(0deg) scaleY(1)}40%{transform:rotate(-8deg) scaleY(1.06)}70%{transform:rotate(2deg) scaleY(.98)}}
+@keyframes zs-mascot-ear-curious-r{0%,100%{transform:rotate(2deg) scaleY(.98)}45%{transform:rotate(10deg) scaleY(1.07)}75%{transform:rotate(-2deg) scaleY(1)}}
+@keyframes zs-mascot-mouth-curious{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}
+@keyframes zs-mascot-head-talk{0%,100%{transform:translateY(0) rotate(1.5deg)}35%{transform:translateY(-1.2px) rotate(4deg)}70%{transform:translateY(.5px) rotate(-1.5deg)}}
+@keyframes zs-mascot-ear-talk-l{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-6deg) scaleY(1.04)}}
+@keyframes zs-mascot-ear-talk-r{0%,100%{transform:rotate(0deg)}50%{transform:rotate(7deg) scaleY(1.04)}}
+@keyframes zs-mascot-talk-mouth{0%,100%{transform:scaleY(.35) scaleX(1.12)}45%{transform:scaleY(1.12) scaleX(.96)}75%{transform:scaleY(.6) scaleX(1.06)}}
+@keyframes zs-mascot-head-happy{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-1.8px) rotate(4deg)}}
+@keyframes zs-mascot-ear-happy-l{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(-11deg) scaleY(1.07)}}
+@keyframes zs-mascot-ear-happy-r{0%,100%{transform:rotate(3deg)}50%{transform:rotate(11deg) scaleY(1.07)}}
+@keyframes zs-mascot-mouth-happy{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 
 /* Анимация 1: Split-Routing */
 .zs-anim-split{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3);border-radius:var(--radius-md);background:var(--bg-1);border:1px solid var(--line)}

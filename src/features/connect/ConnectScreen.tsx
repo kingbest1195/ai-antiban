@@ -1,5 +1,5 @@
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
-import { Banner, Button, Card, HintCard, Row, Rows } from "../../ui";
+import { Banner, Button, Card, HintCard, Icon } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { openExternal } from "../../utils/opener";
@@ -173,19 +173,22 @@ export function ConnectScreen({
       )}
 
       <Card>
-        <Rows>
-          <Row
-            icon="zap"
-            tone="ok"
-            title="Подарить другу 3 дня VPN для ИИ"
-            sub="Готовый пропуск на 3 дня VPN для нейросетей через Telegram — сама Застава всегда бесплатна"
-            trail={
-              <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-                Подарить другу 3 дня VPN для ИИ
-              </Button>
-            }
-          />
-        </Rows>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <span className="zs-row__icon zs-row__icon--ok">
+              <Icon name="zap" />
+            </span>
+            <p className="zs-row__title">Подарить другу 3 дня VPN для ИИ</p>
+          </div>
+          <p className="zs-row__sub">
+            Готовый пропуск на 3 дня VPN для нейросетей через Telegram — сама Застава всегда бесплатна
+          </p>
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
+              Подарить 3 дня в Telegram
+            </Button>
+          </div>
+        </div>
       </Card>
 
       <RouteDisableModals

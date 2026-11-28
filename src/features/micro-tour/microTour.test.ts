@@ -1,8 +1,12 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShellPage } from "../../shared/hooks";
 import { SystemGuardSection } from "../settings/sections/SystemGuardSection";
+
+const microTourCssRaw = readFileSync(new URL("./microTour.css", import.meta.url), "utf8");
 import {
   MICRO_TOUR_SEEN_KEY,
   MascotTourBubble,
@@ -187,6 +191,8 @@ describe("micro-tour: per-tab mascot micro-onboardings", () => {
       }),
     );
     expect(htmlNext).toContain('data-mascot-state="protected"');
+    expect(htmlNext).toContain('data-mascot-expressive="talking"');
+    expect(htmlNext).toContain("zs-mascot--expressive-talking");
     expect(htmlNext).toContain('data-mascot-guardian="true"');
     expect(htmlNext).toContain("width:40px;height:40px");
     expect(htmlNext).toContain("1 / 3");
@@ -195,6 +201,21 @@ describe("micro-tour: per-tab mascot micro-onboardings", () => {
     expect(htmlNext).toContain("Далее");
     expect(htmlNext).toContain('aria-label="Закрыть подсказку"');
     expect(htmlNext).toContain('data-tour-mode="dock"');
+
+    const middleStep = TOUR_STEPS_BY_PAGE.home[1]!;
+    const htmlCurious = renderToStaticMarkup(
+      createElement(MascotTourBubble, {
+        step: middleStep,
+        stepIndex: 1,
+        totalSteps: 3,
+        isLast: false,
+        onNext: vi.fn(),
+        onFinish: vi.fn(),
+        onDismiss: vi.fn(),
+      }),
+    );
+    expect(htmlCurious).toContain('data-mascot-expressive="curious"');
+    expect(htmlCurious).toContain("zs-mascot--expressive-curious");
 
     const lastStep = TOUR_STEPS_BY_PAGE.connect[1]!;
     const htmlFinish = renderToStaticMarkup(
@@ -208,8 +229,12 @@ describe("micro-tour: per-tab mascot micro-onboardings", () => {
         onDismiss: vi.fn(),
       }),
     );
+    expect(htmlFinish).toContain('data-mascot-expressive="happy"');
+    expect(htmlFinish).toContain("zs-mascot--expressive-happy");
     expect(htmlFinish).toContain("2 / 2");
     expect(htmlFinish).toContain("Понятно");
+    expect(microTourCssRaw).toContain("zs-tour-pop");
+    expect(microTourCssRaw).not.toContain("zs-tour-bounce");
   });
 
   it("all tour steps use plain everyday Russian with zero technical jargon (ASN/DNSBL/SOCKS5/Clean Room/WebRTC)", () => {

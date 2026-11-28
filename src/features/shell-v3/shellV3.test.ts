@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -13,6 +15,8 @@ import { PowerPill } from "./PowerPill";
 import { SectionList } from "./SectionList";
 import { AlertStrip, selectAlertPriorityIds } from "./AlertStrip";
 import { shouldShowWhatsNew } from "./WhatsNewSheet";
+
+const shellV3CssRaw = readFileSync(new URL("./shellV3.css", import.meta.url), "utf8");
 
 function makeBaseOverview(overrides: Partial<OverviewScreenProps> = {}): OverviewScreenProps {
   return {
@@ -295,6 +299,8 @@ describe("HomeHub & HeaderBar & NotificationStack", () => {
     expect(html).toContain("Остановить сеть");
     expect(html).toContain("❤️ Поддержать");
     expect(html).toContain("★ GitHub");
+    expect(shellV3CssRaw).toContain("grid-template-columns: 1fr 1fr;");
+    expect(shellV3CssRaw).toContain("width: 100%;");
   });
 
   it("maps mascot and persona pill states accurately", () => {
