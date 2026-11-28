@@ -73,4 +73,5 @@ export interface HomeHubProps {
   onRefreshState: () => Promise<unknown>;
   onAuditRefresh: (providerId?: ProviderId) => Promise<void> | void;
   version: string;
+  guardian?: boolean;
 }

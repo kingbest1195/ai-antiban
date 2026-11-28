@@ -70,6 +70,7 @@ export function HomeHub({
   onRefreshState,
   onAuditRefresh,
   version,
+  guardian = false,
 }: HomeHubProps) {
   const sharedOsTz = useOsTimezoneSync(overview.activeReport?.telemetry?.timezone);
   const osTz = osTzProp ?? sharedOsTz;
@@ -101,7 +102,7 @@ export function HomeHub({
       <Card className="zs-v3-hero">
         <div className="zs-v3-hero__top">
           <div className="zs-v3-hero__mascot">
-            <WatchdogMascot state={mascotState} size={64} />
+            <WatchdogMascot state={mascotState} size={64} guardian={guardian} />
           </div>
 
           <div className="zs-v3-hero__info">

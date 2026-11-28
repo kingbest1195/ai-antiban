@@ -68,36 +68,44 @@ export function ConnectSalesCards({
         </div>
       </Card>
 
-      <Card title={copy.vpn.title}>
-        <p className="zs-t-body mb-2 text-ink-2">{copy.vpn.text}</p>
-        <ul className="zs-sale__list">
-          {PROMO_COPY.salesServerBenefits.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-        <Rows>
-          {HOSTINGS.map((h) => (
-            <Row
-              key={h.id}
-              icon="globe"
-              title={h.name}
-              sub={h.sub}
-              trail={
-                <Button size="sm" variant="secondary" onClick={() => openExternal(h.url)}>
-                  {common.goTo}
-                </Button>
-              }
-            />
-          ))}
-        </Rows>
-        <Button
-          variant="secondary"
-          block
-          className="mt-3"
-          onClick={() => onOpenGuide("01-personal-vpn-15min")}
-        >
-          {copy.vpn.open}
-        </Button>
+      <Card title="Для продвинутых: свой сервер (VPS)">
+        <details className="zs-advanced-details">
+          <summary className="zs-advanced-details__summary">
+            <span>{copy.vpn.title}</span>
+            <span className="zs-t-caption text-ink-3">Каскад и личные серверы</span>
+          </summary>
+          <div className="zs-advanced-details__body">
+            <p className="zs-t-body mb-2 text-ink-2">{copy.vpn.text}</p>
+            <ul className="zs-sale__list">
+              {PROMO_COPY.salesServerBenefits.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <Rows>
+              {HOSTINGS.map((h) => (
+                <Row
+                  key={h.id}
+                  icon="globe"
+                  title={h.name}
+                  sub={h.sub}
+                  trail={
+                    <Button size="sm" variant="secondary" onClick={() => openExternal(h.url)}>
+                      {common.goTo}
+                    </Button>
+                  }
+                />
+              ))}
+            </Rows>
+            <Button
+              variant="secondary"
+              block
+              className="mt-3"
+              onClick={() => onOpenGuide("01-personal-vpn-15min")}
+            >
+              {copy.vpn.open}
+            </Button>
+          </div>
+        </details>
       </Card>
     </>
   );

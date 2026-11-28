@@ -33,22 +33,6 @@ const WINDOW_OPTIONS: { value: WindowChoice; label: string }[] = [
   { value: "30", label: "30 дней" },
 ];
 
-function NightCrescentBadge() {
-  return (
-    <span className="zs-aidna-moon" aria-hidden="true">
-      <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-        <path
-          d="M10.8 2.2A5.8 5.8 0 1 0 13.8 11.4 4.8 4.8 0 0 1 10.8 2.2Z"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
-
 /** Модалка «Твоя неделя в ИИ / AI-ритм» и боевой карточки «Предательства моего VPN». */
 export function AiRhythmModal({
   open,
@@ -186,12 +170,7 @@ export function AiRhythmModal({
                 <p className="zs-aidna-card__sub">{rhythmModel.subtitle}</p>
               </div>
               <div className="zs-aidna-mascot-wrap">
-                {mascotSlot ?? (
-                  <>
-                    <WatchdogMascot state="protected" size={48} decorative />
-                    <NightCrescentBadge />
-                  </>
-                )}
+                {mascotSlot ?? <WatchdogMascot state="night" size={48} decorative />}
               </div>
             </div>
 

@@ -36,6 +36,7 @@ import {
 import { isTauri } from "../utils/api/client";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
+import { useV33ShellController } from "../features/supporter";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
 
 export function useAppShellController() {
@@ -58,6 +59,7 @@ export function useAppShellController() {
   const [personaRisk, setPersonaRisk] = useState<PersonaRiskReport | null>(null);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
+  const v33 = useV33ShellController({ showToast, onRouteKey: setPendingDeepLinkKey });
 
   const coworkGuard = useCoworkGuardWatcher();
   const stats = useGatewayStats(nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
@@ -148,7 +150,7 @@ export function useAppShellController() {
   useEffect(() => {
     takePendingDeepLink()
       .then((key) => {
-        if (key) setPendingDeepLinkKey(key);
+        if (key) v33.handleIncomingDeepLink(key);
       })
       .catch((err) => {
         console.warn("Could not check pending deep link:", err);
@@ -156,7 +158,7 @@ export function useAppShellController() {
 
     let unlisten: (() => void) | undefined;
     onDeepLink((link) => {
-      if (link) setPendingDeepLinkKey(link);
+      if (link) v33.handleIncomingDeepLink(link);
     })
       .then((fn) => {
         unlisten = fn;
@@ -168,7 +170,7 @@ export function useAppShellController() {
     const onHashChange = () => {
       takePendingDeepLink()
         .then((key) => {
-          if (key) setPendingDeepLinkKey(key);
+          if (key) v33.handleIncomingDeepLink(key);
         })
         .catch(() => {});
     };
@@ -385,6 +387,8 @@ export function useAppShellController() {
         },
       },
       { id: "sep-2", type: "separator" },
+      { id: "ai-rhythm", label: "Твоя неделя в ИИ / AI-ритм", onSelect: () => v33.setAiRhythmOpen(true) },
+      { id: "supporter", label: "Поддержать проект ❤️", onSelect: () => v33.setSupporterOpen(true) },
       { id: "onboarding", label: copy.menu.onboarding, onSelect: onboarding.start },
       { id: "support", label: copy.menu.support, onSelect: handleOpenSupport },
       { id: "about", label: copy.menu.about, onSelect: () => setAboutOpen(true) },
@@ -439,6 +443,7 @@ export function useAppShellController() {
     backup,
     version,
     menuItems,
+    v33,
     handleToggleHideIp,
     handleConfirmDeepLink,
     handleCancelDeepLink,

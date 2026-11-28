@@ -6,3 +6,7 @@ export { StarNudgeBanner, GITHUB_REPO_URL } from "./StarNudgeBanner";
 export type { StarNudgeBannerProps } from "./StarNudgeBanner";
 export { dispatchDeepLinkRoute, useV33DeepLinks } from "./useV33DeepLinks";
 export type { DeepLinkDispatchHandlers, UseV33DeepLinksOptions } from "./useV33DeepLinks";
+export { useV33ShellController, isCrisisNetworkState } from "./useV33ShellController";
+export type { CrisisStateInput, UseV33ShellControllerOptions } from "./useV33ShellController";
+export { ZASTAVA_BOT_URL, ZASTAVA_GIFT_72H_URL, ZASTAVA_SITE_UTILITIES } from "./v33Links";
+export type { ZastavaSiteUtilityLink } from "./v33Links";

@@ -5,6 +5,7 @@ import type { ShowToast } from "../../shared/hooks";
 import { openTelegramSupport } from "../../utils/opener";
 import { GuideContext } from "./context";
 import type { GuideContextValue } from "./context";
+import { CatalogAndToolsCard } from "./CatalogAndToolsCard";
 import { Rich } from "./Rich";
 import { OsGuide } from "./OsGuide";
 import { PaymentGuide } from "./PaymentGuide";
@@ -96,6 +97,8 @@ export function GuidesScreen({
         {section === "vps" && <VpsGuide method={method} onMethodChange={setMethod} />}
         {section === "payment" && <PaymentGuide onOpenPaymentTools={onOpenPaymentTools} />}
         {section === "os" && <OsGuide part={part} onPartChange={setPart} />}
+
+        <CatalogAndToolsCard />
 
         <Card>
           <Rows>

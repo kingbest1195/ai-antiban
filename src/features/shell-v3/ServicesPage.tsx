@@ -9,16 +9,24 @@ import { ServiceRow } from "../overview/ServiceRow";
 import { needsForceConfirm } from "../overview/useOverviewModel";
 import { ProtectedRows } from "./ProtectedRows";
 import type { OverviewView } from "./types";
+import { StarNudgeBanner, isCrisisNetworkState } from "../supporter";
+import type { V33State } from "../../utils/api/supporter";
 
 /** Страница раздела 1 «Нейросети и защита»: ServicesList (с executeAllowSequence) + ProtectedRows + 4-state CoverageSection. */
 export function ServicesPage({
   overview,
   view,
   onDismissHint,
+  v33State,
+  onStarPromptDismiss,
+  hasInterceptAlert = false,
 }: {
   overview: OverviewScreenProps;
   view: OverviewView;
   onDismissHint?: (hintId: string) => Promise<unknown> | void;
+  v33State?: V33State | null;
+  onStarPromptDismiss?: (next: V33State) => void;
+  hasInterceptAlert?: boolean;
 }) {
   const [forceAllowTarget, setForceAllowTarget] = useState<ProviderId | null>(null);
   const [persistForceException, setPersistForceException] = useState<boolean>(false);
@@ -38,6 +46,23 @@ export function ServicesPage({
   const { model, failed } = view;
   const off = !overview.startupPending && !overview.sysproxyActive;
   const adminAuth = overview.protection?.adminAuthMessage;
+  const isCrisis = isCrisisNetworkState({
+    killswitchFrozen: overview.killswitchFrozen,
+    sysproxyActive: overview.sysproxyActive,
+    overallStatus: overview.activeReport?.overall_status,
+    verdictTone: model.tone,
+    routeUnavailable: Boolean(overview.routeUnavailableBanner),
+    hasInterceptAlert,
+    guardGate: overview.guardPauseStatus?.gate,
+  });
+  const starNudgeVisible = Boolean(
+    v33State &&
+      !v33State.star_prompt_dismissed &&
+      !view.loading &&
+      !failed &&
+      !isCrisis &&
+      model.tone === "ok",
+  );
 
   const requestAllow = (service: import("../overview/useOverviewModel").ServiceModel, report: import("../../types").RiskReport | undefined, blockedByUser: boolean) => {
     const provider = service.id;
@@ -166,6 +191,12 @@ export function ServicesPage({
         onToast={overview.onToast}
         onSnapshotChange={overview.onCoverageSnapshot}
         legend
+      />
+
+      <StarNudgeBanner
+        visible={starNudgeVisible}
+        isCrisis={isCrisis}
+        onDismiss={onStarPromptDismiss}
       />
 
       <ConfirmModal
