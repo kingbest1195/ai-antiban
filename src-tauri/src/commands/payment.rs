@@ -247,20 +247,23 @@ pub async fn allow_checkout_15m(
     Ok(resolved_id || resolved_domain > 0)
 }
 
-#[tauri::command]
-pub async fn activate_post_payment_quarantine(
-    profile_id: Option<String>,
-    route_id: Option<String>,
-    exit_ip: Option<String>,
-    exit_asn: Option<u32>,
-    exit_country: Option<String>,
-    state: tauri::State<'_, AppContext>,
-    auditor: tauri::State<'_, Auditor>,
+pub async fn activate_post_payment_quarantine_with(
+    input: QuarantineActivationInput,
+    state: &AppContext,
+    auditor: &Auditor,
+    ai_dna: Option<&crate::state::AiDnaStore>,
 ) -> Result<PostPaymentQuarantineStatus, String> {
+    let QuarantineActivationInput {
+        profile_id,
+        route_id,
+        exit_ip,
+        exit_asn,
+        exit_country,
+    } = input;
     let (resolved_ip, resolved_asn, resolved_country) =
         if exit_ip.is_none() || exit_country.is_none() {
             match auditor
-                .resolve_for_provider(ProviderId::Anthropic, &state, false)
+                .resolve_for_provider(ProviderId::Anthropic, state, false)
                 .await
             {
                 Ok(tel) => (
@@ -274,8 +277,8 @@ pub async fn activate_post_payment_quarantine(
             (exit_ip, exit_asn, exit_country)
         };
 
-    activate_quarantine_in(
-        &state,
+    let status = activate_quarantine_in(
+        state,
         QuarantineActivationInput {
             profile_id,
             route_id,
@@ -283,6 +286,39 @@ pub async fn activate_post_payment_quarantine(
             exit_asn: resolved_asn,
             exit_country: resolved_country,
         },
+    )
+    .await?;
+    if status.active
+        && let Some(store) = ai_dna
+    {
+        store.record_payment_without_kyc();
+    }
+    Ok(status)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn activate_post_payment_quarantine(
+    profile_id: Option<String>,
+    route_id: Option<String>,
+    exit_ip: Option<String>,
+    exit_asn: Option<u32>,
+    exit_country: Option<String>,
+    state: tauri::State<'_, AppContext>,
+    auditor: tauri::State<'_, Auditor>,
+    ai_dna: tauri::State<'_, crate::state::AiDnaStore>,
+) -> Result<PostPaymentQuarantineStatus, String> {
+    activate_post_payment_quarantine_with(
+        QuarantineActivationInput {
+            profile_id,
+            route_id,
+            exit_ip,
+            exit_asn,
+            exit_country,
+        },
+        &state,
+        &auditor,
+        Some(&ai_dna),
     )
     .await
 }

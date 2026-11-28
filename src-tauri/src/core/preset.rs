@@ -10,8 +10,17 @@ pub const PRESET_DEEP_LINK_PREFIX: &str = "zastava://preset/";
 /// Maximum allowed size of decoded preset JSON (16 KiB).
 pub const MAX_PRESET_JSON_BYTES: usize = 16 * 1024;
 
-const FORBIDDEN_SECRET_URL_SUBSTRINGS: &[&str] =
-    &["://", "socks", "http", "pass", "token", "secret"];
+const FORBIDDEN_SECRET_URL_SUBSTRINGS: &[&str] = &[
+    "://",
+    "socks",
+    "http",
+    "pass=",
+    "password",
+    "passwd",
+    ":pass@",
+    "token",
+    "secret",
+];
 
 /// Whitelisted v1 preset fields. Unknown fields are rejected via `deny_unknown_fields`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -50,12 +59,30 @@ pub enum PresetParseError {
     SecurityViolation(&'static str),
 }
 
+fn contains_ipv6_ula_prefix(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    for i in 0..bytes.len().saturating_sub(4) {
+        if i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let is_ula_byte =
+            (bytes[i] == b'f' && (bytes[i + 1] == b'c' || bytes[i + 1] == b'd'))
+                && bytes[i + 2].is_ascii_hexdigit()
+                && bytes[i + 3].is_ascii_hexdigit()
+                && bytes[i + 4] == b':';
+        if is_ula_byte {
+            return true;
+        }
+    }
+    false
+}
+
 fn contains_private_or_local_ip_literal(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if lower.contains("localhost")
-        || lower.contains("::1")
-        || lower.contains("fc00:")
+        || lower.contains("::")
         || lower.contains("fe80:")
+        || contains_ipv6_ula_prefix(&lower)
     {
         return true;
     }
@@ -77,6 +104,9 @@ fn contains_private_or_local_ip_literal(text: &str) -> bool {
             continue;
         }
 
+        if octet1 == "0" && lower[idx + 1..].starts_with("0.0.0") {
+            return true;
+        }
         if octet1 == "127" || octet1 == "10" {
             return true;
         }

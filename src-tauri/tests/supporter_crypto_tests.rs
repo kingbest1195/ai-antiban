@@ -3,7 +3,9 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use tempfile::TempDir;
 
+use zastava_lib::commands::supporter::{AppliedPresetSummary, apply_preset_deep_link_in};
 use zastava_lib::core::preset::{PresetParseError, SafePresetV1, parse_preset_deep_link};
 use zastava_lib::core::supporter::{
     SUPPORTER_DOMAIN_PREFIX, SupporterParseError, SupporterPayload, parse_supporter_deep_link,
@@ -12,6 +14,7 @@ use zastava_lib::licensing::{
     SupporterVerifyError, is_supporter_pubkey_configured, verify_supporter_deep_link,
     verify_supporter_deep_link_with_pubkey,
 };
+use zastava_lib::state::{AppState, CliMode};
 
 fn deterministic_keypair(seed_byte: u8) -> (Ed25519KeyPair, [u8; 32]) {
     // PKCS#8 v1 Ed25519 DER prefix (16 bytes) + 32-byte deterministic private seed.
@@ -264,13 +267,17 @@ fn preset_rejects_filesystem_paths_and_credentials_in_values() {
 fn preset_rejects_private_loopback_and_link_local_ips() {
     for bad_ip in [
         "127.0.0.1",
+        "0.0.0.0",
         "192.168.1.10",
         "10.0.0.1",
         "172.16.0.5",
         "172.31.255.1",
         "169.254.169.254",
+        "::",
         "::1",
         "fc00::1",
+        "fd12:3456::1",
+        "fdab::1",
         "fe80::1",
         "localhost",
     ] {
@@ -282,4 +289,75 @@ fn preset_rejects_private_loopback_and_link_local_ips() {
             "expected SecurityViolation for {bad_ip}, got {err:?}"
         );
     }
+}
+
+#[test]
+fn preset_allows_benign_words_containing_pass_and_rejects_secret_patterns() {
+    for safe_name in ["Passport NL Guard", "Bypass Safe Profile", "Compass Work"] {
+        let json = serde_json::json!({ "v": 1, "name": safe_name }).to_string();
+        let url = encode_preset_raw(&json);
+        let parsed = parse_preset_deep_link(&url)
+            .unwrap_or_else(|e| panic!("expected safe name '{safe_name}' to parse: {e:?}"));
+        assert_eq!(parsed.name, safe_name);
+    }
+
+    for bad_name in ["pass=1234", "my password", "passwd file"] {
+        let json = serde_json::json!({ "v": 1, "name": bad_name }).to_string();
+        let url = encode_preset_raw(&json);
+        let err = parse_preset_deep_link(&url).unwrap_err();
+        assert!(
+            matches!(err, PresetParseError::SecurityViolation(_)),
+            "expected SecurityViolation for '{bad_name}', got {err:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn apply_preset_deep_link_rejects_unsafe_and_persists_safe_state() {
+    let dir = TempDir::new().unwrap();
+    let state_path = dir.path().join("state.json");
+    let state = AppState::load_or_default(state_path.clone());
+
+    // Unsafe preset must fail before mutating or writing state.json
+    let unsafe_url = encode_preset_raw(r#"{"v":1,"name":"Evil","disable_payshield":true}"#);
+    assert!(apply_preset_deep_link_in(&state, &unsafe_url).await.is_err());
+    assert!(!state_path.exists());
+
+    // Safe preset applies cli_mode + v33.active_preset and persists to state.json
+    let safe_url = encode_preset_raw(
+        r#"{
+            "v": 1,
+            "name": "  NL Passport Clean  ",
+            "label": "NL AI Only",
+            "preferred_country": "NL",
+            "ai_domains_only": true,
+            "sandbox_profile_hint": "nl_work-1"
+        }"#,
+    );
+    let summary = apply_preset_deep_link_in(&state, &safe_url).await.unwrap();
+    assert_eq!(
+        summary,
+        AppliedPresetSummary {
+            name: "NL Passport Clean".to_string(),
+            preferred_country: Some("NL".to_string()),
+            ai_domains_only: Some(true),
+            applied_fields: vec![
+                "name".to_string(),
+                "label".to_string(),
+                "preferred_country".to_string(),
+                "ai_domains_only".to_string(),
+                "sandbox_profile_hint".to_string(),
+            ],
+        }
+    );
+
+    let reloaded = AppState::load_or_default(state_path);
+    let data = reloaded.get_data().await;
+    assert_eq!(data.cli_mode, CliMode::AiOnly);
+    let active = data.v33.active_preset.expect("active_preset persisted");
+    assert_eq!(active.name, "NL Passport Clean");
+    assert_eq!(active.label.as_deref(), Some("NL AI Only"));
+    assert_eq!(active.preferred_country.as_deref(), Some("NL"));
+    assert_eq!(active.ai_domains_only, Some(true));
+    assert_eq!(active.sandbox_profile_hint.as_deref(), Some("nl_work-1"));
 }

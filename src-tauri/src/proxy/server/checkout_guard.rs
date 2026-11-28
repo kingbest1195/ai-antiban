@@ -67,6 +67,11 @@ pub fn is_checkout_trigger_host(raw_host: &str) -> bool {
             .any(|d| host_matches(&host, d))
 }
 
+pub fn is_kyc_trigger_host(raw_host: &str) -> bool {
+    let host = normalize_checkout_host(raw_host);
+    host_matches(&host, "withpersona.com")
+}
+
 pub fn checkout_provider_key(raw_host: &str) -> String {
     format!("checkout:{}", normalize_checkout_host(raw_host))
 }
@@ -81,6 +86,7 @@ pub fn should_intercept_report(report: &PaymentReadinessReport) -> bool {
 pub struct CheckoutGuardState {
     cached_report: RwLock<Option<PaymentReadinessReport>>,
     domain_allowances: RwLock<HashMap<String, Instant>>,
+    recorded_clean_checkouts: RwLock<HashMap<String, Instant>>,
 }
 
 impl CheckoutGuardState {
@@ -123,6 +129,26 @@ impl CheckoutGuardState {
         let mut w = self.domain_allowances.write().await;
         w.retain(|_, exp| *exp > now);
         w.keys().any(|allowed| host_matches(&host, allowed))
+    }
+
+    /// Marks a clean non-KYC payment checkout domain once per 15-minute window so
+    /// parallel browser sub-connections do not inflate `payments_without_kyc`.
+    pub async fn should_record_clean_payment(&self, raw_host: &str) -> bool {
+        let host = normalize_checkout_host(raw_host);
+        if host.is_empty()
+            || is_kyc_trigger_host(&host)
+            || crate::state::ai_dna::is_synthetic_probe(&host)
+        {
+            return false;
+        }
+        let now = Instant::now();
+        let mut w = self.recorded_clean_checkouts.write().await;
+        w.retain(|_, exp| *exp > now);
+        if w.keys().any(|recorded| host_matches(&host, recorded)) {
+            return false;
+        }
+        w.insert(host, now + Duration::from_secs(CHECKOUT_ALLOW_TTL_SECS));
+        true
     }
 
     pub async fn evaluate_risk_for_host(
@@ -314,6 +340,14 @@ impl ProxyServer {
         }
 
         let state_data = self.state.get_data().await;
+        let has_clean_assessment = self
+            .checkout_guard
+            .cached_report()
+            .await
+            .as_ref()
+            .is_some_and(|r| !should_intercept_report(r))
+            || self.app_handle.is_some()
+            || has_payshield_state(&state_data);
         let Some(alert) = self
             .checkout_guard
             .evaluate_risk_for_host_with_context(
@@ -324,6 +358,12 @@ impl ProxyServer {
             )
             .await
         else {
+            if has_clean_assessment
+                && !self.checkout_guard.is_domain_allowed(&host).await
+                && self.checkout_guard.should_record_clean_payment(&host).await
+            {
+                self.ai_dna.record_payment_without_kyc();
+            }
             return Ok(true);
         };
 

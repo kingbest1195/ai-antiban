@@ -151,9 +151,11 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::ai_dna::get_v33_state,
         commands::ai_dna::set_ai_dna_hide_vpn,
         commands::ai_dna::dismiss_star_prompt,
+        commands::ai_dna::save_share_card_png,
         commands::supporter::activate_supporter_key,
         commands::supporter::clear_supporter_key,
         commands::supporter::preview_preset_deep_link,
+        commands::supporter::apply_preset_deep_link,
         commands::supporter::get_catalog_manifest
     ]
 }

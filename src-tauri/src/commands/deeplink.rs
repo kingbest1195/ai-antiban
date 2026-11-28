@@ -27,10 +27,13 @@ pub fn handle_deep_link(app_handle: &tauri::AppHandle, raw_url: &str) {
     }
 }
 
-/// Cleans and validates that a raw URL starts with `zastava://`.
+/// Cleans and validates that a raw URL starts with `zastava://` (case-insensitive).
 pub fn clean_deep_link_url(raw_url: &str) -> String {
     let trimmed = raw_url.trim().trim_matches('"').trim_matches('\'').trim();
-    if trimmed.starts_with("zastava://") {
+    if trimmed
+        .get(..10)
+        .is_some_and(|p| p.eq_ignore_ascii_case("zastava://"))
+    {
         trimmed.to_string()
     } else {
         String::new()
@@ -56,6 +59,14 @@ mod tests {
         assert_eq!(
             clean_deep_link_url("  \"zastava://foo-bar\"  "),
             "zastava://foo-bar"
+        );
+        assert_eq!(
+            clean_deep_link_url("ZASTAVA://Preset/abc123"),
+            "ZASTAVA://Preset/abc123"
+        );
+        assert_eq!(
+            clean_deep_link_url("Zastava://Supporter/xyz.sig"),
+            "Zastava://Supporter/xyz.sig"
         );
         assert_eq!(clean_deep_link_url("https://example.com"), "");
         assert_eq!(clean_deep_link_url("invalid-schema"), "");

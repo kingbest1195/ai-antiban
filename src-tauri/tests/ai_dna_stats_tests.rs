@@ -8,8 +8,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use zastava_lib::auditor::Auditor;
+use zastava_lib::auditor::geo_matrix::{CheckStatus, ProviderId};
+use zastava_lib::auditor::payment_readiness::{
+    AxisScore, PaymentChannel, PaymentReadinessAxes, PaymentReadinessReport, ReadinessTier,
+};
+use zastava_lib::clean_room::quarantine::QuarantineActivationInput;
+use zastava_lib::commands::payment::activate_post_payment_quarantine_with;
 use zastava_lib::proxy::hold_queue::HoldQueue;
 use zastava_lib::proxy::ProxyServer;
+use zastava_lib::routing::{DIRECT_ROUTE_ID, Entry, EntryProto, Route};
 use zastava_lib::state::ai_dna::AI_DNA_SCHEMA_VERSION;
 use zastava_lib::state::{
     AI_DNA_STATS_FILE_NAME, AiDnaStore, AiRhythmStats, AppState, SupporterState, V33State,
@@ -251,6 +258,7 @@ fn backward_compat_deserializes_v322_state_json_without_v33_key() {
             nonce: "abc123".to_string(),
             tg_hash: "deadbeef".to_string(),
         }),
+        active_preset: None,
     };
     let json = serde_json::to_string(&populated).unwrap();
     let back: V33State = serde_json::from_str(&json).unwrap();
@@ -315,6 +323,243 @@ async fn proxy_hooks_record_hits_and_leaks_and_ignore_canary() {
     let today_entry = snap.days.get(&today_key).unwrap();
     assert_eq!(today_entry.products.get("claude"), Some(&1));
     assert_eq!(today_entry.intercepted_leaks, 1);
+
+    srv_task.abort();
+}
+
+#[tokio::test]
+async fn alias_proxy_records_ai_dna_hits_on_route_and_direct_and_ignores_canary() {
+    // Sink that acts as a direct upstream target AND as an HTTP CONNECT proxy route entry.
+    let route_proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let route_port = route_proxy.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = route_proxy.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+
+    let direct_sink = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let direct_addr = direct_sink.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = direct_sink.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 64];
+                let _ = s.read(&mut buf).await;
+            });
+        }
+    });
+
+    let ai_dna = AiDnaStore::new_in_memory();
+    let app_state = AppState::new_in_memory();
+    app_state
+        .upsert_route(Route {
+            id: "alias-ai-dna-route".to_string(),
+            label: "NL Alias".to_string(),
+            country: Some("NL".to_string()),
+            exit_ip: None,
+            expires_at: None,
+            sub_url: None,
+            grace_extended: false,
+            entries: vec![Entry {
+                proto: EntryProto::Http,
+                host: "127.0.0.1".to_string(),
+                port: route_port,
+                username: None,
+                password: None,
+                sni: None,
+            }],
+            raw_key: format!("http://127.0.0.1:{route_port}"),
+            enabled: true,
+            added_at: 0,
+        })
+        .await
+        .unwrap();
+
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(
+            Auditor::new().unwrap(),
+            app_state.clone(),
+            Arc::new(HoldQueue::new()),
+            Some(direct_addr),
+        )
+        .await
+        .unwrap()
+        .with_ai_dna(ai_dna.clone()),
+    );
+
+    // 1. Routed alias records chatgpt.com hit and ignores canary.
+    let routed_alias = Arc::new(
+        server
+            .bind_alias_on(
+                Some("alias-ai-dna-route".to_string()),
+                Some(ProviderId::Openai),
+                None,
+                None,
+            )
+            .await
+            .unwrap(),
+    );
+    let routed_addr = routed_alias.bound_addr;
+    let routed_task = tokio::spawn(Arc::clone(&routed_alias).run());
+
+    let resp_routed = send_proxy_raw(
+        routed_addr,
+        b"CONNECT chatgpt.com:443 HTTP/1.1\r\nHost: chatgpt.com:443\r\n\r\n",
+    )
+    .await;
+    assert!(resp_routed.contains("200 Connection Established"), "{resp_routed}");
+
+    let resp_routed_canary = send_proxy_raw(
+        routed_addr,
+        b"CONNECT canary-test.anthropic.zastava.local:443 HTTP/1.1\r\nHost: canary-test.anthropic.zastava.local:443\r\n\r\n",
+    )
+    .await;
+    assert!(
+        resp_routed_canary.contains("200 Connection Established"),
+        "{resp_routed_canary}"
+    );
+
+    // 2. Direct alias records claude.ai hit and ignores canary.
+    let direct_alias = Arc::new(
+        server
+            .bind_alias_on(
+                Some(DIRECT_ROUTE_ID.to_string()),
+                Some(ProviderId::Anthropic),
+                None,
+                None,
+            )
+            .await
+            .unwrap(),
+    );
+    let direct_alias_addr = direct_alias.bound_addr;
+    let direct_task = tokio::spawn(Arc::clone(&direct_alias).run());
+
+    let resp_direct = send_proxy_raw(
+        direct_alias_addr,
+        b"CONNECT claude.ai:443 HTTP/1.1\r\nHost: claude.ai:443\r\n\r\n",
+    )
+    .await;
+    assert!(resp_direct.contains("200 Connection Established"), "{resp_direct}");
+
+    let today_key = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let snap = ai_dna.snapshot();
+    let today_entry = snap.days.get(&today_key).unwrap();
+    assert_eq!(today_entry.products.get("chatgpt"), Some(&1));
+    assert_eq!(today_entry.products.get("claude"), Some(&1));
+
+    routed_task.abort();
+    direct_task.abort();
+}
+
+#[tokio::test]
+async fn clean_checkout_and_payshield_confirmation_record_payment_without_kyc() {
+    let sink = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let sink_addr = sink.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = sink.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 64];
+                let _ = s.read(&mut buf).await;
+            });
+        }
+    });
+
+    let ai_dna = AiDnaStore::new_in_memory();
+    let app_state = AppState::new_in_memory();
+    let auditor = Auditor::new().unwrap();
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(
+            auditor.clone(),
+            app_state.clone(),
+            Arc::new(HoldQueue::new()),
+            Some(sink_addr),
+        )
+        .await
+        .unwrap()
+        .with_ai_dna(ai_dna.clone()),
+    );
+    let axis = |id: &str| AxisScore {
+        id: id.to_string(),
+        label: id.to_string(),
+        score: 25,
+        max_score: 25,
+        status: CheckStatus::Ok,
+        notes: vec![],
+    };
+    server
+        .checkout_guard
+        .set_cached_report(PaymentReadinessReport {
+            score: 95,
+            tier: ReadinessTier::Green,
+            axes: PaymentReadinessAxes {
+                network_base: axis("network_base"),
+                card_bin: axis("card_bin"),
+                geo_billing_parity: axis("geo_billing_parity"),
+                channel_env_warmup: axis("channel_env_warmup"),
+            },
+            warnings: vec![],
+            blockers: vec![],
+            recommended_action: None,
+            requires_matching_billing: false,
+            fail_closed_bin: false,
+            channel: PaymentChannel::DirectCard,
+            evaluated_at: 0,
+        })
+        .await;
+
+    let addr = server.bound_addr;
+    let srv_task = tokio::spawn(Arc::clone(&server).run());
+
+    // 1. Clean checkout pass to checkout.stripe.com increments payments_without_kyc once.
+    let resp1 = send_proxy_raw(
+        addr,
+        b"CONNECT checkout.stripe.com:443 HTTP/1.1\r\nHost: checkout.stripe.com:443\r\n\r\n",
+    )
+    .await;
+    assert!(resp1.contains("200 Connection Established"), "{resp1}");
+    assert_eq!(ai_dna.snapshot().payments_without_kyc, 1);
+
+    // 2. Parallel/repeat checkout.stripe.com socket in same 15m window does not double-count.
+    let resp2 = send_proxy_raw(
+        addr,
+        b"CONNECT checkout.stripe.com:443 HTTP/1.1\r\nHost: checkout.stripe.com:443\r\n\r\n",
+    )
+    .await;
+    assert!(resp2.contains("200 Connection Established"), "{resp2}");
+    assert_eq!(ai_dna.snapshot().payments_without_kyc, 1);
+
+    // 3. KYC host (withpersona.com) NEVER increments payments_without_kyc.
+    let resp_kyc = send_proxy_raw(
+        addr,
+        b"CONNECT inquiry.withpersona.com:443 HTTP/1.1\r\nHost: inquiry.withpersona.com:443\r\n\r\n",
+    )
+    .await;
+    assert!(resp_kyc.contains("200 Connection Established"), "{resp_kyc}");
+    assert_eq!(ai_dna.snapshot().payments_without_kyc, 1);
+
+    // 4. PayShield post-payment confirmation command increments payments_without_kyc.
+    let status = activate_post_payment_quarantine_with(
+        QuarantineActivationInput {
+            profile_id: None,
+            route_id: None,
+            exit_ip: Some("185.10.20.30".to_string()),
+            exit_asn: Some(24940),
+            exit_country: Some("NL".to_string()),
+        },
+        &app_state,
+        &auditor,
+        Some(&ai_dna),
+    )
+    .await
+    .unwrap();
+    assert!(status.active);
+    assert_eq!(ai_dna.snapshot().payments_without_kyc, 2);
 
     srv_task.abort();
 }
