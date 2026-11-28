@@ -39,6 +39,10 @@
   --mascot-sleep-cloak: var(--bg-3);
   --mascot-sleep-fur: var(--ink-3);
   --mascot-sleep-muzzle: var(--ink-2);
+  --mascot-night-cloak: #312e81;
+  --mascot-night-cloak-shade: #1e1b4b;
+  --mascot-night-shield-bg: #17153b;
+  --mascot-night-shield-stroke: #818cf8;
 
   --shadow-pop: 0 16px 40px rgba(0,0,0,0.55);
 

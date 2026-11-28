@@ -101,6 +101,7 @@ pub fn run() {
             spawn_background_watchers(app, &risk_auditor, &app_state, guard_for_watcher.clone());
             spawn_cowork_guard_watcher(app);
             spawn_ai_dna_flusher(ai_dna);
+            auditor::catalog_manifest::spawn_catalog_manifest_sync(data_dir.clone());
 
             // Window starts hidden (`visible: false` in tauri.conf.json) so `--minimized`
             // keeps Zastava strictly in the tray; show it on interactive launches.

@@ -1,7 +1,7 @@
 import { useMascotPause } from "./useMascotPause";
 import "./mascot.css";
 
-export type MascotState = "protected" | "scanning" | "alert" | "sleep" | "warmup";
+export type MascotState = "protected" | "scanning" | "alert" | "sleep" | "warmup" | "night";
 export type MascotSize = 48 | 64 | 96 | number;
 
 export interface WatchdogMascotProps {
@@ -11,6 +11,8 @@ export interface WatchdogMascotProps {
   paused?: boolean;
   /** true, если рядом уже есть текстовый статус и маскот носит декоративный характер. */
   decorative?: boolean;
+  /** Отображать золотой щит «Стража Заставы» (добровольная поддержка). */
+  guardian?: boolean;
   label?: string;
   className?: string;
 }
@@ -21,6 +23,7 @@ const DEFAULT_LABELS: Record<MascotState, string> = {
   alert: "Сторожевой пёс Заставы: обнаружена угроза или перехват",
   sleep: "Сторожевой пёс Заставы: защита выключена",
   warmup: "Сторожевой пёс Заставы: прогрев и сохранение данных",
+  night: "Сторожевой пёс Заставы: ночное дежурство",
 };
 
 interface Palette {
@@ -34,7 +37,7 @@ interface Palette {
   badge: string;
 }
 
-function paletteFor(state: MascotState): Palette {
+function paletteFor(state: MascotState, guardian: boolean): Palette {
   if (state === "alert") {
     return {
       shieldFill: "var(--danger-soft)",
@@ -44,30 +47,42 @@ function paletteFor(state: MascotState): Palette {
       fur: "var(--mascot-fur)",
       furShade: "var(--mascot-fur-shade)",
       muzzle: "var(--mascot-muzzle)",
-      badge: "var(--danger-text)",
+      badge: guardian ? "var(--warn)" : "var(--danger-text)",
     };
   }
   if (state === "sleep") {
     return {
-      shieldFill: "var(--bg-2)",
-      shieldStroke: "var(--line-strong)",
+      shieldFill: guardian ? "var(--warn-soft)" : "var(--bg-2)",
+      shieldStroke: guardian ? "var(--warn-text)" : "var(--line-strong)",
       cloak: "var(--mascot-sleep-cloak)",
       cloakShade: "var(--bg-2)",
       fur: "var(--mascot-sleep-fur)",
       furShade: "var(--bg-3)",
       muzzle: "var(--mascot-sleep-muzzle)",
-      badge: "var(--ink-3)",
+      badge: guardian ? "var(--warn)" : "var(--ink-3)",
+    };
+  }
+  if (state === "night") {
+    return {
+      shieldFill: guardian ? "var(--warn-soft)" : "var(--mascot-night-shield-bg)",
+      shieldStroke: guardian ? "var(--warn-text)" : "var(--mascot-night-shield-stroke)",
+      cloak: "var(--mascot-night-cloak)",
+      cloakShade: "var(--mascot-night-cloak-shade)",
+      fur: "var(--mascot-fur)",
+      furShade: "var(--mascot-fur-shade)",
+      muzzle: "var(--mascot-muzzle)",
+      badge: guardian ? "var(--warn)" : "var(--info-text)",
     };
   }
   return {
-    shieldFill: "var(--mascot-shield-bg)",
-    shieldStroke: "var(--mascot-shield-stroke)",
+    shieldFill: guardian ? "var(--warn-soft)" : "var(--mascot-shield-bg)",
+    shieldStroke: guardian ? "var(--warn-text)" : "var(--mascot-shield-stroke)",
     cloak: "var(--mascot-cloak)",
     cloakShade: "var(--mascot-cloak-shade)",
     fur: "var(--mascot-fur)",
     furShade: "var(--mascot-fur-shade)",
     muzzle: "var(--mascot-muzzle)",
-    badge: state === "warmup" ? "var(--brand-text)" : "var(--brand)",
+    badge: guardian ? "var(--warn)" : state === "warmup" ? "var(--brand-text)" : "var(--brand)",
   };
 }
 
@@ -80,14 +95,16 @@ export function WatchdogMascot({
   size = 64,
   paused = false,
   decorative = false,
+  guardian = false,
   label,
   className,
 }: WatchdogMascotProps) {
   const { paused: autoPaused } = useMascotPause(paused);
-  const p = paletteFor(state);
+  const p = paletteFor(state, guardian);
   const rootClass = [
     "zs-mascot",
     `zs-mascot--${state}`,
+    guardian ? "zs-mascot--guardian" : "",
     autoPaused ? "zs-mascot--paused" : "",
     className ?? "",
   ]
@@ -102,6 +119,7 @@ export function WatchdogMascot({
       className={rootClass}
       style={{ width: size, height: size }}
       data-mascot-state={state}
+      data-mascot-guardian={guardian ? "true" : undefined}
       data-mascot-paused={autoPaused ? "true" : "false"}
       role={decorative ? undefined : "img"}
       aria-label={ariaLabel}
@@ -114,7 +132,7 @@ export function WatchdogMascot({
           d="M48 8L82 20V47C82 67.5 67.5 82.8 48 88C28.5 82.8 14 67.5 14 47V20L48 8Z"
           fill={p.shieldFill}
           stroke={p.shieldStroke}
-          strokeWidth="2.5"
+          strokeWidth={guardian ? "3" : "2.5"}
           strokeLinejoin="round"
         />
 
@@ -131,7 +149,7 @@ export function WatchdogMascot({
             <circle cx="47.5" cy="63" r="2.3" fill="var(--mascot-eye)" />
           </g>
         ) : (
-          /* Бодрая сторожевая поза (protected / scanning / alert / warmup) */
+          /* Бодрая сторожевая поза (protected / scanning / alert / warmup / night) */
           <>
             {/* Плащ-накидка Заставы */}
             <g className="zs-mascot__chest">
@@ -140,31 +158,38 @@ export function WatchdogMascot({
               {/* Белая грудка */}
               <path d="M40 55L48 74L56 55H40Z" fill={p.muzzle} />
               {/* Застёжка-щиток на плаще */}
-              <path d="M48 56L53 58.5V62.5C53 65.5 50.8 67.6 48 68.5C45.2 67.6 43 65.5 43 62.5V58.5L48 56Z" fill={p.badge} />
+              <path
+                className="zs-mascot__guardian-shield"
+                d="M48 56L53 58.5V62.5C53 65.5 50.8 67.6 48 68.5C45.2 67.6 43 65.5 43 62.5V58.5L48 56Z"
+                fill={p.badge}
+                stroke={guardian ? "var(--warn-text)" : "none"}
+                strokeWidth={guardian ? "1.1" : undefined}
+              />
+              {guardian && (
+                <path
+                  d="M48 58.6L49.1 61.1L51.7 61.4L49.7 63.1L50.3 65.6L48 64.2L45.7 65.6L46.3 63.1L44.3 61.4L46.9 61.1Z"
+                  fill="var(--on-warn)"
+                />
+              )}
             </g>
 
             {/* Голова и уши корги/лайки */}
             <g className="zs-mascot__head" transform={`translate(0 ${earsUp})`}>
-              {/* Левое и правое заострённые уши */}
               <path d="M32 36L28 19L41 28Z" fill={p.furShade} />
               <path d="M33 34L30.5 23L39 29Z" fill={p.muzzle} opacity="0.7" />
               <path d="M64 36L68 19L55 28Z" fill={p.furShade} />
               <path d="M63 34L65.5 23L57 29Z" fill={p.muzzle} opacity="0.7" />
 
-              {/* Геометричный контур головы */}
               <path
                 d="M30 40C30 30 38 25 48 25C58 25 66 30 66 40C66 50 58 56 48 56C38 56 30 50 30 40Z"
                 fill={p.fur}
               />
-              {/* Светлая мордочка */}
               <path
                 d="M36 44C36 39.5 41 37 48 37C55 37 60 39.5 60 44C60 51 55 55.5 48 55.5C41 55.5 36 51 36 44Z"
                 fill={p.muzzle}
               />
-              {/* Переносица */}
               <path d="M46 27H50L49 41H47L46 27Z" fill={p.muzzle} />
 
-              {/* Глаза */}
               <g className="zs-mascot__eyes">
                 <circle cx="41" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
                 <circle cx="55" cy="39.5" r="2.5" fill="var(--mascot-eye)" />
@@ -172,7 +197,6 @@ export function WatchdogMascot({
                 <circle cx="55.7" cy="38.8" r="0.8" fill="var(--ink)" />
               </g>
 
-              {/* Нос и уверенная линия морды */}
               <path d="M45.5 44.5H50.5L48 48Z" fill="var(--mascot-eye)" />
               {state === "alert" ? (
                 <path d="M44 51.5L48 49.5L52 51.5" stroke="var(--mascot-eye)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -199,6 +223,25 @@ export function WatchdogMascot({
               <g className="zs-mascot__warmup-ring">
                 <circle cx="76" cy="72" r="9" fill="var(--bg-1)" stroke="var(--brand)" strokeWidth="2" />
                 <path d="M76 67V72L79.5 74" stroke="var(--brand-text)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            )}
+
+            {/* Ночной мини-бейдж (полумесяц/кофе) в слоте (76, 72) */}
+            {state === "night" && (
+              <g className="zs-mascot__night-badge">
+                <circle
+                  cx="76"
+                  cy="72"
+                  r="9"
+                  fill="var(--bg-1)"
+                  stroke={guardian ? "var(--warn-text)" : "var(--mascot-night-shield-stroke)"}
+                  strokeWidth="2"
+                />
+                <path
+                  d="M74.5 67.2A4.8 4.8 0 1 0 80.3 75.1A3.9 3.9 0 1 1 74.5 67.2Z"
+                  fill="var(--warn-text)"
+                />
+                <circle cx="79.5" cy="68.5" r="1" fill="var(--info-text)" />
               </g>
             )}
           </>

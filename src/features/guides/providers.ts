@@ -206,3 +206,72 @@ export const VPS_PROVIDERS: VpsProvider[] = [
 ];
 
 export type VpnSetupMethod = "amnezia" | "vless_one_cmd" | "terminal" | "cascade";
+
+export type OfflineCatalogKind =
+  | "trial_72h"
+  | "proxy_iproyal"
+  | "antigravity_unlock"
+  | "concierge_setup"
+  | "kupikod";
+
+export interface OfflineCatalogItem {
+  id: OfflineCatalogKind;
+  title: string;
+  subtitle: string;
+  badge: string;
+  ctaLabel: string;
+  url: string;
+  priceHint?: string;
+  notes: string[];
+}
+
+export const OFFLINE_CATALOG_ITEMS: OfflineCatalogItem[] = [
+  {
+    id: "trial_72h",
+    title: "Тест-драйв 72 часа",
+    subtitle: "Готовый чистый маршрут в 1 клик без настройки своего сервера.",
+    badge: "72ч бесплатно",
+    ctaLabel: "Получить 72ч в боте",
+    url: "https://t.me/zastava_app_bot?start=trial_72h",
+    priceHint: "0 ₽ на 72 часа",
+    notes: ["Удобно для первой спокойной проверки работы ИИ-сервисов без смены адреса."],
+  },
+  {
+    id: "proxy_iproyal",
+    title: "Чистый домашний маршрут (IPRoyal)",
+    subtitle: "Точечный шлюз только для ИИ-сервисов — 2 ГБ хватает на месяцы работы.",
+    badge: "Точечный ИИ-шлюз",
+    ctaLabel: "Выбрать пакет в боте",
+    url: "https://t.me/zastava_app_bot?start=proxy_iproyal",
+    priceHint: "от 790 ₽ за 2 ГБ",
+    notes: ["Видео, обновления системы и обычные сайты идут напрямую, не расходуя пакет."],
+  },
+  {
+    id: "antigravity_unlock",
+    title: "Открыть доступ к Gemini / Antigravity за 3 шага",
+    subtitle: "Понятный маршрут: регион Google, стабильный чистый адрес и защита от обрывов.",
+    badge: "3 шага",
+    ctaLabel: "Открыть сценарий",
+    url: "https://t.me/zastava_app_bot?start=antigravity_unlock",
+    notes: ["Без сомнительных патчеров программ и лишних рисков для аккаунта."],
+  },
+  {
+    id: "concierge_setup",
+    title: "Настройка под ключ",
+    subtitle: "Поможем подключить готовый маршрут и всё проверить без сложных терминов.",
+    badge: "Помощь 1-на-1",
+    ctaLabel: "Оставить заявку",
+    url: "https://t.me/zastava_app_bot?start=concierge_setup",
+    notes: ["Подходит тем, кто хочет сразу работать в ИИ без ручной настройки."],
+  },
+  {
+    id: "kupikod",
+    title: "Kupikod — подарочные карты США",
+    subtitle: "Пополнение отдельного US Apple ID для оплаты подписок через App Store.",
+    badge: "Через App Store",
+    ctaLabel: "Перейти в Kupikod",
+    url: "https://kupikod.com/",
+    priceHint: "от $2",
+    notes: ["Начинайте с тестового номинала $2 или $5 и снимите галочку лишней подписки."],
+  },
+];

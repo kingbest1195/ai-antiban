@@ -15,6 +15,9 @@
 .zs-mascot--alert .zs-mascot__halo{opacity:.9}
 .zs-mascot--sleep{opacity:.88}
 .zs-mascot--warmup .zs-mascot__warmup-ring{transform-origin:76px 72px;animation:zs-mascot-warmup-pulse 2.6s ease-in-out infinite}
+.zs-mascot--night .zs-mascot__halo{animation:zs-mascot-halo 5s ease-in-out infinite}
+.zs-mascot--night .zs-mascot__night-badge{transform-origin:76px 72px;animation:zs-mascot-warmup-pulse 3.2s ease-in-out infinite}
+.zs-mascot--guardian .zs-mascot__guardian-shield{transform-origin:48px 62px}
 
 @keyframes zs-mascot-breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.025)}}
 @keyframes zs-mascot-halo{0%,100%{opacity:.45;transform:scale(1)}50%{opacity:.8;transform:scale(1.03)}}

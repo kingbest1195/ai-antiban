@@ -12,8 +12,8 @@ import {
 } from "./index";
 import type { MascotState } from "./index";
 
-describe("WatchdogMascot 5-state FSM", () => {
-  const states: MascotState[] = ["protected", "scanning", "alert", "sleep", "warmup"];
+describe("WatchdogMascot 6-state FSM", () => {
+  const states: MascotState[] = ["protected", "scanning", "alert", "sleep", "warmup", "night"];
 
   it.each(states)("рендерит состояние %s с корректным CSS-классом и без сырых цветов", (state) => {
     const html = renderToStaticMarkup(createElement(WatchdogMascot, { state }));
@@ -38,6 +38,23 @@ describe("WatchdogMascot 5-state FSM", () => {
     const html = renderToStaticMarkup(createElement(WatchdogMascot, { state: "scanning", paused: true }));
     expect(html).toContain("zs-mascot--paused");
     expect(html).toContain('data-mascot-paused="true"');
+  });
+
+  it("поддерживает ночной бейдж (night) и Золотой щит Стража (guardian) без сырых цветов", () => {
+    const nightHtml = renderToStaticMarkup(createElement(WatchdogMascot, { state: "night" }));
+    expect(nightHtml).toContain("zs-mascot__night-badge");
+    expect(nightHtml).toContain("var(--mascot-night-cloak)");
+    expect(nightHtml).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+
+    const guardianHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { state: "protected", guardian: true }),
+    );
+    expect(guardianHtml).toContain("zs-mascot--guardian");
+    expect(guardianHtml).toContain('data-mascot-guardian="true"');
+    expect(guardianHtml).toContain("var(--warn)");
+    expect(guardianHtml).toContain("var(--warn-text)");
+    expect(guardianHtml).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+    expect(guardianHtml).not.toMatch(/\brgba?\s*\(/i);
   });
 });
 
