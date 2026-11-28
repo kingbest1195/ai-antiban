@@ -33,6 +33,11 @@ const WINDOW_OPTIONS: { value: WindowChoice; label: string }[] = [
   { value: "30", label: "30 дней" },
 ];
 
+/** Выбирает имя PNG-файла второй карточки с учётом режима скрытия VPN. */
+export function resolveVpnBetrayalsFilename(hideVpn: boolean): string {
+  return hideVpn ? "zastava-saved-sessions.png" : "zastava-vpn-betrayals.png";
+}
+
 /** Модалка «Твоя неделя в ИИ / AI-ритм» и боевой карточки «Предательства моего VPN». */
 export function AiRhythmModal({
   open,
@@ -234,7 +239,7 @@ export function AiRhythmModal({
           <VpnBetrayalsCard
             model={betrayalsModel}
             busy={exporting}
-            onExportPng={() => runExportPng({ variant: "vpn-betrayals", model: betrayalsModel }, "zastava-vpn-betrayals.png")}
+            onExportPng={() => runExportPng({ variant: "vpn-betrayals", model: betrayalsModel }, resolveVpnBetrayalsFilename(hideVpn))}
             onCopyImage={() => runCopyImage({ variant: "vpn-betrayals", model: betrayalsModel })}
             onCopyText={() => runCopyText({ variant: "vpn-betrayals", model: betrayalsModel })}
           />

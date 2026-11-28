@@ -45,6 +45,7 @@ import {
   formatShareSummaryText,
   renderShareCardToCanvas,
   resolveShareCardPalette,
+  resolveVpnBetrayalsFilename,
   saveOrDownloadShareCardPng,
 } from "./index";
 
@@ -213,6 +214,10 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
 
     expect(formatShareSummaryText({ variant: "ai-rhythm", model: rhythmHidden })).not.toMatch(VPN_COUNTRY_RE);
     expect(formatShareSummaryText({ variant: "vpn-betrayals", model: betrayalsHidden })).not.toMatch(VPN_COUNTRY_RE);
+
+    expect(resolveVpnBetrayalsFilename(true)).toBe("zastava-saved-sessions.png");
+    expect(resolveVpnBetrayalsFilename(true)).not.toMatch(VPN_COUNTRY_RE);
+    expect(resolveVpnBetrayalsFilename(false)).toBe("zastava-vpn-betrayals.png");
 
     const allCardCopy = [
       visibleRhythmText,

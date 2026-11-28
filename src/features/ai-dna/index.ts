@@ -1,4 +1,4 @@
-export { AiRhythmModal } from "./AiRhythmModal";
+export { AiRhythmModal, resolveVpnBetrayalsFilename } from "./AiRhythmModal";
 export type { AiRhythmModalProps } from "./AiRhythmModal";
 export { VpnBetrayalsCard } from "./VpnBetrayalsCard";
 export type { VpnBetrayalsCardProps } from "./VpnBetrayalsCard";
