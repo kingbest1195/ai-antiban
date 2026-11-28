@@ -1,0 +1,77 @@
+/* Модуль «AI-ритм» и «Предательства моего VPN»: строго токены ДС, 0 сырых hex/rgb. */
+.zs-aidna-modal { max-width: 520px; }
+.zs-aidna { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-1) 0 var(--space-2); }
+.zs-aidna__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+
+.zs-aidna__privacy {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg-2);
+}
+.zs-aidna__privacy-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.zs-aidna__privacy-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink); }
+.zs-aidna__privacy-sub { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+.zs-aidna-card {
+  display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-4); border-radius: var(--radius-lg); background: var(--bg-2); border: 1px solid var(--line);
+}
+.zs-aidna-card--betrayal { border-color: var(--danger-soft); }
+.zs-aidna-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.zs-aidna-card__titles { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.zs-aidna-card__kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.zs-aidna-card__title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.zs-aidna-card__sub { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+
+.zs-aidna-mascot-wrap { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.zs-aidna-moon {
+  position: absolute; right: -2px; top: -2px; width: 18px; height: 18px;
+  display: grid; place-items: center; border-radius: var(--radius-pill);
+  background: var(--bg-1); border: 1px solid var(--line); color: var(--info-text);
+}
+
+.zs-aidna-archetype { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-1); }
+.zs-aidna-archetype__label { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--info-text); }
+.zs-aidna-archetype__name { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+.zs-aidna-archetype__tag { margin: 0; font-size: 12px; line-height: 17px; color: var(--ink-2); }
+
+.zs-aidna-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.zs-aidna-metric { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-1); min-width: 0; }
+.zs-aidna-metric__label { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.zs-aidna-metric__value {
+  font-family: var(--font-mono); font-size: 19px; line-height: 24px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere;
+}
+.zs-aidna-metric--accent .zs-aidna-metric__value { color: var(--brand-text); }
+.zs-aidna-metric__hint { font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+.zs-aidna-hours { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg-1); }
+.zs-aidna-hours__head { display: flex; justify-content: space-between; font-size: 11px; line-height: 14px; color: var(--ink-3); }
+.zs-aidna-hours__bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 2px; height: 28px; }
+.zs-aidna-hours__bar { min-height: 3px; border-radius: 2px; background: var(--bg-3); }
+.zs-aidna-hours__bar--peak { background: var(--brand); }
+
+.zs-aidna-calm {
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md); background: var(--brand-soft); color: var(--brand-text);
+  font-size: 12px; line-height: 16px; font-weight: 500;
+}
+.zs-aidna-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.zs-aidna-betrayal__hero {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  padding: var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft);
+}
+.zs-aidna-betrayal__count {
+  font-family: var(--font-mono); font-size: 28px; line-height: 32px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--danger-text); flex: none;
+}
+.zs-aidna-betrayal__lead { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink); }
+
+.zs-aidna-triggers { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.zs-aidna-triggers li {
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg-1);
+  font-size: 13px; line-height: 18px; color: var(--ink);
+}
+.zs-aidna-triggers .zs-ic { margin-top: 2px; color: var(--brand-text); }
+.zs-aidna-trust-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
