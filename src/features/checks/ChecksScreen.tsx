@@ -240,7 +240,8 @@ export function ChecksScreen({
         onDismiss={handleDismissHint}
       />
       {switcher}
-      <Card aria-label={waiting ? copy.pending.busyLabel : undefined}>
+      <div data-tour="checks-verdict">
+        <Card aria-label={waiting ? copy.pending.busyLabel : undefined}>
         <div className="zs-verdict__head" aria-busy={waiting || undefined} role={waiting ? "status" : undefined}>
           <div className="zs-verdict__body">
             <div className="zs-verdict__meta">
@@ -305,6 +306,7 @@ export function ChecksScreen({
           </div>
         </div>
       </Card>
+      </div>
 
       {ipv6Exit && (
         <Banner tone="info" title={copy.ipv6Exit.title}>
@@ -312,6 +314,7 @@ export function ChecksScreen({
         </Banner>
       )}
 
+      <div data-tour="checks-list">
       <Card>
         <Rows>
           {actionItems.map((item) => (
@@ -384,6 +387,7 @@ export function ChecksScreen({
           )}
         </Rows>
       </Card>
+      </div>
 
       {showCoverage && (
         <CoverageSection

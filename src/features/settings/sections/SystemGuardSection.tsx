@@ -25,6 +25,7 @@ interface SystemGuardSectionProps {
   onRequestCleanProxy: () => void;
   hintsResetBusy?: boolean;
   onResetDismissedHints?: () => Promise<void>;
+  onResetMicroTours?: () => void;
   onReplayOnboarding?: () => void;
 }
 
@@ -47,6 +48,7 @@ export function SystemGuardSection({
   onRequestCleanProxy,
   hintsResetBusy = false,
   onResetDismissedHints,
+  onResetMicroTours,
   onReplayOnboarding,
 }: SystemGuardSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -165,7 +167,7 @@ export function SystemGuardSection({
         )}
       </Section>
 
-      {(onResetDismissedHints || onReplayOnboarding) && (
+      {(onResetDismissedHints || onResetMicroTours || onReplayOnboarding) && (
         <Section title="Подсказки и обучение">
           <p className="zs-t-body zs-settings__lead">
             Вернуть закрытые подсказки в разделах или пройти знакомство заново.
@@ -174,6 +176,11 @@ export function SystemGuardSection({
             {onResetDismissedHints && (
               <Button variant="secondary" disabled={hintsResetBusy} onClick={() => void onResetDismissedHints()}>
                 {hintsResetBusy ? "Сбрасываем…" : "Показать все подсказки снова"}
+              </Button>
+            )}
+            {onResetMicroTours && (
+              <Button variant="secondary" onClick={onResetMicroTours}>
+                Показать подсказки на вкладках снова
               </Button>
             )}
             {onReplayOnboarding && (

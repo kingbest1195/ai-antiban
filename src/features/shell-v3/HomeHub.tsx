@@ -109,8 +109,9 @@ export function HomeHub({
 
   return (
     <div className="zs-v3-home">
-      <Card className="zs-v3-hero">
-        <div className="zs-v3-hero__top">
+      <div data-tour="home-hero">
+        <Card className="zs-v3-hero">
+          <div className="zs-v3-hero__top">
           <div className="zs-v3-hero__mascot">
             <WatchdogMascot state={mascotState} size={64} guardian={guardian} />
           </div>
@@ -191,13 +192,16 @@ export function HomeHub({
           <span>Напрямую: {direct}</span>
         </button>
 
-        <PowerPill
-          on={overview.sysproxyActive}
-          startupPending={overview.startupPending}
-          toggling={togglingSysproxy}
-          onToggle={overview.onToggleSysproxy}
-        />
-      </Card>
+          <div data-tour="home-power">
+            <PowerPill
+              on={overview.sysproxyActive}
+              startupPending={overview.startupPending}
+              toggling={togglingSysproxy}
+              onToggle={overview.onToggleSysproxy}
+            />
+          </div>
+        </Card>
+      </div>
 
       <AlertStrip
         view={view}
@@ -214,13 +218,15 @@ export function HomeHub({
         onAuditRefresh={onAuditRefresh}
       />
 
-      <SectionList
-        overview={overview}
-        view={view}
-        state={state}
-        personaRisk={personaRisk}
-        onPushRoute={onPushRoute}
-      />
+      <div data-tour="home-sections">
+        <SectionList
+          overview={overview}
+          view={view}
+          state={state}
+          personaRisk={personaRisk}
+          onPushRoute={onPushRoute}
+        />
+      </div>
 
       <StopNetwork p={overview} />
 

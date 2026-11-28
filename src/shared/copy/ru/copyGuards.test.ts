@@ -13,6 +13,7 @@ import { bunkerCopy } from "./bunker";
 import { checks } from "./checks";
 import { cleanRoom } from "./cleanRoom";
 import { guides } from "./guides";
+import { onboarding } from "./onboarding";
 import { overview } from "./overview";
 import { settings } from "./settings";
 import { about, shell, shutdown, tabs, timezone, updates } from "./shell";
@@ -20,6 +21,7 @@ import { subscription } from "./subscription";
 import { sosCopy as sos } from "./sos";
 import { toast } from "./toasts";
 import { BLACKLISTED_PROVIDERS, VIRTUAL_CARD_PROVIDERS, VPS_PROVIDERS } from "../../../features/guides/providers";
+import { TOUR_STEPS_BY_PAGE } from "../../../features/micro-tour/tourSteps";
 import { WhatsNewSheet } from "../../../features/shell-v3/WhatsNewSheet";
 
 function serializeStrings(val: unknown): string {
@@ -114,6 +116,8 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
       ["src/shared/copy/ru/checks.ts", checksSanitized],
       ["src/shared/copy/ru/shell.ts", serializeStrings({ tabs, shell, timezone, shutdown, updates, about })],
       ["src/shared/copy/ru/toasts.ts", serializeStrings(toast)],
+      ["src/shared/copy/ru/onboarding.ts", serializeStrings(onboarding)],
+      ["src/features/micro-tour/tourSteps.ts", serializeStrings(TOUR_STEPS_BY_PAGE)],
       ["src/features/shell-v3/WhatsNewSheet.tsx", whatsNewHtml],
     ];
 

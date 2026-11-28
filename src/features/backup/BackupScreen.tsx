@@ -85,17 +85,19 @@ export function BackupScreen({
         onDismiss={handleDismiss}
       />
 
-      <PersonaRiskCard
-        ctaVariant="secondary"
-        onToast={onToast}
-        onFixTarget={onPersonaFixTarget}
-        onNavigateToCleanRoom={onNavigateToCleanRoom}
-        onBackupCreated={bumpBunker}
-        visible={visible}
-        refreshKey={personaRefreshKey}
-      />
+      <div data-tour="backup-risk">
+        <PersonaRiskCard
+          ctaVariant="secondary"
+          onToast={onToast}
+          onFixTarget={onPersonaFixTarget}
+          onNavigateToCleanRoom={onNavigateToCleanRoom}
+          onBackupCreated={bumpBunker}
+          visible={visible}
+          refreshKey={personaRefreshKey}
+        />
+      </div>
 
-      <div id="bunker-section">
+      <div id="bunker-section" data-tour="backup-bunker">
         <BunkerCard backup={backup} onToast={onToast} refreshTrigger={bunkerRefreshTrigger} />
       </div>
 
@@ -112,7 +114,7 @@ export function BackupScreen({
         onToast={onToast}
       />
 
-      <div id="claude-profiles-section" className="zs-stack">
+      <div id="claude-profiles-section" className="zs-stack" data-tour="backup-profiles">
         <ProfilesSection
           currentIp={currentIp}
           currentCountry={currentCountry}

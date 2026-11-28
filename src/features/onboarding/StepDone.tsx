@@ -60,6 +60,7 @@ export function StepDone({ goal = "protect", onComplete, onOpenOverview, onBack 
       <Card>
         <Rows>
           <Row icon="power" title={d.shutdown.title} sub={d.shutdown.sub} />
+          <Row icon="info" title={d.microHints.title} sub={d.microHints.sub} />
           <Row icon="refresh" title={d.replay.title} sub={d.replay.sub} />
         </Rows>
       </Card>

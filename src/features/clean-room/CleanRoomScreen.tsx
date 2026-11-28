@@ -221,54 +221,60 @@ export function CleanRoomScreen({
 
       {tab === "launchpad" ? (
         <div className="cr-stack">
-          <PreFlightAuditCard
-            activeProfileId={activeProfile?.id ?? null}
-            activeProfileRouteId={activeProfile?.bound_route_id ?? null}
-            routes={routesSnap?.routes ?? []}
-            defaultRouteId={state?.default_route_id ?? routesSnap?.default_route_id ?? null}
-            taintedIps={cleanState.tainted_ips}
-            hideIpMode={hideIpMode}
-            manualKillswitch={manualKillswitch}
-            audit={initialAudit !== undefined ? auditReport : undefined}
-            onAuditUpdated={setAuditReport}
-            onTaintedStateUpdated={refreshCleanProfiles}
-            onNavigateToConnect={onNavigateToConnect}
-            onAcknowledgeIsolation={() => setCreateTrigger((n) => n + 1)}
-            onStateUpdated={onStateUpdated}
-            toast={toast}
-          />
+          <div data-tour="clean-room-audit">
+            <PreFlightAuditCard
+              activeProfileId={activeProfile?.id ?? null}
+              activeProfileRouteId={activeProfile?.bound_route_id ?? null}
+              routes={routesSnap?.routes ?? []}
+              defaultRouteId={state?.default_route_id ?? routesSnap?.default_route_id ?? null}
+              taintedIps={cleanState.tainted_ips}
+              hideIpMode={hideIpMode}
+              manualKillswitch={manualKillswitch}
+              audit={initialAudit !== undefined ? auditReport : undefined}
+              onAuditUpdated={setAuditReport}
+              onTaintedStateUpdated={refreshCleanProfiles}
+              onNavigateToConnect={onNavigateToConnect}
+              onAcknowledgeIsolation={() => setCreateTrigger((n) => n + 1)}
+              onStateUpdated={onStateUpdated}
+              toast={toast}
+            />
+          </div>
 
-          <SandboxProfilesCard
-            profiles={cleanState.profiles}
-            activeProfileId={activeProfile?.id ?? null}
-            routes={routesSnap?.routes ?? []}
-            taintedIps={cleanState.tainted_ips}
-            hideIpMode={hideIpMode}
-            readyToLaunch={readyToLaunch}
-            manualKillswitch={manualKillswitch}
-            initialBrowsers={initialBrowsers}
-            onSelectProfile={setSelectedProfileId}
-            onProfilesChanged={refreshCleanProfiles}
-            openCreateTrigger={createTrigger}
-            quarantineRefreshKey={quarantineRefreshKey}
-            dismissedHints={localDismissed}
-            onDismissHint={(id) => void handleDismissHint(id)}
-            toast={toast}
-          />
+          <div data-tour="clean-room-sandbox">
+            <SandboxProfilesCard
+              profiles={cleanState.profiles}
+              activeProfileId={activeProfile?.id ?? null}
+              routes={routesSnap?.routes ?? []}
+              taintedIps={cleanState.tainted_ips}
+              hideIpMode={hideIpMode}
+              readyToLaunch={readyToLaunch}
+              manualKillswitch={manualKillswitch}
+              initialBrowsers={initialBrowsers}
+              onSelectProfile={setSelectedProfileId}
+              onProfilesChanged={refreshCleanProfiles}
+              openCreateTrigger={createTrigger}
+              quarantineRefreshKey={quarantineRefreshKey}
+              dismissedHints={localDismissed}
+              onDismissHint={(id) => void handleDismissHint(id)}
+              toast={toast}
+            />
+          </div>
 
-          <LaunchpadSteps
-            state={state}
-            activeProfile={activeProfile}
-            exitCountry={exitCountry}
-            readyToLaunch={readyToLaunch}
-            manualKillswitch={manualKillswitch}
-            initialStep={initialStep}
-            navKey={navKey}
-            onNavigateToGuide={onNavigateToGuide}
-            onProfilesChanged={() => refreshCleanProfiles()}
-            onStateUpdated={handleStateAndQuarantineUpdated}
-            toast={toast}
-          />
+          <div data-tour="clean-room-steps">
+            <LaunchpadSteps
+              state={state}
+              activeProfile={activeProfile}
+              exitCountry={exitCountry}
+              readyToLaunch={readyToLaunch}
+              manualKillswitch={manualKillswitch}
+              initialStep={initialStep}
+              navKey={navKey}
+              onNavigateToGuide={onNavigateToGuide}
+              onProfilesChanged={() => refreshCleanProfiles()}
+              onStateUpdated={handleStateAndQuarantineUpdated}
+              toast={toast}
+            />
+          </div>
         </div>
       ) : (
         <div className="cr-stack">

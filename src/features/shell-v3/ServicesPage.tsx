@@ -109,8 +109,9 @@ export function ServicesPage({
       )}
 
       {!failed && (
-        <Section title={copy.sectionServices}>
-          <Card>
+        <div data-tour="services-list">
+          <Section title={copy.sectionServices}>
+            <Card>
             {overview.killswitchFrozen ? (
               <Rows>
                 {model.services.map((service) => {
@@ -175,13 +176,16 @@ export function ServicesPage({
             )}
           </Card>
         </Section>
+        </div>
       )}
 
-      <Section title="Что защищено">
-        <Card>
-          <ProtectedRows p={overview} />
-        </Card>
-      </Section>
+      <div data-tour="services-layers">
+        <Section title="Что защищено">
+          <Card>
+            <ProtectedRows p={overview} />
+          </Card>
+        </Section>
+      </div>
 
       <CoverageSection
         variant="overview"
