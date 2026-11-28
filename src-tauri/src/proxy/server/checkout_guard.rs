@@ -330,6 +330,7 @@ impl ProxyServer {
         self.state
             .stats()
             .record_intercepted(&host, "anthropic", "HELD", "??");
+        self.ai_dna.record_intercepted_leak(&host);
 
         let provider_key = checkout_provider_key(&host);
         let (hold_id, rx, is_leader) = self

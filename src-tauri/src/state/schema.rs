@@ -5,6 +5,7 @@ pub use super::schema_v3::{
     DEFAULT_BUNKER_INTERVAL_HOURS, DEFAULT_BUNKER_RETENTION_COUNT, PersonaSelfCheck,
     PostPaymentQuarantine,
 };
+use super::schema_v33::V33State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
@@ -301,6 +302,8 @@ pub struct AppStateData {
     /// Strictly opt-in anonymous BIN Radar statistics reporting (off by default).
     #[serde(default)]
     pub bin_radar_opt_in: bool,
+    #[serde(default)]
+    pub v33: V33State,
 }
 
 impl std::fmt::Debug for AppStateData {
@@ -346,6 +349,7 @@ impl std::fmt::Debug for AppStateData {
             .field("whats_new_v3_seen", &self.whats_new_v3_seen)
             .field("dismissed_hints", &self.dismissed_hints)
             .field("bin_radar_opt_in", &self.bin_radar_opt_in)
+            .field("v33", &self.v33)
             .field(
                 "skipped_routes",
                 &format_args!("<{} not shown>", self.skipped_routes.len()),
@@ -437,6 +441,7 @@ impl Default for AppStateData {
             whats_new_v3_seen: false,
             dismissed_hints: Vec::new(),
             bin_radar_opt_in: false,
+            v33: V33State::default(),
         }
     }
 }

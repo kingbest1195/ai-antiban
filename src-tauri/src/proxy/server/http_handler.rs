@@ -182,6 +182,7 @@ impl ProxyServer {
             self.state
                 .stats()
                 .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
+            self.ai_dna.record_intercepted_leak(&host);
             return send_forbidden(
                 client,
                 "AI services are reachable over HTTPS only: Zastava does not forward plain HTTP requests to them.",

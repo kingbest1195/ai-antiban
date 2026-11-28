@@ -1,5 +1,6 @@
 //! Application bootstrap: Tauri builder, setup sequence and background tasks.
 
+mod commands_registry;
 mod cowork_watcher;
 mod deep_links;
 mod rlimit;
@@ -67,7 +68,7 @@ pub fn run() {
             crate::proxy::popup_port::register_tray_guard_hook(
                 crate::tray::update_tray_from_guard_status,
             );
-            let (app_state, risk_auditor) = init_services(app)?;
+            let (app_state, risk_auditor, ai_dna) = init_services(app, data_dir.as_deref())?;
             auditor::matrix_sync::init_provider_matrix_sync(
                 data_dir.as_deref(),
                 &risk_auditor.rules,
@@ -87,7 +88,9 @@ pub fn run() {
 
             let startup_state = Arc::new(StartupState::new());
             let startup_for_shutdown = startup_state.clone();
+            let ai_dna_for_shutdown = ai_dna.clone();
             crate::core::shutdown::register_shutdown_hook(move || {
+                let _ = ai_dna_for_shutdown.flush_now();
                 startup::note_shutdown_global();
                 startup_for_shutdown.begin_shutdown();
             });
@@ -97,6 +100,7 @@ pub fn run() {
 
             spawn_background_watchers(app, &risk_auditor, &app_state, guard_for_watcher.clone());
             spawn_cowork_guard_watcher(app);
+            spawn_ai_dna_flusher(ai_dna);
 
             // Window starts hidden (`visible: false` in tauri.conf.json) so `--minimized`
             // keeps Zastava strictly in the tray; show it on interactive launches.
@@ -146,151 +150,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::audit::get_state,
-            commands::audit::get_startup_state,
-            commands::audit::audit_connection,
-            commands::claude::clean_app_cache,
-            commands::claude::scan_claude_data_cmd,
-            commands::claude::export_claude_data_cmd,
-            commands::audit::pin_current_ip,
-            commands::audit::unpin_ip,
-            commands::audit::get_pinned_ips,
-            commands::audit::get_onboarding_v2_2_done,
-            commands::audit::set_onboarding_v2_2_done,
-            commands::audit::get_hide_ip_mode,
-            commands::audit::set_hide_ip_mode,
-            commands::audit::toggle_strict_pinning,
-            commands::audit::allow_provider_session,
-            commands::audit::unblock_provider_cmd,
-            commands::audit::verify_and_unblock_provider,
-            commands::audit::set_provider_monitoring,
-            commands::audit::remove_trusted_exception,
-            commands::audit::clear_trusted_exceptions,
-            commands::interception::resolve_interception,
-            commands::interception::simulate_interception,
-            commands::interception::take_pending_alert,
-            commands::sysproxy::toggle_sysproxy,
-            commands::sysproxy::toggle_sysproxy_privileged,
-            commands::sysproxy::enable_cli_protection,
-            commands::sysproxy::disable_cli_protection,
-            commands::sysproxy::check_cli_protection_status,
-            commands::sysproxy::sync_ai_agents_timezone,
-            commands::sysproxy::sync_os_timezone_cmd,
-            commands::sysproxy::restore_os_timezone_cmd,
-            commands::sysproxy::get_os_timezone_sync_status_cmd,
-            commands::sysproxy::get_cli_settings,
-            commands::sysproxy::set_cli_mode,
-            commands::sysproxy::set_sync_ai_tz_enabled,
-            commands::sysproxy::get_keep_system_tz_on_exit,
-            commands::sysproxy::set_keep_system_tz_on_exit,
-            commands::sysproxy::open_os_datetime_settings_cmd,
-            commands::sysproxy::open_os_network_settings_cmd,
-            commands::sysproxy::get_sysproxy_status,
-            commands::sysproxy::get_error_diagnostics,
-            commands::sysproxy::copy_text_to_clipboard,
-            commands::sysproxy::export_diagnostic_bundle_cmd,
-            commands::sysproxy::preview_protection_changes_cmd,
-            commands::payment::check_payment_bin,
-            commands::payment::check_card_bin,
-            commands::payment::evaluate_payment_readiness,
-            commands::payment::cancel_and_inspect,
-            commands::payment::allow_checkout_15m,
-            commands::payment::activate_post_payment_quarantine,
-            commands::payment::get_post_payment_quarantine_status,
-            commands::payment::override_post_payment_quarantine,
-            commands::payment::get_payment_advice,
-            commands::payment::get_bin_radar_stats,
-            commands::payment::get_providers_manifest,
-            commands::payment::submit_bin_radar_report,
-            commands::payment::set_bin_radar_opt_in,
-            commands::updates::check_for_updates,
-            commands::updates::install_update,
-            commands::updates::toggle_auto_update,
-            commands::updates::list_rollback_versions,
-            commands::updates::install_rollback_version,
-            commands::claude::list_claude_profiles_cmd,
-            commands::claude::create_claude_profile_cmd,
-            commands::claude::switch_claude_profile_cmd,
-            commands::claude::delete_claude_profile_cmd,
-            commands::claude::bind_ip_to_claude_profile_cmd,
-            commands::claude::bind_upstream_to_claude_profile_cmd,
-            commands::claude::bind_route_to_claude_profile,
-            commands::claude::safe_logout_claude_cmd,
-            commands::claude::clear_ip_change_cooldown_cmd,
-            commands::autostart::get_autostart_status,
-            commands::autostart::set_autostart_enabled,
-            commands::autostart::get_cowork_guard_status,
-            commands::autostart::install_or_repair_cowork_guard,
-            commands::interception::get_interception_behavior_cmd,
-            commands::interception::set_interception_behavior_cmd,
-            commands::interception::get_popup_position_cmd,
-            commands::interception::set_popup_position_cmd,
-            commands::domains::get_custom_ai_domains_cmd,
-            commands::domains::add_custom_ai_domain_cmd,
-            commands::domains::remove_custom_ai_domain_cmd,
-            commands::crash_test::run_vpn_crash_test_step,
-            commands::crash_test::trigger_crash_test_drop,
-            commands::crash_test::reset_crash_test_drop,
-            commands::upstream::set_upstream_proxy,
-            commands::upstream::toggle_upstream_proxy,
-            commands::upstream::clear_upstream_proxy,
-            commands::routes::list_routes,
-            commands::routes::add_route,
-            commands::routes::remove_route,
-            commands::routes::set_route_enabled,
-            commands::routes::bind_provider_route,
-            commands::routes::set_default_route,
-            commands::routes::test_route,
-            commands::routes_sub::refresh_route_subscription,
-            commands::payment::set_warmup_timer,
-            commands::audit::get_gateway_stats,
-            commands::audit::get_split_tunnel_mode,
-            commands::audit::set_split_tunnel_mode,
-            commands::sysproxy::force_clean_os_proxy_cmd,
-            commands::interception::toggle_network_killswitch_cmd,
-            commands::interception::get_network_killswitch_status_cmd,
-            commands::interception::pause_until_network_change_cmd,
-            commands::interception::set_guard_pause_mode_cmd,
-            commands::interception::get_guard_pause_status_cmd,
-            commands::coverage::get_coverage_snapshot,
-            commands::coverage::recheck_coverage,
-            commands::coverage::reapply_browser_policies_cmd,
-            commands::coverage::relaunch_browsers_with_pac_cmd,
-            commands::restart_app::restart_app_with_gateway,
-            commands::deeplink::take_pending_deep_link,
-            commands::clean_room::run_clean_room_audit,
-            commands::clean_room::discover_clean_browsers,
-            commands::clean_room::profiles::list_clean_profiles,
-            commands::clean_room::profiles::create_clean_profile,
-            commands::clean_room::profiles::update_clean_profile_step,
-            commands::clean_room::profiles::update_clean_profile_route,
-            commands::clean_room::profiles::start_clean_profile_warmup,
-            commands::clean_room::profiles::launch_clean_browser,
-            commands::clean_room::profiles::mark_clean_profile_tainted,
-            commands::clean_room::profiles::delete_clean_profile,
-            commands::clean_room::mark_ip_tainted,
-            commands::clean_room::untaint_clean_room_ip,
-            commands::state_v3::complete_onboarding_v3,
-            commands::state_v3::mark_whats_new_v3_seen,
-            commands::state_v3::dismiss_hint,
-            commands::state_v3::reset_dismissed_hints,
-            commands::bunker::get_bunker_status,
-            commands::bunker::update_bunker_settings,
-            commands::bunker::run_bunker_backup_now,
-            commands::bunker::list_bunker_snapshots,
-            commands::bunker::clear_bunker_snapshots,
-            commands::bunker::open_bunker_folder,
-            commands::bunker::convert_web_export,
-            commands::bunker::generate_bunker_restore_prompt,
-            commands::bunker::run_context_teleport,
-            commands::bunker::get_payment_passport,
-            commands::bunker::save_payment_passport,
-            commands::bunker::verify_payment_passport,
-            commands::sos::get_persona_risk_report,
-            commands::sos::update_persona_self_check,
-            commands::sos::clean_antigravity_auth_cache
-        ])
+        .invoke_handler(commands_registry::invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| match event {
@@ -301,6 +161,9 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                if let Some(ai_dna) = app_handle.try_state::<state::AiDnaStore>() {
+                    let _ = ai_dna.flush_now();
+                }
                 startup::note_shutdown(app_handle);
                 terminate_sandboxes_once(app_handle);
                 // Cmd+Q / closing the last window / external OS exit: run shutdown cleanup only if
@@ -320,15 +183,22 @@ pub fn run() {
         });
 }
 
-/// Initializes persistent AppState, the Risk Auditor Engine and the Payment Geo Checker.
+/// Initializes persistent AppState, the AI DNA store, the Risk Auditor Engine and the Payment Geo Checker.
 fn init_services(
     app: &tauri::App,
-) -> Result<(state::AppState, auditor::Auditor), Box<dyn std::error::Error>> {
+    data_dir: Option<&std::path::Path>,
+) -> Result<(state::AppState, auditor::Auditor, state::AiDnaStore), Box<dyn std::error::Error>> {
     let app_state = state::init_app_state(app.handle())
         .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
     let keep_tz = tauri::async_runtime::block_on(app_state.get_keep_system_tz_on_exit());
     os_tz::set_keep_system_tz_on_exit(keep_tz);
     app.manage(app_state.clone());
+
+    let ai_dna = match data_dir {
+        Some(dir) => state::AiDnaStore::load_or_default(dir.join(state::AI_DNA_STATS_FILE_NAME)),
+        None => state::AiDnaStore::new_in_memory(),
+    };
+    app.manage(ai_dna.clone());
 
     let risk_auditor = auditor::Auditor::new()
         .map_err(|e| Box::new(std::io::Error::other(e)) as Box<dyn std::error::Error>)?;
@@ -339,7 +209,22 @@ fn init_services(
 
     app.manage(crate::clean_room::browser_sandbox::SandboxProcessRegistry::new());
 
-    Ok((app_state, risk_auditor))
+    Ok((app_state, risk_auditor, ai_dna))
+}
+
+fn spawn_ai_dna_flusher(ai_dna: state::AiDnaStore) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(45));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            if startup::is_shutting_down_global() {
+                let _ = ai_dna.flush_now();
+                break;
+            }
+            let _ = ai_dna.maybe_flush_async().await;
+        }
+    });
 }
 
 /// Initializes and starts the local selective PAC + Hold Proxy. Returns the network guard and the PAC URL.

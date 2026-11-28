@@ -124,6 +124,7 @@ impl ProxyServer {
         self.state
             .stats()
             .record_intercepted(host, provider.as_str(), VERDICT_ROUTE_DOWN, "??");
+        self.ai_dna.record_intercepted_leak(host);
         let sanitized_detail = detail
             .map(crate::diagnostics::sanitize_diagnostic_text)
             .unwrap_or_else(|| reason.message().to_string());

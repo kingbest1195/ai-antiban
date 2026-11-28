@@ -1,5 +1,6 @@
 //! Tauri command handlers, grouped by domain. Registered in `app::run()` via `generate_handler!`.
 
+pub mod ai_dna;
 pub mod audit;
 pub mod autostart;
 pub mod bunker;

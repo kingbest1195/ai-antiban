@@ -32,6 +32,7 @@ impl ProxyServer {
             "HELD",
             &report.telemetry.country_code,
         );
+        self.ai_dna.record_intercepted_leak(host);
         let hold_epoch = self.guard.restore_epoch();
         let (hold_id, rx, is_leader) = self
             .hold_queue
@@ -90,6 +91,7 @@ impl ProxyServer {
                     provider.as_str(),
                     &report.telemetry.country_code,
                 );
+                self.ai_dna.record_domain_hit(host);
                 self.guard.sync_gates_with_state(&self.state).await;
                 self.tunnel_to_target(client, host, port, Some(provider), selection)
                     .await
@@ -126,6 +128,7 @@ impl ProxyServer {
                             .stats()
                             .record_protected(host, provider.as_str(), "OK");
                     }
+                    self.ai_dna.record_domain_hit(host);
                     return self
                         .tunnel_to_target(client, host, port, Some(provider), selection)
                         .await;
@@ -224,6 +227,7 @@ impl ProxyServer {
                                 .stats()
                                 .record_protected(host, provider.as_str(), "OK");
                         }
+                        self.ai_dna.record_domain_hit(host);
                         return self
                             .tunnel_to_target(client, host, port, Some(provider), selection)
                             .await;

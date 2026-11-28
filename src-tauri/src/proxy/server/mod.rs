@@ -32,7 +32,8 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::NetworkGuard;
 use crate::proxy::hold_queue::{DEFAULT_HOLD_TTL_SECS, HoldQueue};
 use crate::proxy::transit::Transit;
-use crate::state::AppState;
+use crate::state::{AiDnaStore, AppState};
+use tauri::Manager;
 
 use responses::{is_absolute_http_target, send_gateway_info};
 
@@ -88,6 +89,7 @@ pub struct ProxyServer {
     listener: std::sync::Mutex<Option<TcpListener>>,
     auditor: Auditor,
     state: AppState,
+    pub ai_dna: AiDnaStore,
     pub hold_queue: Arc<HoldQueue>,
     pub guard: Arc<NetworkGuard>,
     pub coverage: Arc<crate::proxy::CoverageTracker>,
@@ -139,12 +141,18 @@ impl ProxyServer {
         auditor.resolver.set_gateway_port(bound_addr.port());
         let coverage = Arc::new(crate::proxy::CoverageTracker::new());
         coverage.set_gateway_addr(bound_addr);
+        let ai_dna = app_handle
+            .as_ref()
+            .and_then(|h| h.try_state::<AiDnaStore>())
+            .map(|s| s.inner().clone())
+            .unwrap_or_else(AiDnaStore::new_in_memory);
 
         Ok(Self {
             bound_addr,
             listener: std::sync::Mutex::new(Some(listener)),
             auditor,
             state,
+            ai_dna,
             hold_queue,
             guard: Arc::new(NetworkGuard::new()),
             coverage,
@@ -186,6 +194,7 @@ impl ProxyServer {
             listener: std::sync::Mutex::new(Some(listener)),
             auditor,
             state,
+            ai_dna: AiDnaStore::new_in_memory(),
             hold_queue,
             guard: Arc::new(NetworkGuard::new()),
             coverage,
@@ -240,6 +249,12 @@ impl ProxyServer {
         self
     }
 
+    /// Overrides the AI DNA store (test seam for verifying proxy hooks).
+    pub fn with_ai_dna(mut self, ai_dna: AiDnaStore) -> Self {
+        self.ai_dna = ai_dna;
+        self
+    }
+
     /// Binds a dedicated loopback alias listener for a Clean Room profile, preferring
     /// `preferred_port` (if given and free) and falling back to an ephemeral port (`127.0.0.1:0`).
     pub async fn bind_alias_on(
@@ -263,6 +278,7 @@ impl ProxyServer {
             listener: std::sync::Mutex::new(Some(listener)),
             auditor: self.auditor.clone(),
             state: self.state.clone(),
+            ai_dna: self.ai_dna.clone(),
             hold_queue: Arc::clone(&self.hold_queue),
             guard: Arc::clone(&self.guard),
             coverage: Arc::clone(&self.coverage),

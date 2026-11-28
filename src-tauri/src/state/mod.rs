@@ -1,6 +1,7 @@
 //! Application state facade, re-exporting schema, persistence, stats, pinning, routes,
 //! exceptions, and settings.
 
+pub mod ai_dna;
 mod exceptions;
 mod migration;
 mod persistence;
@@ -8,6 +9,7 @@ mod pinning;
 mod routes;
 mod schema;
 mod schema_v3;
+pub mod schema_v33;
 mod settings;
 mod stats;
 
@@ -21,7 +23,12 @@ use crate::routing::RouteHealthRegistry;
 #[cfg(test)]
 use crate::routing::{DIRECT_ROUTE_ID, RouteSelection, select_route, select_route_id};
 
+pub use ai_dna::{
+    AI_DNA_STATS_FILE_NAME, AiDnaStore, AiRhythmDay, AiRhythmStats, AiRhythmSummary,
+    ProductUsageItem, classify_ai_product,
+};
 pub(crate) use exceptions::normalize_ip_str;
+pub use schema_v33::{SupporterState, V33State};
 pub use persistence::init_app_state;
 pub use pinning::{ip_history_key_for_selection, ip_history_scope_key};
 pub use schema::{

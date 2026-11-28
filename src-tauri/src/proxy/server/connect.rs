@@ -47,6 +47,7 @@ impl ProxyServer {
             self.state
                 .stats()
                 .record_intercepted(&host, "anthropic", "BLOCKED", "??");
+            self.ai_dna.record_intercepted_leak(&host);
             return send_forbidden(
                 client,
                 "Network kill-switch is engaged in Zastava: payment traffic is stopped.",
@@ -140,6 +141,7 @@ impl ProxyServer {
                 self.state
                     .stats()
                     .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
+                self.ai_dna.record_intercepted_leak(&host);
                 if is_canary {
                     return send_canary_intercepted(client).await;
                 }
@@ -171,6 +173,7 @@ impl ProxyServer {
                         "BLOCKED",
                         "??",
                     );
+                    self.ai_dna.record_intercepted_leak(&host);
                     if is_canary {
                         return send_canary_intercepted(client).await;
                     }
@@ -190,6 +193,7 @@ impl ProxyServer {
                             "BLOCKED",
                             "??",
                         );
+                        self.ai_dna.record_intercepted_leak(&host);
                         return send_canary_intercepted(client).await;
                     }
                     if !self
@@ -202,6 +206,7 @@ impl ProxyServer {
                             "BLOCKED",
                             "??",
                         );
+                        self.ai_dna.record_intercepted_leak(&host);
                         return send_forbidden(
                         client,
                         "Network change blocked by Zastava Risk Auditor: switch back to the trusted IP or confirm the new network.",
@@ -218,6 +223,7 @@ impl ProxyServer {
                 self.state
                     .stats()
                     .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
+                self.ai_dna.record_intercepted_leak(&host);
                 return send_canary_intercepted(client).await;
             }
             if !self
@@ -227,6 +233,7 @@ impl ProxyServer {
                 self.state
                     .stats()
                     .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
+                self.ai_dna.record_intercepted_leak(&host);
                 return send_forbidden(
                     client,
                     "Requests to this provider are blocked until network change.",
@@ -250,6 +257,7 @@ impl ProxyServer {
             self.state
                 .stats()
                 .record_protected(&host, provider.as_str(), "ALLOWED");
+            self.ai_dna.record_domain_hit(&host);
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;
@@ -332,6 +340,7 @@ impl ProxyServer {
                             "ERROR",
                             "??",
                         );
+                        self.ai_dna.record_intercepted_leak(&host);
                         if is_canary {
                             return send_canary_intercepted(client).await;
                         }
@@ -394,6 +403,7 @@ impl ProxyServer {
                     &report.telemetry.country_code,
                 );
             }
+            self.ai_dna.record_domain_hit(&host);
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;
@@ -407,6 +417,7 @@ impl ProxyServer {
                 "BLOCKED",
                 &report.telemetry.country_code,
             );
+            self.ai_dna.record_intercepted_leak(&host);
             return send_canary_intercepted(client).await;
         }
 
@@ -420,6 +431,7 @@ impl ProxyServer {
                 "BLOCKED",
                 &report.telemetry.country_code,
             );
+            self.ai_dna.record_intercepted_leak(&host);
             return send_forbidden(
                 client,
                 "Requests to this provider are blocked until network change.",
@@ -447,6 +459,7 @@ impl ProxyServer {
                     "BLOCKED",
                     &report.telemetry.country_code,
                 );
+                self.ai_dna.record_intercepted_leak(&host);
                 let _ = self.state.block_provider(provider.as_str()).await;
                 self.guard.sync_gates_with_state(&self.state).await;
                 return send_forbidden(client, "Auto-locked by Zastava rule").await;
