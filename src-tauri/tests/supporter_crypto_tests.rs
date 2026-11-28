@@ -5,14 +5,16 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use tempfile::TempDir;
 
+use zastava_lib::auditor::bin_radar_verify::PAYSHIELD_ED25519_PUBLIC_KEY;
+use zastava_lib::auditor::catalog_manifest::CATALOG_ED25519_PUBLIC_KEY;
 use zastava_lib::commands::supporter::{AppliedPresetSummary, apply_preset_deep_link_in};
 use zastava_lib::core::preset::{PresetParseError, SafePresetV1, parse_preset_deep_link};
 use zastava_lib::core::supporter::{
     SUPPORTER_DOMAIN_PREFIX, SupporterParseError, SupporterPayload, parse_supporter_deep_link,
 };
 use zastava_lib::licensing::{
-    SupporterVerifyError, is_supporter_pubkey_configured, verify_supporter_deep_link,
-    verify_supporter_deep_link_with_pubkey,
+    SUPPORTER_ED25519_PUBLIC_KEY, SupporterVerifyError, is_supporter_pubkey_configured,
+    verify_supporter_deep_link, verify_supporter_deep_link_with_pubkey,
 };
 use zastava_lib::state::{AppState, CliMode};
 
@@ -168,14 +170,19 @@ fn signature_from_different_ed25519_key_fails_cross_key_reuse() {
 }
 
 #[test]
-fn default_zero_pubkey_fails_closed() {
-    assert!(!is_supporter_pubkey_configured());
+fn production_pubkey_is_configured_isolated_and_zero_pubkey_fails_closed() {
+    assert!(is_supporter_pubkey_configured());
+    assert_ne!(SUPPORTER_ED25519_PUBLIC_KEY, [0u8; 32]);
+    assert_ne!(SUPPORTER_ED25519_PUBLIC_KEY, CATALOG_ED25519_PUBLIC_KEY);
+    assert_ne!(SUPPORTER_ED25519_PUBLIC_KEY, PAYSHIELD_ED25519_PUBLIC_KEY);
+    assert_ne!(CATALOG_ED25519_PUBLIC_KEY, PAYSHIELD_ED25519_PUBLIC_KEY);
+
     let (pair, _) = deterministic_keypair(0x11);
     let url = sign_supporter_url(&sample_payload(), &pair, true);
 
     assert_eq!(
         verify_supporter_deep_link(&url),
-        Err(SupporterVerifyError::PubkeyNotConfigured)
+        Err(SupporterVerifyError::InvalidSignature)
     );
     assert_eq!(
         verify_supporter_deep_link_with_pubkey(&url, &[0u8; 32]),

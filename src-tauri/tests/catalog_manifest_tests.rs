@@ -5,12 +5,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as B64_STD, URL_SAFE_NO_PAD};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
-use zastava_lib::auditor::bin_radar_verify::load_providers_manifest;
+use zastava_lib::auditor::bin_radar_verify::{PAYSHIELD_ED25519_PUBLIC_KEY, load_providers_manifest};
 use zastava_lib::auditor::catalog_manifest::{
-    CATALOG_MANIFEST_FILE_NAME, is_catalog_pubkey_configured, load_catalog_manifest,
-    load_catalog_manifest_with_key, save_verified_catalog_manifest_with_key,
-    verify_catalog_manifest_json, verify_catalog_manifest_json_with_key,
+    CATALOG_ED25519_PUBLIC_KEY, CATALOG_MANIFEST_FILE_NAME, is_catalog_pubkey_configured,
+    load_catalog_manifest, load_catalog_manifest_with_key,
+    save_verified_catalog_manifest_with_key, verify_catalog_manifest_json,
+    verify_catalog_manifest_json_with_key,
 };
+use zastava_lib::licensing::SUPPORTER_ED25519_PUBLIC_KEY;
 use zastava_lib::commands::supporter::{
     activate_supporter_key_with_pubkey, clear_supporter_key_in, preview_preset_deep_link,
 };
@@ -71,8 +73,12 @@ fn embedded_offline_catalog_has_all_v33_items_and_validates() {
 }
 
 #[test]
-fn catalog_signing_verification_and_fail_closed_when_unconfigured() {
-    assert!(!is_catalog_pubkey_configured());
+fn catalog_signing_verification_and_fail_closed_with_zero_key() {
+    assert!(is_catalog_pubkey_configured());
+    assert_ne!(CATALOG_ED25519_PUBLIC_KEY, [0u8; 32]);
+    assert_ne!(CATALOG_ED25519_PUBLIC_KEY, SUPPORTER_ED25519_PUBLIC_KEY);
+    assert_ne!(CATALOG_ED25519_PUBLIC_KEY, PAYSHIELD_ED25519_PUBLIC_KEY);
+
     let (pair, pubkey) = deterministic_keypair(0x31);
     let (_other_pair, other_pubkey) = deterministic_keypair(0x32);
 
@@ -80,7 +86,10 @@ fn catalog_signing_verification_and_fail_closed_when_unconfigured() {
     manifest.generated_at_utc = "2026-11-29T10:00:00Z".to_string();
     let (signed, signed_json) = sign_catalog(manifest, &pair);
 
-    // Unconfigured embedded pubkey must fail closed on network verification
+    // Explicit all-zero pubkey must fail closed
+    assert!(verify_catalog_manifest_json_with_key(&signed_json, &[0u8; 32]).is_err());
+
+    // Embedded production pubkey rejects manifests signed with non-production keys
     assert!(verify_catalog_manifest_json(&signed_json).is_err());
 
     // Explicit test key verifies
