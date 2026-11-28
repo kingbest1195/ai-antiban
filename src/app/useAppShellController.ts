@@ -59,12 +59,15 @@ export function useAppShellController() {
   const [personaRisk, setPersonaRisk] = useState<PersonaRiskReport | null>(null);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
-  const v33 = useV33ShellController({ showToast, onRouteKey: setPendingDeepLinkKey });
-
   const coworkGuard = useCoworkGuardWatcher();
   const stats = useGatewayStats(nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
   const gw = useGatewayState({ showToast, refreshGatewayStats: stats.refreshGatewayStats });
   const { runFullAudit, refreshState } = gw;
+  const v33 = useV33ShellController({
+    showToast,
+    onRouteKey: setPendingDeepLinkKey,
+    onPresetApplied: refreshState,
+  });
   const toggles = useProtectionToggles({
     sysproxyActive: gw.sysproxyActive,
     setSysproxyActive: gw.setSysproxyActive,

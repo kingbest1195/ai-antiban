@@ -18,12 +18,20 @@ export type {
 export {
   SHARE_CARD_HEIGHT,
   SHARE_CARD_WIDTH,
+  blobToPngBase64,
   copyShareCardImage,
   copyShareSummaryText,
   downloadShareCardPng,
+  exportShareCardPng,
   formatShareSummaryText,
   renderShareCardBlob,
   renderShareCardToCanvas,
   resolveShareCardPalette,
+  saveOrDownloadShareCardPng,
 } from "./renderShareCard";
-export type { ShareCardPalette, ShareCardPayload } from "./renderShareCard";
+export type {
+  ShareCardExportMethod,
+  ShareCardExportResult,
+  ShareCardPalette,
+  ShareCardPayload,
+} from "./renderShareCard";

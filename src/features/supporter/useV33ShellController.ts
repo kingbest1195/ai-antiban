@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ShowToast } from "../../shared/hooks";
 import {
+  applyPresetDeepLink,
   getV33State,
+  type AppliedPresetSummary,
   type SafePresetV1,
   type SupporterState,
   type V33State,
@@ -37,13 +39,15 @@ export function isCrisisNetworkState(input: CrisisStateInput): boolean {
 export interface UseV33ShellControllerOptions {
   showToast: ShowToast;
   onRouteKey: (rawUrl: string) => void;
+  onPresetApplied?: (applied: AppliedPresetSummary | null) => Promise<unknown> | void;
 }
 
 /** Изолированный контроллер v3.3.0 для AppShell: pre-routing deep-links, Страж и AI-ритм. */
-export function useV33ShellController({ showToast, onRouteKey }: UseV33ShellControllerOptions) {
+export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }: UseV33ShellControllerOptions) {
   const [v33State, setV33State] = useState<V33State | null>(null);
   const [aiRhythmOpen, setAiRhythmOpen] = useState(false);
   const [supporterOpen, setSupporterOpen] = useState(false);
+  const [pendingPreset, setPendingPreset] = useState<SafePresetV1 | null>(null);
 
   const refreshV33State = useCallback(async () => {
     try {
@@ -79,6 +83,12 @@ export function useV33ShellController({ showToast, onRouteKey }: UseV33ShellCont
     onInvalidDeepLink,
   });
 
+  const pendingPresetUrl = deepLinks.presetDeepLink;
+
+  useEffect(() => {
+    if (!pendingPresetUrl) setPendingPreset(null);
+  }, [pendingPresetUrl]);
+
   const handleSupporterChange = useCallback(
     async (next: SupporterState | null) => {
       setV33State((prev) => ({
@@ -96,22 +106,42 @@ export function useV33ShellController({ showToast, onRouteKey }: UseV33ShellCont
   }, []);
 
   const handleApplyPreset = useCallback(
-    async (preset: SafePresetV1) => {
+    async (preset: SafePresetV1, rawUrl?: string): Promise<AppliedPresetSummary | null> => {
+      const targetUrl = rawUrl ?? pendingPresetUrl;
+      setPendingPreset(preset);
+      let applied: AppliedPresetSummary | null = null;
+      if (targetUrl) {
+        applied = await applyPresetDeepLink(targetUrl);
+        await refreshV33State();
+        await Promise.resolve(onPresetApplied?.(applied)).catch(() => {});
+      }
+      const country = applied?.preferred_country ?? preset.preferred_country;
       const details = [
         preset.label,
-        preset.preferred_country ? `Рекомендуемая страна: ${preset.preferred_country}` : null,
+        country ? `Рекомендуемая страна: ${country}` : null,
+        applied?.applied_fields.length ? `Обновлено полей: ${applied.applied_fields.length}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
-      showToast(`Пресет «${preset.name}» применён`, details || "Настройки маршрута импортированы безопасно.", "success");
+      showToast(
+        `Пресет «${applied?.name ?? preset.name}» применён`,
+        details || "Настройки маршрута сохранены безопасно.",
+        "success",
+      );
+      return applied;
     },
-    [showToast],
+    [onPresetApplied, pendingPresetUrl, refreshV33State, showToast],
   );
 
   const closeSupporter = useCallback(() => {
     setSupporterOpen(false);
     deepLinks.clearSupporterDeepLink();
   }, [deepLinks.clearSupporterDeepLink]);
+
+  const clearPresetDeepLink = useCallback(() => {
+    setPendingPreset(null);
+    deepLinks.clearPresetDeepLink();
+  }, [deepLinks.clearPresetDeepLink]);
 
   return {
     v33State,
@@ -124,7 +154,10 @@ export function useV33ShellController({ showToast, onRouteKey }: UseV33ShellCont
     closeSupporter,
     supporterDeepLink: deepLinks.supporterDeepLink,
     presetDeepLink: deepLinks.presetDeepLink,
-    clearPresetDeepLink: deepLinks.clearPresetDeepLink,
+    pendingPresetUrl,
+    pendingPreset,
+    setPendingPreset,
+    clearPresetDeepLink,
     handleIncomingDeepLink: deepLinks.handleIncomingDeepLink,
     handleSupporterChange,
     handleStarPromptDismiss,

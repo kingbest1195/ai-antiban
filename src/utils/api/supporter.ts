@@ -18,6 +18,13 @@ export interface SafePresetV1 {
   sandbox_profile_hint?: string | null;
 }
 
+export interface AppliedPresetSummary {
+  name: string;
+  preferred_country: string | null;
+  ai_domains_only: boolean | null;
+  applied_fields: string[];
+}
+
 export type CatalogItemKind =
   | "trial_72h" | "proxy_iproyal" | "antigravity_unlock" | "concierge_setup" | "kupikod" | "other";
 
@@ -97,6 +104,21 @@ export async function previewPresetDeepLink(rawUrl: string): Promise<SafePresetV
     throw new Error("Некорректный формат пресета.");
   }
   return json;
+}
+
+export async function applyPresetDeepLink(rawUrl: string): Promise<AppliedPresetSummary> {
+  if (isTauri()) return await tauriInvoke<AppliedPresetSummary>("apply_preset_deep_link", { rawUrl });
+  const preview = await previewPresetDeepLink(rawUrl);
+  const applied_fields: string[] = [];
+  if (preview.preferred_country) applied_fields.push("preferred_country");
+  if (typeof preview.ai_domains_only === "boolean") applied_fields.push("ai_domains_only");
+  if (preview.sandbox_profile_hint) applied_fields.push("sandbox_profile_hint");
+  return {
+    name: preview.name,
+    preferred_country: preview.preferred_country ?? null,
+    ai_domains_only: typeof preview.ai_domains_only === "boolean" ? preview.ai_domains_only : null,
+    applied_fields,
+  };
 }
 
 export async function getCatalogManifest(): Promise<CatalogManifestV2> {

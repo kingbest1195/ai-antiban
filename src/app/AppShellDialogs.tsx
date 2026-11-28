@@ -166,6 +166,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         deepLinkUrl={v33.presetDeepLink}
         onClose={v33.clearPresetDeepLink}
         onApply={v33.handleApplyPreset}
+        onPreview={v33.setPendingPreset}
       />
 
       {onboarding.open && (

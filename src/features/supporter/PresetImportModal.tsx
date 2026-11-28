@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Card, Modal } from "../../ui";
-import { previewPresetDeepLink, type SafePresetV1 } from "../../utils/api/supporter";
+import { applyPresetDeepLink, previewPresetDeepLink, type SafePresetV1 } from "../../utils/api/supporter";
 import "./supporter.css";
 
 export interface PresetImportModalProps {
   deepLinkUrl: string | null;
   onClose: () => void;
-  onApply?: (preset: SafePresetV1) => Promise<void> | void;
+  onApply?: (preset: SafePresetV1, rawUrl?: string) => Promise<unknown> | void;
+  onPreview?: (preset: SafePresetV1 | null) => void;
 }
 
-export function PresetImportModal({ deepLinkUrl, onClose, onApply }: PresetImportModalProps) {
+export function PresetImportModal({ deepLinkUrl, onClose, onApply, onPreview }: PresetImportModalProps) {
   const [preset, setPreset] = useState<SafePresetV1 | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
 
@@ -19,19 +21,27 @@ export function PresetImportModal({ deepLinkUrl, onClose, onApply }: PresetImpor
     if (!deepLinkUrl) {
       setPreset(null);
       setError(null);
+      setApplyError(null);
+      onPreview?.(null);
       return;
     }
     let active = true;
     setLoading(true);
     setError(null);
+    setApplyError(null);
     setPreset(null);
+    onPreview?.(null);
     previewPresetDeepLink(deepLinkUrl)
       .then((parsed) => {
-        if (active) setPreset(parsed);
+        if (active) {
+          setPreset(parsed);
+          onPreview?.(parsed);
+        }
       })
       .catch((err) => {
         if (active) {
           setError(err instanceof Error ? err.message : String(err));
+          onPreview?.(null);
         }
       })
       .finally(() => {
@@ -40,18 +50,23 @@ export function PresetImportModal({ deepLinkUrl, onClose, onApply }: PresetImpor
     return () => {
       active = false;
     };
-  }, [deepLinkUrl]);
+  }, [deepLinkUrl, onPreview]);
 
   if (!deepLinkUrl) return null;
 
   async function handleConfirm() {
     if (!preset || applying) return;
     setApplying(true);
+    setApplyError(null);
     try {
-      await onApply?.(preset);
+      if (onApply) {
+        await onApply(preset, deepLinkUrl ?? undefined);
+      } else if (deepLinkUrl) {
+        await applyPresetDeepLink(deepLinkUrl);
+      }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setApplyError(err instanceof Error ? err.message : String(err));
     } finally {
       setApplying(false);
     }
@@ -83,6 +98,12 @@ export function PresetImportModal({ deepLinkUrl, onClose, onApply }: PresetImpor
         {error && (
           <Banner tone="danger" title="Пресет отклонён проверкой безопасности">
             {error}
+          </Banner>
+        )}
+
+        {applyError && (
+          <Banner tone="danger" title="Не удалось применить пресет">
+            {applyError}
           </Banner>
         )}
 
