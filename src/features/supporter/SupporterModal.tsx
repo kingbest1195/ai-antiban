@@ -41,7 +41,8 @@ export function SupporterModal({
   initialKeyUrl = "",
 }: SupporterModalProps) {
   const [goal1, setGoal1] = useState<Goal1Progress | null>(null);
-  const [goalLoading, setGoalLoading] = useState(false);
+  const [goalLoading, setGoalLoading] = useState(open);
+  const [goalAttempted, setGoalAttempted] = useState(false);
   const [keyInput, setKeyInput] = useState(initialKeyUrl);
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -49,15 +50,27 @@ export function SupporterModal({
   const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (initialKeyUrl) {
+    if (open && initialKeyUrl) {
       setKeyInput(initialKeyUrl);
+    } else if (!open) {
+      setKeyInput("");
     }
-  }, [initialKeyUrl]);
+  }, [open, initialKeyUrl]);
 
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = open;
-    if (!open || wasOpen) return;
+    if (!open) {
+      if (wasOpen) {
+        setKeyInput("");
+        setStatusError(null);
+        setUnconfiguredNotice(false);
+        setGoalLoading(false);
+        setGoalAttempted((prev) => (goal1 ? prev : false));
+      }
+      return;
+    }
+    if (wasOpen) return;
 
     let active = true;
     setGoalLoading(true);
@@ -66,16 +79,20 @@ export function SupporterModal({
         if (active && data) setGoal1(data);
       })
       .finally(() => {
-        if (active) setGoalLoading(false);
+        if (active) {
+          setGoalLoading(false);
+          setGoalAttempted(true);
+        }
       });
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, goal1]);
 
   if (!open) return null;
 
   const isGuardian = Boolean(supporter);
+  const isFetchingGoal = goalLoading || (!goal1 && !goalAttempted);
   const raisedText = goal1 ? `${goal1.raised_rub.toLocaleString("ru-RU")} ₽` : "—";
   const targetText = goal1 ? `${goal1.target_rub.toLocaleString("ru-RU")} ₽` : "10 000 ₽";
   const guardiansCount = goal1?.guardians_count ?? goal1?.supporters ?? 0;
@@ -150,12 +167,18 @@ export function SupporterModal({
             </p>
             <Progress
               value={goal1 ? goal1.percent : undefined}
-              label={goalLoading ? "Загружаем прогресс цели…" : `Собрано ${raisedText} из ${targetText}`}
+              label={isFetchingGoal ? "Загружаем прогресс Цели #1…" : `Собрано ${raisedText} из ${targetText}`}
               showValue={Boolean(goal1)}
               tone="warn"
             />
             <div className="zs-supporter-goal__meta">
-              <span>{goal1 ? `Стражей Заставы: ${guardiansCount}` : "Офлайн-режим: данные обновятся при открытии с сетью"}</span>
+              <span>
+                {goal1
+                  ? `Стражей Заставы: ${guardiansCount}`
+                  : isFetchingGoal
+                    ? "Обновляем данные с сервера…"
+                    : "Офлайн-режим: данные обновятся при открытии с сетью"}
+              </span>
               <span>От 490 ₽ выдаётся ключ Стража</span>
             </div>
             <div className="zs-supporter-actions">

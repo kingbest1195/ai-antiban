@@ -113,3 +113,10 @@ export async function dismissStarPrompt(): Promise<V33State> {
   mockV33State.star_prompt_dismissed = true;
   return { ...mockV33State, supporter: mockV33State.supporter ? { ...mockV33State.supporter } : null };
 }
+
+/** Сохранить PNG-карточку (base64) в ~/Downloads через нативную команду Tauri. */
+export async function saveShareCardPng(filename: string, pngBase64: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const cleanBase64 = pngBase64.replace(/^data:image\/[^;]+;base64,/i, "");
+  return await invoke<string>("save_share_card_png", { filename, pngBase64: cleanBase64 });
+}

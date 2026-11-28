@@ -1,4 +1,5 @@
 import type { AiRhythmViewModel, VpnBetrayalsViewModel } from "./aiDnaModel";
+import { saveShareCardPng } from "../../utils/api/aiDna";
 
 export const SHARE_CARD_WIDTH = 1080;
 export const SHARE_CARD_HEIGHT = 1350;
@@ -219,6 +220,62 @@ export function downloadShareCardPng(blob: Blob, filename: string): void {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export type ShareCardExportMethod = "native" | "share" | "download";
+
+export interface ShareCardExportResult {
+  method: ShareCardExportMethod;
+  savedPath: string | null;
+  filename: string;
+}
+
+export async function blobToPngBase64(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const chunks: string[] = [];
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)));
+  }
+  return btoa(chunks.join(""));
+}
+
+export async function saveOrDownloadShareCardPng(
+  blob: Blob,
+  filename: string,
+): Promise<ShareCardExportResult> {
+  const pngBase64 = await blobToPngBase64(blob);
+  const savedPath = await saveShareCardPng(filename, pngBase64);
+  if (savedPath) {
+    return { method: "native", savedPath, filename };
+  }
+
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof File !== "undefined") {
+    const file = new File([blob], filename, { type: "image/png" });
+    const canShareFiles = typeof navigator.canShare === "function" ? navigator.canShare({ files: [file] }) : true;
+    if (canShareFiles) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return { method: "share", savedPath: null, filename };
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return { method: "share", savedPath: null, filename };
+        }
+      }
+    }
+  }
+
+  downloadShareCardPng(blob, filename);
+  return { method: "download", savedPath: null, filename };
+}
+
+export async function exportShareCardPng(
+  payload: ShareCardPayload,
+  filename: string,
+): Promise<ShareCardExportResult> {
+  const blob = await renderShareCardBlob(payload);
+  return await saveOrDownloadShareCardPng(blob, filename);
 }
 
 export async function copyShareCardImage(blob: Blob): Promise<boolean> {

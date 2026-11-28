@@ -9,7 +9,7 @@ import { buildAiRhythmViewModel, buildVpnBetrayalsViewModel } from "./aiDnaModel
 import {
   copyShareCardImage,
   copyShareSummaryText,
-  downloadShareCardPng,
+  exportShareCardPng,
   renderShareCardBlob,
 } from "./renderShareCard";
 import type { ShareCardPayload } from "./renderShareCard";
@@ -49,7 +49,12 @@ export function AiRhythmModal({
   const [hideVpn, setHideVpn] = useState<boolean>(initialHideVpn);
   const [loading, setLoading] = useState<boolean>(!initialSummary);
   const [exporting, setExporting] = useState<boolean>(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) setSavedNotice(null);
+  }, [open]);
 
   useEffect(() => {
     if (!open || initialSummary) return;
@@ -93,10 +98,14 @@ export function AiRhythmModal({
 
   const runExportPng = async (payload: ShareCardPayload, filename: string) => {
     setExporting(true);
+    setSavedNotice(null);
     try {
-      const blob = await renderShareCardBlob(payload);
-      downloadShareCardPng(blob, filename);
-      onToast?.("Карточка 4:5 сохранена", `Файл ${filename} готов к публикации.`, "success");
+      const result = await exportShareCardPng(payload, filename);
+      const notice = result.savedPath
+        ? `Сохранено в ${result.savedPath}`
+        : `Файл ${result.filename} готов к публикации.`;
+      setSavedNotice(notice);
+      onToast?.("Карточка 4:5 сохранена", notice, "success");
     } catch (err) {
       onToast?.("Не удалось сохранить PNG", err instanceof Error ? err.message : String(err), "error");
     } finally {
@@ -153,6 +162,8 @@ export function AiRhythmModal({
         </div>
 
         {error && <Banner tone="danger" icon="alert" title="Не удалось загрузить ритм">{error}</Banner>}
+
+        {savedNotice && <Banner tone="ok" icon="check" title="Карточка 4:5 сохранена">{savedNotice}</Banner>}
 
         {loading && !rhythmModel && (
           <div className="zs-skeleton-group" aria-busy="true">

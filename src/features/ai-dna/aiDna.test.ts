@@ -3,6 +3,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import aiDnaCss from "./aiDna.css?raw";
 
+const tauriMocks = vi.hoisted(() => ({
+  isTauri: vi.fn(() => false),
+  invoke: vi.fn(async () => null as unknown),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: tauriMocks.isTauri,
+  invoke: tauriMocks.invoke,
+}));
+
 vi.mock("../../ui/Modal", () => ({
   Modal: ({
     open,
@@ -21,6 +31,7 @@ import {
   dismissStarPrompt,
   getAiRhythmStats,
   getV33State,
+  saveShareCardPng,
   setAiDnaHideVpn,
 } from "../../utils/api/aiDna";
 import type { AiRhythmSummary } from "../../utils/api/aiDna";
@@ -34,6 +45,7 @@ import {
   formatShareSummaryText,
   renderShareCardToCanvas,
   resolveShareCardPalette,
+  saveOrDownloadShareCardPng,
 } from "./index";
 
 function makeSummary(overrides: Partial<AiRhythmSummary> = {}): AiRhythmSummary {
@@ -207,6 +219,8 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
 describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    tauriMocks.isTauri.mockReturnValue(false);
+    tauriMocks.invoke.mockReset();
   });
 
   it("рендерит AiRhythmModal со всеми 4 метриками и скрывает VpnBetrayalsCard при 1 перехвате", () => {
@@ -278,5 +292,65 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(dismissed.star_prompt_dismissed).toBe(true);
 
     await setAiDnaHideVpn(false);
+  });
+
+  it("saveShareCardPng и saveOrDownloadShareCardPng используют нативный Tauri-путь и фоллбэки в браузере", async () => {
+    const sampleBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" });
+
+    expect(await saveShareCardPng("card.png", "iVBORw==")).toBeNull();
+
+    // 1. Tauri runtime -> save_share_card_png возвращает сохранённый путь
+    vi.stubGlobal("window", {});
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.invoke.mockResolvedValueOnce("/Users/dev/Downloads/zastava-ai-rhythm-7d.png");
+    const nativeRes = await saveOrDownloadShareCardPng(sampleBlob, "zastava-ai-rhythm-7d.png");
+    expect(nativeRes).toEqual({
+      method: "native",
+      savedPath: "/Users/dev/Downloads/zastava-ai-rhythm-7d.png",
+      filename: "zastava-ai-rhythm-7d.png",
+    });
+    expect(tauriMocks.invoke).toHaveBeenCalledWith("save_share_card_png", {
+      filename: "zastava-ai-rhythm-7d.png",
+      pngBase64: expect.any(String),
+    });
+
+    // Ошибка нативной записи в Tauri не маскируется тихим <a download>
+    tauriMocks.invoke.mockRejectedValueOnce(new Error("disk full"));
+    await expect(saveOrDownloadShareCardPng(sampleBlob, "zastava-ai-rhythm-7d.png")).rejects.toThrow("disk full");
+
+    // 2. Фоллбэк navigator.share({ files }) когда Tauri недоступен
+    vi.unstubAllGlobals();
+    tauriMocks.isTauri.mockReturnValue(false);
+    const shareMock = vi.fn(async () => {});
+    const canShareMock = vi.fn(() => true);
+    class FakeFile {
+      name: string;
+      type: string;
+      constructor(_parts: BlobPart[], name: string, opts?: FilePropertyBag) {
+        this.name = name;
+        this.type = opts?.type ?? "";
+      }
+    }
+    vi.stubGlobal("File", FakeFile);
+    vi.stubGlobal("navigator", { share: shareMock, canShare: canShareMock });
+    const shareRes = await saveOrDownloadShareCardPng(sampleBlob, "zastava-ai-rhythm-7d.png");
+    expect(shareRes).toEqual({ method: "share", savedPath: null, filename: "zastava-ai-rhythm-7d.png" });
+    expect(shareMock).toHaveBeenCalledTimes(1);
+
+    // 3. Фоллбэк <a download> когда ни Tauri, ни navigator.share недоступны
+    vi.stubGlobal("navigator", {});
+    const linkEl = { href: "", download: "", style: { display: "" }, click: vi.fn() };
+    vi.stubGlobal("document", {
+      createElement: vi.fn(() => linkEl),
+      body: { appendChild: vi.fn(), removeChild: vi.fn() },
+    });
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:mock-card"),
+      revokeObjectURL: vi.fn(),
+    });
+    const downloadRes = await saveOrDownloadShareCardPng(sampleBlob, "zastava-vpn-betrayals.png");
+    expect(downloadRes).toEqual({ method: "download", savedPath: null, filename: "zastava-vpn-betrayals.png" });
+    expect(linkEl.download).toBe("zastava-vpn-betrayals.png");
+    expect(linkEl.click).toHaveBeenCalledTimes(1);
   });
 });
