@@ -94,6 +94,7 @@ export async function verifyDir({ dir, repo, tag, versions, pubkeyB64, head = fa
     'Zastava_universal.app.tar.gz', 'Zastava_universal.app.tar.gz.sig',
     `Zastava_${fileVersion}_x64-setup.exe`, `Zastava_${fileVersion}_x64-setup.exe.sig`,
     `Zastava_${fileVersion}_x64_en-US.msi`, `Zastava_${fileVersion}_x64_en-US.msi.sig`,
+    `Zastava_${fileVersion}_windows-x64-portable.zip`,
   ].sort() : [];
   const missing = expected.filter((f) => !files.includes(f));
   const extra = files.filter((f) => !expected.includes(f));
@@ -102,7 +103,7 @@ export async function verifyDir({ dir, repo, tag, versions, pubkeyB64, head = fa
     if (extra.length) bad('посторонние файлы', `лишние: ${extra.join(', ')}`);
     if (!missing.length && !extra.length) ok('набор ассетов', `ровно ${expected.length} файлов`);
   }
-  const extraBinaries = files.filter((f) => /\.(exe|msi)$|\.app\.tar\.gz$/.test(f) && !expected.includes(f));
+  const extraBinaries = files.filter((f) => /\.(exe|msi|zip)$|\.app\.tar\.gz$/.test(f) && !expected.includes(f));
   if (extraBinaries.length) bad('клиенты 1.3.x берут первый подходящий ассет', `лишние: ${extraBinaries.join(', ')}`);
 
   // latest.json
