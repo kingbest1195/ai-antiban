@@ -27,12 +27,18 @@ function minisign(k, data) {
 
 function makeRelease(k, v = '2.1.0', tag = 'v2.1.0') {
   const dir = mkdtempSync(join(tmpdir(), 'vr-'));
-  const assets = [`Zastava_${v}_universal.dmg`, 'Zastava_universal.app.tar.gz', `Zastava_${v}_x64-setup.exe`, `Zastava_${v}_x64_en-US.msi`];
+  const assets = [
+    `Zastava_${v}_universal.dmg`,
+    'Zastava_universal.app.tar.gz',
+    `Zastava_${v}_x64-setup.exe`,
+    `Zastava_${v}_x64_en-US.msi`,
+    `Zastava_${v}_windows-x64-portable.zip`,
+  ];
   const sigs = {};
   for (const a of assets) {
     const data = Buffer.from(`data-of-${a}`);
     writeFileSync(join(dir, a), data);
-    if (!a.endsWith('.dmg')) { sigs[a] = minisign(k, data); writeFileSync(join(dir, `${a}.sig`), sigs[a]); }
+    if (!a.endsWith('.dmg') && !a.endsWith('.zip')) { sigs[a] = minisign(k, data); writeFileSync(join(dir, `${a}.sig`), sigs[a]); }
   }
   const base = `https://github.com/${REPO}/releases/download/${tag}/`;
   const p = (a) => ({ url: base + a, signature: sigs[a] });
@@ -100,4 +106,14 @@ test('негатив: url ведёт на ассет вне релиза / не 
   lj.platforms['windows-x86_64'].url = lj.platforms['windows-x86_64'].url.replace('v2.1.0', 'v9.9.9');
   writeFileSync(join(d, 'latest.json'), JSON.stringify(lj));
   const r = await run(d, k); assert.equal(r.ok, false); assert.match(failed(r), /windows-x86_64: url/); rmSync(d, { recursive: true });
+});
+
+test('негатив: отсутствует portable .zip или лишний .zip в ассетах', async () => {
+  const k = makeKey(); const d = makeRelease(k);
+  unlinkSync(join(d, 'Zastava_2.1.0_windows-x64-portable.zip'));
+  const rMissing = await run(d, k); assert.equal(rMissing.ok, false); assert.match(failed(rMissing), /обязательные файлы/);
+  writeFileSync(join(d, 'Zastava_2.1.0_windows-x64-portable.zip'), 'ok');
+  writeFileSync(join(d, 'Zastava_extra.zip'), 'x');
+  const rExtra = await run(d, k); assert.equal(rExtra.ok, false); assert.match(failed(rExtra), /посторонние|1\.3\.x/);
+  rmSync(d, { recursive: true });
 });
