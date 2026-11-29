@@ -5,14 +5,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as B64_STD, URL_SAFE_NO_PAD};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
-use zastava_lib::auditor::bin_radar_verify::{PAYSHIELD_ED25519_PUBLIC_KEY, load_providers_manifest};
+use zastava_lib::auditor::bin_radar_verify::{
+    PAYSHIELD_ED25519_PUBLIC_KEY, load_providers_manifest,
+};
 use zastava_lib::auditor::catalog_manifest::{
     CATALOG_ED25519_PUBLIC_KEY, CATALOG_MANIFEST_FILE_NAME, is_catalog_pubkey_configured,
-    load_catalog_manifest, load_catalog_manifest_with_key,
-    save_verified_catalog_manifest_with_key, verify_catalog_manifest_json,
-    verify_catalog_manifest_json_with_key,
+    load_catalog_manifest, load_catalog_manifest_with_key, save_verified_catalog_manifest_with_key,
+    verify_catalog_manifest_json, verify_catalog_manifest_json_with_key,
 };
-use zastava_lib::licensing::SUPPORTER_ED25519_PUBLIC_KEY;
 use zastava_lib::commands::supporter::{
     activate_supporter_key_with_pubkey, clear_supporter_key_in, preview_preset_deep_link,
 };
@@ -21,6 +21,7 @@ use zastava_lib::core::catalog_manifest::{
     validate_catalog_not_downgrade,
 };
 use zastava_lib::core::supporter::{SUPPORTER_DOMAIN_PREFIX, SupporterPayload};
+use zastava_lib::licensing::SUPPORTER_ED25519_PUBLIC_KEY;
 use zastava_lib::state::AppState;
 
 fn deterministic_keypair(seed_byte: u8) -> (Ed25519KeyPair, [u8; 32]) {
@@ -40,7 +41,10 @@ fn deterministic_keypair(seed_byte: u8) -> (Ed25519KeyPair, [u8; 32]) {
     (pair, pubkey)
 }
 
-fn sign_catalog(mut manifest: CatalogManifestV2, pair: &Ed25519KeyPair) -> (CatalogManifestV2, String) {
+fn sign_catalog(
+    mut manifest: CatalogManifestV2,
+    pair: &Ed25519KeyPair,
+) -> (CatalogManifestV2, String) {
     manifest.signature_ed25519_b64.clear();
     let payload = manifest.canonical_payload_bytes().expect("canonical bytes");
     let sig = pair.sign(&payload);
@@ -189,14 +193,15 @@ async fn supporter_commands_persist_and_clear_state_and_preview_presets() {
     assert_eq!(reloaded.get_data().await.v33.supporter, Some(saved));
 
     // Clear removes from memory and disk
-    clear_supporter_key_in(&state).await.expect("clear supporter");
+    clear_supporter_key_in(&state)
+        .await
+        .expect("clear supporter");
     let reloaded_after_clear = AppState::load_or_default(state_path);
     assert_eq!(reloaded_after_clear.get_data().await.v33.supporter, None);
 
     // Preset deep link command preview: accepts safe preset and rejects unsafe fields
-    let safe_b64 = URL_SAFE_NO_PAD.encode(
-        br#"{"v":1,"name":"NL Clean","preferred_country":"NL","ai_domains_only":true}"#,
-    );
+    let safe_b64 = URL_SAFE_NO_PAD
+        .encode(br#"{"v":1,"name":"NL Clean","preferred_country":"NL","ai_domains_only":true}"#);
     let preview = preview_preset_deep_link(format!("zastava://preset/{safe_b64}"))
         .await
         .expect("safe preset preview");
@@ -204,7 +209,11 @@ async fn supporter_commands_persist_and_clear_state_and_preview_presets() {
     assert_eq!(preview.preferred_country.as_deref(), Some("NL"));
 
     let unsafe_b64 = URL_SAFE_NO_PAD.encode(br#"{"v":1,"name":"Bad","disable_payshield":true}"#);
-    assert!(preview_preset_deep_link(format!("zastava://preset/{unsafe_b64}")).await.is_err());
+    assert!(
+        preview_preset_deep_link(format!("zastava://preset/{unsafe_b64}"))
+            .await
+            .is_err()
+    );
 }
 
 #[test]

@@ -26,8 +26,12 @@ const PRODUCT_BUCKETS: [(&str, &[&str]); 6] = [
     ("gemini", &["gemini.google.com", "gemini.google", "clients6.google.com", "aistudio.google.com", "makersuite.google.com", "generativelanguage.googleapis.com", "aisandbox-pa.googleapis.com", "aiplatform.googleapis.com", "cloudaicompanion.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "ai.google.dev", "bard.google.com", "deepmind.google", "jules.google.com", "share.gemini.google", "notebooklm.google", "notebooklm.google.com", "idx.google.com", "opal.google.com", "labs.google", "aicode.googleapis.com", "autopush-aicode.sandbox.googleapis.com", "preprod-aicode.sandbox.googleapis.com", "alkalimakersuiteapplets.pa.googleapis.com", "stitch.withgoogle.com", "firebase.studio"]),
 ];
 
-fn default_schema_version() -> u32 { AI_DNA_SCHEMA_VERSION }
-fn default_hours_local() -> [u32; 24] { [0; 24] }
+fn default_schema_version() -> u32 {
+    AI_DNA_SCHEMA_VERSION
+}
+fn default_hours_local() -> [u32; 24] {
+    [0; 24]
+}
 
 /// Daily AI product usage, local hour distribution, and intercepted leaks.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,7 +61,13 @@ pub struct AiRhythmStats {
 
 impl Default for AiRhythmStats {
     fn default() -> Self {
-        Self { schema_version: AI_DNA_SCHEMA_VERSION, days: BTreeMap::new(), total_intercepted_leaks: 0, leak_free_streak_days: 0, payments_without_kyc: 0 }
+        Self {
+            schema_version: AI_DNA_SCHEMA_VERSION,
+            days: BTreeMap::new(),
+            total_intercepted_leaks: 0,
+            leak_free_streak_days: 0,
+            payments_without_kyc: 0,
+        }
     }
 }
 
@@ -95,7 +105,11 @@ pub fn normalize_host(raw_host: &str) -> String {
     } else {
         raw_host.split(':').next().unwrap_or(raw_host)
     };
-    without_port.trim().trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase()
+    without_port
+        .trim()
+        .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
 }
 
 /// Returns `true` for crash-test canaries, internal probes, localhost, and raw IP targets.
@@ -110,7 +124,10 @@ pub fn is_synthetic_probe(normalized_host: &str) -> bool {
 }
 
 fn matches_domain(host: &str, domain: &str) -> bool {
-    host == domain || (host.len() > domain.len() && host.ends_with(domain) && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+    host == domain
+        || (host.len() > domain.len()
+            && host.ends_with(domain)
+            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
 }
 
 /// Maps a target host into one of the 6 AI product buckets (`claude`, `antigravity`,
@@ -120,12 +137,22 @@ pub fn classify_ai_product(raw_host: &str) -> Option<&'static str> {
     if is_synthetic_probe(&host) {
         return None;
     }
-    PRODUCT_BUCKETS.iter().find_map(|(bucket, domains)| domains.iter().any(|d| matches_domain(&host, d)).then_some(*bucket))
+    PRODUCT_BUCKETS.iter().find_map(|(bucket, domains)| {
+        domains
+            .iter()
+            .any(|d| matches_domain(&host, d))
+            .then_some(*bucket)
+    })
 }
 
 fn compute_streak(days: &BTreeMap<String, AiRhythmDay>) -> u32 {
-    let parsed: Vec<NaiveDate> = days.keys().filter_map(|k| NaiveDate::parse_from_str(k, "%Y-%m-%d").ok()).collect();
-    let Some(&latest) = parsed.last() else { return 0 };
+    let parsed: Vec<NaiveDate> = days
+        .keys()
+        .filter_map(|k| NaiveDate::parse_from_str(k, "%Y-%m-%d").ok())
+        .collect();
+    let Some(&latest) = parsed.last() else {
+        return 0;
+    };
     let (mut streak, mut cursor) = (1u32, latest);
     for &prev in parsed.iter().rev().skip(1) {
         if cursor - ChronoDuration::days(1) == prev {
@@ -144,12 +171,20 @@ impl AiRhythmStats {
         let win = window_days.max(1);
         let start = today - ChronoDuration::days((win - 1) as i64);
         let mut by_product: BTreeMap<String, u32> = BTreeMap::new();
-        let (mut hours_local, mut active_days, mut active_hour_slots, mut window_leaks) = ([0u32; 24], 0u32, 0u32, 0u32);
+        let (mut hours_local, mut active_days, mut active_hour_slots, mut window_leaks) =
+            ([0u32; 24], 0u32, 0u32, 0u32);
 
         for (date_str, day) in &self.days {
-            let Ok(d) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else { continue };
-            if d < start || d > today { continue; }
-            if day.products.values().sum::<u32>() > 0 || day.hours_local.iter().sum::<u32>() > 0 || day.intercepted_leaks > 0 {
+            let Ok(d) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else {
+                continue;
+            };
+            if d < start || d > today {
+                continue;
+            }
+            if day.products.values().sum::<u32>() > 0
+                || day.hours_local.iter().sum::<u32>() > 0
+                || day.intercepted_leaks > 0
+            {
                 active_days = active_days.saturating_add(1);
             }
             window_leaks = window_leaks.saturating_add(day.intercepted_leaks);
@@ -158,7 +193,9 @@ impl AiRhythmStats {
             }
             for (h, &count) in day.hours_local.iter().enumerate() {
                 hours_local[h] = hours_local[h].saturating_add(count);
-                if count > 0 { active_hour_slots = active_hour_slots.saturating_add(1); }
+                if count > 0 {
+                    active_hour_slots = active_hour_slots.saturating_add(1);
+                }
             }
         }
 
@@ -169,14 +206,22 @@ impl AiRhythmStats {
         let product_totals: Vec<ProductUsageItem> = sorted
             .into_iter()
             .map(|(product, hits)| ProductUsageItem {
-                share_pct: if total_ai_hits > 0 { ((hits as f64 / total_ai_hits as f64) * 100.0).round() as u8 } else { 0 },
+                share_pct: if total_ai_hits > 0 {
+                    ((hits as f64 / total_ai_hits as f64) * 100.0).round() as u8
+                } else {
+                    0
+                },
                 product,
                 hits,
             })
             .collect();
 
         let top_product = product_totals.first().map(|p| p.product.clone());
-        let top_stack = product_totals.iter().take(3).map(|p| p.product.clone()).collect();
+        let top_stack = product_totals
+            .iter()
+            .take(3)
+            .map(|p| p.product.clone())
+            .collect();
         let peak_local_hour = hours_local
             .iter()
             .enumerate()
@@ -224,12 +269,20 @@ pub struct AiDnaStore {
 }
 
 impl AiDnaStore {
-    pub fn new(storage_path: Option<PathBuf>) -> Self { Self::from_stats(AiRhythmStats::default(), storage_path) }
-    pub fn new_in_memory() -> Self { Self::new(None) }
+    pub fn new(storage_path: Option<PathBuf>) -> Self {
+        Self::from_stats(AiRhythmStats::default(), storage_path)
+    }
+    pub fn new_in_memory() -> Self {
+        Self::new(None)
+    }
 
     pub fn from_stats(stats: AiRhythmStats, storage_path: Option<PathBuf>) -> Self {
         Self {
-            inner: Arc::new(Mutex::new(AiDnaInner { stats, dirty: false, last_flush: Instant::now() })),
+            inner: Arc::new(Mutex::new(AiDnaInner {
+                stats,
+                dirty: false,
+                last_flush: Instant::now(),
+            })),
             storage_path,
             save_lock: Arc::new(Mutex::new(())),
             flush_interval: Duration::from_secs(DEFAULT_FLUSH_INTERVAL_SECS),
@@ -247,7 +300,9 @@ impl AiDnaStore {
                 .ok()
                 .and_then(|raw| serde_json::from_str::<AiRhythmStats>(&raw).ok())
                 .map(|mut loaded| {
-                    if loaded.schema_version == 0 { loaded.schema_version = AI_DNA_SCHEMA_VERSION; }
+                    if loaded.schema_version == 0 {
+                        loaded.schema_version = AI_DNA_SCHEMA_VERSION;
+                    }
                     loaded
                 })
                 .unwrap_or_default()
@@ -264,7 +319,9 @@ impl AiDnaStore {
     }
 
     pub fn record_domain_hit_at(&self, host: &str, date: NaiveDate, hour: u8) {
-        let Some(product) = classify_ai_product(host) else { return };
+        let Some(product) = classify_ai_product(host) else {
+            return;
+        };
         let date_key = date.format("%Y-%m-%d").to_string();
         let hour_idx = usize::from(hour.min(23));
         if let Ok(mut guard) = self.inner.lock() {
@@ -275,8 +332,14 @@ impl AiDnaStore {
             day.hours_local[hour_idx] = day.hours_local[hour_idx].saturating_add(1);
             let computed = compute_streak(&guard.stats.days);
             guard.stats.leak_free_streak_days = if is_new_day {
-                let yday = (date - ChronoDuration::days(1)).format("%Y-%m-%d").to_string();
-                if guard.stats.days.contains_key(&yday) { prev_streak.saturating_add(1).max(computed) } else { computed.max(1) }
+                let yday = (date - ChronoDuration::days(1))
+                    .format("%Y-%m-%d")
+                    .to_string();
+                if guard.stats.days.contains_key(&yday) {
+                    prev_streak.saturating_add(1).max(computed)
+                } else {
+                    computed.max(1)
+                }
             } else {
                 prev_streak.max(computed)
             };
@@ -290,13 +353,16 @@ impl AiDnaStore {
     }
 
     pub fn record_intercepted_leak_at(&self, host: &str, date: NaiveDate) {
-        if is_synthetic_probe(&normalize_host(host)) { return; }
+        if is_synthetic_probe(&normalize_host(host)) {
+            return;
+        }
         let date_key = date.format("%Y-%m-%d").to_string();
         if let Ok(mut guard) = self.inner.lock() {
             let prev_streak = guard.stats.leak_free_streak_days;
             let day = guard.stats.days.entry(date_key).or_default();
             day.intercepted_leaks = day.intercepted_leaks.saturating_add(1);
-            guard.stats.total_intercepted_leaks = guard.stats.total_intercepted_leaks.saturating_add(1);
+            guard.stats.total_intercepted_leaks =
+                guard.stats.total_intercepted_leaks.saturating_add(1);
             guard.stats.leak_free_streak_days = prev_streak.max(compute_streak(&guard.stats.days));
             guard.dirty = true;
         }
@@ -309,44 +375,71 @@ impl AiDnaStore {
         }
     }
 
-    pub fn snapshot(&self) -> AiRhythmStats { self.inner.lock().map(|g| g.stats.clone()).unwrap_or_default() }
-    pub fn build_summary(&self, window_days: u32) -> AiRhythmSummary { self.snapshot().build_summary(window_days) }
-    pub fn build_summary_at(&self, window_days: u32, today: NaiveDate) -> AiRhythmSummary { self.snapshot().build_summary_at(window_days, today) }
-    pub fn is_dirty(&self) -> bool { self.inner.lock().map(|g| g.dirty).unwrap_or(false) }
+    pub fn snapshot(&self) -> AiRhythmStats {
+        self.inner
+            .lock()
+            .map(|g| g.stats.clone())
+            .unwrap_or_default()
+    }
+    pub fn build_summary(&self, window_days: u32) -> AiRhythmSummary {
+        self.snapshot().build_summary(window_days)
+    }
+    pub fn build_summary_at(&self, window_days: u32, today: NaiveDate) -> AiRhythmSummary {
+        self.snapshot().build_summary_at(window_days, today)
+    }
+    pub fn is_dirty(&self) -> bool {
+        self.inner.lock().map(|g| g.dirty).unwrap_or(false)
+    }
 
     fn should_debounced_flush(&self) -> bool {
-        self.inner.lock().map(|g| g.dirty && g.last_flush.elapsed() >= self.flush_interval).unwrap_or(false)
+        self.inner
+            .lock()
+            .map(|g| g.dirty && g.last_flush.elapsed() >= self.flush_interval)
+            .unwrap_or(false)
     }
 
     pub fn maybe_flush(&self) -> Result<bool, StateError> {
-        if !self.should_debounced_flush() { return Ok(false); }
+        if !self.should_debounced_flush() {
+            return Ok(false);
+        }
         self.flush_now()?;
         Ok(true)
     }
 
     pub async fn maybe_flush_async(&self) -> Result<bool, StateError> {
-        if !self.should_debounced_flush() { return Ok(false); }
+        if !self.should_debounced_flush() {
+            return Ok(false);
+        }
         let store = self.clone();
-        tokio::task::spawn_blocking(move || store.flush_now()).await.map_err(|e| StateError::PathError(e.to_string()))??;
+        tokio::task::spawn_blocking(move || store.flush_now())
+            .await
+            .map_err(|e| StateError::PathError(e.to_string()))??;
         Ok(true)
     }
 
     /// Atomically flushes current stats to `ai_dna_stats.json` (temp file + rename).
     pub fn flush_now(&self) -> Result<(), StateError> {
         let Some(path) = &self.storage_path else {
-            if let Ok(mut guard) = self.inner.lock() { guard.dirty = false; guard.last_flush = Instant::now(); }
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.dirty = false;
+                guard.last_flush = Instant::now();
+            }
             return Ok(());
         };
         let _save_guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            if !guard.dirty && path.exists() { return Ok(()); }
+            if !guard.dirty && path.exists() {
+                return Ok(());
+            }
             guard.dirty = false;
             guard.last_flush = Instant::now();
             guard.stats.clone()
         };
         if let Err(err) = write_stats_atomic(&snapshot, path) {
-            if let Ok(mut guard) = self.inner.lock() { guard.dirty = true; }
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.dirty = true;
+            }
             return Err(err);
         }
         Ok(())
@@ -355,7 +448,9 @@ impl AiDnaStore {
 
 fn write_stats_atomic(stats: &AiRhythmStats, path: &Path) -> Result<(), StateError> {
     use std::io::Write;
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let json = serde_json::to_string_pretty(stats)?;
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_path = path.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));

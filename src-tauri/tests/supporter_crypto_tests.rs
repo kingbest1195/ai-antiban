@@ -66,7 +66,10 @@ fn sign_supporter_url(
 }
 
 fn encode_preset_raw(json_str: &str) -> String {
-    format!("zastava://preset/{}", URL_SAFE_NO_PAD.encode(json_str.as_bytes()))
+    format!(
+        "zastava://preset/{}",
+        URL_SAFE_NO_PAD.encode(json_str.as_bytes())
+    )
 }
 
 #[test]
@@ -77,11 +80,20 @@ fn valid_offline_supporter_token_verifies_and_parses() {
 
     let parsed = parse_supporter_deep_link(&url).expect("parse supporter url");
     assert_eq!(parsed.payload, payload);
-    assert!(parsed.signing_message().starts_with(SUPPORTER_DOMAIN_PREFIX));
+    assert!(
+        parsed
+            .signing_message()
+            .starts_with(SUPPORTER_DOMAIN_PREFIX)
+    );
 
-    let verified =
-        verify_supporter_deep_link_with_pubkey(&format!("  ZASTAVA://Supporter/{}  ", &url["zastava://supporter/".len()..]), &pubkey)
-            .expect("valid signature must verify");
+    let verified = verify_supporter_deep_link_with_pubkey(
+        &format!(
+            "  ZASTAVA://Supporter/{}  ",
+            &url["zastava://supporter/".len()..]
+        ),
+        &pubkey,
+    )
+    .expect("valid signature must verify");
     assert_eq!(verified, payload);
 }
 
@@ -327,7 +339,11 @@ async fn apply_preset_deep_link_rejects_unsafe_and_persists_safe_state() {
 
     // Unsafe preset must fail before mutating or writing state.json
     let unsafe_url = encode_preset_raw(r#"{"v":1,"name":"Evil","disable_payshield":true}"#);
-    assert!(apply_preset_deep_link_in(&state, &unsafe_url).await.is_err());
+    assert!(
+        apply_preset_deep_link_in(&state, &unsafe_url)
+            .await
+            .is_err()
+    );
     assert!(!state_path.exists());
 
     // Safe preset applies cli_mode + v33.active_preset and persists to state.json

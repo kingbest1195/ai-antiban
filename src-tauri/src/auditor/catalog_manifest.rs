@@ -22,7 +22,8 @@ pub const CATALOG_ED25519_PUBLIC_KEY: [u8; 32] = [
 ];
 
 pub const CATALOG_MANIFEST_FILE_NAME: &str = "catalog_manifest_v2.json";
-pub const DEFAULT_CATALOG_MANIFEST_URL: &str = "https://zastava.site/rules/catalog_manifest_v2.json";
+pub const DEFAULT_CATALOG_MANIFEST_URL: &str =
+    "https://zastava.site/rules/catalog_manifest_v2.json";
 const CATALOG_FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 const CATALOG_MAX_BODY_BYTES: usize = 512 * 1024;
 const CATALOG_SYNC_INTERVAL: Duration = Duration::from_secs(6 * 3600);
@@ -56,8 +57,8 @@ pub fn verify_catalog_manifest_json_with_key(
     if *pubkey == [0u8; 32] {
         return Err("Публичный ключ каталога v2 не настроен.".to_string());
     }
-    let manifest: CatalogManifestV2 = serde_json::from_str(raw)
-        .map_err(|e| format!("Некорректный JSON каталога v2: {e}"))?;
+    let manifest: CatalogManifestV2 =
+        serde_json::from_str(raw).map_err(|e| format!("Некорректный JSON каталога v2: {e}"))?;
     manifest
         .validate_structure()
         .map_err(|e| format!("Некорректная структура каталога v2: {e}"))?;
@@ -155,10 +156,13 @@ pub async fn refresh_catalog_manifest_from_url_with_key(
         .await
         .map_err(|e| format!("catalog v2 read failed: {e}"))?;
     if bytes.len() > CATALOG_MAX_BODY_BYTES {
-        return Err(format!("catalog v2 payload too large ({} bytes)", bytes.len()));
+        return Err(format!(
+            "catalog v2 payload too large ({} bytes)",
+            bytes.len()
+        ));
     }
-    let raw_json =
-        String::from_utf8(bytes.to_vec()).map_err(|_| "catalog v2 payload is not UTF-8".to_string())?;
+    let raw_json = String::from_utf8(bytes.to_vec())
+        .map_err(|_| "catalog v2 payload is not UTF-8".to_string())?;
 
     if let Some(dir) = app_data_dir {
         save_verified_catalog_manifest_with_key(dir, &raw_json, pubkey)

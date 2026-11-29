@@ -14,8 +14,8 @@ use zastava_lib::auditor::payment_readiness::{
 };
 use zastava_lib::clean_room::quarantine::QuarantineActivationInput;
 use zastava_lib::commands::payment::activate_post_payment_quarantine_with;
-use zastava_lib::proxy::hold_queue::HoldQueue;
 use zastava_lib::proxy::ProxyServer;
+use zastava_lib::proxy::hold_queue::HoldQueue;
 use zastava_lib::routing::{DIRECT_ROUTE_ID, Entry, EntryProto, Route};
 use zastava_lib::state::ai_dna::AI_DNA_SCHEMA_VERSION;
 use zastava_lib::state::{
@@ -98,7 +98,10 @@ fn atomic_save_and_reload_round_trip() {
         .filter_map(|e| e.ok())
         .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
         .collect();
-    assert!(leftover_tmps.is_empty(), "leftover tmp files: {leftover_tmps:?}");
+    assert!(
+        leftover_tmps.is_empty(),
+        "leftover tmp files: {leftover_tmps:?}"
+    );
 
     let reloaded = AiDnaStore::load_or_default(path);
     let snap = reloaded.snapshot();
@@ -121,7 +124,8 @@ fn debounced_maybe_flush_respects_interval() {
     let path = dir.path().join(AI_DNA_STATS_FILE_NAME);
     let day = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
 
-    let store_long = AiDnaStore::new(Some(path.clone())).with_flush_interval(Duration::from_secs(60));
+    let store_long =
+        AiDnaStore::new(Some(path.clone())).with_flush_interval(Duration::from_secs(60));
     store_long.record_domain_hit_at("claude.ai", day, 10);
     assert!(!store_long.maybe_flush().unwrap());
     assert!(!path.exists());
@@ -209,12 +213,7 @@ fn window_7d_and_30d_aggregation_and_first_session_threshold() {
     assert_eq!(sum30.total_ai_hits, 19);
     assert_eq!(sum30.top_product.as_deref(), Some("claude"));
     assert_eq!(sum30.top_stack.len(), 3);
-    assert!(
-        sum30
-            .product_totals
-            .iter()
-            .all(|p| p.product != "chatgpt")
-    );
+    assert!(sum30.product_totals.iter().all(|p| p.product != "chatgpt"));
 }
 
 #[test]
@@ -280,7 +279,10 @@ async fn proxy_hooks_record_hits_and_leaks_and_ignore_canary() {
 
     let ai_dna = AiDnaStore::new_in_memory();
     let app_state = AppState::new_in_memory();
-    app_state.allow_provider_for_session("anthropic").await.unwrap();
+    app_state
+        .allow_provider_for_session("anthropic")
+        .await
+        .unwrap();
     let auditor = Auditor::new().unwrap();
     let hold_queue = Arc::new(HoldQueue::new());
     let server = Arc::new(
@@ -315,11 +317,17 @@ async fn proxy_hooks_record_hits_and_leaks_and_ignore_canary() {
         b"CONNECT canary-test.anthropic.zastava.local:443 HTTP/1.1\r\nHost: canary-test.anthropic.zastava.local:443\r\n\r\n",
     )
     .await;
-    assert!(resp_canary.contains("INTERCEPTED_BY_KILLSWITCH"), "{resp_canary}");
+    assert!(
+        resp_canary.contains("INTERCEPTED_BY_KILLSWITCH"),
+        "{resp_canary}"
+    );
 
     let snap = ai_dna.snapshot();
     assert_eq!(snap.total_intercepted_leaks, 1);
-    let today_key = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let today_key = chrono::Local::now()
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
     let today_entry = snap.days.get(&today_key).unwrap();
     assert_eq!(today_entry.products.get("claude"), Some(&1));
     assert_eq!(today_entry.intercepted_leaks, 1);
@@ -413,7 +421,10 @@ async fn alias_proxy_records_ai_dna_hits_on_route_and_direct_and_ignores_canary(
         b"CONNECT chatgpt.com:443 HTTP/1.1\r\nHost: chatgpt.com:443\r\n\r\n",
     )
     .await;
-    assert!(resp_routed.contains("200 Connection Established"), "{resp_routed}");
+    assert!(
+        resp_routed.contains("200 Connection Established"),
+        "{resp_routed}"
+    );
 
     let resp_routed_canary = send_proxy_raw(
         routed_addr,
@@ -445,9 +456,15 @@ async fn alias_proxy_records_ai_dna_hits_on_route_and_direct_and_ignores_canary(
         b"CONNECT claude.ai:443 HTTP/1.1\r\nHost: claude.ai:443\r\n\r\n",
     )
     .await;
-    assert!(resp_direct.contains("200 Connection Established"), "{resp_direct}");
+    assert!(
+        resp_direct.contains("200 Connection Established"),
+        "{resp_direct}"
+    );
 
-    let today_key = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let today_key = chrono::Local::now()
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
     let snap = ai_dna.snapshot();
     let today_entry = snap.days.get(&today_key).unwrap();
     assert_eq!(today_entry.products.get("chatgpt"), Some(&1));
@@ -540,7 +557,10 @@ async fn clean_checkout_and_payshield_confirmation_record_payment_without_kyc() 
         b"CONNECT inquiry.withpersona.com:443 HTTP/1.1\r\nHost: inquiry.withpersona.com:443\r\n\r\n",
     )
     .await;
-    assert!(resp_kyc.contains("200 Connection Established"), "{resp_kyc}");
+    assert!(
+        resp_kyc.contains("200 Connection Established"),
+        "{resp_kyc}"
+    );
     assert_eq!(ai_dna.snapshot().payments_without_kyc, 1);
 
     // 4. PayShield post-payment confirmation command increments payments_without_kyc.

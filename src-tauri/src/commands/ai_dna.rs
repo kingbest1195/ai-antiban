@@ -44,9 +44,7 @@ pub async fn set_ai_dna_hide_vpn(
 }
 
 #[tauri::command]
-pub async fn dismiss_star_prompt(
-    state: tauri::State<'_, AppContext>,
-) -> Result<V33State, String> {
+pub async fn dismiss_star_prompt(state: tauri::State<'_, AppContext>) -> Result<V33State, String> {
     let updated = {
         let mut w = state.write().await;
         w.v33.star_prompt_dismissed = true;
@@ -75,12 +73,12 @@ pub fn sanitize_png_filename(raw: &str) -> String {
         .collect();
     let without_dotdot = cleaned.replace("..", ".");
     let trimmed = without_dotdot.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    let stem_raw = if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(".png")
-    {
-        &trimmed[..trimmed.len() - 4]
-    } else {
-        trimmed
-    };
+    let stem_raw =
+        if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(".png") {
+            &trimmed[..trimmed.len() - 4]
+        } else {
+            trimmed
+        };
     let stem_clean = stem_raw.trim_matches(|c: char| c == '.' || c.is_whitespace());
     let fallback_stem = DEFAULT_SHARE_CARD_NAME.strip_suffix(".png").unwrap();
     let stem = if stem_clean.is_empty() {
@@ -165,9 +163,7 @@ pub fn save_png_bytes_to_dir(dir: &Path, filename: &str, bytes: &[u8]) -> Result
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => {
-                if !candidate.exists()
-                    && std::fs::rename(&tmp_path, &candidate).is_ok()
-                {
+                if !candidate.exists() && std::fs::rename(&tmp_path, &candidate).is_ok() {
                     return Ok(candidate);
                 }
             }
@@ -192,11 +188,10 @@ pub async fn save_share_card_png(
         .or_else(|_| app.path().app_data_dir())
         .map_err(|e| format!("Не удалось определить папку для сохранения PNG: {e}"))?;
 
-    let saved = tokio::task::spawn_blocking(move || {
-        save_png_bytes_to_dir(&target_dir, &filename, &bytes)
-    })
-    .await
-    .map_err(|e| format!("Ошибка задачи сохранения PNG: {e}"))??;
+    let saved =
+        tokio::task::spawn_blocking(move || save_png_bytes_to_dir(&target_dir, &filename, &bytes))
+            .await
+            .map_err(|e| format!("Ошибка задачи сохранения PNG: {e}"))??;
 
     Ok(saved.to_string_lossy().into_owned())
 }
@@ -230,7 +225,10 @@ mod tests {
     #[test]
     fn decode_and_validate_png_checks_magic_and_size() {
         let valid_b64 = STANDARD.encode(sample_png_bytes());
-        assert_eq!(decode_and_validate_png(&valid_b64).unwrap(), sample_png_bytes());
+        assert_eq!(
+            decode_and_validate_png(&valid_b64).unwrap(),
+            sample_png_bytes()
+        );
 
         let invalid_magic = STANDARD.encode(b"NOT_A_PNG_FILE");
         assert!(decode_and_validate_png(&invalid_magic).is_err());

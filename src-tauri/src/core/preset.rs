@@ -11,15 +11,7 @@ pub const PRESET_DEEP_LINK_PREFIX: &str = "zastava://preset/";
 pub const MAX_PRESET_JSON_BYTES: usize = 16 * 1024;
 
 const FORBIDDEN_SECRET_URL_SUBSTRINGS: &[&str] = &[
-    "://",
-    "socks",
-    "http",
-    "pass=",
-    "password",
-    "passwd",
-    ":pass@",
-    "token",
-    "secret",
+    "://", "socks", "http", "pass=", "password", "passwd", ":pass@", "token", "secret",
 ];
 
 /// Whitelisted v1 preset fields. Unknown fields are rejected via `deny_unknown_fields`.
@@ -65,11 +57,10 @@ fn contains_ipv6_ula_prefix(lower: &str) -> bool {
         if i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
             continue;
         }
-        let is_ula_byte =
-            (bytes[i] == b'f' && (bytes[i + 1] == b'c' || bytes[i + 1] == b'd'))
-                && bytes[i + 2].is_ascii_hexdigit()
-                && bytes[i + 3].is_ascii_hexdigit()
-                && bytes[i + 4] == b':';
+        let is_ula_byte = (bytes[i] == b'f' && (bytes[i + 1] == b'c' || bytes[i + 1] == b'd'))
+            && bytes[i + 2].is_ascii_hexdigit()
+            && bytes[i + 3].is_ascii_hexdigit()
+            && bytes[i + 4] == b':';
         if is_ula_byte {
             return true;
         }
@@ -266,7 +257,7 @@ pub fn parse_preset_deep_link(raw_url: &str) -> Result<SafePresetV1, PresetParse
         ));
     }
 
-    let preset: SafePresetV1 = serde_json::from_str(raw_json)
-        .map_err(|e| PresetParseError::InvalidJson(e.to_string()))?;
+    let preset: SafePresetV1 =
+        serde_json::from_str(raw_json).map_err(|e| PresetParseError::InvalidJson(e.to_string()))?;
     validate_and_normalize(preset)
 }

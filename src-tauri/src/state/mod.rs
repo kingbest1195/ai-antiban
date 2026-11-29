@@ -28,7 +28,6 @@ pub use ai_dna::{
     ProductUsageItem, classify_ai_product,
 };
 pub(crate) use exceptions::normalize_ip_str;
-pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use persistence::init_app_state;
 pub use pinning::{ip_history_key_for_selection, ip_history_scope_key};
 pub use schema::{
@@ -39,6 +38,7 @@ pub use schema::{
     PersonaSelfCheck, PopupPosition, PostPaymentQuarantine, STATE_FILE_NAME, STATE_V1_BACKUP_NAME,
     STATE_V2_BACKUP_NAME, StateError, UpstreamProxyConfig,
 };
+pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use stats::{GatewayStatsSnapshot, GatewayStatsTracker, RecentGatewayEvent, TunnelGuard};
 
 /// Thread-safe wrapper for persistent application state.
