@@ -504,14 +504,26 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Check distribution token
+        id: gate
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SCOOP_TAP_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
-        if: ${{ secrets.SCOOP_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           path: repo
 
       - name: Checkout kingbest1195/scoop-zastava
-        if: ${{ secrets.SCOOP_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           repository: kingbest1195/scoop-zastava
@@ -519,13 +531,13 @@ jobs:
           path: scoop-bucket
 
       - name: Setup Node.js 22
-        if: ${{ secrets.SCOOP_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Update zastava.json in scoop-zastava & push
-        if: ${{ secrets.SCOOP_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -574,13 +586,26 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Check distribution token
+        id: gate
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.WINGET_TOKEN }}
+          ENABLED: ${{ vars.ENABLE_WINGET_PUBLISH }}
+        run: |
+          if [ -n "$TOKEN" ] && [ "${ENABLED:-true}" != "false" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
-        if: ${{ secrets.WINGET_TOKEN != '' && vars.ENABLE_WINGET_PUBLISH != 'false' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Read app version from tauri.conf.json
         id: meta
-        if: ${{ secrets.WINGET_TOKEN != '' && vars.ENABLE_WINGET_PUBLISH != 'false' }}
+        if: steps.gate.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -588,7 +613,7 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Submit Winget package update via winget-releaser
-        if: ${{ secrets.WINGET_TOKEN != '' && vars.ENABLE_WINGET_PUBLISH != 'false' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: Zastava.Zastava
@@ -604,14 +629,26 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Check distribution token
+        id: gate
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
-        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           path: repo
 
       - name: Checkout kingbest1195/homebrew-zastava
-        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           repository: kingbest1195/homebrew-zastava
@@ -619,13 +656,13 @@ jobs:
           path: homebrew-tap
 
       - name: Setup Node.js 22
-        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Update Casks/zastava.rb in homebrew-zastava & push
-        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        if: steps.gate.outputs.enabled == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
