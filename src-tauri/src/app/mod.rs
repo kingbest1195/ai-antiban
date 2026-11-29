@@ -17,7 +17,7 @@ pub use rlimit::raise_nofile_limit;
 pub use watchers::try_silent_paused_recovery;
 
 use crate::startup::{self, StartupSink, StartupSnapshot, StartupState, StartupSteps};
-use crate::{auditor, bin_checker, commands, os_tz, proxy, state, sysproxy, tray};
+use crate::{auditor, bin_checker, os_tz, proxy, state, sysproxy, tray};
 use cowork_watcher::spawn_cowork_guard_watcher;
 use deep_links::{
     handle_initial_deep_links, handle_single_instance_launch, reconcile_active_profile_on_startup,
@@ -158,7 +158,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Opened { urls } => {
                 for url in urls {
-                    commands::deeplink::handle_deep_link(app_handle, url.as_str());
+                    crate::commands::deeplink::handle_deep_link(app_handle, url.as_str());
                 }
             }
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
