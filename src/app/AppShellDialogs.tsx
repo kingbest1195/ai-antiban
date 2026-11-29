@@ -79,6 +79,9 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         hideIpMode={hideIpMode}
         interceptionBehavior={gw.state?.interception_behavior}
         popupPosition={gw.state?.popup_position}
+        strictPinningEnabled={gw.state?.strict_pinning_enabled}
+        pinnedIp={gw.state?.pinned_ip}
+        pinnedIps={gw.state?.pinned_ips}
         customAiDomains={gw.state?.custom_ai_domains}
         disabledProviders={gw.state?.disabled_providers}
         trustedExceptions={gw.state?.trusted_exceptions}

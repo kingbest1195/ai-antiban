@@ -37,6 +37,7 @@ import {
 } from "../../utils/api";
 import { settings as copy } from "../../shared/copy/ru";
 import { MONITORED_PROVIDERS, useSettingsExceptions } from "./useSettingsExceptions";
+import { useStrictPinningSetting } from "./useStrictPinningSetting";
 
 export { MONITORED_PROVIDERS };
 
@@ -49,6 +50,9 @@ export interface UseSettingsControllerParams {
   hideIpMode?: boolean;
   propBehavior?: InterceptionBehavior;
   propPosition?: PopupPosition;
+  propStrictPinningEnabled?: boolean;
+  propPinnedIp?: string | null;
+  propPinnedIps?: Record<string, string>;
   propCustomDomains?: string[];
   propDisabledProviders?: string[];
   propTrustedExceptions?: Record<string, string[]>;
@@ -66,6 +70,9 @@ export function useSettingsController({
   hideIpMode = false,
   propBehavior,
   propPosition,
+  propStrictPinningEnabled,
+  propPinnedIp,
+  propPinnedIps,
   propCustomDomains,
   propDisabledProviders,
   propTrustedExceptions,
@@ -78,6 +85,14 @@ export function useSettingsController({
   const [updatingToggle, setUpdatingToggle] = useState(false);
   const [behavior, setBehavior] = useState<InterceptionBehavior>(propBehavior || "ask_popup");
   const [position, setPosition] = useState<PopupPosition>(propPosition || "top_right");
+  const strictPinning = useStrictPinningSetting({
+    open,
+    propStrictPinningEnabled,
+    propPinnedIp,
+    propPinnedIps,
+    onStateUpdated,
+    onToast,
+  });
   const [customDomains, setCustomDomains] = useState<string[]>(propCustomDomains || []);
   const [disabledProviders, setDisabledProviders] = useState<string[]>(propDisabledProviders || []);
   const [trustedExceptions, setTrustedExceptions] = useState<Record<string, string[]>>(propTrustedExceptions || {});
@@ -128,6 +143,7 @@ export function useSettingsController({
 
     fetchAppState()
       .then((st) => {
+        strictPinning.syncFromAppState(st);
         setDisabledProviders(st.disabled_providers ?? []);
         setTrustedExceptions(st.trusted_exceptions ?? {});
       })
@@ -412,6 +428,7 @@ export function useSettingsController({
     updatingToggle,
     behavior,
     position,
+    ...strictPinning,
     confirmProxy,
     setConfirmProxy,
     cleaningProxy,

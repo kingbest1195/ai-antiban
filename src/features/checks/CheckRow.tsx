@@ -88,6 +88,10 @@ interface CheckRowProps {
   osTzError?: string | null;
   onSyncOsTimezone?: () => void;
   onRestoreOsTimezone?: () => void;
+  isPinned?: boolean;
+  strictPinningEnabled?: boolean;
+  onToggleStrict?: () => void;
+  onUnpinIp?: () => void;
 }
 
 export function CheckRow({
@@ -111,8 +115,14 @@ export function CheckRow({
   osTzError,
   onSyncOsTimezone,
   onRestoreOsTimezone,
+  isPinned = false,
+  strictPinningEnabled = false,
+  onToggleStrict,
+  onUnpinIp,
 }: CheckRowProps) {
   const isTimezoneRow = item.id === "timezone";
+  const showPinningControls =
+    item.id === "pinning" && !item.pending && Boolean(onToggleStrict || (isPinned && onUnpinIp));
 
   const actionLabel =
     item.action === "pin" ? copy.actions.pin : item.action === "sync-timezone" ? copy.actions.syncTimezone : copy.actions.openGuide;
@@ -303,7 +313,7 @@ export function CheckRow({
           </div>
         </div>
       )}
-      {(showGenericAction || showGuideLink || (item.cls === "unknown" && onRetry) || showNetworkSettings) && (
+      {(showGenericAction || showGuideLink || (item.cls === "unknown" && onRetry) || showNetworkSettings || showPinningControls) && (
         <div className="zs-check__actions">
           {item.cls === "unknown" && onRetry && (
             <Button size="sm" icon="refresh" onClick={onRetry} disabled={retrying}>
@@ -318,6 +328,16 @@ export function CheckRow({
           {showGenericAction && item.action && (
             <Button size="sm" icon={item.action === "guide" ? undefined : item.action === "pin" ? "lock" : "refresh"} onClick={onAction}>
               {actionLabel}
+            </Button>
+          )}
+          {showPinningControls && onToggleStrict && (
+            <Button size="sm" variant="secondary" icon="lock" onClick={onToggleStrict}>
+              {strictPinningEnabled ? copy.actions.strictOff : copy.actions.strictOn}
+            </Button>
+          )}
+          {showPinningControls && isPinned && onUnpinIp && (
+            <Button size="sm" variant="secondary" icon="x" onClick={onUnpinIp}>
+              {copy.actions.unpin}
             </Button>
           )}
           {showGuideLink && (

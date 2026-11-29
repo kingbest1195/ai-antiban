@@ -333,6 +333,9 @@ export const checks = {
   } satisfies Record<CheckId, { title: string; what: string }>,
   actions: {
     pin: "Закрепить IP",
+    unpin: "Открепить IP",
+    strictOn: "Включить строгий режим",
+    strictOff: "Выключить строгий режим",
     syncTimezone: "Синхронизировать часовой пояс",
     openGuide: "Открыть инструкцию",
   },
