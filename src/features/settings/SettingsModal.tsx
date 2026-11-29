@@ -28,6 +28,9 @@ export interface SettingsModalProps {
   hideIpMode?: boolean;
   interceptionBehavior?: InterceptionBehavior;
   popupPosition?: PopupPosition;
+  strictPinningEnabled?: boolean;
+  pinnedIp?: string | null;
+  pinnedIps?: Record<string, string>;
   customAiDomains?: string[];
   disabledProviders?: string[];
   trustedExceptions?: Record<string, string[]>;
@@ -59,6 +62,9 @@ export function SettingsModal({
   hideIpMode = false,
   interceptionBehavior: propBehavior,
   popupPosition: propPosition,
+  strictPinningEnabled: propStrictPinningEnabled,
+  pinnedIp: propPinnedIp,
+  pinnedIps: propPinnedIps,
   customAiDomains: propCustomDomains,
   disabledProviders: propDisabledProviders,
   trustedExceptions: propTrustedExceptions,
@@ -87,6 +93,9 @@ export function SettingsModal({
     hideIpMode,
     propBehavior,
     propPosition,
+    propStrictPinningEnabled,
+    propPinnedIp,
+    propPinnedIps,
     propCustomDomains,
     propDisabledProviders,
     propTrustedExceptions,
@@ -109,10 +118,14 @@ export function SettingsModal({
           <BehaviorSection
             behavior={ctrl.behavior}
             position={ctrl.position}
+            strictPinningEnabled={ctrl.strictPinningEnabled}
+            strictPinningBusy={ctrl.strictPinningBusy}
+            hasAnyPinnedIp={ctrl.hasAnyPinnedIp}
             splitTunnelMode={ctrl.splitTunnelMode}
             splitTunnelBusy={ctrl.splitTunnelBusy}
             onBehaviorChange={ctrl.handleBehaviorChange}
             onPositionChange={ctrl.handlePositionChange}
+            onToggleStrictPinning={ctrl.handleToggleStrictPinning}
             onToggleSplitTunnel={ctrl.handleToggleSplitTunnel}
           />
 

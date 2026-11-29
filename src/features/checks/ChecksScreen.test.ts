@@ -245,4 +245,93 @@ describe("ChecksScreen & CheckRow timezone split + compact trail", () => {
     expect(html).toContain("Europe/Moscow");
     expect(html).toContain("Europe/Amsterdam");
   });
+
+  it("ChecksScreen и CheckRow рендерят 1-клик кнопку строгого режима и открепления IP, меняя подпись между уведомлением и строгим режимом", () => {
+    const makePinReport = (pinResult: CheckResult): RiskReport => {
+      const r = makeReport(ok("TIMEZONE_OK"));
+      r.checks[1] = pinResult;
+      r.pinning_result = pinResult;
+      r.overall_status = pinResult.status === "ok" ? "green" : "yellow";
+      return r;
+    };
+
+    const unpinnedReport = makePinReport({
+      status: "warning",
+      code: "PINNED_IP_NOT_CONFIGURED",
+      message: "IP не закреплён",
+    });
+
+    const htmlNotify = renderToStaticMarkup(
+      createElement(ChecksScreen, {
+        report: unpinnedReport,
+        state: makeState({ pinned_ip: null, strict_pinning_enabled: false }),
+        onNavigateToGuide: vi.fn(),
+        onSimulate: vi.fn(),
+        onPinCurrentIp: vi.fn(),
+        onUnpinIp: vi.fn(),
+        onToggleStrict: vi.fn(),
+        onSyncTimezone: vi.fn(),
+        onOpenCrashTest: vi.fn(),
+      }),
+    );
+    expect(htmlNotify).toContain("Уведомления");
+    expect(htmlNotify).toContain("Включить строгий режим");
+    expect(htmlNotify).not.toContain("Открепить IP");
+
+    const mismatchReport = makePinReport({
+      status: "critical",
+      code: "PINNED_IP_MISMATCH",
+      message: "IP сменился",
+    });
+    const htmlStrict = renderToStaticMarkup(
+      createElement(ChecksScreen, {
+        report: mismatchReport,
+        state: makeState({ pinned_ip: "1.2.3.4", strict_pinning_enabled: true }),
+        onNavigateToGuide: vi.fn(),
+        onSimulate: vi.fn(),
+        onPinCurrentIp: vi.fn(),
+        onUnpinIp: vi.fn(),
+        onToggleStrict: vi.fn(),
+        onSyncTimezone: vi.fn(),
+        onOpenCrashTest: vi.fn(),
+      }),
+    );
+    expect(htmlStrict).toContain("Строгий");
+    expect(htmlStrict).toContain("Выключить строгий режим");
+    expect(htmlStrict).toContain("Открепить IP");
+
+    // Прямая проверка кликов на кнопках внутри CheckRow (включая состояние ok / passedItems)
+    const okReport = makePinReport(ok("PINNED_IP_MATCH"));
+    const statePinnedStrict = makeState({ pinned_ip: "185.212.102.40", strict_pinning_enabled: true });
+    const { items } = buildChecks(okReport, statePinnedStrict);
+    const { passedItems } = partitionChecksForProvider(items, "anthropic");
+    const pinItem = passedItems.find((i) => i.id === "pinning")!;
+    const onToggleStrict = vi.fn();
+    const onUnpinIp = vi.fn();
+
+    const tree = CheckRow({
+      item: pinItem,
+      providerName: "Claude",
+      showPriority: false,
+      hideIpMode: false,
+      view: statusOf(pinItem, statePinnedStrict, "anthropic"),
+      open: true,
+      onToggle: vi.fn(),
+      onAction: vi.fn(),
+      onGuide: vi.fn(),
+      isPinned: true,
+      strictPinningEnabled: true,
+      onToggleStrict,
+      onUnpinIp,
+    });
+    const buttons = collectAll((tree as ReactElement<Record<string, unknown>>).props.children as ReactNode, (el) => el.type === Button);
+    const strictBtn = buttons.find((b) => String(b.props.children).includes("Выключить строгий режим"));
+    const unpinBtn = buttons.find((b) => String(b.props.children).includes("Открепить IP"));
+    expect(strictBtn).toBeDefined();
+    expect(unpinBtn).toBeDefined();
+    (strictBtn!.props.onClick as () => void)();
+    (unpinBtn!.props.onClick as () => void)();
+    expect(onToggleStrict).toHaveBeenCalledTimes(1);
+    expect(onUnpinIp).toHaveBeenCalledTimes(1);
+  });
 });

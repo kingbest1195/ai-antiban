@@ -48,10 +48,12 @@ export const overview = {
   ipMenu: {
     label: "Действия с IP",
     copy: "Скопировать IP",
-    pin: "Закрепить IP",
+    pin: "Закрепить текущий IP",
     unpin: "Открепить IP",
     strictOn: "Включить строгий режим",
     strictOff: "Выключить строгий режим",
+    strictBadge: "Строгий",
+    strictBadgeTitle: "Строгий режим закреплённого IP включён",
   },
   service: {
     session: "Разрешён для текущего IP (исключение в Настройках)",

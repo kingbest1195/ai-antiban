@@ -156,6 +156,40 @@
   line-height: 16px;
   color: var(--ink-2);
 }
+.zs-v3-meta--ip {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.zs-v3-meta__country {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zs-v3-meta__strict {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.zs-v3-meta__menu {
+  flex: none;
+  margin-left: auto;
+}
+.zs-v3-meta__menu .zs-btn--icon {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+}
 .zs-v3-trust-row {
   display: flex;
   flex-wrap: wrap;

@@ -400,6 +400,8 @@ export function AppShell() {
               onNavigateToGuide={nav.openGuide}
               onSimulate={intercept.handleSimulate}
               onPinCurrentIp={pinning.handlePinIp}
+              onUnpinIp={pinning.handleUnpinIp}
+              onToggleStrict={pinning.handleToggleStrict}
               onSyncTimezone={() => tz.handleSyncTz()}
               syncingTimezone={tz.syncingTz}
               osTzStatus={tz.osTzStatus}

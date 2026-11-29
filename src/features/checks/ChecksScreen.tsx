@@ -5,6 +5,7 @@ import type { Tone } from "../../ui";
 import { checks as copy, providers as providerCopy, status as words } from "../../shared/copy/ru";
 import type { ProtectionActions, ShowToast } from "../../shared/hooks";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
+import { resolvePinnedIp } from "../../shared/lib/format";
 import { CoverageSection } from "../coverage/CoverageSection";
 import { CheckRow, LEAK_CHECKS, UNKNOWN_ICON, needsLook, statusOf } from "./CheckRow";
 import {
@@ -41,6 +42,8 @@ export interface ChecksScreenProps {
   onNavigateToGuide: (guideId?: string) => void;
   onSimulate: () => void;
   onPinCurrentIp: (ip: string, provider?: ProviderId) => void;
+  onUnpinIp?: (provider?: ProviderId) => void;
+  onToggleStrict?: () => void;
   onSyncTimezone: () => void;
   onOpenCrashTest: () => void;
   /** Повторный аудит сети. Без обработчика кнопка «Перепроверить» не показывается. */
@@ -79,6 +82,8 @@ export function ChecksScreen({
   onNavigateToGuide,
   onSimulate,
   onPinCurrentIp,
+  onUnpinIp,
+  onToggleStrict,
   onSyncTimezone,
   onOpenCrashTest,
   onRecheck,
@@ -222,6 +227,11 @@ export function ChecksScreen({
     else if (item.action === "sync-timezone" || item.id === "timezone") onSyncTimezone();
     else if (item.action === "guide") onNavigateToGuide(item.result.guide_ref || undefined);
   };
+  const isPinned = Boolean(resolvePinnedIp(state, activeProvider));
+  const strictPinningEnabled = Boolean(state?.strict_pinning_enabled);
+  const handleUnpin = onUnpinIp
+    ? () => onUnpinIp(state?.pinned_ips?.[activeProvider] ? activeProvider : undefined)
+    : undefined;
   const cliTzSynced =
     state?.sync_ai_tz_enabled === false
       ? false
@@ -340,6 +350,10 @@ export function ChecksScreen({
               osTzError={resolvedOsTzError}
               onSyncOsTimezone={handleSyncOsTz}
               onRestoreOsTimezone={handleRestoreOsTz}
+              isPinned={isPinned}
+              strictPinningEnabled={strictPinningEnabled}
+              onToggleStrict={onToggleStrict}
+              onUnpinIp={handleUnpin}
             />
           ))}
           {passedItems.length > 0 && (
@@ -380,6 +394,10 @@ export function ChecksScreen({
                     osTzError={resolvedOsTzError}
                     onSyncOsTimezone={handleSyncOsTz}
                     onRestoreOsTimezone={handleRestoreOsTz}
+                    isPinned={isPinned}
+                    strictPinningEnabled={strictPinningEnabled}
+                    onToggleStrict={onToggleStrict}
+                    onUnpinIp={handleUnpin}
                   />
                 ))}
               </Rows>

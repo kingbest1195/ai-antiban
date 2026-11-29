@@ -9,7 +9,7 @@ import type { AppStateData, PersonaRiskReport } from "../../types";
 import type { OverviewScreenProps } from "../overview/OverviewScreen";
 import type { OverviewView } from "./types";
 import { HeaderBar, menuWithout } from "./HeaderBar";
-import { HomeHub, resolveMascotState, resolvePersonaPill } from "./HomeHub";
+import { HomeHub, buildHomeHubIpMenu, resolveMascotState, resolvePersonaPill } from "./HomeHub";
 import { NotificationStack } from "./NotificationStack";
 import { PowerPill } from "./PowerPill";
 import { SectionList } from "./SectionList";
@@ -580,5 +580,99 @@ describe("HomeHub & HeaderBar & NotificationStack", () => {
     );
     expect(htmlFrozen).not.toContain("❤️ Поддержать");
     expect(htmlFrozen).not.toContain("★ GitHub");
+  });
+
+  it("HomeHub IP-меню содержит Включить/Выключить строгий режим, Закрепить/Открепить IP, Скопировать IP и компактный бейдж", () => {
+    const onCopyIp = vi.fn();
+    const onPinIp = vi.fn();
+    const onUnpinIp = vi.fn();
+    const onToggleStrict = vi.fn();
+    const overview = makeBaseOverview({
+      currentIp: "185.220.101.5",
+      onCopyIp,
+      onPinIp,
+      onUnpinIp,
+      onToggleStrict,
+    });
+
+    // 1. Не закреплён и строгий выключен -> меню содержит «Закрепить текущий IP» и «Включить строгий режим»
+    const unpinnedState: AppStateData = {
+      pinned_ip: null,
+      strict_pinning_enabled: false,
+      ip_history: {},
+      session_allowed_providers: [],
+      blocked_providers: [],
+    };
+    const { menu: unpinnedMenu, pinned: isPinned1, strict: isStrict1 } = buildHomeHubIpMenu(overview, unpinnedState);
+    expect(isPinned1).toBe(false);
+    expect(isStrict1).toBe(false);
+    expect(unpinnedMenu.map((m) => (m.type === "separator" ? "-" : m.label))).toEqual([
+      "Скопировать IP",
+      "Закрепить текущий IP",
+      "Включить строгий режим",
+    ]);
+
+    const pinEntry = unpinnedMenu.find((m) => m.id === "pin");
+    const strictOnEntry = unpinnedMenu.find((m) => m.id === "strict");
+    const copyEntry = unpinnedMenu.find((m) => m.id === "copy");
+    if (copyEntry && copyEntry.type !== "separator") copyEntry.onSelect();
+    if (pinEntry && pinEntry.type !== "separator") pinEntry.onSelect();
+    if (strictOnEntry && strictOnEntry.type !== "separator") strictOnEntry.onSelect();
+    expect(onCopyIp).toHaveBeenCalledTimes(1);
+    expect(onPinIp).toHaveBeenCalledWith("185.220.101.5", undefined);
+    expect(onToggleStrict).toHaveBeenCalledTimes(1);
+
+    // 2. Закреплён и строгий включён -> «Открепить IP», «Выключить строгий режим» и inline-индикатор «Строгий» в zs-v3-meta
+    const pinnedStrictState: AppStateData = {
+      ...unpinnedState,
+      pinned_ip: "185.220.101.5",
+      strict_pinning_enabled: true,
+    };
+    const { menu: pinnedMenu, pinned: isPinned2, strict: isStrict2 } = buildHomeHubIpMenu(overview, pinnedStrictState);
+    expect(isPinned2).toBe(true);
+    expect(isStrict2).toBe(true);
+    expect(pinnedMenu.map((m) => (m.type === "separator" ? "-" : m.label))).toEqual([
+      "Скопировать IP",
+      "Открепить IP",
+      "Выключить строгий режим",
+    ]);
+    const unpinEntry = pinnedMenu.find((m) => m.id === "unpin");
+    const strictOffEntry = pinnedMenu.find((m) => m.id === "strict");
+    if (unpinEntry && unpinEntry.type !== "separator") unpinEntry.onSelect();
+    if (strictOffEntry && strictOffEntry.type !== "separator") strictOffEntry.onSelect();
+    expect(onUnpinIp).toHaveBeenCalledWith(undefined);
+    expect(onToggleStrict).toHaveBeenCalledTimes(2);
+
+    const htmlStrict = renderToStaticMarkup(
+      createElement(HomeHub, {
+        overview,
+        view: makeBaseView(),
+        togglingSysproxy: false,
+        coworkGuard: {
+          status: null,
+          needsRepair: false,
+          repairing: false,
+          error: null,
+          repair: vi.fn(async () => null),
+          refresh: vi.fn(async () => null),
+        },
+        personaRisk: null,
+        gatewayStats: null,
+        state: pinnedStrictState,
+        routeUnavailableBanner: null,
+        onPushRoute: vi.fn(),
+        onDismissRouteUnavailable: vi.fn(),
+        onRefreshRoutes: vi.fn(async () => {}),
+        onRefreshState: vi.fn(async () => {}),
+        onAuditRefresh: vi.fn(),
+        version: "3.3.0",
+      }),
+    );
+    expect(htmlStrict).toContain('aria-label="Действия с IP"');
+    expect(htmlStrict).toContain("zs-v3-meta--ip");
+    expect(htmlStrict).toContain("zs-v3-meta__strict");
+    expect(htmlStrict).toContain("Строгий");
+    expect(shellV3CssRaw).toContain(".zs-v3-meta--ip");
+    expect(shellV3CssRaw).toContain("flex-wrap: nowrap");
   });
 });

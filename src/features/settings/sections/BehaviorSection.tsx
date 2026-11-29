@@ -14,20 +14,28 @@ const POSITION_OPTIONS: SegmentedOption<PopupPosition>[] = (
 interface BehaviorSectionProps {
   behavior: InterceptionBehavior;
   position: PopupPosition;
+  strictPinningEnabled: boolean;
+  strictPinningBusy: boolean;
+  hasAnyPinnedIp: boolean;
   splitTunnelMode: boolean;
   splitTunnelBusy: boolean;
   onBehaviorChange: (next: InterceptionBehavior) => void;
   onPositionChange: (next: PopupPosition) => void;
+  onToggleStrictPinning: () => void;
   onToggleSplitTunnel: () => void;
 }
 
 export function BehaviorSection({
   behavior,
   position,
+  strictPinningEnabled,
+  strictPinningBusy,
+  hasAnyPinnedIp,
   splitTunnelMode,
   splitTunnelBusy,
   onBehaviorChange,
   onPositionChange,
+  onToggleStrictPinning,
   onToggleSplitTunnel,
 }: BehaviorSectionProps) {
   return (
@@ -53,6 +61,26 @@ export function BehaviorSection({
               onChange={onPositionChange}
             />
           </>
+        )}
+        <Rows className="zs-settings__rows">
+          <Row
+            icon="lock"
+            title={copy.strictPinning.title}
+            sub={copy.strictPinning.sub}
+            trail={
+              <Switch
+                checked={strictPinningEnabled}
+                disabled={strictPinningBusy}
+                onChange={onToggleStrictPinning}
+                aria-label={copy.strictPinning.label}
+              />
+            }
+          />
+        </Rows>
+        {strictPinningEnabled && !hasAnyPinnedIp && (
+          <p className="zs-settings__hint" role="status">
+            {copy.strictPinning.unpinnedNote}
+          </p>
         )}
       </Section>
 

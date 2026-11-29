@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { providers as providerCopy, settings as copy } from "../../shared/copy/ru";
+import { providers as providerCopy, settings as copy, toast as toastCopy } from "../../shared/copy/ru";
+import * as api from "../../utils/api";
 
 vi.mock("../../ui/Modal", () => ({
   Modal: ({ open, title, children, footer }: { open: boolean; title: string; children?: unknown; footer?: unknown }) =>
@@ -9,7 +10,9 @@ vi.mock("../../ui/Modal", () => ({
 }));
 
 import { SettingsModal } from "./SettingsModal";
+import { BehaviorSection } from "./sections/BehaviorSection";
 import { TerminalSection } from "./sections/TerminalSection";
+import { useStrictPinningSetting } from "./useStrictPinningSetting";
 
 describe("SettingsModal: мониторинг сервисов и сохранённые исключения", () => {
   it("рендерит переключатели мониторинга Claude, ChatGPT, Gemini и пояснение про домены Google", () => {
@@ -141,5 +144,124 @@ describe("SettingsModal: мониторинг сервисов и сохранё
     );
     expect(htmlMismatch).toContain("Не синхронизирован с IP");
     expect(htmlMismatch).toContain(copy.terminal.osTz.syncAction);
+  });
+
+  it("SettingsModal и BehaviorSection всегда показывают тумблер строгого режима и подсказку, если IP не закреплён", () => {
+    const htmlStrictUnpinned = renderToStaticMarkup(
+      createElement(SettingsModal, {
+        open: true,
+        onClose: vi.fn(),
+        autoUpdateEnabled: true,
+        onToggleAutoUpdate: vi.fn(async () => {}),
+        strictPinningEnabled: true,
+        pinnedIp: null,
+        pinnedIps: {},
+      }),
+    );
+
+    expect(htmlStrictUnpinned).toContain(copy.strictPinning.title);
+    expect(htmlStrictUnpinned).toContain(copy.strictPinning.sub);
+    expect(htmlStrictUnpinned).toContain(`aria-label="${copy.strictPinning.label}"`);
+    expect(htmlStrictUnpinned).toContain(copy.strictPinning.unpinnedNote);
+
+    const htmlStrictPinned = renderToStaticMarkup(
+      createElement(SettingsModal, {
+        open: true,
+        onClose: vi.fn(),
+        autoUpdateEnabled: true,
+        onToggleAutoUpdate: vi.fn(async () => {}),
+        strictPinningEnabled: true,
+        pinnedIp: "185.220.101.5",
+      }),
+    );
+
+    expect(htmlStrictPinned).toContain(`aria-label="${copy.strictPinning.label}"`);
+    expect(htmlStrictPinned).not.toContain(copy.strictPinning.unpinnedNote);
+  });
+
+  it("BehaviorSection и useStrictPinningSetting переключают строгий режим через toggleStrictPinning", async () => {
+    const toggleSpy = vi.spyOn(api, "toggleStrictPinning").mockResolvedValue(undefined);
+    const onToggleStrictPinning = vi.fn();
+
+    const tree = BehaviorSection({
+      behavior: "ask_popup",
+      position: "top_right",
+      strictPinningEnabled: false,
+      strictPinningBusy: false,
+      hasAnyPinnedIp: false,
+      splitTunnelMode: false,
+      splitTunnelBusy: false,
+      onBehaviorChange: vi.fn(),
+      onPositionChange: vi.fn(),
+      onToggleStrictPinning,
+      onToggleSplitTunnel: vi.fn(),
+    });
+
+    const findStrictSwitch = (node: unknown): { props: { onChange: () => void; disabled?: boolean; checked?: boolean } } | null => {
+      if (!node || typeof node !== "object") return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findStrictSwitch(item);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const el = node as { props?: Record<string, unknown> };
+      if (el.props?.["aria-label"] === copy.strictPinning.label) {
+        return el as { props: { onChange: () => void; disabled?: boolean; checked?: boolean } };
+      }
+      if (el.props?.trail) {
+        const hit = findStrictSwitch(el.props.trail);
+        if (hit) return hit;
+      }
+      if (el.props?.children) {
+        return findStrictSwitch(el.props.children);
+      }
+      return null;
+    };
+
+    const strictSwitch = findStrictSwitch(tree);
+    expect(strictSwitch).not.toBeNull();
+    expect(strictSwitch!.props.disabled).toBe(false);
+    expect(strictSwitch!.props.checked).toBe(false);
+    strictSwitch!.props.onChange();
+    expect(onToggleStrictPinning).toHaveBeenCalledTimes(1);
+
+    // Проверка persist через useStrictPinningSetting -> toggleStrictPinning + onStateUpdated + тост
+    const onStateUpdated = vi.fn(async () => {});
+    const onToast = vi.fn();
+    let captured!: ReturnType<typeof useStrictPinningSetting>;
+    function StrictHarness(props: Parameters<typeof useStrictPinningSetting>[0]) {
+      captured = useStrictPinningSetting(props);
+      return null;
+    }
+
+    renderToStaticMarkup(
+      createElement(StrictHarness, {
+        open: true,
+        propStrictPinningEnabled: false,
+        propPinnedIp: null,
+        onStateUpdated,
+        onToast,
+      }),
+    );
+    await captured.handleToggleStrictPinning();
+    expect(toggleSpy).toHaveBeenCalledWith(true);
+    expect(onStateUpdated).toHaveBeenCalledTimes(1);
+    expect(onToast).toHaveBeenCalledWith(toastCopy.strictOn, toastCopy.strictOnText, "warning");
+
+    renderToStaticMarkup(
+      createElement(StrictHarness, {
+        open: true,
+        propStrictPinningEnabled: true,
+        propPinnedIp: "1.2.3.4",
+        onStateUpdated,
+        onToast,
+      }),
+    );
+    await captured.handleToggleStrictPinning();
+    expect(toggleSpy).toHaveBeenCalledWith(false);
+    expect(onToast).toHaveBeenCalledWith(toastCopy.strictOff, toastCopy.strictOffText, "info");
+    toggleSpy.mockRestore();
   });
 });

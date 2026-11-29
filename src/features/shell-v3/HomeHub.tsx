@@ -1,8 +1,11 @@
-import { Button, Card, EmptyState, InfoTip, Mono, Spinner, cx, toneForScore } from "../../ui";
+import { Button, Card, EmptyState, Icon, InfoTip, Menu, Mono, Spinner, cx, toneForScore } from "../../ui";
+import type { MenuEntry } from "../../ui";
 import { overview as copy, shell as shellCopy } from "../../shared/copy/ru";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
 import { formatCountryWithCode } from "../../shared/lib/country";
-import { formatIp, formatNumber } from "../../shared/lib/format";
+import { formatIp, formatNumber, resolvePinnedIp } from "../../shared/lib/format";
+import type { AppStateData } from "../../types";
+import type { OverviewScreenProps } from "../overview/OverviewScreen";
 import { openExternal } from "../../utils/opener";
 import { GITHUB_REPO_URL } from "../supporter/StarNudgeBanner";
 import { WatchdogMascot } from "../mascot";
@@ -45,6 +48,41 @@ export function resolvePersonaPill(score: number | null | undefined): {
   if (score >= 55) return { label: "Риск: Высокий", tone: "danger" };
   if (score >= 25) return { label: "Риск: Средний", tone: "warn" };
   return { label: "Риск: Низкий", tone: "ok" };
+}
+
+/** Пункты меню действий с текущим IP на Home Hub (включая строгий режим). */
+export function buildHomeHubIpMenu(
+  overview: Pick<OverviewScreenProps, "currentIp" | "activeReport" | "onCopyIp" | "onPinIp" | "onUnpinIp" | "onToggleStrict">,
+  state: AppStateData | null | undefined,
+): { menu: MenuEntry[]; pinned: boolean; strict: boolean } {
+  const activeProvider = overview.activeReport?.provider;
+  const pinned = resolvePinnedIp(state, activeProvider) != null;
+  const strict = Boolean(state?.strict_pinning_enabled);
+  const explicitProviderPin = Boolean(activeProvider && state?.pinned_ips?.[activeProvider]);
+  const menu: MenuEntry[] = [
+    { id: "copy", label: copy.ipMenu.copy, icon: "copy", onSelect: overview.onCopyIp },
+    pinned
+      ? {
+          id: "unpin",
+          label: copy.ipMenu.unpin,
+          icon: "x",
+          onSelect: () => overview.onUnpinIp(explicitProviderPin ? activeProvider : undefined),
+        }
+      : {
+          id: "pin",
+          label: copy.ipMenu.pin,
+          icon: "lock",
+          disabled: overview.currentIp === "--",
+          onSelect: () => overview.onPinIp(overview.currentIp, activeProvider),
+        },
+    {
+      id: "strict",
+      label: strict ? copy.ipMenu.strictOff : copy.ipMenu.strictOn,
+      icon: "lock",
+      onSelect: overview.onToggleStrict,
+    },
+  ];
+  return { menu, pinned, strict };
 }
 
 /**
@@ -96,6 +134,7 @@ export function HomeHub({
   const country =
     overview.currentIp !== "--" ? formatCountryWithCode(overview.activeReport?.telemetry.country_code) : null;
   const personaPill = resolvePersonaPill(personaRisk?.score);
+  const { menu: ipMenu, pinned: ipPinned, strict: strictPinning } = buildHomeHubIpMenu(overview, state ?? overview.state);
 
   const reqs = gatewayStats ? formatNumber(gatewayStats.protected_ai_requests) : "—";
   const leaks = gatewayStats ? formatNumber(gatewayStats.intercepted_leaks) : "—";
@@ -150,10 +189,17 @@ export function HomeHub({
               <>
                 <p className={cx("zs-v3-verdict", `zs-v3-verdict--${model.tone}`)}>{model.verdict}</p>
                 {(ip || country) && (
-                  <div className="zs-v3-meta">
+                  <div className="zs-v3-meta zs-v3-meta--ip">
                     {ip && <span className="zs-mono">{ip}</span>}
                     {ip && country && <span aria-hidden="true">·</span>}
-                    {country && <span>{country}</span>}
+                    {country && <span className="zs-v3-meta__country">{country}</span>}
+                    {strictPinning && ipPinned && (
+                      <span className="zs-v3-meta__strict" title={copy.ipMenu.strictBadgeTitle}>
+                        <Icon name="lock" size={11} />
+                        {copy.ipMenu.strictBadge}
+                      </span>
+                    )}
+                    <Menu items={ipMenu} label={copy.ipMenu.label} align="end" className="zs-v3-meta__menu" />
                   </div>
                 )}
                 <div className="zs-v3-trust-row">
