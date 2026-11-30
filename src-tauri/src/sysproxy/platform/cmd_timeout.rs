@@ -122,7 +122,7 @@ mod tests {
         #[cfg(unix)]
         cmd.args(["-c", "sleep 10"]);
         #[cfg(windows)]
-        let mut cmd = {
+        let cmd = {
             use std::os::windows::process::CommandExt;
             let mut c = Command::new("cmd");
             c.args(["/c", "ping -n 10 127.0.0.1 >nul"])
@@ -146,9 +146,9 @@ mod tests {
     #[test]
     fn completes_fast_command_with_stdin_and_stdout() {
         #[cfg(unix)]
-        let mut cmd = Command::new("cat");
+        let cmd = Command::new("cat");
         #[cfg(windows)]
-        let mut cmd = {
+        let cmd = {
             use std::os::windows::process::CommandExt;
             let mut c = Command::new("cmd");
             c.args(["/c", "echo hello-timeout-ok"])
@@ -159,7 +159,6 @@ mod tests {
         let stdin_data = Some(b"hello-timeout-ok\n".as_slice());
         #[cfg(windows)]
         let stdin_data = None;
-        let _ = &mut cmd;
 
         let (ok, code, stdout, _) = run_prepared_with_timeout(
             cmd,
