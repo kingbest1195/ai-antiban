@@ -14,7 +14,7 @@ const FAST: RestartTiming = RestartTiming {
 struct FakeOps {
     is_win: bool,
     snapshots: Mutex<VecDeque<Result<RunningAiApp, String>>>,
-    alive_override: Mutex<Option<VecDeque<Vec<u32>>>>,
+    exit_on_event: Option<&'static str>,
     events: Mutex<Vec<String>>,
     launch_result: Mutex<Result<(), String>>,
 }
@@ -24,14 +24,14 @@ impl FakeOps {
         Self {
             is_win,
             snapshots: Mutex::new(snapshots.into()),
-            alive_override: Mutex::new(None),
+            exit_on_event: None,
             events: Mutex::new(Vec::new()),
             launch_result: Mutex::new(Ok(())),
         }
     }
 
-    fn with_alive_sequence(self, seq: Vec<Vec<u32>>) -> Self {
-        *self.alive_override.lock().unwrap() = Some(seq.into());
+    fn with_exit_on_event(mut self, prefix: &'static str) -> Self {
+        self.exit_on_event = Some(prefix);
         self
     }
 
@@ -62,13 +62,14 @@ impl AiRestartOps for FakeOps {
     }
 
     fn alive_pids(&self, pids: &[u32]) -> Vec<u32> {
-        if let Some(q) = self.alive_override.lock().unwrap().as_mut() {
-            let next = if q.len() > 1 {
-                q.pop_front().unwrap()
-            } else {
-                q.front().cloned().unwrap_or_default()
-            };
-            return pids.iter().copied().filter(|p| next.contains(p)).collect();
+        if let Some(prefix) = self.exit_on_event {
+            let exited = self
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.starts_with(prefix));
+            return if exited { Vec::new() } else { pids.to_vec() };
         }
         let Ok(cur) = self.find_running("") else {
             return Vec::new();
@@ -259,9 +260,8 @@ fn macos_escalates_terminate_to_sigterm_to_sigkill_then_launches() {
         started_at_ms: None,
     };
     // Stay alive through stage 1 (terminate) and stage 2 (SIGTERM), exit on stage 3 (SIGKILL).
-    let mut alive_seq = vec![vec![5100, 5101]; 14];
-    alive_seq.push(vec![]);
-    let ops = FakeOps::new(false, vec![Ok(running), Ok(stopped)]).with_alive_sequence(alive_seq);
+    let ops =
+        FakeOps::new(false, vec![Ok(running), Ok(stopped)]).with_exit_on_event("force_terminate:");
     assert_eq!(restart_ai_app_with_ops("ChatGPT", None, &ops, FAST), Ok(()));
     let events = ops.events();
     assert_eq!(events[0], "graceful_quit:[5100]");
@@ -334,9 +334,8 @@ fn windows_wm_close_falls_back_to_terminate_process_then_launches() {
         started_at_ms: None,
     };
     // Stay running past win_graceful_timeout (10ms), then exit after force_terminate.
-    let mut alive_seq = vec![vec![9001, 9002]; 8];
-    alive_seq.push(vec![]);
-    let ops = FakeOps::new(true, vec![Ok(running), Ok(stopped)]).with_alive_sequence(alive_seq);
+    let ops =
+        FakeOps::new(true, vec![Ok(running), Ok(stopped)]).with_exit_on_event("force_terminate:");
     assert_eq!(restart_ai_app_with_ops("Cursor", None, &ops, FAST), Ok(()));
     let events = ops.events();
     assert_eq!(events[0], "graceful_quit:[9001, 9002]");

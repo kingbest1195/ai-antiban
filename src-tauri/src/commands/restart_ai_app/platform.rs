@@ -1,6 +1,8 @@
+use super::{AiRestartOps, RunningAiApp};
+#[cfg(target_os = "macos")]
 use super::{
-    AiRestartOps, RunningAiApp, is_macos_bundle_runtime_path, is_macos_main_process_path,
-    macos_bundle_root_from_path, macos_open_args,
+    is_macos_bundle_runtime_path, is_macos_main_process_path, macos_bundle_root_from_path,
+    macos_open_args,
 };
 use std::net::SocketAddr;
 use std::path::Path;
