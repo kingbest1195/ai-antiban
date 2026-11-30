@@ -266,27 +266,20 @@ where
 
 /// macOS `temp_dns_overrides` implementation using `scutil` and `networksetup`.
 pub(super) fn temp_dns_overrides(platform: &dyn Platform) -> PResult<bool> {
-    use std::io::Write;
-    use std::process::Stdio;
     if !cfg!(target_os = "macos") {
         return Err(PlatformError::Unsupported("temp_dns_overrides"));
     }
     dry_run_gate("scutil:dns")?;
-    // Read-only scutil session over stdin.
+    // Read-only scutil session over stdin with bounded timeout so wedged configd never hangs.
     let scutil = |script: &str| -> PResult<String> {
-        let mut child = crate::sysproxy::silent_command("scutil")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| PlatformError::Failed("temp_dns_overrides"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(script.as_bytes());
-        }
-        let out = child
-            .wait_with_output()
-            .map_err(|_| PlatformError::Failed("temp_dns_overrides"))?;
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        let (_ok, _code, stdout, _stderr) = super::cmd_timeout::run_command_with_timeout(
+            "scutil",
+            &[],
+            Some(script.as_bytes()),
+            super::cmd_timeout::OS_CMD_TIMEOUT,
+            "temp_dns_overrides",
+        )?;
+        Ok(stdout)
     };
     let services = platform.list_services()?;
     let nc = platform.vpn_connections()?;

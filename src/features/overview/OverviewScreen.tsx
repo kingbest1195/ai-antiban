@@ -32,7 +32,7 @@ import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
 import { overview as copy, providers as providerCopy } from "../../shared/copy/ru";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp, formatNumber } from "../../shared/lib/format";
-import { formatRemainingTimeRu, getRouteExpiryUrgency } from "../../shared/lib/zastavaKey";
+import { formatRemainingTimeRu, getRouteExpiryUrgency, isGiftRoute } from "../../shared/lib/zastavaKey";
 import { openZastavaBot } from "../../utils/opener";
 import type { ProtectionActions, ShowToast } from "../../shared/hooks";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
@@ -201,12 +201,14 @@ export function OverviewScreen(props: OverviewScreenProps) {
     return (
       routes.find((r) => {
         if (!r.enabled || !r.expires_at) return false;
-        const urgency = getRouteExpiryUrgency(r.expires_at);
+        const urgency = getRouteExpiryUrgency(r.expires_at, undefined, { routeId: r.id });
         return urgency === "expired" || urgency === "critical" || urgency === "soon";
       }) ?? null
     );
   })();
-  const expiringUrgency = expiringRoute?.expires_at ? getRouteExpiryUrgency(expiringRoute.expires_at) : "none";
+  const expiringUrgency = expiringRoute?.expires_at
+    ? getRouteExpiryUrgency(expiringRoute.expires_at, undefined, { routeId: expiringRoute.id })
+    : "none";
 
   return (
     <>
@@ -254,7 +256,7 @@ export function OverviewScreen(props: OverviewScreenProps) {
           action={
             <>
               <Button size="sm" variant="secondary" onClick={() => openZastavaBot(expiringRoute.id)}>
-                {copy.banner.expiringKey.renew}
+                {isGiftRoute(expiringRoute.id) ? copy.banner.expiringKey.getPermanent : copy.banner.expiringKey.renew}
               </Button>{" "}
               {props.onOpenConnect && (
                 <Button size="sm" variant="quiet" onClick={props.onOpenConnect}>

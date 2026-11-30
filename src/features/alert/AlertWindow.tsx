@@ -146,15 +146,43 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           dispatchAlert({ type: "enriched", payload: event.payload });
         }),
       );
+      track(
+        listen("system://wake", () => {
+          if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("zastava:system-wake"));
+          }
+          syncPauseAndPendingAlert();
+        }),
+      );
     }
+
+    const syncPauseAndPendingAlert = () => {
+      if (!isTauri()) {
+        syncPendingAlert();
+        return;
+      }
+      getGuardPauseStatus()
+        .then((status) => {
+          if (cancelled) return;
+          guardPausedRef.current = Boolean(status?.paused);
+          if (guardPausedRef.current) {
+            dispatchAlert({ type: "cleared" });
+            return;
+          }
+          syncPendingAlert();
+        })
+        .catch(() => {
+          syncPendingAlert();
+        });
+    };
 
     // Холодный старт окна и пробуждение скрытого WebView при показе: берём актуальный снимок у бэкенда.
     syncPendingAlert();
     const hasDoc = typeof document !== "undefined";
     const onWakeSync = () => {
-      if (hasDoc && document.visibilityState === "visible") syncPendingAlert();
+      if (hasDoc && document.visibilityState === "visible") syncPauseAndPendingAlert();
     };
-    window.addEventListener("focus", syncPendingAlert);
+    window.addEventListener("focus", syncPauseAndPendingAlert);
     if (hasDoc) document.addEventListener("visibilitychange", onWakeSync);
 
     // Мок в браузере (без Tauri): те же события, что шлёт бэкенд.
@@ -171,7 +199,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       cancelled = true;
       unlistenFns.forEach((u) => u());
       unlistenFns = [];
-      window.removeEventListener("focus", syncPendingAlert);
+      window.removeEventListener("focus", syncPauseAndPendingAlert);
       if (hasDoc) document.removeEventListener("visibilitychange", onWakeSync);
       window.removeEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
       window.removeEventListener(MOCK_ALERT_ENRICHED_EVENT, onMockEnriched);

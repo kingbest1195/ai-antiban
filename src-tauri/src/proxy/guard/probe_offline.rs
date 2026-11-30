@@ -72,9 +72,10 @@ impl NetworkGuard {
         if inner.probe_in_flight || self.is_manual_killswitch() {
             return;
         }
-        // Only engage switch-protection fail-closed once a baseline was established; cold startup
-        // while offline already fails closed in `connect.rs` without spurious switch popups.
-        if inner.baseline.is_none() {
+        // Only engage switch-protection fail-closed once a baseline was established, OR when
+        // unrouted gates are already frozen Pending (e.g. post-sleep/wake while still offline)
+        // so they do not stay stuck in Pending forever after the 20s wake-grace window expires.
+        if inner.baseline.is_none() && !self.any_provider_gate_pending() {
             return;
         }
         self.drain_pending_route_sync_locked(Some(env), inner).await;
@@ -140,7 +141,9 @@ impl NetworkGuard {
         self.abort_active_tunnels();
 
         let epoch = inner.epoch;
-        let alert_id = if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup {
+        let alert_id = if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
+            && !self.is_wake_grace_active()
+        {
             let provider = non_blocked
                 .iter()
                 .find_map(|p| ProviderId::from_id(p))

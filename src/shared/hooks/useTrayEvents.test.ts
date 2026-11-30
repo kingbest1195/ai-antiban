@@ -80,6 +80,27 @@ describe("handleSysproxyAdminAuthRequired", () => {
 
     expect(showToast).toHaveBeenCalledWith(t.sysproxy.adminAuthTitle, t.sysproxy.adminAuthText, "warning");
   });
+
+  it("передаёт action «Разрешить с паролем» и вызывает enableSysproxyPrivileged + onAdminAuthRequired", () => {
+    const showToast = vi.fn();
+    const enableSysproxyPrivileged = vi.fn(async () => true);
+    const onAdminAuthRequired = vi.fn();
+
+    handleSysproxyAdminAuthRequired(
+      { showToast, enableSysproxyPrivileged, onAdminAuthRequired },
+      "ADMIN_AUTH_REQUIRED:Нужен пароль macOS",
+    );
+
+    expect(onAdminAuthRequired).toHaveBeenCalledWith("Нужен пароль macOS");
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const [title, text, tone, action] = showToast.mock.calls[0];
+    expect(title).toBe(t.sysproxy.adminAuthTitle);
+    expect(text).toContain("Нужен пароль macOS");
+    expect(tone).toBe("warning");
+    expect(action?.label).toBe("Разрешить с паролем");
+    action.onClick();
+    expect(enableSysproxyPrivileged).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("§7.7 fail-closed invalidation on network/guard events", () => {

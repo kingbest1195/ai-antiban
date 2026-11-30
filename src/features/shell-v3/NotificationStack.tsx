@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
-import { Toast, cx } from "../../ui";
+import { Button, Toast, cx } from "../../ui";
 import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
 import type { ToastItem } from "../../shared/hooks";
 
@@ -25,8 +25,31 @@ export function NotificationStack({
   if (toasts.length === 0) return null;
 
   const newestFirst = [...toasts].reverse();
-  const action = (t: ToastItem) =>
-    t.tone === "danger" ? <CopyErrorLogButton title={t.title} message={t.description} /> : undefined;
+  const action = (t: ToastItem) => {
+    const customBtn = t.action ? (
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          t.action?.onClick();
+          onDismiss(t.id);
+        }}
+      >
+        {t.action.label}
+      </Button>
+    ) : null;
+    const copyBtn = t.tone === "danger" ? <CopyErrorLogButton title={t.title} message={t.description} /> : null;
+    if (!customBtn && !copyBtn) return undefined;
+    if (customBtn && copyBtn) {
+      return (
+        <div className="zs-banner__actions">
+          {customBtn}
+          {copyBtn}
+        </div>
+      );
+    }
+    return customBtn ?? copyBtn;
+  };
 
   if (expanded) {
     return (
@@ -75,7 +98,7 @@ export function NotificationStack({
           key={front.id}
           tone={front.tone}
           title={front.title}
-          duration={front.tone === "danger" ? undefined : 4500}
+          duration={front.tone === "danger" || front.action ? undefined : 4500}
           action={action(front)}
           onClose={() => onDismiss(front.id)}
         >

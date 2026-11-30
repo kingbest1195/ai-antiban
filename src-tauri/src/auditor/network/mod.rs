@@ -68,8 +68,13 @@ pub struct NetworkTelemetry {
 
 impl NetworkTelemetry {
     pub fn is_fresh(&self, ttl_seconds: u64) -> bool {
-        let now = current_timestamp();
-        now.saturating_sub(self.resolved_at) < ttl_seconds
+        self.is_fresh_at(current_timestamp(), ttl_seconds)
+    }
+
+    /// Evaluates telemetry freshness against an explicit wall-clock timestamp (`now_secs`).
+    /// Returns `false` if `now_secs < self.resolved_at` (e.g. NTP clock rollback after sleep).
+    pub fn is_fresh_at(&self, now_secs: u64, ttl_seconds: u64) -> bool {
+        now_secs >= self.resolved_at && (now_secs - self.resolved_at) < ttl_seconds
     }
 
     pub fn has_provider_metadata(&self) -> bool {

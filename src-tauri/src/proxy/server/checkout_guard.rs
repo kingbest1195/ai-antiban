@@ -6,7 +6,8 @@
 //! `HoldQueue` and opens `alert-popup` (`440x470`) with the checkout risk card.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use tauri::Emitter;
 use tokio::net::TcpStream;
@@ -82,11 +83,29 @@ pub fn should_intercept_report(report: &PaymentReadinessReport) -> bool {
         || report.tier == ReadinessTier::Red
 }
 
-#[derive(Default)]
+static GLOBAL_CHECKOUT_GUARD_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Invalidates every [`CheckoutGuardState`] cache/allowance across the process (called on OS wake).
+pub fn invalidate_all_checkout_guards() {
+    GLOBAL_CHECKOUT_GUARD_EPOCH.fetch_add(1, Ordering::Release);
+}
+
 pub struct CheckoutGuardState {
     cached_report: RwLock<Option<PaymentReadinessReport>>,
-    domain_allowances: RwLock<HashMap<String, Instant>>,
-    recorded_clean_checkouts: RwLock<HashMap<String, Instant>>,
+    domain_allowances: RwLock<HashMap<String, SystemTime>>,
+    recorded_clean_checkouts: RwLock<HashMap<String, SystemTime>>,
+    epoch: AtomicU64,
+}
+
+impl Default for CheckoutGuardState {
+    fn default() -> Self {
+        Self {
+            cached_report: RwLock::new(None),
+            domain_allowances: RwLock::new(HashMap::new()),
+            recorded_clean_checkouts: RwLock::new(HashMap::new()),
+            epoch: AtomicU64::new(GLOBAL_CHECKOUT_GUARD_EPOCH.load(Ordering::Acquire)),
+        }
+    }
 }
 
 impl CheckoutGuardState {
@@ -94,11 +113,23 @@ impl CheckoutGuardState {
         Self::default()
     }
 
+    async fn sync_epoch(&self) {
+        let cur = GLOBAL_CHECKOUT_GUARD_EPOCH.load(Ordering::Acquire);
+        if self.epoch.load(Ordering::Acquire) != cur {
+            *self.cached_report.write().await = None;
+            self.domain_allowances.write().await.clear();
+            self.recorded_clean_checkouts.write().await.clear();
+            self.epoch.store(cur, Ordering::Release);
+        }
+    }
+
     pub async fn set_cached_report(&self, report: PaymentReadinessReport) {
+        self.sync_epoch().await;
         *self.cached_report.write().await = Some(report);
     }
 
     pub async fn cached_report(&self) -> Option<PaymentReadinessReport> {
+        self.sync_epoch().await;
         self.cached_report.read().await.clone()
     }
 
@@ -112,20 +143,22 @@ impl CheckoutGuardState {
     }
 
     pub async fn allow_domain_for(&self, domain: &str, ttl: Duration) {
+        self.sync_epoch().await;
         let key = normalize_checkout_host(domain);
         if key.is_empty() {
             return;
         }
-        let deadline = Instant::now() + ttl;
+        let deadline = SystemTime::now() + ttl;
         self.domain_allowances.write().await.insert(key, deadline);
     }
 
     pub async fn is_domain_allowed(&self, raw_host: &str) -> bool {
+        self.sync_epoch().await;
         let host = normalize_checkout_host(raw_host);
         if host.is_empty() {
             return false;
         }
-        let now = Instant::now();
+        let now = SystemTime::now();
         let mut w = self.domain_allowances.write().await;
         w.retain(|_, exp| *exp > now);
         w.keys().any(|allowed| host_matches(&host, allowed))
@@ -134,6 +167,7 @@ impl CheckoutGuardState {
     /// Marks a clean non-KYC payment checkout domain once per 15-minute window so
     /// parallel browser sub-connections do not inflate `payments_without_kyc`.
     pub async fn should_record_clean_payment(&self, raw_host: &str) -> bool {
+        self.sync_epoch().await;
         let host = normalize_checkout_host(raw_host);
         if host.is_empty()
             || is_kyc_trigger_host(&host)
@@ -141,7 +175,7 @@ impl CheckoutGuardState {
         {
             return false;
         }
-        let now = Instant::now();
+        let now = SystemTime::now();
         let mut w = self.recorded_clean_checkouts.write().await;
         w.retain(|_, exp| *exp > now);
         if w.keys().any(|recorded| host_matches(&host, recorded)) {

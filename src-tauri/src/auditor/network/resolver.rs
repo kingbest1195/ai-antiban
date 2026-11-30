@@ -114,6 +114,27 @@ impl NetworkResolver {
         self.gateway_port.load(Ordering::SeqCst)
     }
 
+    /// Clears the cached keep-alive route `reqwest::Client` (used on sleep/wake).
+    pub async fn clear_last_route_client(&self) {
+        *self.last_route_client.write().await = None;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn seed_last_route_client_for_test(&self, route_id: &str) {
+        *self.last_route_client.write().await = Some(CachedRouteClient {
+            route_id: route_id.to_string(),
+            route_fp: 1,
+            chained_fp: 0,
+            created_at: tokio::time::Instant::now(),
+            client: self.client.clone(),
+        });
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn has_last_route_client_for_test(&self) -> bool {
+        self.last_route_client.read().await.is_some()
+    }
+
     /// Invalidate all cached telemetry (direct and every route).
     pub async fn invalidate_cache(&self) {
         self.cache_generation.fetch_add(1, Ordering::SeqCst);
@@ -271,7 +292,7 @@ impl NetworkResolver {
         }
         let now = current_timestamp();
         let mut w = self.verified_pinned_cache.write().await;
-        w.retain(|_, (_, ts)| now.saturating_sub(*ts) < VERIFIED_PINNED_TTL_SECONDS);
+        w.retain(|_, (_, ts)| now >= *ts && (now - *ts) < VERIFIED_PINNED_TTL_SECONDS);
         w.insert(target, (cc, now));
     }
 
@@ -284,7 +305,7 @@ impl NetworkResolver {
         let now = current_timestamp();
         let r = self.verified_pinned_cache.read().await;
         let (cc, ts) = r.get(&target)?;
-        if now.saturating_sub(*ts) < VERIFIED_PINNED_TTL_SECONDS {
+        if now >= *ts && (now - *ts) < VERIFIED_PINNED_TTL_SECONDS {
             Some(cc.clone())
         } else {
             None

@@ -102,20 +102,32 @@ describe("sos feature: 4-branch decision tree & Safety Charter", () => {
     expect(html).toContain("SMS на номер");
     expect(html).toContain("Ошибка оплаты");
     expect(html).toContain("Бан аккаунта");
-    expect(html).toContain("Ошибка 403 в Antigravity / Gemini");
+    expect(html).toContain("Снять гео-лок и сбросить вход Gemini / Antigravity");
+    expect(html).toContain("policies.google.com/country");
     expect(html).toContain("myaccount.google.com/connections");
     expect(html).toContain("OpenCode");
   });
 
-  it("Gemini403Card и BannedBranch: 1-клик сброс кеша входа 403 и перенос памяти", async () => {
+  it("Gemini403Card и BannedBranch: 3-шаговый гео-лок без дублирования, кликабельная ссылка, 1-клик сброс и свёрнутый <details> апелляции", async () => {
     const cleanRes = await cleanAntigravityAuthCache();
     expect(cleanRes.success).toBe(true);
     expect(cleanRes.provider).toBe("gemini");
 
     const cardHtml = renderToStaticMarkup(createElement(Gemini403Card, { onToast: vi.fn() }));
-    expect(cardHtml).toContain("One-Time Appeal Policy");
+    expect(cardHtml).toContain("Снять гео-лок и сбросить вход Gemini / Antigravity");
+    expect(cardHtml).toContain("без сторонних патчеров и подмены файлов — безопасно через Заставу");
+    expect(cardHtml).toContain('href="https://policies.google.com/country"');
     expect(cardHtml).toContain("Сбросить кеш входа (1 клик)");
     expect(cardHtml).toContain("GEMINI.md");
+    // ~/.gemini и ~/.antigravity упоминаются строго один раз (без дублирования текста)
+    expect(cardHtml.match(/~\/\.gemini/g)?.length).toBe(1);
+    expect(cardHtml.match(/~\/\.antigravity/g)?.length).toBe(1);
+    // Апелляция убрана в свёрнутый <details> без атрибута open
+    expect(cardHtml).toContain("<details");
+    expect(cardHtml).not.toMatch(/<details[^>]*\bopen\b/);
+    expect(cardHtml).toContain("Если аккаунт уже заблокирован: апелляция и сторонние клиенты");
+    expect(cardHtml).toContain("One-Time Appeal Policy");
+    expect(cardHtml).toContain('href="https://myaccount.google.com/connections"');
 
     const bannedHtml = renderToStaticMarkup(
       createElement(BannedBranch, { onToast: vi.fn(), onNavigateToCleanRoom: vi.fn() }),

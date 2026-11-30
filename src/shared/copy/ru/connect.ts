@@ -45,6 +45,8 @@ export const connect = {
     connecting: "Подключаем…",
     get: "Получить ВПН",
     renew: "Продлить",
+    getPermanent: "Оформить постоянный",
+    giftBadge: (remaining: string) => `Гостевой ключ · ${remaining}`,
     refreshSub: "Обновить статус",
     refreshingSub: "Обновляем…",
     graceExtendedBadge: "Активен на сервере",

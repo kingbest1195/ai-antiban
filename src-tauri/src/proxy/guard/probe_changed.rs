@@ -121,6 +121,7 @@ impl NetworkGuard {
         let alert_id = if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
             && !non_blocked.is_empty()
             && !paused_until_change
+            && !self.is_wake_grace_active()
         {
             inner.needs_reaudit = false;
             let provider = non_blocked
@@ -283,32 +284,16 @@ impl NetworkGuard {
         }
 
         let Some(new_ip) = probed else {
-            if st.split_tunnel_mode || self.is_manual_killswitch() {
-                return;
-            }
-            inner.last_probe = Some(Instant::now());
-            diag::record_tunnel_abort("probe_changed_offline");
-            self.abort_active_tunnels();
-            env.auditor.resolver.invalidate_direct_cache().await;
-            let enabled_unrouted = st.enabled_unrouted_providers();
-            Self::revoke_unrouted_session_allows(&env, &enabled_unrouted).await;
-            inner.handled_ip = None;
-            inner.needs_reaudit = true;
-            if let Some(id) = alert_id {
-                let old_baseline = inner.baseline.clone();
-                self.enrich_offline_failed_alert_locked(
-                    &env,
-                    &mut inner,
-                    old_baseline.as_ref(),
-                    &id,
-                    &already_blocked,
-                    &non_blocked,
-                    t0,
-                )
-                .await;
-            } else {
-                self.emit_pause_status();
-            }
+            self.handle_changed_probe_offline_locked(
+                &env,
+                &mut inner,
+                alert_id,
+                &already_blocked,
+                &non_blocked,
+                &st,
+                t0,
+            )
+            .await;
             return;
         };
 

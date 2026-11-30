@@ -54,6 +54,8 @@ export const overview = {
     strictOff: "Выключить строгий режим",
     strictBadge: "Строгий",
     strictBadgeTitle: "Строгий режим закреплённого IP включён",
+    copied: "Скопировано",
+    copyHint: "нажмите, чтобы скопировать",
   },
   service: {
     session: "Разрешён для текущего IP (исключение в Настройках)",
@@ -171,6 +173,7 @@ export const overview = {
       text: (label: string, remaining: string) =>
         `Ключ «${label}» (${remaining}). Продлите его в @zastava_app_bot, чтобы ИИ-сервисы не остановились.`,
       renew: "Продлить",
+      getPermanent: "Оформить постоянный",
       openConnect: "Маршруты",
     },
     cooldown: {

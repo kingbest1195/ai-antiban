@@ -3,7 +3,7 @@
 # Note: Official Homebrew/homebrew-cask submission follows Goal #1 notarization
 # (Apple Developer ID + xcrun notarytool, required by Homebrew 5.0 policy for new casks).
 cask "zastava" do
-  version "3.3.0"
+  version "3.3.1"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
   url "https://github.com/kingbest1195/ai-antiban/releases/download/v#{version}/Zastava_#{version}_universal.dmg",

@@ -221,6 +221,7 @@ export function SettingsModal({
                   }
                 : undefined
             }
+            onToast={onToast}
           />
 
           <CommunitySection

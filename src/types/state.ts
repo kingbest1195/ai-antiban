@@ -229,12 +229,15 @@ export interface AutostartStatus {
   enabled: boolean;
   active_in_os: boolean;
   target: string;
+  detail?: string;
+  requires_approval?: boolean;
 }
 
 export interface DetectedAiProcess {
   name: string;
   kind: "process" | "login_item";
   detail: string;
+  started_at_ms?: number | null;
 }
 
 export interface CoworkGuardStatus {

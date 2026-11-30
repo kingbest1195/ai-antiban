@@ -15,7 +15,7 @@ import type { BadgeTone, RowTone, SegmentedOption } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
-import { formatRemainingTimeRu, getRouteExpiryUrgency } from "../../shared/lib/zastavaKey";
+import { formatRemainingTimeRu, getRouteExpiryUrgency, isGiftRoute } from "../../shared/lib/zastavaKey";
 
 export type AddKeyScope = "all" | "save_only";
 
@@ -152,9 +152,10 @@ export function RouteListSection({
               const isToggling = togglingId === r.id;
               const isDeleting = deletingId === r.id;
               const isGraceExtended = Boolean(r.grace_extended);
-              const expiryUrgency = getRouteExpiryUrgency(r.expires_at);
+              const isGift = isGiftRoute(r.id);
+              const expiryUrgency = getRouteExpiryUrgency(r.expires_at, undefined, { routeId: r.id });
               const isExpired = !isGraceExtended && (r.status === "expired" || expiryUrgency === "expired");
-              const showRenew = expiryUrgency !== "none" || isExpired || isGraceExtended;
+              const showRenew = !isGift && (expiryUrgency !== "none" || isExpired || isGraceExtended);
 
               const statusTone: BadgeTone =
                 r.status === "active"
@@ -194,6 +195,9 @@ export function RouteListSection({
                         {isGraceExtended && r.status === "active" && (
                           <Badge tone="info">{copy.key.graceExtendedBadge}</Badge>
                         )}
+                        {isGift && !isExpired && expiryUrgency === "none" && r.expires_at && (
+                          <Badge tone="info">{copy.key.giftBadge(formatRemainingTimeRu(r.expires_at))}</Badge>
+                        )}
                         {!isGraceExtended && (expiryUrgency === "soon" || expiryUrgency === "critical") && r.expires_at && (
                           <Badge tone={expiryUrgency === "critical" ? "danger" : "warn"}>
                             {copy.key.expiringSoon(formatRemainingTimeRu(r.expires_at))}
@@ -231,6 +235,15 @@ export function RouteListSection({
                         onClick={() => onRefreshSubscription(r.id)}
                       >
                         {isRefreshingSub ? copy.key.refreshingSub : copy.key.refreshSub}
+                      </Button>
+                    )}
+                    {isGift && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openZastavaBot(r.id)}
+                      >
+                        {copy.key.getPermanent}
                       </Button>
                     )}
                     {showRenew && (

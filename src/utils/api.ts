@@ -10,6 +10,7 @@ export * from "./api/payment";
 export * from "./api/profiles";
 export * from "./api/routes";
 export * from "./api/sos";
+export * from "./api/startupProof";
 export * from "./api/state";
 export * from "./api/sysproxy";
 export * from "./api/updater";

@@ -38,11 +38,15 @@ mod routes_sync;
 mod session_confirm;
 mod types;
 mod waiter;
+mod wake_grace;
 
 pub use decisions::try_auto_unblock_pinned_providers;
 pub use fingerprint::compute_local_route_fingerprint;
 #[cfg(any(test, feature = "test-support"))]
-pub use fingerprint::format_windows_interfaces_signature;
+pub use fingerprint::{
+    format_windows_interfaces_signature, os_caches_populated_for_test, seed_os_caches_for_test,
+};
+pub use fingerprint_os::invalidate_os_caches;
 #[cfg(any(test, feature = "test-support"))]
 pub use fingerprint_os::{UtunDebounceState, stabilize_non_default_utun_for_test};
 pub use killswitch::{gate_closed, shutdown_aborted, wait_open};
@@ -56,6 +60,10 @@ pub use types::{
     ALL_PROVIDERS, AUDIT_TIMEOUT_SECS, AuditFn, AuditResults, Gate, GuardCtx, GuardPauseStatus,
     MAX_STALL_SECS, NetworkGuard, PROBE_INTERVAL_MS, PROBE_MIN_GAP_MS, PauseMode, ProbeFn,
     ROUTE_CHECK_INTERVAL_MS, ResolveFn,
+};
+pub use wake_grace::{
+    CLOCK_JUMP_THRESHOLD_SECS, ClockJumpDetector, ClockJumpEvent, ClockJumpKind,
+    WAKE_EVENT_DEDUP_WINDOW_SECS, WAKE_RECOVERY_GRACE_SECS, WakeEventDeduplicator,
 };
 
 #[cfg(test)]

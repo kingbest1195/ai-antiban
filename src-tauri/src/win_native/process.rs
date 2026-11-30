@@ -12,14 +12,17 @@ mod win {
     use super::{ProcessEntry, validate_unicode_string_span};
     use crate::win_native::decode_utf16_nul_slice;
     use core::ffi::c_void;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, MAX_PATH, NTSTATUS, UNICODE_STRING};
+    use windows::Win32::Foundation::{
+        CloseHandle, HANDLE, MAX_PATH, NTSTATUS, STILL_ACTIVE, UNICODE_STRING, WAIT_TIMEOUT,
+    };
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-        QueryFullProcessImageNameW, TerminateProcess,
+        GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+        WaitForSingleObject,
     };
     use windows::core::PWSTR;
 
@@ -205,6 +208,46 @@ mod win {
         // SAFETY: `handle` is valid and owned.
         unsafe { TerminateProcess(handle, exit_code) }
             .map_err(|e| format!("TerminateProcess({pid}) failed: {e}"))
+    }
+
+    pub fn is_pid_alive(pid: u32) -> bool {
+        if pid == 0 {
+            return false;
+        }
+        // SAFETY: Opens target process with synchronize + limited-query rights only.
+        if let Ok(handle) = unsafe {
+            OpenProcess(
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            )
+        } {
+            let _guard = HandleGuard(handle);
+            // SAFETY: `handle` is a valid process handle for the synchronous check below.
+            let wait = unsafe { WaitForSingleObject(handle, 0) };
+            if wait != WAIT_TIMEOUT {
+                return false;
+            }
+            let mut exit_code: u32 = 0;
+            // SAFETY: `handle` has `PROCESS_QUERY_LIMITED_INFORMATION` and `exit_code` is writable.
+            if unsafe { GetExitCodeProcess(handle, &mut exit_code) }.is_ok() {
+                return exit_code == STILL_ACTIVE.0 as u32;
+            }
+            return true;
+        }
+        list_processes().is_ok_and(|procs| procs.iter().any(|p| p.pid == pid))
+    }
+}
+
+pub fn is_pid_alive(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        win::is_pid_alive(pid)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
     }
 }
 

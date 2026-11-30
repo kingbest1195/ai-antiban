@@ -32,6 +32,11 @@ pub(crate) fn record_ipv6_success() {
     LAST_IPV6_SUCCESS_SECS.store(now_secs(), Ordering::Relaxed);
 }
 
+pub(crate) fn reset_ipv6_probe_cache() {
+    LAST_IPV6_FAILURE_SECS.store(0, Ordering::Relaxed);
+    LAST_IPV6_SUCCESS_SECS.store(0, Ordering::Relaxed);
+}
+
 fn has_working_ipv6() -> bool {
     let ok = LAST_IPV6_SUCCESS_SECS.load(Ordering::Relaxed);
     let fail = LAST_IPV6_FAILURE_SECS.load(Ordering::Relaxed);
@@ -54,6 +59,8 @@ pub(crate) fn configure_tcp_stream(stream: &TcpStream) {
     let ka = socket2::TcpKeepalive::new()
         .with_time(Duration::from_secs(15))
         .with_interval(Duration::from_secs(15));
+    #[cfg(not(target_os = "windows"))]
+    let ka = ka.with_retries(3);
     let _ = socket2::SockRef::from(stream).set_tcp_keepalive(&ka);
 }
 

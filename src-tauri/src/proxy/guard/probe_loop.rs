@@ -105,17 +105,30 @@ impl NetworkGuard {
         self.start_loop();
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn reset_probe_timer_for_test(&self) {
+        self.inner.lock().await.last_probe = None;
+    }
+
     pub(super) fn start_loop(self: &Arc<Self>) {
         if self.loop_running.swap(true, Ordering::SeqCst) {
             return;
         }
         let guard = Arc::clone(self);
         let task = async move {
+            let mut clock_jump = super::wake_grace::ClockJumpDetector::new();
             #[cfg(not(test))]
             let mut n: u64 = 0;
             #[cfg(not(test))]
             let mut sync_tracker = super::fingerprint::PeriodicSysproxySync::default();
             loop {
+                if let Some(jump) = clock_jump.check() {
+                    crate::diagnostics::record_startup(
+                        "power",
+                        &format!("clock_jump_{:?}_{:.1}s", jump.kind, jump.delta_secs),
+                    );
+                    guard.on_os_wake().await;
+                }
                 if let Some(env) = guard.env.get() {
                     let current_fp = guard.check_route_and_tick_with_fp(env).await;
                     #[cfg(not(test))]
@@ -176,10 +189,11 @@ impl NetworkGuard {
                 }
             }
         };
-        #[cfg(not(test))]
-        tauri::async_runtime::spawn(task);
-        #[cfg(test)]
-        tokio::spawn(task);
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::spawn(task);
+        } else {
+            tauri::async_runtime::spawn(task);
+        }
     }
 
     /// Stores the dependencies; `false` when they were already set.

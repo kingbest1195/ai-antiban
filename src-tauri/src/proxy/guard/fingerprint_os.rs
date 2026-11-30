@@ -15,9 +15,19 @@ const DNS_CACHE_TTL: Duration = Duration::from_millis(2000);
 const UTUN_DEBOUNCE_WINDOW: Duration = Duration::from_millis(2000);
 
 #[derive(Default)]
-struct CachedSig {
-    value: String,
-    updated_at: Option<Instant>,
+pub(super) struct CachedSig {
+    pub(super) value: String,
+    pub(super) updated_at: Option<Instant>,
+}
+
+fn sort_dedup_join(mut items: Vec<String>) -> String {
+    items.sort();
+    items.dedup();
+    if items.is_empty() {
+        "none".to_string()
+    } else {
+        items.join(",")
+    }
 }
 
 #[cfg(any(unix, test, feature = "test-support"))]
@@ -28,8 +38,8 @@ pub struct UtunDebounceState {
     candidate_non_default: Option<(String, Instant)>,
 }
 
-static IFACE_CACHE: OnceLock<Mutex<CachedSig>> = OnceLock::new();
-static DNS_CACHE: OnceLock<Mutex<CachedSig>> = OnceLock::new();
+pub(super) static IFACE_CACHE: OnceLock<Mutex<CachedSig>> = OnceLock::new();
+pub(super) static DNS_CACHE: OnceLock<Mutex<CachedSig>> = OnceLock::new();
 #[cfg(unix)]
 static UTUN_DEBOUNCE: OnceLock<Mutex<UtunDebounceState>> = OnceLock::new();
 
@@ -195,13 +205,7 @@ pub(super) fn stabilize_non_default_utun_entries_in(
     if !accepted.is_empty() {
         entries.extend(accepted.split(',').map(str::to_string));
     }
-    entries.sort();
-    entries.dedup();
-    if entries.is_empty() {
-        "none".to_string()
-    } else {
-        entries.join(",")
-    }
+    sort_dedup_join(entries)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -333,16 +337,10 @@ pub fn format_windows_interfaces_signature(
             let Ok(ip) = raw.trim().parse::<IpAddr>() else {
                 continue;
             };
-            if ip.is_loopback() || ip.is_unspecified() {
-                continue;
-            }
-            if let IpAddr::V4(v4) = ip
-                && v4.is_link_local()
-            {
-                continue;
-            }
-            if let IpAddr::V6(v6) = ip
-                && v6.is_unicast_link_local()
+            if ip.is_loopback()
+                || ip.is_unspecified()
+                || matches!(ip, IpAddr::V4(v4) if v4.is_link_local())
+                || matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local())
             {
                 continue;
             }
@@ -350,13 +348,7 @@ pub fn format_windows_interfaces_signature(
             entries.push(format!("{name}={stable_ip}"));
         }
     }
-    entries.sort();
-    entries.dedup();
-    if entries.is_empty() {
-        "none".to_string()
-    } else {
-        entries.join(",")
-    }
+    sort_dedup_join(entries)
 }
 
 #[cfg(target_os = "windows")]
@@ -379,13 +371,7 @@ fn format_windows_dns_signature(adapters: &[crate::win_native::network::AdapterI
             }
         }
     }
-    ips.sort();
-    ips.dedup();
-    if ips.is_empty() {
-        "none".to_string()
-    } else {
-        ips.join(",")
-    }
+    sort_dedup_join(ips)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -393,17 +379,48 @@ fn query_system_dns_signature() -> String {
     let Ok((cfg, _)) = hickory_resolver::system_conf::read_system_conf() else {
         return "none".to_string();
     };
-    let mut ips: Vec<String> = cfg
-        .name_servers()
-        .iter()
-        .map(|ns| ns.ip.to_string())
-        .collect();
-    ips.sort();
-    ips.dedup();
-    if ips.is_empty() {
+    sort_dedup_join(
+        cfg.name_servers()
+            .iter()
+            .map(|ns| ns.ip.to_string())
+            .collect(),
+    )
+}
+
+fn clear_sig_cache(cell: &OnceLock<Mutex<CachedSig>>) {
+    if let Some(lock) = cell.get() {
+        let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
+        g.value.clear();
+        g.updated_at = None;
+    }
+}
+
+/// Invalidates OS interface, DNS, and utun-debounce caches (critical on macOS wake where
+/// `Instant` did not advance during sleep).
+pub fn invalidate_os_caches() {
+    clear_sig_cache(&IFACE_CACHE);
+    clear_sig_cache(&DNS_CACHE);
+    #[cfg(unix)]
+    if let Some(lock) = UTUN_DEBOUNCE.get() {
+        *lock.lock().unwrap_or_else(|p| p.into_inner()) = UtunDebounceState::default();
+    }
+}
+
+fn sig_stale(cell: &OnceLock<Mutex<CachedSig>>, ttl: Duration, now: Instant) -> bool {
+    let lock = cell.get_or_init(|| Mutex::new(CachedSig::default()));
+    lock.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .updated_at
+        .is_none_or(|t| now.saturating_duration_since(t) >= ttl)
+}
+
+fn read_sig(cell: &OnceLock<Mutex<CachedSig>>) -> String {
+    let lock = cell.get_or_init(|| Mutex::new(CachedSig::default()));
+    let val = lock.lock().unwrap_or_else(|p| p.into_inner()).value.clone();
+    if val.is_empty() {
         "none".to_string()
     } else {
-        ips.join(",")
+        val
     }
 }
 
@@ -412,87 +429,52 @@ pub(super) fn cached_interfaces_and_dns(udp_ips: &[&str], udp_sig: &str) -> (Str
     #[cfg(target_os = "windows")]
     {
         let _ = (udp_ips, udp_sig);
-        let iface_lock = IFACE_CACHE.get_or_init(|| Mutex::new(CachedSig::default()));
-        let dns_lock = DNS_CACHE.get_or_init(|| Mutex::new(CachedSig::default()));
-        let iface_stale = iface_lock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .updated_at
-            .is_none_or(|t| now.saturating_duration_since(t) >= IFACE_CACHE_TTL);
-        let dns_stale = dns_lock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .updated_at
-            .is_none_or(|t| now.saturating_duration_since(t) >= DNS_CACHE_TTL);
+        let iface_stale = sig_stale(&IFACE_CACHE, IFACE_CACHE_TTL, now);
+        let dns_stale = sig_stale(&DNS_CACHE, DNS_CACHE_TTL, now);
         if (iface_stale || dns_stale)
             && let Ok(adapters) = crate::win_native::network::get_adapters_addresses()
         {
             if iface_stale {
-                let mut ic = iface_lock.lock().unwrap_or_else(|p| p.into_inner());
+                let mut ic = IFACE_CACHE
+                    .get_or_init(|| Mutex::new(CachedSig::default()))
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
                 ic.value = format_windows_interfaces_signature(&adapters);
                 ic.updated_at = Some(now);
             }
             if dns_stale {
-                let mut dc = dns_lock.lock().unwrap_or_else(|p| p.into_inner());
+                let mut dc = DNS_CACHE
+                    .get_or_init(|| Mutex::new(CachedSig::default()))
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
                 dc.value = format_windows_dns_signature(&adapters);
                 dc.updated_at = Some(now);
             }
         }
-        let if_sig = iface_lock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .value
-            .clone();
-        let dns_sig = dns_lock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .value
-            .clone();
-        (
-            if if_sig.is_empty() {
-                "none".to_string()
-            } else {
-                if_sig
-            },
-            if dns_sig.is_empty() {
-                "none".to_string()
-            } else {
-                dns_sig
-            },
-        )
+        (read_sig(&IFACE_CACHE), read_sig(&DNS_CACHE))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let if_sig = {
+        if sig_stale(&IFACE_CACHE, IFACE_CACHE_TTL, now) {
             let lock = IFACE_CACHE.get_or_init(|| Mutex::new(CachedSig::default()));
             let mut c = lock.lock().unwrap_or_else(|p| p.into_inner());
-            if c.updated_at
-                .is_none_or(|t| now.saturating_duration_since(t) >= IFACE_CACHE_TTL)
+            #[cfg(unix)]
             {
-                #[cfg(unix)]
-                {
-                    c.value = query_unix_interfaces_signature(udp_ips, udp_sig);
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = (udp_ips, udp_sig);
-                    c.value = "none".to_string();
-                }
-                c.updated_at = Some(now);
+                c.value = query_unix_interfaces_signature(udp_ips, udp_sig);
             }
-            c.value.clone()
-        };
-        let dns_sig = {
+            #[cfg(not(unix))]
+            {
+                let _ = (udp_ips, udp_sig);
+                c.value = "none".to_string();
+            }
+            c.updated_at = Some(now);
+        }
+        if sig_stale(&DNS_CACHE, DNS_CACHE_TTL, now) {
             let lock = DNS_CACHE.get_or_init(|| Mutex::new(CachedSig::default()));
             let mut c = lock.lock().unwrap_or_else(|p| p.into_inner());
-            if c.updated_at
-                .is_none_or(|t| now.saturating_duration_since(t) >= DNS_CACHE_TTL)
-            {
-                c.value = query_system_dns_signature();
-                c.updated_at = Some(now);
-            }
-            c.value.clone()
-        };
-        (if_sig, dns_sig)
+            c.value = query_system_dns_signature();
+            c.updated_at = Some(now);
+        }
+        (read_sig(&IFACE_CACHE), read_sig(&DNS_CACHE))
     }
 }

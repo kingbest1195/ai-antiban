@@ -101,6 +101,13 @@ export async function onSysproxyAdminAuthRequired(
   return await tauriListen<string>("sysproxy://admin-auth-required", handler);
 }
 
+export async function onSystemWake(
+  handler: () => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  return await tauriListen<unknown>("system://wake", () => handler());
+}
+
 export async function onInterceptorResolved(
   handler: (payload?: import("../../types").InterceptorResolvedPayload) => void,
 ): Promise<() => void> {

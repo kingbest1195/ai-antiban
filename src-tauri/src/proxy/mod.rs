@@ -19,8 +19,13 @@ pub use coverage::{
     lookup_process_name_by_port,
 };
 pub use guard::{
-    ALL_PROVIDERS, Gate, GuardCtx, NetworkGuard, PauseMode, try_auto_unblock_pinned_providers,
+    ALL_PROVIDERS, CLOCK_JUMP_THRESHOLD_SECS, ClockJumpDetector, ClockJumpEvent, ClockJumpKind,
+    Gate, GuardCtx, NetworkGuard, PauseMode, WAKE_EVENT_DEDUP_WINDOW_SECS,
+    WAKE_RECOVERY_GRACE_SECS, WakeEventDeduplicator, invalidate_os_caches,
+    try_auto_unblock_pinned_providers,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use guard::{os_caches_populated_for_test, seed_os_caches_for_test};
 pub use hold_queue::{
     CheckoutRiskAlert, HoldQueue, HoldResolution, InterceptionAction, RiskInterceptPayload,
 };

@@ -24,6 +24,10 @@ pub async fn set_autostart_enabled(
         .set_autostart_enabled(enabled)
         .await
         .map_err(|e| e.to_string())?;
+    crate::diagnostics::record_startup(
+        "autostart",
+        &format!("user_toggle enabled={enabled} active_in_os={active_in_os}"),
+    );
     Ok(autostart::build_status(enabled, active_in_os))
 }
 

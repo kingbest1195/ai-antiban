@@ -64,6 +64,25 @@ impl NetworkGuard {
             }
             return;
         }
+        if self.is_wake_grace_active() {
+            // During 20s wake-recovery grace, hold unrouted providers fail-closed in Pending
+            // without transitioning to PHASE_FAILED or PauseMode::UntilNetworkChange.
+            if let Some(p) = inner.invalidate_alert() {
+                env.hold_queue.remove(&p.id).await;
+            }
+            inner.handled_ip = None;
+            inner.needs_reaudit = true;
+            let blocked_set = self.collect_was_blocked_set(inner, st);
+            self.freeze_providers_pending_quiet(st, &unpinned_newly_failed, &blocked_set);
+            self.set_gate_reason(Some(
+                "Восстановление сети после сна — ждём стабилизации VPN".to_string(),
+            ));
+            self.emit_pause_status();
+            if existing_alert_emitted {
+                self.hide_popup(env);
+            }
+            return;
+        }
         for p in &already_blocked_vec {
             if !st.blocked_providers.contains(*p) {
                 let _ = env.state.block_provider(p).await;

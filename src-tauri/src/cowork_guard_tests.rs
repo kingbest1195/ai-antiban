@@ -202,11 +202,16 @@ fn parses_macos_processes_and_launchctl() {
 /Applications/Claude.app/Contents/MacOS/Claude
 /Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt
 /Applications/Antigravity.app/Contents/MacOS/Antigravity
+/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl
 ";
     let apps = parse_macos_ps_output(ps);
     assert!(apps.iter().any(|a| a.name == "Claude Desktop" && a.running));
     assert!(apps.iter().any(|a| a.name == "Antigravity" && a.running));
     assert!(apps.iter().any(|a| a.kind == "helper"));
+    assert!(
+        !apps.iter().any(|a| a.name == "ChatGPT Desktop"),
+        "cua_node/bin/node_repl must not be misdetected as ChatGPT Desktop: {apps:?}"
+    );
 
     let launchctl = "\
 -\t0\tcom.apple.Finder

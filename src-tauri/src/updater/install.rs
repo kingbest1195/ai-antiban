@@ -359,6 +359,18 @@ async fn run_install_pipeline(
     )
     .await?;
 
+    if let Some(st) = app.try_state::<crate::state::AppState>() {
+        let saved = st.is_autostart_enabled().await;
+        if let Ok(res) =
+            tokio::task::spawn_blocking(move || crate::autostart::reconcile_on_startup(saved)).await
+        {
+            crate::diagnostics::record_startup(
+                "post_update_autostart",
+                &format!("saved={saved} reconcile={res:?}"),
+            );
+        }
+    }
+
     emit_progress(app, 100, 100, 100, "Перезапуск Заставы...");
     let status_installed = if is_rollback {
         "Подписанный откат версии проверен и установлен!"

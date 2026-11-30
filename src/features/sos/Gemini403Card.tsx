@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Banner, Button, Card } from "../../ui";
+import { Banner, Button, Card, Link } from "../../ui";
 import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import type { ShowToast } from "../../shared/hooks";
 import { cleanAntigravityAuthCache } from "../../utils/api/sos";
+import { openExternal } from "../../utils/opener";
 import "./sos.css";
 
 export interface Gemini403CardProps {
   onToast?: ShowToast;
 }
 
-/** Блок 1-клик сброса кеша входа при 403 ToS для Antigravity и Gemini. */
+/** Компактный блок снятия гео-лока и 1-клик сброса локального кеша входа Gemini / Antigravity. */
 export function Gemini403Card({ onToast }: Gemini403CardProps) {
   const t = copy.gemini403;
   const [cleaning, setCleaning] = useState(false);
@@ -32,12 +33,27 @@ export function Gemini403Card({ onToast }: Gemini403CardProps) {
 
   return (
     <Card title={t.title}>
-      <Banner tone="warn" icon="alert" title={t.warningTitle}>
-        {t.warningBody}
-      </Banner>
+      <p className="zs-t-caption zs-sos__subtitle">{t.subtitle}</p>
 
-      <div className="zs-sos__step">
-        <p className="zs-t-body zs-sos__step-desc">{t.cleanNote}</p>
+      <ol className="zs-t-body zs-sos__list">
+        <li>
+          {t.steps.step1Prefix}
+          <Link
+            href={t.countryUrl}
+            onClick={(e) => {
+              e.preventDefault();
+              void openExternal(t.countryUrl);
+            }}
+          >
+            {t.countryLinkText}
+          </Link>
+          {t.steps.step1Suffix}
+        </li>
+        <li>{t.steps.step2}</li>
+        <li>{t.steps.step3}</li>
+      </ol>
+
+      <div className="zs-sos__actions">
         <Button
           variant="secondary"
           size="sm"
@@ -48,16 +64,36 @@ export function Gemini403Card({ onToast }: Gemini403CardProps) {
           {cleaning ? t.cleaningBtn : t.cleanBtn}
         </Button>
         {resultMsg && (
-          <p className="zs-t-caption zs-sos__block">{resultMsg}</p>
+          <p className="zs-t-caption zs-sos__result" role="status">
+            {resultMsg}
+          </p>
         )}
       </div>
 
-      <p className="zs-t-heading zs-sos__block">{t.checklistTitle}</p>
-      <ol className="zs-t-body zs-sos__list">
-        {t.checklist.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ol>
+      <details className="zs-sos__details">
+        <summary className="zs-sos__details-summary">{t.appealDetailsSummary}</summary>
+        <div className="zs-sos__details-body">
+          <Banner tone="warn" icon="alert" title={t.appealWarningTitle}>
+            {t.appealWarningBody}
+          </Banner>
+          <ol className="zs-t-body zs-sos__list">
+            <li>
+              {t.appealSteps.connectionsPrefix}
+              <Link
+                href={t.connectionsUrl}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void openExternal(t.connectionsUrl);
+                }}
+              >
+                {t.connectionsLinkText}
+              </Link>
+              {t.appealSteps.connectionsSuffix}
+            </li>
+            <li>{t.appealSteps.appealItem}</li>
+          </ol>
+        </div>
+      </details>
     </Card>
   );
 }

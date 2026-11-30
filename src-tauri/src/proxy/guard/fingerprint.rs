@@ -8,6 +8,37 @@ pub use super::fingerprint_os::format_windows_interfaces_signature;
 use super::fingerprint_os::{cached_interfaces_and_dns, format_stable_ip_for_fp};
 pub(super) use super::fingerprint_os::{default_udp_route_changed, is_default_udp_route_dropped};
 
+#[cfg(any(test, feature = "test-support"))]
+pub fn seed_os_caches_for_test() {
+    let now = std::time::Instant::now();
+    for (cell, val) in [
+        (&super::fingerprint_os::IFACE_CACHE, "utun0=10.0.0.2"),
+        (&super::fingerprint_os::DNS_CACHE, "1.1.1.1"),
+    ] {
+        let lock =
+            cell.get_or_init(|| std::sync::Mutex::new(super::fingerprint_os::CachedSig::default()));
+        let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
+        g.value = val.to_string();
+        g.updated_at = Some(now);
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn os_caches_populated_for_test() -> (bool, bool) {
+    let has = |cell: &std::sync::OnceLock<std::sync::Mutex<super::fingerprint_os::CachedSig>>| {
+        cell.get().is_some_and(|l| {
+            l.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .updated_at
+                .is_some()
+        })
+    };
+    (
+        has(&super::fingerprint_os::IFACE_CACHE),
+        has(&super::fingerprint_os::DNS_CACHE),
+    )
+}
+
 fn udp_route_ip(bind: &str, target: &str) -> String {
     std::net::UdpSocket::bind(bind)
         .ok()

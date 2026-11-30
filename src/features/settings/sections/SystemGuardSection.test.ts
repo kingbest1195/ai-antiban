@@ -1,4 +1,8 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const hookRuntime = vi.hoisted(() => {
@@ -44,6 +48,9 @@ vi.mock("react", async (importOriginal) => {
 import { settings as copy } from "../../../shared/copy/ru";
 import { ExpandRow } from "../../../ui";
 import { SystemGuardSection } from "./SystemGuardSection";
+import { UpdatesSection } from "./UpdatesSection";
+
+const settingsCssRaw = readFileSync(new URL("../settings.css", import.meta.url), "utf8");
 
 function collectElements(node: unknown, predicate: (el: ReactElement) => boolean, out: ReactElement[] = []): ReactElement[] {
   if (!node || typeof node !== "object") return out;
@@ -176,5 +183,184 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(copy.coworkGuard.statusNeedsRepair).toBe("Требуется настройка");
     expect(copy.coworkGuard.toastOkTitle).toBe("Защита фоновой службы настроена");
     expect(copy.coworkGuard.statusNeedsRepair).not.toBe(copy.coworkGuard.toastOkTitle);
+  });
+
+  it("на macOS рендерит заголовок «Порядок запуска и ИИ-приложения» (без «на Windows») и обрезает длинные пути с title", () => {
+    const html = renderToStaticMarkup(
+      createElement(SystemGuardSection, {
+        autoUpdateEnabled: true,
+        coworkStatus: {
+          platform: "macos",
+          supported: true,
+          service_present: false,
+          start_type: null,
+          service_running: false,
+          task_installed: false,
+          task_healthy: false,
+          needs_repair: false,
+          summary: "На macOS порядок запуска в порядке.",
+          detected_ai_apps: [
+            {
+              name: "ChatGPT",
+              kind: "process",
+              detail: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
+            },
+          ],
+        },
+        coworkBusy: false,
+        onInstallCoworkGuard: vi.fn(),
+        onRefreshCoworkGuard: vi.fn(),
+        exportBusy: false,
+        onExportDiagnostics: vi.fn(async () => {}),
+        previewItems: [],
+        previewLoading: false,
+        previewError: null,
+        previewOpen: false,
+        onTogglePreview: vi.fn(),
+        cleaningProxy: false,
+        proxyResult: null,
+        onRequestCleanProxy: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain(copy.coworkGuard.sectionMacos);
+    expect(html).not.toContain("на Windows");
+    expect(html).toContain("zs-settings__path");
+    expect(html).toContain('title="/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"');
+    expect(settingsCssRaw).toContain(".zs-settings__path");
+    expect(settingsCssRaw).toContain("text-overflow:ellipsis");
+  });
+
+  it("UpdatesSection скрывает технический target/SMAppService в норме и показывает предупреждения при requires_approval / DMG / ошибке", () => {
+    const healthyHtml = renderToStaticMarkup(
+      createElement(UpdatesSection, {
+        appVersion: "3.3.1",
+        autoUpdateEnabled: true,
+        updatingToggle: false,
+        onToggleAutoUpdate: vi.fn(),
+        rollbackReleases: [],
+        rollbackLoading: false,
+        rollbackLoaded: false,
+        rollbackError: null,
+        rollingBackVersion: null,
+        installingUpdate: false,
+        updateProgress: null,
+        updaterStatus: null,
+        confirmRollbackVersion: null,
+        setConfirmRollbackVersion: vi.fn(),
+        autostartStatus: {
+          platform: "macos",
+          supported: true,
+          enabled: true,
+          active_in_os: true,
+          target: "SMAppService.mainApp (/Applications/Zastava.app)",
+          detail: "Застава зарегистрирована в «Объектах входа» macOS (SMAppService) и запускается в трей при входе.",
+        },
+        autostartBusy: false,
+        onToggleAutostart: vi.fn(),
+      }),
+    );
+
+    expect(healthyHtml).toContain(copy.autostart.title);
+    expect(healthyHtml).toContain(copy.autostart.subOn);
+    expect(healthyHtml).not.toContain("SMAppService");
+    expect(healthyHtml).not.toContain("/Applications/Zastava.app");
+    expect(healthyHtml).not.toContain("zs-banner");
+
+    const approvalHtml = renderToStaticMarkup(
+      createElement(UpdatesSection, {
+        appVersion: "3.3.1",
+        autoUpdateEnabled: true,
+        updatingToggle: false,
+        onToggleAutoUpdate: vi.fn(),
+        rollbackReleases: [],
+        rollbackLoading: false,
+        rollbackLoaded: false,
+        rollbackError: null,
+        rollingBackVersion: null,
+        installingUpdate: false,
+        updateProgress: null,
+        updaterStatus: null,
+        confirmRollbackVersion: null,
+        setConfirmRollbackVersion: vi.fn(),
+        autostartStatus: {
+          platform: "macos",
+          supported: true,
+          enabled: true,
+          active_in_os: false,
+          target: "sm_app_service",
+          requires_approval: true,
+          detail: "Требуется разрешение в Объектах входа.",
+        },
+        autostartBusy: false,
+        onToggleAutostart: vi.fn(),
+      }),
+    );
+
+    expect(approvalHtml).not.toContain("sm_app_service");
+    expect(approvalHtml).toContain(copy.autostart.approvalTitle);
+    expect(approvalHtml).toContain("Требуется разрешение в Объектах входа.");
+
+    const dmgHtml = renderToStaticMarkup(
+      createElement(UpdatesSection, {
+        appVersion: "3.3.1",
+        autoUpdateEnabled: true,
+        updatingToggle: false,
+        onToggleAutoUpdate: vi.fn(),
+        rollbackReleases: [],
+        rollbackLoading: false,
+        rollbackLoaded: false,
+        rollbackError: null,
+        rollingBackVersion: null,
+        installingUpdate: false,
+        updateProgress: null,
+        updaterStatus: null,
+        confirmRollbackVersion: null,
+        setConfirmRollbackVersion: vi.fn(),
+        autostartStatus: {
+          platform: "macos",
+          supported: false,
+          enabled: false,
+          active_in_os: false,
+          target: "/Volumes/Zastava/Zastava.app",
+        },
+        autostartBusy: false,
+        onToggleAutostart: vi.fn(),
+      }),
+    );
+
+    expect(dmgHtml).toContain(copy.autostart.dmgTitle);
+    expect(dmgHtml).toContain(copy.autostart.dmgText);
+
+    const errorHtml = renderToStaticMarkup(
+      createElement(UpdatesSection, {
+        appVersion: "3.3.1",
+        autoUpdateEnabled: true,
+        updatingToggle: false,
+        onToggleAutoUpdate: vi.fn(),
+        rollbackReleases: [],
+        rollbackLoading: false,
+        rollbackLoaded: false,
+        rollbackError: null,
+        rollingBackVersion: null,
+        installingUpdate: false,
+        updateProgress: null,
+        updaterStatus: null,
+        confirmRollbackVersion: null,
+        setConfirmRollbackVersion: vi.fn(),
+        autostartStatus: {
+          platform: "macos",
+          supported: true,
+          enabled: true,
+          active_in_os: false,
+          target: "login_item",
+        },
+        autostartBusy: false,
+        onToggleAutostart: vi.fn(),
+      }),
+    );
+
+    expect(errorHtml).toContain(copy.autostart.error);
+    expect(errorHtml).toContain(copy.autostart.errorText);
   });
 });

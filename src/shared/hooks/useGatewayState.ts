@@ -43,10 +43,10 @@ import {
   resetInvalidatedPartials,
   runConcurrentFullAudit,
   shouldInvalidateOnPauseStatus,
-  shouldRefreshOnFocus,
   shouldSuppressSelfHeal,
 } from "./gatewayReports";
 import type { ShowToast } from "./useToasts";
+import { useWakeResilience } from "./useWakeResilience";
 import { pickWorstReport } from "../../features/checks/checksModel";
 
 export {
@@ -93,8 +93,18 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   const activeRuns = useRef<Partial<Record<ProviderId, string>>>({});
   /** Сколько аудитов идёт прямо сейчас: самолечение не плодит параллельные запуски. */
   const inFlight = useRef(0);
+  const inFlightSinceRef = useRef<number | null>(null);
+  const inFlightResetGenRef = useRef(0);
   const reportAtRef = useRef<number | null>(null);
   reportAtRef.current = reportAt;
+
+  const forceResetInFlight = useCallback(() => {
+    inFlightResetGenRef.current += 1;
+    auditEpochRef.current += 1;
+    inFlight.current = 0;
+    inFlightSinceRef.current = null;
+    setRefreshing(false);
+  }, []);
 
   /** Получить актуальный снимок покрытия приложений и цепочки PAC. */
   const refreshCoverage = useCallback(async () => {
@@ -176,10 +186,12 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   const runFullAudit = useCallback(
     async (force: boolean = false, silentError: boolean = false) => {
       const epoch = ++auditEpochRef.current;
+      const resetGen = inFlightResetGenRef.current;
       const isStale = () => epoch !== auditEpochRef.current;
       const startTime = performance.now();
       setRefreshing(true);
       inFlight.current += 1;
+      if (inFlightSinceRef.current === null) inFlightSinceRef.current = Date.now();
 
       try {
         // Сопутствующие чтения идут рядом с аудитом, а не перед ним: ни одно из них не задерживает проверки.
@@ -214,9 +226,14 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
         setAuditError(err?.message || String(err));
         if (!silentError) showToast(t.auditError, err?.message || String(err), "error");
       } finally {
-        inFlight.current -= 1;
-        // Пока идёт другой запуск, «обновление» не снимаем: экран не должен мигать готовым состоянием.
-        if (inFlight.current <= 0) setRefreshing(false);
+        if (resetGen === inFlightResetGenRef.current) {
+          inFlight.current = Math.max(0, inFlight.current - 1);
+          // Пока идёт другой запуск, «обновление» не снимаем: экран не должен мигать готовым состоянием.
+          if (inFlight.current <= 0) {
+            inFlightSinceRef.current = null;
+            setRefreshing(false);
+          }
+        }
         refreshGatewayStats();
       }
     },
@@ -227,10 +244,12 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   const runProviderAudit = useCallback(
     async (providerId: ProviderId, forceRefresh: boolean = true) => {
       const epoch = auditEpochRef.current;
+      const resetGen = inFlightResetGenRef.current;
       const runId = beginRun(providerId);
       const isStale = () => epoch !== auditEpochRef.current || activeRuns.current[providerId] !== runId;
       setRefreshing(true);
       inFlight.current += 1;
+      if (inFlightSinceRef.current === null) inFlightSinceRef.current = Date.now();
       try {
         const report = await auditConnection(providerId, forceRefresh, runId);
         setPartials((prev) => clearProviderPartial(prev, providerId, runId));
@@ -245,8 +264,13 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
         setAuditError(err?.message || String(err));
         showToast(t.auditError, err?.message || String(err), "error");
       } finally {
-        inFlight.current -= 1;
-        if (inFlight.current <= 0) setRefreshing(false);
+        if (resetGen === inFlightResetGenRef.current) {
+          inFlight.current = Math.max(0, inFlight.current - 1);
+          if (inFlight.current <= 0) {
+            inFlightSinceRef.current = null;
+            setRefreshing(false);
+          }
+        }
         refreshGatewayStats();
       }
     },
@@ -360,16 +384,23 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   const refreshMissingProviders = useCallback(async (providers: ProviderId[]) => {
     if (providers.length === 0) return;
     const epoch = auditEpochRef.current;
+    const resetGen = inFlightResetGenRef.current;
     const prevRuns = { ...activeRuns.current };
     inFlight.current += 1;
+    if (inFlightSinceRef.current === null) inFlightSinceRef.current = Date.now();
     setRefreshing(true);
     try {
       const updates = await fetchMissingProviderReports(providers, auditConnection);
       if (epoch !== auditEpochRef.current || updates.length === 0) return;
       setReports((prev) => mergeFreshProviderUpdates(prev, updates, activeRuns.current, prevRuns));
     } finally {
-      inFlight.current -= 1;
-      if (inFlight.current <= 0) setRefreshing(false);
+      if (resetGen === inFlightResetGenRef.current) {
+        inFlight.current = Math.max(0, inFlight.current - 1);
+        if (inFlight.current <= 0) {
+          inFlightSinceRef.current = null;
+          setRefreshing(false);
+        }
+      }
     }
   }, []);
 
@@ -387,11 +418,25 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selfHealPlan.needed, selfHealPlan.missingIpOrProvider, missingProvidersKey, guardPauseStatus?.gate, guardPauseStatus?.paused]);
 
-  // Раз в 30 секунд пересчитываем возраст отчёта.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
+  const targetTzRef = useRef<string | undefined>(undefined);
+  targetTzRef.current = activeReport?.telemetry?.timezone;
+
+  // Устойчивость к сну/пробуждению (system://wake, сброс залипшего inFlight, пауза при hidden).
+  useWakeResilience({
+    inFlightRef: inFlight,
+    inFlightSinceRef,
+    forceResetInFlight,
+    reportAtRef,
+    missingProvidersRef,
+    runFullAudit,
+    refreshMissingProviders,
+    refreshState,
+    refreshRoutes,
+    setSysproxyActive,
+    setGuardPauseStatus,
+    onTickNow: setNow,
+    targetTzRef,
+  });
 
   // Фоновое обновление отчёта из стража/трея: сбрасывает возраст данных и подтягивает свежий отчёт.
   useEffect(() => {
@@ -419,35 +464,6 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
     return () => {
       cancelled = true;
       off?.();
-    };
-  }, []);
-
-  // Возврат фокуса/видимости окна: перепроверяем, если прошло > 3 минут или у включённого провайдера нет отчёта.
-  const runFullAuditRef = useRef(runFullAudit);
-  runFullAuditRef.current = runFullAudit;
-  const refreshMissingRef = useRef(refreshMissingProviders);
-  refreshMissingRef.current = refreshMissingProviders;
-  useEffect(() => {
-    const maybeRefresh = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (inFlight.current > 0) return;
-      const last = reportAtRef.current;
-      const missing = missingProvidersRef.current;
-      if (!shouldRefreshOnFocus(last, Date.now(), missing.length > 0)) return;
-      if (last == null || Date.now() - last > FOCUS_REFRESH_MS) {
-        void runFullAuditRef.current(false, true);
-      } else {
-        void refreshMissingRef.current(missing);
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") maybeRefresh();
-    };
-    window.addEventListener("focus", maybeRefresh);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("focus", maybeRefresh);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

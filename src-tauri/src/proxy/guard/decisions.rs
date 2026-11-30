@@ -28,6 +28,7 @@ impl NetworkGuard {
         });
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);
         if !self.is_manual_killswitch() {
             self.set_gate_reason(None);
@@ -177,6 +178,7 @@ impl NetworkGuard {
         let mut inner = self.inner.lock().await;
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        self.clear_wake_grace();
         self.clear_until_network_change_locked(&mut inner);
         self.set_gate_reason(None);
         inner.observed_ip = Some(tel.ip.clone());
@@ -215,6 +217,7 @@ impl NetworkGuard {
         env.hold_queue.cancel_all_superseded().await;
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);
         if !self.is_manual_killswitch() {
             self.set_gate_reason(None);

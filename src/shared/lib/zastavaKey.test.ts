@@ -4,6 +4,7 @@ import {
   formatRemainingTimeRu,
   getBotRenewUrl,
   getRouteExpiryUrgency,
+  isGiftRoute,
   ZASTAVA_BOT_URL,
 } from "./zastavaKey";
 
@@ -66,5 +67,15 @@ describe("zastavaKey", () => {
   it("builds @zastava_app_bot renew URLs", () => {
     expect(getBotRenewUrl()).toBe(ZASTAVA_BOT_URL);
     expect(getBotRenewUrl("nl-edge-1")).toBe("https://t.me/zastava_app_bot?start=renew_nl-edge-1");
+  });
+
+  it("treats zst_gift_* keys as none until <24h (critical) or <=0 (expired)", () => {
+    const now = 1_700_000_000;
+    expect(isGiftRoute("zst_gift_trial1")).toBe(true);
+    expect(isGiftRoute("nl-edge-1")).toBe(false);
+    expect(getRouteExpiryUrgency(now + 72 * 3600, now, { routeId: "zst_gift_trial1" })).toBe("none");
+    expect(getRouteExpiryUrgency(now + 25 * 3600, now, { routeId: "zst_gift_trial1" })).toBe("none");
+    expect(getRouteExpiryUrgency(now + 23 * 3600, now, { routeId: "zst_gift_trial1" })).toBe("critical");
+    expect(getRouteExpiryUrgency(now - 1, now, { routeId: "zst_gift_trial1" })).toBe("expired");
   });
 });

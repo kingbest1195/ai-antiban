@@ -63,6 +63,11 @@ export interface DialogProps {
   className?: string;
 }
 
+/** Вычисляет остаток секунд до дедлайна по wall-clock (`Date.now()`). */
+export function computeRemainingSeconds(deadlineMs: number, nowMs = Date.now()): number {
+  return Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
+}
+
 /** Окно-прерывание: Застава остановила запрос и ждёт решения. Единственное место с shadow-pop по ДС. */
 export function Dialog({
   title,
@@ -90,14 +95,33 @@ export function Dialog({
   const textId = `${uid}-text`;
   const [left, setLeft] = useState(seconds);
 
-  // Таймер: тикает раз в секунду, на нуле один раз зовёт onTimeout.
+  // Таймер от wall-clock дедлайна (Date.now()): устойчив к macOS App Nap и сну WebView.
   useEffect(() => {
     setLeft(seconds);
     if (seconds === undefined || seconds <= 0) return;
-    const id = window.setInterval(() => {
-      setLeft((v) => (v === undefined || v <= 0 ? v : v - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
+    const deadlineMs = Date.now() + seconds * 1000;
+    const syncRemaining = () => {
+      setLeft(computeRemainingSeconds(deadlineMs, Date.now()));
+    };
+    const id = window.setInterval(syncRemaining, 250);
+    const onVisibility = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        syncRemaining();
+      }
+    };
+    window.addEventListener("focus", syncRemaining);
+    window.addEventListener("zastava:system-wake", syncRemaining);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", syncRemaining);
+      window.removeEventListener("zastava:system-wake", syncRemaining);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
   }, [seconds]);
 
   const timeoutRef = useRef(onTimeout);

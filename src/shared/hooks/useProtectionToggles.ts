@@ -144,7 +144,10 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
       const adminMsg = parseAdminAuthError(err);
       if (adminMsg !== null) {
         setAdminAuthMessage(adminMsg);
-        showToast(t.guard.error, adminMsg, "error");
+        showToast(t.guard.error, adminMsg, "error", {
+          label: t.sysproxy.allowWithPassword,
+          onClick: () => void enableSysproxyPrivileged(),
+        });
       } else {
         showToast(t.guard.error, err?.message || String(err), "error");
       }
@@ -169,8 +172,15 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
       await syncProtectionStatus();
       const adminMsg = parseAdminAuthError(err);
       const msg = adminMsg ?? (err?.message || String(err));
-      if (adminMsg !== null) setAdminAuthMessage(adminMsg);
-      showToast(t.guard.error, msg, "error");
+      if (adminMsg !== null) {
+        setAdminAuthMessage(adminMsg);
+        showToast(t.guard.error, msg, "error", {
+          label: t.sysproxy.allowWithPassword,
+          onClick: () => void enableSysproxyPrivileged(),
+        });
+      } else {
+        showToast(t.guard.error, msg, "error");
+      }
       return false;
     } finally {
       setRetryingAdminAuth(false);
@@ -218,7 +228,10 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
           const adminMsg = parseAdminAuthError(err);
           if (adminMsg !== null) {
             setAdminAuthMessage(adminMsg);
-            showToast(t.guard.error, adminMsg, "error");
+            showToast(t.guard.error, adminMsg, "error", {
+              label: t.sysproxy.allowWithPassword,
+              onClick: () => void enableSysproxyPrivileged(),
+            });
           } else {
             showToast(t.guard.error, err?.message || String(err), "error");
           }
@@ -292,6 +305,10 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
     }
   }, [killswitchFrozen, showToast]);
 
+  const notifyAdminAuthRequired = useCallback((message: string) => {
+    setAdminAuthMessage(message);
+  }, []);
+
   return {
     cliProtected,
     killswitchFrozen,
@@ -302,5 +319,6 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
     handleToggleCliProtection,
     protection,
     handleToggleKillswitch,
+    notifyAdminAuthRequired,
   };
 }

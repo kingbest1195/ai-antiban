@@ -14,7 +14,7 @@ import type {
   UpdateStatusPayload,
 } from "../../types";
 import { applyEnriched } from "../../features/alert/alertState";
-import { auditConnection, pinCurrentIp } from "../../utils/api";
+import { auditConnection, getGuardPauseStatus, pinCurrentIp } from "../../utils/api";
 import { toast as t } from "../copy/ru";
 import {
   AUDIT_REFRESH_DEDUPE_MS,
@@ -47,6 +47,9 @@ export interface TrayEventHandlers {
   openCrashTest: () => void;
   setKillswitchFrozen: (frozen: boolean) => void;
   setInterceptPayload: Dispatch<SetStateAction<RiskInterceptPayload | null>>;
+  setGuardPauseStatus?: (status: GuardPauseStatus) => void;
+  enableSysproxyPrivileged?: () => Promise<boolean>;
+  onAdminAuthRequired?: (message: string) => void;
   guardPauseStatus?: GuardPauseStatus | null;
   currentIp?: string | null;
   lastAuditRefreshed?: RecentAuditRefresh | null;
@@ -69,14 +72,27 @@ export async function handleTrayProfileSwitched(
   handlers.runFullAudit(false);
 }
 
-/** Обработчик события `sysproxy://admin-auth-required`: предупреждает о неполной защите PAC при старте и подсказывает «Разрешить с паролем». */
+/** Обработчик события `sysproxy://admin-auth-required`: предупреждает о неполной защите PAC при старте и даёт кнопку «Разрешить с паролем». */
 export function handleSysproxyAdminAuthRequired(
-  handlers: Pick<TrayEventHandlers, "showToast">,
+  handlers: Pick<TrayEventHandlers, "showToast" | "enableSysproxyPrivileged" | "onAdminAuthRequired">,
   payload?: string | null,
 ): void {
   const parsed = payload ? parseAdminAuthError(payload) : null;
   const detail = parsed ? `${parsed} Откройте «Нейросети и защита» → «Разрешить с паролем».` : t.sysproxy.adminAuthText;
-  handlers.showToast(t.sysproxy.adminAuthTitle, detail, "warning");
+  handlers.onAdminAuthRequired?.(parsed || t.sysproxy.adminAuthText);
+  const action = handlers.enableSysproxyPrivileged
+    ? {
+        label: t.sysproxy.allowWithPassword,
+        onClick: () => {
+          void handlers.enableSysproxyPrivileged?.();
+        },
+      }
+    : undefined;
+  if (action) {
+    handlers.showToast(t.sysproxy.adminAuthTitle, detail, "warning", action);
+  } else {
+    handlers.showToast(t.sysproxy.adminAuthTitle, detail, "warning");
+  }
 }
 
 /** Инвалидирует устаревшие отчёты при смене сети и запускает перепроверку. */
@@ -323,6 +339,27 @@ export function useTrayEvents(handlers: TrayEventHandlers) {
       }
     });
 
+    const syncPauseOnWake = () => {
+      void getGuardPauseStatus()
+        .then((status) => {
+          if (cancelled) return;
+          pausedFromEvent = Boolean(status?.paused);
+          ref.current.setGuardPauseStatus?.(status);
+          if (pausedFromEvent) {
+            ref.current.setInterceptPayload(null);
+          }
+        })
+        .catch(() => {});
+    };
+    on("system://wake", syncPauseOnWake);
+    const onWakeVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        syncPauseOnWake();
+      }
+    };
+    if (typeof window !== "undefined") window.addEventListener("focus", syncPauseOnWake);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onWakeVisibility);
+
     on<RiskInterceptPayload>("interceptor://risk-detected", (payload) => {
       const isPaused = pausedFromEvent ?? Boolean(ref.current.guardPauseStatus?.paused);
       if (isPaused && !payload.is_simulation) {
@@ -353,6 +390,8 @@ export function useTrayEvents(handlers: TrayEventHandlers) {
     return () => {
       cancelled = true;
       networkChangedCoalescer.cancel();
+      if (typeof window !== "undefined") window.removeEventListener("focus", syncPauseOnWake);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onWakeVisibility);
       unlisteners.forEach((u) => u());
     };
   }, []);

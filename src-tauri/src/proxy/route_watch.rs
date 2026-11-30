@@ -6,6 +6,7 @@
 //! disappeared — ends the tunnel, direct tunnels included. A route that expires while a tunnel is
 //! open ends it too (checked on a timer).
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -17,11 +18,24 @@ use crate::state::AppState;
 /// How often an open tunnel re-checks `expires_at` of its route.
 pub const EXPIRY_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 
+static ROUTE_WAKE_TX: OnceLock<watch::Sender<u64>> = OnceLock::new();
+
+fn route_wake_tx() -> &'static watch::Sender<u64> {
+    ROUTE_WAKE_TX.get_or_init(|| watch::channel(0u64).0)
+}
+
+/// Immediately wakes all active [`RouteWatch`] tasks so they re-evaluate route usability/expiry
+/// (e.g. after OS wake when `tokio::time::sleep` timers may lag behind wall-clock sleep).
+pub fn wake_all_route_watches() {
+    route_wake_tx().send_modify(|v| *v = v.wrapping_add(1));
+}
+
 pub struct RouteWatch {
     state: AppState,
     provider: ProviderId,
     snapshot: RouteSelection,
     rx: watch::Receiver<u64>,
+    wake_rx: watch::Receiver<u64>,
 }
 
 impl RouteWatch {
@@ -33,6 +47,7 @@ impl RouteWatch {
             provider,
             snapshot,
             rx: state.subscribe_routing(),
+            wake_rx: route_wake_tx().subscribe(),
         }
     }
 
@@ -64,6 +79,11 @@ impl RouteWatch {
                         // The state is gone: nothing can change any more.
                         std::future::pending::<()>().await;
                     }
+                    if self.is_stale().await {
+                        return;
+                    }
+                }
+                _ = self.wake_rx.changed() => {
                     if self.is_stale().await {
                         return;
                     }

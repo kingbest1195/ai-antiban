@@ -367,6 +367,8 @@ pub struct NetworkGuard {
     pub(super) client: reqwest::Client,
     /// Cached client configured with the current `chained_proxy` so ticks do not rebuild it.
     pub(super) chained_client: std::sync::Mutex<Option<(String, reqwest::Client)>>,
+    pub(super) wake_grace: std::sync::Mutex<super::wake_grace::WakeGraceState>,
+    pub(super) ai_dna: OnceLock<crate::state::AiDnaStore>,
     #[cfg(any(test, feature = "test-support"))]
     pub(super) test_fp_fn: std::sync::Mutex<Option<RouteFpFn>>,
 }

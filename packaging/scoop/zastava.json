@@ -1,12 +1,12 @@
 {
   "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "AI Network Gateway and Privacy Guardian for Claude, ChatGPT, Cursor, Antigravity, Codex, and Gemini",
   "homepage": "https://zastava.site/",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/kingbest1195/ai-antiban/releases/download/v3.3.0/Zastava_3.3.0_windows-x64-portable.zip",
+      "url": "https://github.com/kingbest1195/ai-antiban/releases/download/v3.3.1/Zastava_3.3.1_windows-x64-portable.zip",
       "hash": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },

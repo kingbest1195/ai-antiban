@@ -88,6 +88,7 @@ pub(super) async fn enable_sysproxy_with(
     };
     match res {
         Ok(status) => {
+            crate::diagnostics::mark_protection_on();
             if status.os_pac_deferred {
                 crate::diagnostics::record(
                     if privileged {

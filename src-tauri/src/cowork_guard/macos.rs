@@ -36,7 +36,8 @@ pub fn parse_macos_ps_output(ps_stdout: &str) -> Vec<DetectedAiProcess> {
             } else if needle == "ChatGPT" {
                 trimmed.ends_with("/MacOS/ChatGPT")
                     || trimmed == "ChatGPT"
-                    || trimmed.contains("ChatGPT.app/")
+                    || trimmed.contains("ChatGPT.app/Contents/Helpers/")
+                    || trimmed.contains("ChatGPT.app/Contents/Frameworks/")
             } else if needle == "Cursor" {
                 trimmed.ends_with("/MacOS/Cursor") || trimmed == "Cursor"
             } else if needle == "Antigravity" {
@@ -51,6 +52,7 @@ pub fn parse_macos_ps_output(ps_stdout: &str) -> Vec<DetectedAiProcess> {
                     kind: kind.to_string(),
                     running: true,
                     detail: trimmed.to_string(),
+                    started_at_ms: None,
                 });
             }
         }
@@ -92,6 +94,7 @@ pub fn parse_launchctl_output(stdout: &str) -> Vec<DetectedAiProcess> {
             } else {
                 "LaunchAgent зарегистрирован".to_string()
             },
+            started_at_ms: None,
         });
     }
     found
@@ -113,6 +116,10 @@ pub(super) fn query_macos_status() -> CoworkGuardStatus {
             }
         }
     }
+    super::proc_start::enrich_started_at(
+        &mut detected,
+        &super::proc_start::running_ai_app_starts(),
+    );
     if let Ok(out) = std::process::Command::new("launchctl").arg("list").output()
         && out.status.success()
     {

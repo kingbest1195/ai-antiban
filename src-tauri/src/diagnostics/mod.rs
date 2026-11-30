@@ -6,6 +6,8 @@
 pub mod bundle;
 pub mod ipconfig;
 pub mod preview;
+pub mod startup_log;
+pub mod startup_timeline;
 
 pub use bundle::{
     DiagnosticBundle, DiagnosticCheckSummary, DiagnosticGatewayStats, DiagnosticProviderAudit,
@@ -14,6 +16,11 @@ pub use bundle::{
 };
 pub use ipconfig::{collect_unproxied_os_network_snapshot, parse_windows_ipconfig_snapshot};
 pub use preview::{ProtectionChangePreviewItem, build_protection_changes_preview};
+pub use startup_log::{init_startup_log, record_startup, startup_log_path};
+pub use startup_timeline::{
+    StartupTimeline, init_timeline, mark_guard_started, mark_protection_on, mark_proxy_bound,
+    now_epoch_ms, timeline_snapshot,
+};
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};

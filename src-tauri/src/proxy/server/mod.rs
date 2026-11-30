@@ -10,7 +10,10 @@ mod ssrf;
 mod tunnel;
 mod tunnel_relay;
 
-pub use checkout_guard::CheckoutGuardState;
+pub use checkout_guard::{CheckoutGuardState, invalidate_all_checkout_guards};
+#[cfg(any(test, feature = "test-support"))]
+pub use route_audit::RouteReportCache;
+pub use route_audit::invalidate_all_route_reports;
 
 pub use ssrf::{
     DEFAULT_PROXY_PORT, FALLBACK_PROXY_PORT, embedded_ipv4, is_forbidden_ip, is_internal_hostname,
@@ -147,6 +150,9 @@ impl ProxyServer {
             .map(|s| s.inner().clone())
             .unwrap_or_else(AiDnaStore::new_in_memory);
 
+        let guard = Arc::new(NetworkGuard::new());
+        guard.set_ai_dna(ai_dna.clone());
+
         Ok(Self {
             bound_addr,
             listener: std::sync::Mutex::new(Some(listener)),
@@ -154,7 +160,7 @@ impl ProxyServer {
             state,
             ai_dna,
             hold_queue,
-            guard: Arc::new(NetworkGuard::new()),
+            guard,
             coverage,
             checkout_guard: Arc::new(CheckoutGuardState::new()),
             app_handle,
@@ -189,14 +195,17 @@ impl ProxyServer {
         let coverage = Arc::new(crate::proxy::CoverageTracker::new());
         coverage.set_gateway_addr(bound_addr);
 
+        let guard = Arc::new(NetworkGuard::new());
+        let ai_dna = AiDnaStore::new_in_memory();
+        guard.set_ai_dna(ai_dna.clone());
         Ok(Self {
             bound_addr,
             listener: std::sync::Mutex::new(Some(listener)),
             auditor,
             state,
-            ai_dna: AiDnaStore::new_in_memory(),
+            ai_dna,
             hold_queue,
-            guard: Arc::new(NetworkGuard::new()),
+            guard,
             coverage,
             checkout_guard: Arc::new(CheckoutGuardState::new()),
             app_handle: None,

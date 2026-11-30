@@ -50,6 +50,17 @@ impl TestHealGuard {
     }
 }
 
+pub fn seed_global_heal_for_test(service_key: &str) {
+    let now = Instant::now();
+    for _ in 0..super::macos::HEAL_MAX_REWRITES {
+        super::orchestrator::HEAL.note_rewrite(service_key, now);
+    }
+}
+
+pub fn is_global_heal_suspended_for_test(service_key: &str) -> bool {
+    super::orchestrator::HEAL.is_suspended_at(service_key, Instant::now())
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct TestEnableReport {
     pub configured: Vec<String>,

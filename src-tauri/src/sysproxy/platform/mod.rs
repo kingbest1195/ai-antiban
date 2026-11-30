@@ -9,6 +9,7 @@
 //! Values (PAC URLs, proxy hosts, credentials) are never printed: `Debug` of every value type is
 //! redacted and `PlatformError` carries only an operation name.
 
+mod cmd_timeout;
 mod diagnostics;
 mod dns;
 mod macos;

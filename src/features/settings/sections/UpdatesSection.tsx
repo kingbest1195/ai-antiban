@@ -37,6 +37,33 @@ const formatReleaseDate = (iso: string | null) => {
   return parsed.toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" });
 };
 
+const DMG_OR_TRANSLOCATION_RE = /\/Volumes\/|\/AppTranslocation\//i;
+const TECH_JARGON_RE = /SMAppService/i;
+
+function resolveAutostartIssue(status: AutostartStatus | null): { title: string; text: string } | null {
+  if (!status) return null;
+  const cleanDetail = status.detail && !TECH_JARGON_RE.test(status.detail) ? status.detail : undefined;
+  if (status.requires_approval) {
+    return {
+      title: copy.autostart.approvalTitle,
+      text: cleanDetail || copy.autostart.approvalText,
+    };
+  }
+  if (DMG_OR_TRANSLOCATION_RE.test(`${status.target} ${status.detail ?? ""}`)) {
+    return {
+      title: copy.autostart.dmgTitle,
+      text: cleanDetail || copy.autostart.dmgText,
+    };
+  }
+  if (!status.supported || (status.enabled && !status.active_in_os)) {
+    return {
+      title: copy.autostart.error,
+      text: cleanDetail || copy.autostart.errorText,
+    };
+  }
+  return null;
+}
+
 export function UpdatesSection({
   appVersion,
   autoUpdateEnabled,
@@ -58,6 +85,7 @@ export function UpdatesSection({
   autostartBusy,
   onToggleAutostart,
 }: UpdatesSectionProps) {
+  const autostartIssue = resolveAutostartIssue(autostartStatus);
   return (
     <>
       <Section title={copy.updates.section}>
@@ -225,10 +253,10 @@ export function UpdatesSection({
             }
           />
         </Rows>
-        {autostartStatus?.target && (
-          <p className="zs-settings__hint">
-            <Mono>{autostartStatus.target}</Mono>
-          </p>
+        {autostartIssue && (
+          <Banner tone="warn" className="zs-settings__result" title={autostartIssue.title}>
+            {autostartIssue.text}
+          </Banner>
         )}
       </Section>
     </>

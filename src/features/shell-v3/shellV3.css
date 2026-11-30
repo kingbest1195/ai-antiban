@@ -1,4 +1,4 @@
-/* Shell v3 «Разделы» — только токены ДС (0 raw hex/rgb), изумрудный --brand CTA, 460×660 zero-scroll Home Hub. */
+/* Shell v3 «Разделы» — только токены ДС (0 raw hex/rgb), изумрудный --brand CTA, 460×700 zero-scroll Home Hub. */
 
 .zs-shell-page {
   flex-direction: column;
@@ -9,14 +9,14 @@
   width: 100%;
   max-width: 460px;
   margin: 0 auto;
-  padding: var(--space-3) var(--space-4);
-  gap: var(--space-2);
+  padding: 14px var(--space-4) var(--space-3);
+  gap: var(--space-3);
 }
 
 .zs-v3-home {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 14px;
   flex: 1;
 }
 

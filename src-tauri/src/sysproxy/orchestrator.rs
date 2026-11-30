@@ -11,7 +11,6 @@ use super::state::{
 use super::windows;
 use super::{SysproxyStatus, register_clean_exit_guard};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// What the platform side of an enable reports back.
@@ -316,11 +315,13 @@ fn enable_sysproxy_inner(pac_url: &str, privileged: bool) -> Result<SysproxyStat
             Run::Blocked => {
                 // Dry-run: nothing was written, the flags still follow the call.
                 mark_active(state(), pac_url);
+                super::admin_auth::reset_admin_auth_emitted();
                 (Vec::new(), Vec::new(), false)
             }
             Run::Failed(e) => return Err(journal_failure_text(&e)),
             Run::Done(r) => {
                 let r = r?;
+                super::admin_auth::reset_admin_auth_emitted();
                 (r.configured, r.skipped_vpn, r.os_pac_deferred)
             }
         };
@@ -428,9 +429,9 @@ pub(crate) fn restore_pass(
 }
 
 /// Self-heal bookkeeping of the macOS PAC (which service something else keeps rewriting).
-static HEAL: macos::HealGuard = macos::HealGuard::new();
+pub(super) static HEAL: macos::HealGuard = macos::HealGuard::new();
 /// Self-heal bookkeeping of Windows WinINet (`AutoConfigURL` / `ProxyEnable` overrides).
-static WIN_HEAL: macos::HealGuard = macos::HealGuard::new();
+pub(super) static WIN_HEAL: macos::HealGuard = macos::HealGuard::new();
 
 fn enable_system_proxy(
     j: &mut journal::Journal,
@@ -483,13 +484,12 @@ pub fn refresh_if_services_changed() -> bool {
         return false;
     }
     match with_journal("refresh_sysproxy", |j, p| refresh_with(state(), j, p)) {
-        Run::Done(Ok(report)) => report.changed,
+        Run::Done(Ok(report)) => {
+            super::admin_auth::reset_admin_auth_emitted();
+            report.changed
+        }
         Run::Done(Err(e)) => {
-            // Same refusal as at enable (e.g. temporary VPN DNS): nothing was written. Say it once.
-            static WARNED: AtomicBool = AtomicBool::new(false);
-            if !WARNED.swap(true, Ordering::SeqCst) {
-                eprintln!("Застава: {e}");
-            }
+            super::admin_auth::handle_refresh_error(&e);
             false
         }
         Run::Failed(_) | Run::Blocked => false,

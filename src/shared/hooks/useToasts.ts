@@ -4,14 +4,20 @@ import type { ToastTone } from "../../ui";
 /** Тип уведомления в прежнем API: так вызывают showToast старые вкладки. */
 export type ToastKind = "success" | "warning" | "error" | "info";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string;
   tone: ToastTone;
   title: string;
   description?: string;
+  action?: ToastAction;
 }
 
-export type ShowToast = (title: string, description?: string, type?: ToastKind) => void;
+export type ShowToast = (title: string, description?: string, type?: ToastKind, action?: ToastAction) => void;
 
 const TONE: Record<ToastKind, ToastTone> = {
   success: "ok",
@@ -20,7 +26,7 @@ const TONE: Record<ToastKind, ToastTone> = {
   info: "info",
 };
 
-/** Стопка уведомлений. Подпись showToast не менялась, поэтому старые вкладки получают её как есть. */
+/** Стопка уведомлений. Подпись showToast расширена опциональным action для кнопок прямо в тосте. */
 export function useToasts() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -28,9 +34,9 @@ export function useToasts() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback<ShowToast>((title, description, type = "info") => {
+  const showToast = useCallback<ShowToast>((title, description, type = "info", action) => {
     const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
-    setToasts((prev) => [...prev, { id, title, description, tone: TONE[type] }]);
+    setToasts((prev) => [...prev, { id, title, description, tone: TONE[type], action }]);
   }, []);
 
   return { toasts, showToast, dismissToast };

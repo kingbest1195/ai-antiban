@@ -257,4 +257,51 @@ describe("AlertWindow guardPausedRef", () => {
     expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(1);
     expect(hookRuntime.getReducerState<AlertState>().payload).toBeNull();
   });
+
+  it("по system://wake пересинхронизирует guardPausedRef с getGuardPauseStatus() и не глотает ready/failed алерт", async () => {
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: true,
+      mode: "until_network_change",
+      gate: "blocked",
+      manual_killswitch: false,
+    });
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ hideIpMode: true });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(1);
+
+    // После сна бэкенд снял паузу и вернул готовый ready-алерт в takePendingAlert().
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: false,
+      mode: "none",
+      gate: "blocked",
+      manual_killswitch: false,
+    });
+    apiMocks.takePendingAlert.mockResolvedValueOnce({
+      id: "alert-wake-ready",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: null,
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 2,
+      phase: "ready",
+    });
+
+    emitEvent("system://wake", {});
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(2);
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-wake-ready");
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("ready");
+  });
 });

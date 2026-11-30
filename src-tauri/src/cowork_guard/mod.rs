@@ -7,6 +7,7 @@
 
 mod elevate;
 mod macos;
+pub mod proc_start;
 mod task_xml;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -48,6 +49,9 @@ pub struct DetectedAiProcess {
     pub kind: String,
     pub running: bool,
     pub detail: String,
+    /// Epoch-ms start of the app's main process (`None` for non-apps / unknown).
+    #[serde(default)]
+    pub started_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

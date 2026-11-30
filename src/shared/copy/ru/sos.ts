@@ -104,21 +104,30 @@ export const sosCopy = {
     teleportSub: "Выберите целевой клиент — Бункер соберёт чистую выгрузку без секретных ключей и скопирует текст в буфер.",
   },
   gemini403: {
-    title: "Ошибка 403 в Antigravity / Gemini: блокировка по правилам (ToS)",
-    warningTitle: "Единоразовая апелляция (One-Time Appeal Policy)",
-    warningBody:
-      "Апелляция подаётся один раз (рассмотрение 48–72 ч), повторное нарушение закрывает доступ к ИИ навсегда. Не подключайте вход Antigravity к сторонним обёрткам и ротаторам (OpenCode, OpenClaw, 9router) — для сторонних программ используйте ключ из AI Studio или Vertex AI.",
+    title: "Снять гео-лок и сбросить вход Gemini / Antigravity",
+    subtitle: "без сторонних патчеров и подмены файлов — безопасно через Заставу",
+    countryUrl: "https://policies.google.com/country",
+    countryLinkText: "policies.google.com/country",
+    connectionsUrl: "https://myaccount.google.com/connections",
+    connectionsLinkText: "myaccount.google.com/connections",
+    steps: {
+      step1Prefix: "Проверь регион аккаунта Google на ",
+      step1Suffix: " (если там РФ/РБ — смени страну или используй аккаунт другой страны).",
+      step2: "Включи Заставу с чистым маршрутом (США, ЕС или Великобритания).",
+      step3:
+        "Нажми кнопку ниже — она сбросит старый локальный кеш входа и гео-проверки (~/.gemini, ~/.antigravity), не трогая проекты и GEMINI.md, после чего войди в Antigravity заново.",
+    },
     cleanBtn: "Сбросить кеш входа (1 клик)",
     cleaningBtn: "Очищаем кеш входа…",
-    cleanNote:
-      "Удаляются только локальные файлы входа в ~/.gemini и ~/.antigravity. Ваши GEMINI.md, правила, проекты и подключения остаются нетронутыми.",
-    checklistTitle: "Порядок восстановления доступа:",
-    checklist: [
-      "Очистите локальный кеш входа кнопкой выше (~/.gemini и ~/.antigravity).",
-      "Откройте myaccount.google.com/connections и отзовите доступ у сторонних программ.",
-      "При уже выставленной блокировке заполните единоразовую форму апелляции.",
-      "Перезапустите Antigravity через защищённый маршрут Заставы.",
-    ],
+    appealDetailsSummary: "Если аккаунт уже заблокирован: апелляция и сторонние клиенты",
+    appealWarningTitle: "Единоразовая апелляция (One-Time Appeal Policy)",
+    appealWarningBody:
+      "Апелляция подаётся один раз (рассмотрение 48–72 ч), повторное нарушение закрывает доступ к ИИ навсегда. Не подключайте вход Antigravity к сторонним обёрткам и ротаторам (OpenCode, OpenClaw, 9router) — для сторонних программ используйте ключ из AI Studio или Vertex AI.",
+    appealSteps: {
+      connectionsPrefix: "Откройте ",
+      connectionsSuffix: " и отзовите доступ у сторонних программ.",
+      appealItem: "При уже выставленной блокировке заполните единоразовую форму апелляции.",
+    },
     toastOkTitle: "Кеш входа очищен",
     toastErrTitle: "Не удалось очистить кеш входа",
   },

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Mutex, RwLock};
@@ -21,6 +22,13 @@ pub(super) const ROUTE_REPORT_BG_REFRESH_AFTER: Duration = Duration::from_secs(3
 pub(super) const ROUTE_REPORT_GRACE_TTL: Duration = Duration::from_secs(600);
 pub(super) const ROUTE_REPORT_BG_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 
+static GLOBAL_ROUTE_REPORT_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Invalidates every [`RouteReportCache`] across the process (called on OS wake).
+pub fn invalidate_all_route_reports() {
+    GLOBAL_ROUTE_REPORT_EPOCH.fetch_add(1, Ordering::Release);
+}
+
 type CacheKey = (ProviderId, String);
 
 struct CachedEntry {
@@ -32,10 +40,20 @@ struct CachedEntry {
     refreshing: bool,
 }
 
-#[derive(Default)]
-pub(super) struct RouteReportCache {
+pub struct RouteReportCache {
     entries: RwLock<HashMap<CacheKey, CachedEntry>>,
     flights: Mutex<HashMap<CacheKey, Arc<Mutex<()>>>>,
+    epoch: AtomicU64,
+}
+
+impl Default for RouteReportCache {
+    fn default() -> Self {
+        Self {
+            entries: RwLock::new(HashMap::new()),
+            flights: Mutex::new(HashMap::new()),
+            epoch: AtomicU64::new(GLOBAL_ROUTE_REPORT_EPOCH.load(Ordering::Acquire)),
+        }
+    }
 }
 
 fn compute_state_sig(route: &Route, provider: ProviderId, st: &AppStateData) -> u64 {
@@ -63,6 +81,36 @@ pub(super) struct RoutedAuditOutcome {
 }
 
 impl RouteReportCache {
+    async fn sync_epoch(&self) {
+        let cur = GLOBAL_ROUTE_REPORT_EPOCH.load(Ordering::Acquire);
+        if self.epoch.load(Ordering::Acquire) != cur {
+            self.entries.write().await.clear();
+            self.epoch.store(cur, Ordering::Release);
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn len_for_test(&self) -> usize {
+        self.sync_epoch().await;
+        self.entries.read().await.len()
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn seed_for_test(&self, provider: ProviderId, route_id: &str, report: RiskReport) {
+        self.sync_epoch().await;
+        self.entries.write().await.insert(
+            (provider, route_id.to_string()),
+            CachedEntry {
+                route_fp: 1,
+                state_sig: 1,
+                stored_at: Instant::now(),
+                last_bg_attempt: None,
+                report,
+                refreshing: false,
+            },
+        );
+    }
+
     async fn flight_lock(&self, key: &CacheKey) -> Arc<Mutex<()>> {
         let mut guard = self.flights.lock().await;
         Arc::clone(
@@ -78,6 +126,7 @@ impl RouteReportCache {
         route_fp: u64,
         state_sig: u64,
     ) -> Option<(RiskReport, bool)> {
+        self.sync_epoch().await;
         let guard = self.entries.read().await;
         let entry = guard.get(key)?;
         if entry.route_fp != route_fp || entry.state_sig != state_sig {
@@ -107,6 +156,7 @@ impl RouteReportCache {
         report: &RiskReport,
         st: &AppStateData,
     ) {
+        self.sync_epoch().await;
         if crate::proxy::guard::report_allowed_for_state(report, st, true) {
             self.entries.write().await.insert(
                 key,

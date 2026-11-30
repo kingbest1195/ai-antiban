@@ -26,6 +26,11 @@ export type ExpiryUrgency = "none" | "soon" | "critical" | "expired";
 const DAY_SECONDS = 86_400;
 const EXPIRING_SOON_SECONDS = 3 * DAY_SECONDS;
 
+export function isGiftRoute(routeId?: string | null): boolean {
+  const id = routeId?.trim().toLowerCase();
+  return Boolean(id && (id.startsWith("zst_gift_") || id.startsWith("gift_")));
+}
+
 function decodeBase64Flexible(input: string): string | null {
   const clean = input.trim().replace(/^"+|"+$/g, "").replace(/-/g, "+").replace(/_/g, "/");
   if (!clean) return null;
@@ -122,12 +127,14 @@ export function decodeZastavaKeyPreview(raw: string): ZastavaKeyPreview | null {
 
 export function getRouteExpiryUrgency(
   expiresAt?: number | null,
-  nowSec = Math.floor(Date.now() / 1000)
+  nowSec = Math.floor(Date.now() / 1000),
+  options?: { routeId?: string | null },
 ): ExpiryUrgency {
   if (!expiresAt || !Number.isFinite(expiresAt)) return "none";
   const left = expiresAt - nowSec;
   if (left <= 0) return "expired";
   if (left < DAY_SECONDS) return "critical";
+  if (isGiftRoute(options?.routeId)) return "none";
   if (left < EXPIRING_SOON_SECONDS) return "soon";
   return "none";
 }

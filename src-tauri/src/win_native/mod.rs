@@ -6,6 +6,7 @@
 pub mod network;
 pub mod process;
 pub mod service;
+pub mod shell;
 pub mod task_scheduler;
 pub mod timezone;
 pub mod timezone_dst;

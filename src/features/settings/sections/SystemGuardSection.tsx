@@ -1,10 +1,23 @@
 import { useState } from "react";
 import type { CoworkGuardStatus, ProtectionChangePreviewItem } from "../../../types";
+import type { ShowToast } from "../../../shared/hooks";
 import { openExternal } from "../../../utils/opener";
 import { Badge, Banner, Button, ExpandRow, Link, Mono, Row, Rows, Section } from "../../../ui";
 import { settings as copy } from "../../../shared/copy/ru";
+import { StartupProofBlock } from "./StartupProofBlock";
 
 const SOURCE_URL = "https://github.com/kingbest1195/ai-antiban";
+
+export function resolveCoworkSectionTitle(platform?: string | null): string {
+  if (platform === "windows") return copy.coworkGuard.section;
+  if (platform === "macos") return copy.coworkGuard.sectionMacos;
+  if (typeof navigator !== "undefined") {
+    const ua = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
+    if (/Win/i.test(ua)) return copy.coworkGuard.section;
+    if (/Mac|Darwin/i.test(ua)) return copy.coworkGuard.sectionMacos;
+  }
+  return copy.coworkGuard.sectionDefault;
+}
 
 interface SystemGuardSectionProps {
   autoUpdateEnabled?: boolean;
@@ -27,6 +40,7 @@ interface SystemGuardSectionProps {
   onResetDismissedHints?: () => Promise<void>;
   onResetMicroTours?: () => void;
   onReplayOnboarding?: () => void;
+  onToast?: ShowToast;
 }
 
 export function SystemGuardSection({
@@ -50,6 +64,7 @@ export function SystemGuardSection({
   onResetDismissedHints,
   onResetMicroTours,
   onReplayOnboarding,
+  onToast,
 }: SystemGuardSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -63,7 +78,7 @@ export function SystemGuardSection({
 
   return (
     <>
-      <Section title={copy.coworkGuard.section}>
+      <Section title={resolveCoworkSectionTitle(coworkStatus?.platform)}>
         {!coworkStatus ? (
           <p className="zs-settings__hint">{copy.coworkGuard.loading}</p>
         ) : (
@@ -130,7 +145,11 @@ export function SystemGuardSection({
                       key={`${item.kind}:${item.name}:${item.detail}`}
                       icon="shield"
                       title={item.name}
-                      sub={<Mono>{item.detail}</Mono>}
+                      sub={
+                        <Mono className="zs-settings__path" title={item.detail}>
+                          {item.detail}
+                        </Mono>
+                      }
                       trail={<Badge tone="info">{item.kind === "process" ? "Процесс" : "Автозапуск"}</Badge>}
                     />
                   ))}
@@ -165,6 +184,7 @@ export function SystemGuardSection({
             )}
           </>
         )}
+        <StartupProofBlock onToast={onToast} />
       </Section>
 
       {(onResetDismissedHints || onResetMicroTours || onReplayOnboarding) && (

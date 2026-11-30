@@ -494,4 +494,45 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     expect(html).toContain("Подарить 3 дня в Telegram");
     expect(html).not.toMatch(/zs-row__trail[^>]*>[^<]*<button[^>]*>Подарить/);
   });
+
+  it("zst_gift_* (>24ч) не показывает «Истекает», показывает «Гостевой ключ» и CTA «Оформить постоянный»; при <24ч показывает «Истекает»", () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const freshGift: RouteView = {
+      ...makeRoute("zst_gift_abc72", "NL", "185.10.10.5", "Гостевой VPN"),
+      expires_at: nowSec + 72 * 3600,
+    };
+    const freshHtml = renderToStaticMarkup(
+      createElement(ConnectScreen, {
+        state: null,
+        routesSnapshot: { routes: [freshGift], default_route_id: freshGift.id, provider_routes: {}, effective: {}, dangling: [] },
+        currentIp: "185.10.10.5",
+        currentCountry: "NL",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(freshHtml).not.toContain("Истекает");
+    expect(freshHtml).toContain("Гостевой ключ");
+    expect(freshHtml).toContain("Оформить постоянный");
+    expect(freshHtml).not.toContain(">Продлить<");
+
+    const criticalGift: RouteView = {
+      ...makeRoute("zst_gift_abc12", "NL", "185.10.10.5", "Гостевой VPN"),
+      expires_at: nowSec + 12 * 3600,
+    };
+    const critHtml = renderToStaticMarkup(
+      createElement(ConnectScreen, {
+        state: null,
+        routesSnapshot: { routes: [criticalGift], default_route_id: criticalGift.id, provider_routes: {}, effective: {}, dangling: [] },
+        currentIp: "185.10.10.5",
+        currentCountry: "NL",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(critHtml).toContain("Истекает");
+    expect(critHtml).toContain("Оформить постоянный");
+  });
 });

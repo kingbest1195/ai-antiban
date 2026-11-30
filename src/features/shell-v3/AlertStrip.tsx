@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Banner, Button } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
-import { getRouteExpiryUrgency } from "../../shared/lib/zastavaKey";
+import { getRouteExpiryUrgency, isGiftRoute } from "../../shared/lib/zastavaKey";
 import { openZastavaBot } from "../../utils/opener";
 import { RouteUnavailableBanner } from "../connect/RouteUnavailableBanner";
 import { CooldownBanner } from "../overview/CooldownBanner";
@@ -11,24 +11,34 @@ import { ProblemBanner } from "../overview/ProblemBanner";
 import type { AlertStripProps } from "./types";
 
 export interface AlertItem {
-  id: "problem" | "cowork" | "cooldown" | "expiring";
+  id: "admin_auth" | "problem" | "cowork" | "cooldown" | "expiring";
   priority: number;
   render: () => ReactNode;
 }
 
 /** Pure selector for AlertStrip priority order (tested in shellV3.test.ts). */
 export function selectAlertPriorityIds(flags: {
+  hasAdminAuth?: boolean;
   hasProblem: boolean;
   coworkNeedsRepair: boolean;
   hasCooldown: boolean;
   hasExpiringKey: boolean;
 }): Array<AlertItem["id"]> {
   const ids: Array<AlertItem["id"]> = [];
+  if (flags.hasAdminAuth) ids.push("admin_auth");
   if (flags.hasProblem) ids.push("problem");
   if (flags.coworkNeedsRepair) ids.push("cowork");
   if (flags.hasCooldown) ids.push("cooldown");
   if (flags.hasExpiringKey) ids.push("expiring");
   return ids;
+}
+
+export function findExpiringAlertRoute(routesSnapshot?: AlertStripProps["routesSnapshot"]) {
+  return (routesSnapshot?.routes ?? []).find((r) => {
+    if (!r.enabled || !r.expires_at || r.grace_extended) return false;
+    const u = getRouteExpiryUrgency(r.expires_at, undefined, { routeId: r.id });
+    return u === "expired" || u === "critical" || u === "soon";
+  });
 }
 
 /**
@@ -55,17 +65,41 @@ export function AlertStrip({
   const sharedOsTz = useOsTimezoneSync(overview.activeReport?.telemetry?.timezone);
   const osTz = osTzProp ?? sharedOsTz;
 
+  const adminAuth = overview.protection?.adminAuthMessage;
   const hasProblem = Boolean(!view.loading && !view.failed && view.model.banner && view.model.banner !== "update");
   const hasCooldown = Boolean(ipChangeCooldownUntil && ipChangeCooldownUntil * 1000 > Date.now());
 
-  const expiringRoute = (routesSnapshot?.routes ?? []).find((r) => {
-    if (!r.enabled || !r.expires_at || r.grace_extended) return false;
-    const u = getRouteExpiryUrgency(r.expires_at);
-    return u === "expired" || u === "critical" || u === "soon";
-  });
-  const expiringUrgency = expiringRoute?.expires_at ? getRouteExpiryUrgency(expiringRoute.expires_at) : "none";
+  const expiringRoute = findExpiringAlertRoute(routesSnapshot);
+  const expiringUrgency = expiringRoute?.expires_at
+    ? getRouteExpiryUrgency(expiringRoute.expires_at, undefined, { routeId: expiringRoute.id })
+    : "none";
 
   const items: AlertItem[] = [];
+
+  if (adminAuth) {
+    items.push({
+      id: "admin_auth",
+      priority: 0,
+      render: () => (
+        <Banner
+          tone="warn"
+          title="Нужны права администратора"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={overview.protection?.retryingAdminAuth}
+              onClick={() => void overview.protection?.enableSysproxyPrivileged()}
+            >
+              Разрешить с паролем
+            </Button>
+          }
+        >
+          {adminAuth}
+        </Banner>
+      ),
+    });
+  }
 
   if (hasProblem) {
     items.push({
@@ -194,7 +228,7 @@ export function AlertStrip({
           action={
             <div className="zs-banner__actions">
               <Button size="sm" variant="secondary" onClick={() => openZastavaBot(expiringRoute.id)}>
-                {copy.banner.expiringKey.renew}
+                {isGiftRoute(expiringRoute.id) ? copy.banner.expiringKey.getPermanent : copy.banner.expiringKey.renew}
               </Button>
               <Button size="sm" variant="quiet" onClick={() => onPushRoute({ page: "connect" })}>
                 {copy.banner.expiringKey.openConnect}

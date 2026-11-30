@@ -52,6 +52,8 @@ impl NetworkGuard {
             verify_in_flight: AtomicUsize::new(0),
             client,
             chained_client: std::sync::Mutex::new(None),
+            wake_grace: std::sync::Mutex::new(super::wake_grace::WakeGraceState::default()),
+            ai_dna: OnceLock::new(),
             #[cfg(any(test, feature = "test-support"))]
             test_fp_fn: std::sync::Mutex::new(None),
         }

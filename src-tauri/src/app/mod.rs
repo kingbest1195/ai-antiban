@@ -3,6 +3,7 @@
 mod commands_registry;
 mod cowork_watcher;
 mod deep_links;
+mod power;
 mod rlimit;
 mod watchers;
 
@@ -32,6 +33,11 @@ pub fn run() {
     if let Some(code) = crate::try_handle_early_cli_args(&args) {
         std::process::exit(code);
     }
+    // Startup Proof: pin the REAL OS start of this process (falls back to "now" if refused).
+    crate::diagnostics::init_timeline(
+        crate::cowork_guard::proc_start::current_process_start_ms()
+            .unwrap_or_else(crate::diagnostics::now_epoch_ms),
+    );
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             handle_single_instance_launch(app, &argv);
@@ -58,6 +64,11 @@ pub fn run() {
                 }
                 Err(_) => None,
             };
+            crate::diagnostics::init_startup_log(data_dir.as_deref());
+            let app_for_admin_auth = app.handle().clone();
+            sysproxy::register_admin_auth_required_hook(move |err| {
+                let _ = app_for_admin_auth.emit("sysproxy://admin-auth-required", err);
+            });
             crate::popup::init_alert_popup(app);
             crate::proxy::popup_port::register_ui_hooks(
                 crate::popup::show_and_position_alert_popup_timed,
@@ -100,16 +111,41 @@ pub fn run() {
 
             spawn_background_watchers(app, &risk_auditor, &app_state, guard_for_watcher.clone());
             spawn_cowork_guard_watcher(app);
+            power::spawn_power_event_monitor(guard_for_watcher.clone(), ai_dna.clone());
             spawn_ai_dna_flusher(ai_dna);
             auditor::catalog_manifest::spawn_catalog_manifest_sync(data_dir.clone());
 
-            // Window starts hidden (`visible: false` in tauri.conf.json) so `--minimized`
-            // keeps Zastava strictly in the tray; show it on interactive launches.
-            let start_minimized = std::env::args().any(|a| a == "--minimized");
+            // Window starts hidden (`visible: false` in tauri.conf.json) so `--minimized` or macOS
+            // login-item (`lgit`) keeps Zastava strictly in the tray; interactive launches always show it.
+            let launch_mode = crate::autostart::detect_launch_mode();
+            let start_minimized = launch_mode.is_minimized();
+            crate::diagnostics::record_startup(
+                "boot",
+                &format!(
+                    "mode={} argc={}",
+                    launch_mode.label(),
+                    std::env::args_os().len()
+                ),
+            );
             if !start_minimized && let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
+
+            let autostart_state = app_state.clone();
+            tauri::async_runtime::spawn(async move {
+                let saved = autostart_state.is_autostart_enabled().await;
+                if let Ok(outcome) = tokio::task::spawn_blocking(move || {
+                    crate::autostart::reconcile_on_startup(saved)
+                })
+                .await
+                {
+                    crate::diagnostics::record_startup(
+                        "autostart",
+                        &format!("saved={saved} reconcile={outcome:?}"),
+                    );
+                }
+            });
 
             // The gateway listens (`pac_url` exists only after the bind), so the sequence may
             // switch protection on: recovery -> protection -> guard, off the setup path.
@@ -216,6 +252,7 @@ fn init_services(
 fn spawn_ai_dna_flusher(ai_dna: state::AiDnaStore) {
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(45));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         interval.tick().await;
         loop {
             interval.tick().await;
@@ -243,6 +280,7 @@ fn start_proxy(
                 .await
                 .expect("Failed to start proxy server");
         let guard = proxy_mgr.guard.clone();
+        crate::diagnostics::mark_proxy_bound(proxy_mgr.server.bound_addr.port());
         guard.restore_manual_killswitch(app_state).await;
         let pac_url = format!("http://{}/proxy.pac", proxy_mgr.server.bound_addr);
         app.manage(proxy_mgr);
@@ -285,12 +323,23 @@ fn enable_default_protection(app: &tauri::AppHandle, app_state: &state::AppState
     run_default_protection_with(
         startup::is_shutting_down_global,
         || match sysproxy::enable_sysproxy(pac_url) {
-            Ok(status) => println!(
-                "Застава: сетевой контроль включен ({} сетевых служб)",
-                status.services_configured.len()
-            ),
+            Ok(status) => {
+                crate::diagnostics::mark_protection_on();
+                crate::diagnostics::record_startup(
+                    "sysproxy",
+                    &format!(
+                        "ok services={} deferred={}",
+                        status.services_configured.len(),
+                        status.os_pac_deferred
+                    ),
+                );
+                println!(
+                    "Застава: сетевой контроль включен ({} сетевых служб)",
+                    status.services_configured.len()
+                );
+            }
             Err(e) => {
-                crate::diagnostics::record("startup:sysproxy", &e);
+                crate::diagnostics::record_startup("sysproxy", &e);
                 if e.starts_with("ADMIN_AUTH_REQUIRED:") {
                     let _ = app.emit("sysproxy://admin-auth-required", &e);
                 }
@@ -339,8 +388,15 @@ impl StartupSteps for RealSteps {
         match &self.data_dir {
             Some(dir) => {
                 match sysproxy::recover_ownership_on_start(dir) {
-                    Ok(report) => eprintln!("Застава: {}", report.summary()),
-                    Err(e) => eprintln!("Застава: восстановление отложено, {e}"),
+                    Ok(report) => {
+                        let summary = report.summary();
+                        crate::diagnostics::record_startup("recover", &summary);
+                        eprintln!("Застава: {summary}");
+                    }
+                    Err(e) => {
+                        crate::diagnostics::record_startup("recover", &format!("deferred: {e}"));
+                        eprintln!("Застава: восстановление отложено, {e}");
+                    }
                 }
                 if !os_tz::keep_system_tz_on_exit() {
                     os_tz::recover_baseline_on_start(dir);
@@ -365,6 +421,7 @@ impl StartupSteps for RealSteps {
             hold_queue: self.app.state::<proxy::ProxyManager>().hold_queue.clone(),
             app: self.app.clone(),
         });
+        crate::diagnostics::mark_guard_started();
     }
 
     fn undo_protection(&self) {

@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState, Icon, InfoTip, Menu, Mono, Spinner, cx, toneForScore } from "../../ui";
+import { Button, Card, EmptyState, InfoTip, Mono, Spinner, cx, toneForScore } from "../../ui";
 import type { MenuEntry } from "../../ui";
 import { overview as copy, shell as shellCopy } from "../../shared/copy/ru";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
@@ -10,7 +10,8 @@ import { openExternal } from "../../utils/opener";
 import { GITHUB_REPO_URL } from "../supporter/StarNudgeBanner";
 import { WatchdogMascot } from "../mascot";
 import type { MascotState } from "../mascot";
-import { AlertStrip } from "./AlertStrip";
+import { AlertStrip, findExpiringAlertRoute } from "./AlertStrip";
+import { HomeHubIpLine } from "./HomeHubIp";
 import { PowerPill } from "./PowerPill";
 import { SectionList } from "./SectionList";
 import { StopNetwork } from "./StopNetwork";
@@ -86,13 +87,13 @@ export function buildHomeHubIpMenu(
 }
 
 /**
- * Home Hub (460×660 zero-scroll, бюджет ~610–635px):
+ * Home Hub (460×700 zero-scroll):
  * - Компактный горизонтальный Hero: слева WatchdogMascot 64×64, справа Вердикт + IP/страна + Доверие + Persona pill
  * - 1-строчная статистика
  * - PowerPill
  * - Приоритетный AlertStrip
  * - 5 семантических разделов
- * - Нижняя кнопка StopNetwork
+ * - Нижняя зона действий: StopNetwork + community bar
  */
 export function HomeHub({
   overview,
@@ -139,6 +140,15 @@ export function HomeHub({
   const reqs = gatewayStats ? formatNumber(gatewayStats.protected_ai_requests) : "—";
   const leaks = gatewayStats ? formatNumber(gatewayStats.intercepted_leaks) : "—";
   const direct = gatewayStats ? formatNumber(gatewayStats.direct_bypassed_requests) : "—";
+  const adminAuthRequired = Boolean(overview.protection?.adminAuthMessage);
+  const hasAlertStrip = Boolean(
+    adminAuthRequired ||
+      routeBroken ||
+      (!view.loading && !view.failed && model.banner && model.banner !== "update") ||
+      coworkGuard.needsRepair ||
+      (state?.ip_change_cooldown_until && state.ip_change_cooldown_until * 1000 > Date.now()) ||
+      findExpiringAlertRoute(overview.routesSnapshot),
+  );
   const showCommunityBar =
     mascotState !== "alert" &&
     model.tone !== "danger" &&
@@ -147,7 +157,7 @@ export function HomeHub({
     !hasInterceptAlert;
 
   return (
-    <div className="zs-v3-home">
+    <div className={cx("zs-v3-home", hasAlertStrip && "zs-v3-home--with-alert")}>
       <div data-tour="home-hero">
         <Card className="zs-v3-hero">
           <div className="zs-v3-hero__top">
@@ -189,18 +199,14 @@ export function HomeHub({
               <>
                 <p className={cx("zs-v3-verdict", `zs-v3-verdict--${model.tone}`)}>{model.verdict}</p>
                 {(ip || country) && (
-                  <div className="zs-v3-meta zs-v3-meta--ip">
-                    {ip && <span className="zs-mono">{ip}</span>}
-                    {ip && country && <span aria-hidden="true">·</span>}
-                    {country && <span className="zs-v3-meta__country">{country}</span>}
-                    {strictPinning && ipPinned && (
-                      <span className="zs-v3-meta__strict" title={copy.ipMenu.strictBadgeTitle}>
-                        <Icon name="lock" size={11} />
-                        {copy.ipMenu.strictBadge}
-                      </span>
-                    )}
-                    <Menu items={ipMenu} label={copy.ipMenu.label} align="end" className="zs-v3-meta__menu" />
-                  </div>
+                  <HomeHubIpLine
+                    ip={ip}
+                    country={country}
+                    countryCode={overview.activeReport?.telemetry.country_code}
+                    strictBadge={strictPinning && ipPinned}
+                    menu={ipMenu}
+                    onCopy={overview.onCopyIp}
+                  />
                 )}
                 <div className="zs-v3-trust-row">
                   <span>Доверие к адресу</span>
@@ -274,26 +280,32 @@ export function HomeHub({
         />
       </div>
 
-      <StopNetwork p={overview} />
+      <div className="zs-v3-actions">
+        <StopNetwork p={overview} />
 
-      {showCommunityBar && (
-        <div className="zs-v3-community-bar" role="group" aria-label="Поддержка и GitHub">
-          <button
-            type="button"
-            className="zs-v3-community-pill"
-            onClick={() => onOpenSupporter?.()}
+        {showCommunityBar && (
+          <div
+            className={cx("zs-v3-community-bar", hasAlertStrip && "zs-v3-community-bar--compact")}
+            role="group"
+            aria-label="Поддержка и GitHub"
           >
-            ❤️ Поддержать
-          </button>
-          <button
-            type="button"
-            className="zs-v3-community-pill"
-            onClick={() => void openExternal(GITHUB_REPO_URL)}
-          >
-            ★ GitHub
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              className="zs-v3-community-pill"
+              onClick={() => onOpenSupporter?.()}
+            >
+              ❤️ Поддержать
+            </button>
+            <button
+              type="button"
+              className="zs-v3-community-pill"
+              onClick={() => void openExternal(GITHUB_REPO_URL)}
+            >
+              ★ GitHub
+            </button>
+          </div>
+        )}
+      </div>
 
       <footer className="zs-app__foot">
         <span>{shellCopy.footer}</span>

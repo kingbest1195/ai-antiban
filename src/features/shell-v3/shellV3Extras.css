@@ -164,3 +164,169 @@
   gap: var(--space-2);
   width: 100%;
 }
+
+/* HomeHub: строка IP (IPv4 всегда целиком, страна уступает первой) + бюджет 460x660 при баннере */
+.zs-v3-hero,
+.zs-v3-hero__top,
+.zs-v3-hero__info,
+.zs-v3-hero__copy,
+.zs-v3-meta {
+  min-width: 0;
+}
+.zs-v3-meta--ip {
+  container-type: inline-size;
+}
+.zs-v3-meta__ipwrap {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+.zs-v3-meta__ip {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.zs-v3-meta__ip:hover {
+  background: var(--bg-2);
+}
+.zs-v3-meta__ip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.zs-v3-ip-pop[data-open="false"] {
+  display: none;
+}
+.zs-v3-ip-pop::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 6px;
+}
+.zs-v3-ip-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  line-height: 16px;
+}
+.zs-v3-ip-pop__full {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.zs-v3-ip-pop__note {
+  color: var(--ink-2);
+}
+.zs-v3-meta__dot {
+  flex: none;
+}
+.zs-v3-meta__country {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zs-v3-meta__country-code {
+  display: none;
+}
+.zs-v3-meta__strict,
+.zs-v3-meta__menu {
+  flex: none;
+}
+/* Не хватает места — вместо длинного названия страны остаётся код (GB) */
+@container (max-width: 290px) {
+  .zs-v3-meta__country-code {
+    display: inline;
+  }
+  .zs-v3-meta__country-full {
+    display: none;
+  }
+}
+.zs-v3-meta--strict .zs-v3-meta__country-code,
+.zs-v3-meta--long .zs-v3-meta__country-code {
+  display: inline;
+}
+.zs-v3-meta--strict .zs-v3-meta__country-full,
+.zs-v3-meta--long .zs-v3-meta__country-full {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zs-v3-meta__ip {
+    transition: none;
+  }
+}
+
+/* HomeHub: воздух между логическими блоками (14px норма, 12px с AlertStrip, без скролла в 460×700) */
+.zs-v3-app > .zs-stack:not([hidden]) {
+  flex: 1;
+}
+.zs-v3-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.zs-v3-home--with-alert {
+  gap: var(--space-3);
+}
+.zs-v3-home--with-alert .zs-v3-hero {
+  padding: var(--space-2) var(--space-3);
+  gap: 6px;
+}
+.zs-v3-home--with-alert .zs-v3-pill {
+  padding: 6px var(--space-3);
+}
+.zs-v3-home--with-alert .zs-v3-alerts .zs-banner {
+  padding: 7px var(--space-3);
+  gap: var(--space-2);
+}
+.zs-v3-home--with-alert .zs-v3-alerts .zs-banner__action {
+  margin-top: var(--space-1);
+}
+.zs-v3-home--with-alert .zs-v3-sections {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+.zs-v3-home--with-alert .zs-v3-sections .zs-row {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+.zs-v3-home--with-alert .zs-v3-stop .zs-btn {
+  height: 34px;
+  min-height: 34px;
+}
+.zs-v3-community-bar--compact {
+  gap: var(--space-2);
+}
+.zs-v3-community-bar--compact .zs-v3-community-pill {
+  height: 26px;
+  padding: 0 var(--space-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+.zs-v3-community-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

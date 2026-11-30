@@ -13,7 +13,6 @@ use super::policy::{
 use super::types::{Baseline, Env, Inner, NetworkGuard, PauseMode};
 
 const OFFLINE_PROBE_RETRY_DELAYS_MS: &[u64] = &[250, 400, 600, 800];
-const OFFLINE_PROBE_MAX_BUDGET_SECS: u64 = 3;
 const FP_SETTLE_WINDOW_MS: u64 = 350;
 const FP_SETTLE_MAX_ROUNDS: usize = 3;
 
@@ -30,12 +29,27 @@ impl NetworkGuard {
             return probed;
         }
         let retry_start = tokio::time::Instant::now();
-        let max_budget = Duration::from_secs(OFFLINE_PROBE_MAX_BUDGET_SECS);
-        for &delay_ms in OFFLINE_PROBE_RETRY_DELAYS_MS {
-            if retry_start.elapsed() >= max_budget {
+        let mut idx = 0usize;
+        loop {
+            let wake_active = self.is_wake_grace_active();
+            if !wake_active && idx >= OFFLINE_PROBE_RETRY_DELAYS_MS.len() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            let max_budget = self.effective_offline_probe_budget(retry_start);
+            let elapsed = retry_start.elapsed();
+            if elapsed >= max_budget {
+                break;
+            }
+            let raw_delay_ms = OFFLINE_PROBE_RETRY_DELAYS_MS
+                .get(idx)
+                .copied()
+                .unwrap_or(1000);
+            idx = idx.saturating_add(1);
+            let step = Duration::from_millis(raw_delay_ms).min(max_budget.saturating_sub(elapsed));
+            if step.is_zero() {
+                break;
+            }
+            tokio::time::sleep(step).await;
             {
                 let inner = self.inner.lock().await;
                 let pause_waiting = self.pause_mode() == PauseMode::UntilNetworkChange

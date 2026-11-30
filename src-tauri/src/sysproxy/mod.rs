@@ -50,15 +50,23 @@ pub use shell_rc::{
     upsert_shell_rc_content, upsert_shell_rc_content_with_tz,
 };
 
+mod admin_auth;
 mod orchestrator;
 mod parsing;
 mod state;
 
+pub use admin_auth::register_admin_auth_required_hook;
 pub use orchestrator::{
     enable_sysproxy, enable_sysproxy_privileged, is_browser_pac_policy_active, is_os_pac_deferred,
     is_sysproxy_active, reapply_browser_policies, recover_ownership_on_start,
     refresh_if_services_changed, run_cleanup_cli, set_data_dir,
 };
+
+/// Resets self-heal rewrite cooldowns on OS wake so post-sleep reconfiguration is never suppressed.
+pub fn reset_heal_guards() {
+    orchestrator::HEAL.reset();
+    orchestrator::WIN_HEAL.reset();
+}
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub use parsing::{

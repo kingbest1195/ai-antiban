@@ -1,5 +1,6 @@
 export { useToasts } from "./useToasts";
-export type { ShowToast, ToastItem, ToastKind } from "./useToasts";
+export type { ShowToast, ToastAction, ToastItem, ToastKind } from "./useToasts";
+export { useWakeResilience, isInFlightStuck, WAKE_INFLIGHT_TIMEOUT_MS } from "./useWakeResilience";
 export { useGatewayStats } from "./useGatewayStats";
 export { useGatewayState } from "./useGatewayState";
 export type { GatewayState } from "./useGatewayState";

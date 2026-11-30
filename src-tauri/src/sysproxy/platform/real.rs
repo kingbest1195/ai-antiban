@@ -37,28 +37,20 @@ pub(super) fn write_gate(what: &str) -> PResult<bool> {
     }
 }
 
-/// Runs a program through [`crate::sysproxy::silent_command`], capturing exit status, stdout and stderr.
+/// Runs a program through [`crate::sysproxy::silent_command`] with a bounded timeout, capturing
+/// exit status, stdout and stderr.
 pub(super) fn run_detailed(
     program: &'static str,
     args: &[&str],
     op: &'static str,
 ) -> PResult<(bool, Option<i32>, String, String)> {
-    let out = crate::sysproxy::silent_command(program)
-        .args(args)
-        .output()
-        .map_err(|e| {
-            crate::diagnostics::record(
-                "sysproxy",
-                &format!("{op}: failed to spawn {program}: {}", e.kind()),
-            );
-            PlatformError::Failed(op)
-        })?;
-    Ok((
-        out.status.success(),
-        out.status.code(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    ))
+    super::cmd_timeout::run_command_with_timeout(
+        program,
+        args,
+        None,
+        super::cmd_timeout::OS_CMD_TIMEOUT,
+        op,
+    )
 }
 
 /// Runs a program through [`crate::sysproxy::silent_command`], capturing stdout and stderr.
