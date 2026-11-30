@@ -28,7 +28,11 @@ fn plist_contains_aqua_bundle_id_logs_minimized_and_run_at_load() {
     );
     assert!(plist.contains("<string>--minimized</string>"));
     assert!(plist.contains("<key>RunAtLoad</key>\n    <true/>"));
-    assert!(plist.contains("<string>/Users/tester/Library/Logs/Zastava/autostart.log</string>"));
+    let expected_log = macos_autostart_log_path_in(home);
+    assert!(plist.contains(&format!(
+        "<string>{}</string>",
+        expected_log.to_string_lossy()
+    )));
     assert_eq!(
         extract_plist_program_arg(&plist).as_deref(),
         Some("/Applications/Zastava & Co.app/Contents/MacOS/zastava")
