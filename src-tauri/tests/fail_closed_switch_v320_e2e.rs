@@ -62,7 +62,14 @@ async fn send_connect(addr: std::net::SocketAddr, host: &str) -> (TcpStream, Str
     stream.flush().await.unwrap();
 
     let mut buf = vec![0u8; 2048];
-    let n = tokio::time::timeout(Duration::from_secs(4), stream.read(&mut buf))
+    let read_timeout = if cfg!(windows) {
+        // Windows loopback TCP connect to a closed port incurs ~2s WSAECONNREFUSED per attempt
+        // (2 bounded attempts take ~4.3s).
+        Duration::from_secs(10)
+    } else {
+        Duration::from_secs(4)
+    };
+    let n = tokio::time::timeout(read_timeout, stream.read(&mut buf))
         .await
         .expect("gateway response timeout")
         .unwrap();
