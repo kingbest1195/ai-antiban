@@ -6,6 +6,7 @@ use chrono::{Duration as ChronoDuration, Local};
 use zip::write::SimpleFileOptions;
 
 use super::restore::{execute_bunker_restore_in, preview_bunker_restore_in};
+use super::restore_mapping::join_rel_segments;
 use super::teleport::run_context_teleport_in;
 use super::tests_v34::setup_v34_home;
 use super::web_helper::{
@@ -110,7 +111,11 @@ fn safe_restore_resolves_long_dotted_cursor_project_mdc_and_rejects_bad_copilot_
     assert!(snap_dir.join("cursor/projects.json").is_file());
 
     // Modify the project .mdc locally, then restore Cursor category and verify exact path resolution
-    let mdc_target = long_proj.join(".cursor/rules/nested/rust.mdc");
+    let mdc_target = long_proj
+        .join(".cursor")
+        .join("rules")
+        .join("nested")
+        .join("rust.mdc");
     fs::write(&mdc_target, "LOCAL OVERWRITE").unwrap();
 
     let preview = preview_bunker_restore_in(&app_data, &home, &snap.snapshot.id).unwrap();
@@ -203,4 +208,13 @@ fn safe_restore_resolves_long_dotted_cursor_project_mdc_and_rejects_bad_copilot_
     );
     assert_eq!(fs::read_to_string(&auth_keys).unwrap(), "REAL_KEY");
     assert_eq!(fs::read_to_string(&decoy_target).unwrap(), "KEEP_ME");
+}
+
+#[test]
+fn join_rel_segments_normalizes_mixed_separators_to_os_native() {
+    let base = Path::new("base_root");
+    let joined = join_rel_segments(base, r"nested\sub/./file.mdc");
+    assert_eq!(joined, base.join("nested").join("sub").join("file.mdc"));
+    let empty_segs = join_rel_segments(base, "//./nested\\rust.mdc");
+    assert_eq!(empty_segs, base.join("nested").join("rust.mdc"));
 }

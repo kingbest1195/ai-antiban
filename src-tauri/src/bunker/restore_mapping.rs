@@ -205,8 +205,8 @@ pub fn collect_restore_candidates(
         cursor_user: &target_cursor_user_dir(home_dir),
         vscode_user: &target_vscode_user_dir(home_dir),
         desktop_target: target_claude_desktop_config_path(home_dir),
-        cursor_proj_map: &load_manifest_map(snapshot_dir, &["cursor", "projects.json"]),
-        ws_map: &load_manifest_map(snapshot_dir, &["vscode", "workspaces.json"]),
+        cursor_proj_map: &load_manifest_map(snapshot_dir, "cursor/projects.json"),
+        ws_map: &load_manifest_map(snapshot_dir, "vscode/workspaces.json"),
     };
 
     let mut out = Vec::new();
@@ -263,6 +263,16 @@ struct RestoreMapContext<'a> {
     ws_map: &'a HashMap<String, PathBuf>,
 }
 
+pub(super) fn join_rel_segments(base: &Path, rel: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for seg in rel.split(['/', '\\']) {
+        if !seg.is_empty() && seg != "." {
+            out.push(seg);
+        }
+    }
+    out
+}
+
 fn map_rel_path(
     rel_str: &str,
     rel: &Path,
@@ -289,24 +299,32 @@ fn map_rel_path(
         let root = home_dir.join(".claude");
         return Some(("claude_code".to_string(), root.clone(), root.join(rel)));
     }
-    if let Some(sub) = rel_str.strip_prefix("codex/") {
-        let root = home_dir.join(".codex");
-        return Some(("codex".to_string(), root.clone(), root.join(sub)));
+    for (prefix, cat, dot_dir) in [
+        ("codex/", "codex", ".codex"),
+        ("antigravity/gemini/", "antigravity", ".gemini"),
+        (
+            "antigravity/dot_antigravity/",
+            "antigravity",
+            ".antigravity",
+        ),
+    ] {
+        if let Some(sub) = rel_str.strip_prefix(prefix) {
+            let root = home_dir.join(dot_dir);
+            let target = join_rel_segments(&root, sub);
+            return Some((cat.to_string(), root, target));
+        }
     }
-    if let Some(sub) = rel_str.strip_prefix("antigravity/gemini/") {
-        let root = home_dir.join(".gemini");
-        return Some(("antigravity".to_string(), root.clone(), root.join(sub)));
-    }
-    if let Some(sub) = rel_str.strip_prefix("antigravity/dot_antigravity/") {
-        let root = home_dir.join(".antigravity");
-        return Some(("antigravity".to_string(), root.clone(), root.join(sub)));
-    }
-    if let Some(sub) = rel_str.strip_prefix("cursor/User/") {
-        return Some((
-            "cursor".to_string(),
-            ctx.cursor_user.to_path_buf(),
-            ctx.cursor_user.join(sub),
-        ));
+    for (prefix, cat, base) in [
+        ("cursor/User/", "cursor", ctx.cursor_user),
+        ("vscode/User/", "vscode", ctx.vscode_user),
+    ] {
+        if let Some(sub) = rel_str.strip_prefix(prefix) {
+            return Some((
+                cat.to_string(),
+                base.to_path_buf(),
+                join_rel_segments(base, sub),
+            ));
+        }
     }
     if rel_str == "cursor/mcp.json" {
         let root = home_dir.join(".cursor");
@@ -321,7 +339,8 @@ fn map_rel_path(
     }
     if let Some(sub) = rel_str.strip_prefix("cursor/rules_mdc/global/") {
         let root = home_dir.join(".cursor").join("rules");
-        return Some(("cursor".to_string(), root.clone(), root.join(sub)));
+        let target = join_rel_segments(&root, sub);
+        return Some(("cursor".to_string(), root, target));
     }
     if let Some(rest) = rel_str.strip_prefix("cursor/rules_mdc/")
         && let Some((slug, sub)) = rest.split_once('/')
@@ -336,16 +355,10 @@ fn map_rel_path(
             && project_dir.starts_with(home_dir)
         {
             let root = project_dir.join(".cursor").join("rules");
-            return Some(("cursor".to_string(), root.clone(), root.join(sub)));
+            let target = join_rel_segments(&root, sub);
+            return Some(("cursor".to_string(), root, target));
         }
         return None;
-    }
-    if let Some(sub) = rel_str.strip_prefix("vscode/User/") {
-        return Some((
-            "vscode".to_string(),
-            ctx.vscode_user.to_path_buf(),
-            ctx.vscode_user.join(sub),
-        ));
     }
     if let Some(fname) = rel_str.strip_prefix("vscode/copilot-instructions/")
         && let Some(target) = ctx.ws_map.get(fname)
@@ -380,45 +393,33 @@ fn is_valid_copilot_instructions_target(target: &Path, home_dir: &Path) -> bool 
 
 fn target_cursor_user_dir(home_dir: &Path) -> PathBuf {
     resolve_cursor_user_dir(home_dir).unwrap_or_else(|| {
-        #[cfg(target_os = "macos")]
-        {
-            home_dir.join("Library/Application Support/Cursor/User")
-        }
-        #[cfg(target_os = "windows")]
-        {
-            home_dir.join("AppData/Roaming/Cursor/User")
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            home_dir.join(".config/Cursor/User")
-        }
+        let rel = if cfg!(target_os = "macos") {
+            "Library/Application Support/Cursor/User"
+        } else if cfg!(target_os = "windows") {
+            "AppData/Roaming/Cursor/User"
+        } else {
+            ".config/Cursor/User"
+        };
+        join_rel_segments(home_dir, rel)
     })
 }
 
 fn target_claude_desktop_config_path(home_dir: &Path) -> Option<PathBuf> {
-    if let Some(existing) = get_claude_desktop_config_path(home_dir) {
-        return Some(existing);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Some(home_dir.join("Library/Application Support/Claude/claude_desktop_config.json"))
-    }
-    #[cfg(target_os = "windows")]
-    {
-        Some(home_dir.join("AppData/Roaming/Claude/claude_desktop_config.json"))
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        Some(home_dir.join(".config/Claude/claude_desktop_config.json"))
-    }
+    get_claude_desktop_config_path(home_dir).or_else(|| {
+        let rel = if cfg!(target_os = "macos") {
+            "Library/Application Support/Claude/claude_desktop_config.json"
+        } else if cfg!(target_os = "windows") {
+            "AppData/Roaming/Claude/claude_desktop_config.json"
+        } else {
+            ".config/Claude/claude_desktop_config.json"
+        };
+        Some(join_rel_segments(home_dir, rel))
+    })
 }
 
-fn load_manifest_map(snapshot_dir: &Path, rel_parts: &[&str]) -> HashMap<String, PathBuf> {
+fn load_manifest_map(snapshot_dir: &Path, rel_path: &str) -> HashMap<String, PathBuf> {
     let mut map = HashMap::new();
-    let mut manifest = snapshot_dir.to_path_buf();
-    for part in rel_parts {
-        manifest.push(part);
-    }
+    let manifest = join_rel_segments(snapshot_dir, rel_path);
     if let Ok(raw) = fs::read_to_string(&manifest)
         && let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw)
     {

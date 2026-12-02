@@ -5,6 +5,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
+static MATRIX_SYNC_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn test_keypair() -> (Ed25519KeyPair, Vec<u8>) {
     let rng = SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
@@ -35,6 +37,7 @@ impl Drop for SnapshotRestoreGuard {
 
 #[test]
 fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
+    let _guard = MATRIX_SYNC_TEST_LOCK.blocking_lock();
     let (pair, pub_key) = test_keypair();
     let dir = tempfile::tempdir().unwrap();
     let app_dir = dir.path();
@@ -139,6 +142,7 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
 #[tokio::test]
 async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot() {
     let _lock = RUNTIME_MATRIX_TEST_LOCK.lock().await;
+    let _guard = MATRIX_SYNC_TEST_LOCK.lock().await;
     let _restore = SnapshotRestoreGuard;
 
     let (pair, pub_key) = test_keypair();
@@ -188,6 +192,7 @@ async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot()
 
 #[test]
 fn signed_matrix_with_empty_required_domains_or_payment_kyc_is_rejected() {
+    let _guard = MATRIX_SYNC_TEST_LOCK.blocking_lock();
     let (pair, pub_key) = test_keypair();
     let dir = tempfile::tempdir().unwrap();
     let app_dir = dir.path();
@@ -235,6 +240,7 @@ fn signed_matrix_with_empty_required_domains_or_payment_kyc_is_rejected() {
 #[tokio::test]
 async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_stay_fail_closed() {
     let _lock = RUNTIME_MATRIX_TEST_LOCK.lock().await;
+    let _guard = MATRIX_SYNC_TEST_LOCK.lock().await;
     let _restore = SnapshotRestoreGuard;
 
     let (_pair, pub_key) = test_keypair();
@@ -274,7 +280,8 @@ async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_sta
         !rules_data_dir(dir.path()).join(MATRIX_FILE_NAME).exists(),
         "unsigned payload must not be written to disk"
     );
-    let new_diag = &crate::diagnostics::dump()[before_len..];
+    let diag_after = crate::diagnostics::dump();
+    let new_diag = diag_after.get(before_len..).unwrap_or(&diag_after);
     assert!(
         !new_diag
             .iter()
