@@ -10,6 +10,8 @@ pub use chained::{
 #[cfg(test)]
 use entry_connect::connect_direct_addrs_and_handshake;
 use entry_connect::connect_entry_with;
+#[cfg(test)]
+pub(crate) use entry_connect::is_fast_retry_handshake_error;
 
 pub(crate) const WAKE_RETRY_MAX_ATTEMPTS: u32 = 3;
 const WAKE_RETRY_BASE_MS: u64 = 250;

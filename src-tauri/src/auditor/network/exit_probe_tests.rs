@@ -408,3 +408,29 @@ async fn dead_route_client_override_short_circuits_on_first_url() {
         Some("gemini (cloudflare.com) (маршрут ключа)")
     );
 }
+
+#[test]
+fn split_timeout_budget_preserves_windows_connect_headroom_and_small_caps() {
+    // Tight test budget (800ms across 2 URLs) keeps 400ms cap so fallback succeeds within deadline.
+    assert_eq!(
+        split_timeout_budget(Duration::from_millis(800), 2),
+        Duration::from_millis(400)
+    );
+    // Standard 8s routed Gemini audit (4 URLs) reserves headroom for >= 3.2s first-URL connect.
+    assert_eq!(
+        split_timeout_budget(Duration::from_millis(8000), 4),
+        Duration::from_millis(3200)
+    );
+    assert_eq!(
+        split_timeout_budget(Duration::from_millis(4800), 3),
+        Duration::from_millis(3200)
+    );
+    assert_eq!(
+        split_timeout_budget(Duration::from_millis(1600), 2),
+        Duration::from_millis(800)
+    );
+    assert_eq!(
+        split_timeout_budget(Duration::from_millis(1), 4),
+        Duration::from_millis(1)
+    );
+}

@@ -196,9 +196,21 @@ fn record_chained_outcome(
     }
 }
 
+/// Returns `true` when a single-IP handshake failure is a transient socket drop/abort
+/// (including Windows `WSAECONNABORTED` / `os error 10053`) eligible for 1 fast retry.
+pub(crate) fn is_fast_retry_handshake_error(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+    )
+}
+
 /// Connects to `addrs` via Happy Eyeballs and runs the entry handshake, falling back through
 /// remaining resolved IPs when a peer fails handshake with a transient error and allowing 1 fast
-/// retry on transient `UnexpectedEof`/`ConnectionReset` when only 1 IP resolved.
+/// retry on transient `UnexpectedEof`/`ConnectionReset`/`ConnectionAborted`/`BrokenPipe` when only 1 IP resolved.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn connect_direct_addrs_and_handshake(
     addrs: Vec<SocketAddr>,
@@ -273,11 +285,8 @@ pub(super) async fn connect_direct_addrs_and_handshake(
             Ok(stream) => return Ok(stream),
             Err(pe) => {
                 if single_ip {
-                    let can_fast_retry = !retried_single
-                        && matches!(
-                            pe.err.kind(),
-                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
-                        );
+                    let can_fast_retry =
+                        !retried_single && is_fast_retry_handshake_error(pe.err.kind());
                     let rem_after = deadline.saturating_duration_since(tokio::time::Instant::now());
                     if can_fast_retry
                         && rem_after

@@ -10,7 +10,9 @@ use super::super::*;
 use super::coverage_and_holds_tests::offline_test_auditor;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::hold_queue::HoldQueue;
-use crate::proxy::upstream::{is_transient_entry_error, wake_retry_backoff};
+use crate::proxy::upstream::{
+    is_fast_retry_handshake_error, is_transient_entry_error, wake_retry_backoff,
+};
 use crate::routing::{Entry, EntryProto, Route, RouteDownReason, RouteHealthRegistry};
 use crate::state::AppState;
 use crate::win_native::network::AdapterInfo;
@@ -113,6 +115,29 @@ fn is_transient_entry_error_skips_auth_and_invalid_input() {
     assert!(!is_transient_entry_error(&auth));
     assert!(!is_transient_entry_error(&invalid));
     assert!(!is_transient_entry_error(&missing));
+}
+
+#[test]
+fn fast_retry_handshake_error_includes_windows_connection_aborted() {
+    assert!(is_fast_retry_handshake_error(
+        std::io::ErrorKind::UnexpectedEof
+    ));
+    assert!(is_fast_retry_handshake_error(
+        std::io::ErrorKind::ConnectionReset
+    ));
+    assert!(is_fast_retry_handshake_error(
+        std::io::ErrorKind::ConnectionAborted
+    ));
+    assert!(is_fast_retry_handshake_error(
+        std::io::ErrorKind::BrokenPipe
+    ));
+    assert!(!is_fast_retry_handshake_error(
+        std::io::ErrorKind::PermissionDenied
+    ));
+    assert!(!is_fast_retry_handshake_error(
+        std::io::ErrorKind::InvalidData
+    ));
+    assert!(!is_fast_retry_handshake_error(std::io::ErrorKind::TimedOut));
 }
 
 #[tokio::test]

@@ -38,7 +38,13 @@ async fn send_connect(addr: SocketAddr, host: &str) -> String {
     let req = format!("CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n");
     client.write_all(req.as_bytes()).await.unwrap();
     let mut buf = [0u8; 1024];
-    let n = tokio::time::timeout(Duration::from_secs(3), client.read(&mut buf))
+    let read_timeout = if cfg!(windows) {
+        // Windows loopback TCP connect to a closed port takes ~2s per attempt (x2 bounded retries).
+        Duration::from_secs(10)
+    } else {
+        Duration::from_secs(3)
+    };
+    let n = tokio::time::timeout(read_timeout, client.read(&mut buf))
         .await
         .unwrap()
         .unwrap();
