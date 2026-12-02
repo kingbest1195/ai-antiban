@@ -100,9 +100,17 @@ async fn spawn_flaky_socks5_relay(
     tokio::spawn(async move {
         while let Ok((mut client, _)) = listener.accept().await {
             attempts.fetch_add(1, Ordering::SeqCst);
-            let fail = failures_left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
-                .is_ok();
+            let mut cur = failures_left.load(Ordering::SeqCst);
+            let fail = loop {
+                let Some(next) = cur.checked_sub(1) else {
+                    break false;
+                };
+                match failures_left.compare_exchange(cur, next, Ordering::SeqCst, Ordering::SeqCst)
+                {
+                    Ok(_) => break true,
+                    Err(actual) => cur = actual,
+                }
+            };
             tokio::spawn(async move {
                 if fail {
                     let _ = client.shutdown().await;

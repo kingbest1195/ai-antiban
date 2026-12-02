@@ -267,6 +267,7 @@ fn safe_restore_blocks_path_traversal_and_symlinks() {
     setup_v34_home(&home, &home.join("proj-s"));
 
     let settings = BunkerSettings::default();
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let snap = run_bunker_backup_in(&app_data, &home, &settings, "manual", None).unwrap();
 
     // Path traversal snapshot_id rejected

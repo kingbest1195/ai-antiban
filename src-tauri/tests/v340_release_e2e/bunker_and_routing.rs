@@ -11,16 +11,17 @@ use zip::write::SimpleFileOptions;
 use zastava_lib::auditor::geo_matrix::{CheckStatus, ProviderId, evaluate_provider_geo};
 use zastava_lib::auditor::network::current_timestamp;
 use zastava_lib::auditor::rules::ProviderMatrix;
+#[cfg(unix)]
+use zastava_lib::bunker::bunker_snapshots_dir;
 use zastava_lib::bunker::restore::{execute_bunker_restore_in, preview_bunker_restore_in};
+#[cfg(unix)]
 use zastava_lib::bunker::retention::list_snapshots;
 use zastava_lib::bunker::teleport::run_context_teleport_in;
 use zastava_lib::bunker::web_helper::{
     CHATGPT_EXPORT_URL, CLAUDE_EXPORT_URL, check_web_export_nudge_at, convert_web_export_to,
     record_imported_web_export, scan_downloads_web_exports_in,
 };
-use zastava_lib::bunker::{
-    bunker_snapshots_dir, bunker_web_exports_dir, get_bunker_status_in, run_bunker_backup_in,
-};
+use zastava_lib::bunker::{bunker_web_exports_dir, get_bunker_status_in, run_bunker_backup_in};
 use zastava_lib::core::context_teleport::TeleportTarget;
 use zastava_lib::cowork_guard::proc_start::{
     classify_ai_main_image, classify_windows_main_process,
