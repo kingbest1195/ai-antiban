@@ -352,7 +352,8 @@ async fn test_safe_logout_clears_auth_preserves_device_id_and_starts_cooldown() 
     .unwrap();
 
     // Safari DataVault / Cookies.binarycookies MUST NEVER be touched, read, or deleted
-    let safari_cookies_dir = home_dir.join("Library/Containers/com.apple.Safari/Data/Library/Cookies");
+    let safari_cookies_dir =
+        home_dir.join("Library/Containers/com.apple.Safari/Data/Library/Cookies");
     fs::create_dir_all(&safari_cookies_dir).unwrap();
     let safari_cookies_file = safari_cookies_dir.join("Cookies.binarycookies");
     let safari_cookie_bytes = b"cook\x00\x00\x00\x01safari-untouched";

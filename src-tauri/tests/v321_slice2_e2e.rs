@@ -409,7 +409,10 @@ async fn sec11_expanded_domain_matrix_pac_and_cli_node_codex_lifecycle() {
         ("jnn-pa.googleapis.com", ProviderId::Gemini),
         ("signaler-pa.googleapis.com", ProviderId::Gemini),
         ("apis.google.com", ProviderId::Gemini),
-        ("autopush-cloudcode-pa.googleapis.com", ProviderId::Antigravity),
+        (
+            "autopush-cloudcode-pa.googleapis.com",
+            ProviderId::Antigravity,
+        ),
         ("geller-pa.googleapis.com", ProviderId::Gemini),
         ("clau.de", ProviderId::Anthropic),
         ("ingest.sentry.io", ProviderId::Anthropic),
@@ -657,21 +660,6 @@ async fn sec12_live_proxy_direct_passthrough_logs_domain_drift_into_bundle() {
     }
 
     let diag = zastava_lib::diagnostics::dump();
-    assert!(
-        diag.iter()
-            .any(|l| l.contains("[domain:drift]") && l.contains("new-telemetry.claude.example"))
-    );
-    assert!(
-        diag.iter()
-            .any(|l| l.contains("[domain:drift]")
-                && l.contains("edge.statsig-new.anthropic.example"))
-    );
-    assert!(
-        !diag
-            .iter()
-            .any(|l| l.contains("[domain:drift]") && l.contains("people-pa.googleapis.com"))
-    );
-
     let bundle = build_sanitized_diagnostic_bundle(
         &state.get_data().await,
         &state.stats().snapshot_sync(),
@@ -682,15 +670,20 @@ async fn sec12_live_proxy_direct_passthrough_logs_domain_drift_into_bundle() {
         None,
         &diag,
     );
+    for host in [
+        "new-telemetry.claude.example",
+        "edge.statsig-new.anthropic.example",
+    ] {
+        assert!(
+            diag.iter()
+                .any(|l| l.contains("[domain:drift]") && l.contains(host))
+        );
+        assert!(bundle.unmapped_companion_domains.contains(&host.into()));
+    }
     assert!(
-        bundle
-            .unmapped_companion_domains
-            .contains(&"new-telemetry.claude.example".into())
-    );
-    assert!(
-        bundle
-            .unmapped_companion_domains
-            .contains(&"edge.statsig-new.anthropic.example".into())
+        !diag
+            .iter()
+            .any(|l| l.contains("[domain:drift]") && l.contains("people-pa.googleapis.com"))
     );
     assert!(
         !bundle

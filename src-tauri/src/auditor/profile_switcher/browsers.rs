@@ -60,7 +60,11 @@ where
 {
     let basenames: Vec<String> = exe_names
         .into_iter()
-        .map(|raw| crate::win_native::extract_exe_basename(raw).trim().to_ascii_lowercase())
+        .map(|raw| {
+            crate::win_native::extract_exe_basename(raw)
+                .trim()
+                .to_ascii_lowercase()
+        })
         .filter(|name| !name.is_empty())
         .collect();
 

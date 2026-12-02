@@ -119,8 +119,7 @@ pub const AI_STUDIO_DOMAINS: &[&str] = &[
     "aiplatform.googleapis.com",
 ];
 
-pub const SHARED_GOOGLE_AUTH_DOMAINS: &[&str] =
-    &["accounts.google.com", "oauth2.googleapis.com"];
+pub const SHARED_GOOGLE_AUTH_DOMAINS: &[&str] = &["accounts.google.com", "oauth2.googleapis.com"];
 
 pub const GITHUB_OAUTH_DOMAINS: &[&str] = &["github.com", "api.github.com"];
 

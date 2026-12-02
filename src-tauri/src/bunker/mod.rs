@@ -26,6 +26,8 @@ mod payment_passport_tests;
 mod tests;
 #[cfg(test)]
 mod tests_v34;
+#[cfg(test)]
+mod v34_restore_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -146,7 +148,14 @@ pub fn run_bunker_backup_in(
     trigger: &str,
     destination_dir: Option<&Path>,
 ) -> Result<BunkerBackupResult, String> {
-    run_bunker_backup_with_prefix_in(app_data_dir, home_dir, settings, trigger, None, destination_dir)
+    run_bunker_backup_with_prefix_in(
+        app_data_dir,
+        home_dir,
+        settings,
+        trigger,
+        None,
+        destination_dir,
+    )
 }
 
 /// Creates a sanitized snapshot with an optional `id_prefix` (e.g. `"auto-pre-restore-"`).

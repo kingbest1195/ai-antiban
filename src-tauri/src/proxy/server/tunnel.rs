@@ -6,8 +6,8 @@ use tokio::net::TcpStream;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::{Gate, shutdown_aborted};
 use crate::proxy::route_watch::RouteWatch;
-use crate::proxy::upstream::handshakes::configure_tcp_stream;
 use crate::proxy::upstream::UpstreamStream;
+use crate::proxy::upstream::handshakes::configure_tcp_stream;
 use crate::routing::{Route, RouteDownReason, RouteSelection};
 
 use super::responses::{

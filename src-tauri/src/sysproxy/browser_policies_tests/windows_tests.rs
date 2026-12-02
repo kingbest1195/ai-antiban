@@ -424,13 +424,25 @@ fn windows_upgrade_cleanup_removes_legacy_zastava_proxy_policies_and_preserves_c
 
 #[test]
 fn windows_reconcile_and_loopback_signature_checks() {
-    assert!(is_zastava_loopback_pac_url("http://127.0.0.1:8899/proxy.pac"));
-    assert!(is_zastava_loopback_pac_url("HTTP://LOCALHOST:8900/proxy.pac/"));
-    assert!(is_zastava_loopback_pac_url("http://127.0.0.1:54321/proxy.pac?t=1"));
-    assert!(!is_zastava_loopback_pac_url("https://corp.example/proxy.pac"));
+    assert!(is_zastava_loopback_pac_url(
+        "http://127.0.0.1:8899/proxy.pac"
+    ));
+    assert!(is_zastava_loopback_pac_url(
+        "HTTP://LOCALHOST:8900/proxy.pac/"
+    ));
+    assert!(is_zastava_loopback_pac_url(
+        "http://127.0.0.1:54321/proxy.pac?t=1"
+    ));
+    assert!(!is_zastava_loopback_pac_url(
+        "https://corp.example/proxy.pac"
+    ));
     assert!(!is_zastava_loopback_pac_url("http://127.0.0.1:0/proxy.pac"));
-    assert!(!is_zastava_loopback_pac_url("http://127.0.0.1:8899/wpad.dat"));
-    assert!(!is_zastava_loopback_pac_url("http://127.0.0.1.evil.com:8899/proxy.pac"));
+    assert!(!is_zastava_loopback_pac_url(
+        "http://127.0.0.1:8899/wpad.dat"
+    ));
+    assert!(!is_zastava_loopback_pac_url(
+        "http://127.0.0.1.evil.com:8899/proxy.pac"
+    ));
 
     let fs = Arc::new(FakeFs::new());
     let plat = FakePlatform::new();

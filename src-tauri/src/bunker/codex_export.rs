@@ -98,7 +98,9 @@ pub fn sanitize_toml_text(raw: &str) -> String {
             continue;
         }
         if let Some(eq_pos) = line.find('=') {
-            let key_part = line[..eq_pos].trim().trim_matches(|c| c == '"' || c == '\'');
+            let key_part = line[..eq_pos]
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'');
             if !key_part.is_empty() && is_sensitive_json_key(key_part) {
                 out.push_str(&line[..=eq_pos]);
                 out.push_str(" \"[REDACTED]\"");
@@ -133,7 +135,8 @@ fn copy_codex_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), Strin
         let from = entry.path();
         let to = dst.join(&name);
         if ft.is_dir() {
-            let (sf, sb) = if matches!(name.as_str(), "sessions" | "skills" | "rules" | "memories") {
+            let (sf, sb) = if matches!(name.as_str(), "sessions" | "skills" | "rules" | "memories")
+            {
                 copy_private_dir_filtered(&from, &to)?
             } else {
                 copy_codex_dir_filtered(&from, &to)?

@@ -25,6 +25,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 #[allow(unused_imports)]
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
+pub use chromium::policy_specs_for_windows;
+#[allow(unused_imports)]
 pub use chromium::{
     CHROMIUM_BROWSERS, ChromiumBrowserDef, WINDOWS_CHROMIUM_DOMAIN_NAMES,
     WINDOWS_CHROMIUM_POLICY_BROWSERS, policy_specs_with_pac,
@@ -32,14 +35,6 @@ pub use chromium::{
 #[allow(unused_imports)]
 #[cfg(any(target_os = "macos", test, feature = "test-support"))]
 pub use chromium::{MACOS_CHROMIUM_DOMAIN_NAMES, policy_specs_for_macos};
-#[allow(unused_imports)]
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
-pub use chromium::policy_specs_for_windows;
-#[allow(unused_imports)]
-pub use win_cleanup::{
-    cleanup_stale_windows_proxy_policies, cleanup_stale_windows_proxy_policies_with_journal,
-    is_zastava_loopback_pac_url,
-};
 #[allow(unused_imports)]
 pub use policy_apply::{
     apply_browser_policies_with_pac, apply_browser_policies_with_pac_in, apply_policy_specs,
@@ -70,6 +65,11 @@ pub use relaunch::{
     BROWSER_QUIT_POLL_INTERVAL, BROWSER_QUIT_TIMEOUT, relaunch_browsers_with_pac_with,
 };
 pub use store::RealPolicyStore;
+#[allow(unused_imports)]
+pub use win_cleanup::{
+    cleanup_stale_windows_proxy_policies, cleanup_stale_windows_proxy_policies_with_journal,
+    is_zastava_loopback_pac_url,
+};
 
 /// Typed policy value persisted in the ownership journal.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

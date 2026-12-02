@@ -27,7 +27,10 @@ async fn e2e_video_1_disconnect_reconnect_pinned_auto_unlocks_claude() {
     state.set_strict_pinning_enabled(true).await.unwrap();
     for p in ["openai", "gemini", "antigravity"] {
         state.add_trusted_exception(p, "95.165.1.10").await.unwrap();
-        state.add_trusted_exception(p, "145.241.193.245").await.unwrap();
+        state
+            .add_trusted_exception(p, "145.241.193.245")
+            .await
+            .unwrap();
     }
     state
         .set_interception_behavior(zastava_lib::state::InterceptionBehavior::AskPopup)

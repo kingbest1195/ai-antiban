@@ -11,7 +11,7 @@ pub use export::{
     generate_restore_prompt_md,
 };
 pub use scan::{
-    decode_project_slug, extract_last_user_query_from_jsonl, scan_claude_dir,
+    decode_project_slug, encode_project_slug, extract_last_user_query_from_jsonl, scan_claude_dir,
     scan_claude_local_data,
 };
 

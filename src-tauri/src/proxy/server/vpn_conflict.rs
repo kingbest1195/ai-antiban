@@ -116,8 +116,9 @@ pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<St
 pub(super) fn detect_active_third_party_vpn() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
-        let (names, temp_dns) =
-            crate::proxy::coverage::detect_macos_vpn_state(&crate::sysproxy::platform::RealPlatform);
+        let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
+            &crate::sysproxy::platform::RealPlatform,
+        );
         classify_macos_vpn_conflict(&names, temp_dns)
     }
     #[cfg(target_os = "windows")]

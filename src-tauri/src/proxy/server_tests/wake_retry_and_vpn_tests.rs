@@ -263,7 +263,8 @@ async fn route_health_mark_reachable_and_hook_fire_only_on_recovery() {
 
 #[test]
 fn route_unavailable_payload_serde_is_backwards_compatible() {
-    let legacy_json = r#"{"route_id":"k1","provider":"anthropic","reason":"unreachable","message":"timeout"}"#;
+    let legacy_json =
+        r#"{"route_id":"k1","provider":"anthropic","reason":"unreachable","message":"timeout"}"#;
     let parsed: RouteUnavailablePayload = serde_json::from_str(legacy_json).unwrap();
     assert_eq!(parsed.route_id, "k1");
     assert_eq!(parsed.vpn_conflict, None);
@@ -297,8 +298,20 @@ fn adapter(friendly: &str, desc: &str, name: &str, is_up: bool, if_type: u32) ->
 fn windows_vpn_conflict_classifier_handles_markers_tunnel_type_and_noise() {
     let normal_only = vec![
         adapter("Ethernet", "Intel Ethernet", "{eth}", true, 6),
-        adapter("Teredo Tunneling Pseudo-Interface", "Microsoft Teredo", "{ter}", true, 131),
-        adapter("vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter", "{wsl}", true, 6),
+        adapter(
+            "Teredo Tunneling Pseudo-Interface",
+            "Microsoft Teredo",
+            "{ter}",
+            true,
+            131,
+        ),
+        adapter(
+            "vEthernet (WSL)",
+            "Hyper-V Virtual Ethernet Adapter",
+            "{wsl}",
+            true,
+            6,
+        ),
         adapter("AmneziaVPN", "AmneziaWG Tunnel", "{amz-down}", false, 53),
     ];
     assert_eq!(detect_windows_vpn_conflict(&normal_only), None);

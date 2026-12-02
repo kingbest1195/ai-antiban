@@ -78,6 +78,21 @@ impl NetworkGuard {
         }
     }
 
+    /// Waits for an asynchronous probe, background audit, and baseline verification to finish.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) async fn wait_tick_settled_for_test(&self) {
+        for _ in 0..400 {
+            let busy = {
+                let inner = self.inner.lock().await;
+                inner.probe_in_flight || inner.audit_abort.is_some()
+            };
+            if !busy && !self.is_verify_in_flight() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     /// Integration-test seam: seeds a trusted baseline and matching route fingerprint without
     /// installing `Env` (so `ensure_fresh` stays a no-op when testing `connect.rs` pre-checks).
     #[cfg(any(test, feature = "test-support"))]

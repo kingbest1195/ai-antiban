@@ -8,47 +8,68 @@ use super::{
     ClaudeLocalDataSummary, ClaudeProjectBrief, get_claude_desktop_config_path, get_home_dir,
 };
 
-/// Decodes Claude project slug (e.g. `-Users-putiniye-local-projects-cf-scanner`) into a clean path.
-pub fn decode_project_slug(slug: &str) -> String {
-    if slug.starts_with('-') {
-        let parts: Vec<&str> = slug.trim_start_matches('-').split('-').collect();
-        let mut resolved = PathBuf::from("/");
-        let mut idx = 0;
-        let mut found_on_fs = true;
+/// Encodes a project directory path into a cross-platform Claude project slug
+/// (e.g. `/Users/alice/proj` -> `-Users-alice-proj`, `C:\Users\alice\proj` -> `C--Users-alice-proj`).
+pub fn encode_project_slug(path: &Path) -> String {
+    path.to_string_lossy().replace(['/', '\\', ':'], "-")
+}
 
-        while idx < parts.len() {
-            let mut matched = false;
-            for end in (idx + 1..=parts.len()).rev() {
-                let candidate_name = parts[idx..end].join("-");
-                let candidate_path = resolved.join(&candidate_name);
-                if candidate_path.exists() {
-                    resolved = candidate_path;
-                    idx = end;
-                    matched = true;
-                    break;
-                }
-            }
-            if !matched {
-                found_on_fs = false;
+fn resolve_slug_parts_on_fs(base: &Path, parts: &[&str]) -> Option<PathBuf> {
+    let mut resolved = base.to_path_buf();
+    let mut idx = 0;
+
+    while idx < parts.len() {
+        let mut matched = false;
+        for end in (idx + 1..=parts.len()).rev() {
+            let candidate_name = parts[idx..end].join("-");
+            let candidate_path = resolved.join(&candidate_name);
+            if candidate_path.exists() {
+                resolved = candidate_path;
+                idx = end;
+                matched = true;
                 break;
             }
         }
+        if !matched {
+            return None;
+        }
+    }
 
-        if found_on_fs && resolved != Path::new("/") {
+    (resolved != base).then_some(resolved)
+}
+
+/// Decodes Claude project slug (e.g. `-Users-putiniye-local-projects-cf-scanner` or
+/// `C--Users-alice-proj`) into a clean path.
+pub fn decode_project_slug(slug: &str) -> String {
+    if slug.starts_with('-') {
+        let parts: Vec<&str> = slug.trim_start_matches('-').split('-').collect();
+        if cfg!(unix)
+            && let Some(resolved) = resolve_slug_parts_on_fs(Path::new("/"), &parts)
+        {
             return resolved.to_string_lossy().to_string();
         }
-
-        format!("/{}", slug.trim_start_matches('-').replace('-', "/"))
-    } else if slug.len() > 2
-        && slug.chars().nth(1) == Some('-')
-        && slug.chars().next().unwrap().is_ascii_alphabetic()
-    {
-        let drive = slug.chars().next().unwrap();
-        let rest = &slug[2..];
-        format!("{drive}:\\{}", rest.replace('-', "\\"))
+        format!("/{}", parts.join("/"))
+    } else if let Some((drive, rest)) = parse_windows_drive_slug(slug) {
+        let parts: Vec<&str> = rest.split('-').collect();
+        let base = PathBuf::from(format!("{drive}:\\"));
+        if cfg!(windows)
+            && let Some(resolved) = resolve_slug_parts_on_fs(&base, &parts)
+        {
+            return resolved.to_string_lossy().to_string();
+        }
+        format!("{drive}:\\{}", parts.join("\\"))
     } else {
         slug.to_string()
     }
+}
+
+fn parse_windows_drive_slug(slug: &str) -> Option<(char, &str)> {
+    let mut chars = slug.chars();
+    let drive = chars.next()?;
+    if !drive.is_ascii_alphabetic() || chars.next() != Some('-') || slug.len() <= 2 {
+        return None;
+    }
+    Some((drive, slug[2..].trim_start_matches('-')))
 }
 
 /// Scans the given directory tree to compute total bytes and file count.

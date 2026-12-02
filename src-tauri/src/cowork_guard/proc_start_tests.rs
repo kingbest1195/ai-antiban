@@ -142,11 +142,21 @@ fn windows_vscode_filters_electron_child_workers_and_picks_earliest_filetime() {
         ),
         (
             main_exe.clone(),
-            Some(format!(r#""{main_exe}" --ms-enable-electron-run-as-node worker.js"#)),
+            Some(format!(
+                r#""{main_exe}" --ms-enable-electron-run-as-node worker.js"#
+            )),
             t_child_earlier,
         ),
-        (main_exe.clone(), Some(format!(r#""{main_exe}" "C:\proj2""#)), t_second_window),
-        (main_exe.clone(), Some(format!(r#""{main_exe}" "C:\proj1""#)), t_main),
+        (
+            main_exe.clone(),
+            Some(format!(r#""{main_exe}" "C:\proj2""#)),
+            t_second_window,
+        ),
+        (
+            main_exe.clone(),
+            Some(format!(r#""{main_exe}" "C:\proj1""#)),
+            t_main,
+        ),
     ]);
     assert_eq!(
         starts,

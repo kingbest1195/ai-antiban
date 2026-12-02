@@ -306,9 +306,35 @@ pub fn sanitize_json_value(value: &mut serde_json::Value) {
 }
 
 const SANITIZED_TEXT_EXTENSIONS: &[&str] = &[
-    ".jsonl", ".md", ".markdown", ".txt", ".toml", ".yaml", ".yml", ".mdc", ".rules", ".sh",
-    ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".ini", ".cfg", ".conf", ".xml", ".ts", ".tsx",
-    ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".log", ".cursorrules",
+    ".jsonl",
+    ".md",
+    ".markdown",
+    ".txt",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".mdc",
+    ".rules",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".xml",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".py",
+    ".rs",
+    ".log",
+    ".cursorrules",
 ];
 
 fn is_sanitized_json_ext(lower_name: &str) -> bool {

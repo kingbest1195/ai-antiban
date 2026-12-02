@@ -9,8 +9,7 @@ use super::AppContext;
 use crate::auditor::claude_exporter::get_home_dir;
 use crate::auditor::network::current_timestamp;
 use crate::bunker::restore::{
-    BunkerRestorePreview, BunkerRestoreResult, execute_bunker_restore_in,
-    preview_bunker_restore_in,
+    BunkerRestorePreview, BunkerRestoreResult, execute_bunker_restore_in, preview_bunker_restore_in,
 };
 use crate::bunker::retention::{list_snapshots, prune_old_web_exports};
 use crate::bunker::teleport::run_context_teleport_in;
@@ -356,9 +355,11 @@ pub async fn preview_bunker_restore(
 ) -> Result<BunkerRestorePreview, String> {
     let data_dir = resolve_data_dir(&app)?;
     let home_dir = resolve_home_dir()?;
-    tokio::task::spawn_blocking(move || preview_bunker_restore_in(&data_dir, &home_dir, &snapshot_id))
-        .await
-        .map_err(|e| format!("Preview restore task failed: {e}"))?
+    tokio::task::spawn_blocking(move || {
+        preview_bunker_restore_in(&data_dir, &home_dir, &snapshot_id)
+    })
+    .await
+    .map_err(|e| format!("Preview restore task failed: {e}"))?
 }
 
 #[tauri::command]

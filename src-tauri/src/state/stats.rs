@@ -166,10 +166,7 @@ impl GatewayStatsTracker {
         }
     }
 
-    fn push_bounded_event(
-        queue: &mut VecDeque<RecentGatewayEvent>,
-        event: RecentGatewayEvent,
-    ) {
+    fn push_bounded_event(queue: &mut VecDeque<RecentGatewayEvent>, event: RecentGatewayEvent) {
         while queue.len() >= MAX_RECENT_EVENTS {
             queue.pop_front();
         }

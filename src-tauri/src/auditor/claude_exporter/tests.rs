@@ -10,6 +10,20 @@ fn test_decode_project_slug() {
 }
 
 #[test]
+fn test_windows_and_unix_project_slug_roundtrip() {
+    let win_path = Path::new(r"C:\Users\alice\proj");
+    let win_slug = encode_project_slug(win_path);
+    assert_eq!(win_slug, "C--Users-alice-proj");
+    assert_eq!(decode_project_slug(&win_slug), r"C:\Users\alice\proj");
+    assert_eq!(decode_project_slug("D-work-app"), r"D:\work\app");
+
+    let unix_path = Path::new("/Users/alice/proj");
+    let unix_slug = encode_project_slug(unix_path);
+    assert_eq!(unix_slug, "-Users-alice-proj");
+    assert_eq!(decode_project_slug(&unix_slug), "/Users/alice/proj");
+}
+
+#[test]
 fn test_scan_and_export_claude_data() {
     let temp_dir = tempfile::tempdir().expect("tempdir");
     let base = temp_dir.path();

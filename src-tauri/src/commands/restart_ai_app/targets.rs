@@ -10,7 +10,11 @@ const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// canonical `&'static str` from [`SUPPORTED_AI_APPS`].
 pub fn canonical_ai_app_name(raw: &str) -> Option<&'static str> {
     let trimmed = raw.trim();
-    if let Some(found) = SUPPORTED_AI_APPS.iter().copied().find(|&name| name == trimmed) {
+    if let Some(found) = SUPPORTED_AI_APPS
+        .iter()
+        .copied()
+        .find(|&name| name == trimmed)
+    {
         return Some(found);
     }
     match trimmed {
@@ -116,7 +120,10 @@ pub fn windows_standard_app_paths(
     }
     let mut out = Vec::new();
     if let Some(dir) = local_app_data.filter(|s| !s.trim().is_empty()) {
-        out.push(join_win_segments(dir, &["Programs", "Microsoft VS Code", "Code.exe"]));
+        out.push(join_win_segments(
+            dir,
+            &["Programs", "Microsoft VS Code", "Code.exe"],
+        ));
     }
     if let Some(dir) = program_files.filter(|s| !s.trim().is_empty()) {
         out.push(join_win_segments(dir, &["Microsoft VS Code", "Code.exe"]));

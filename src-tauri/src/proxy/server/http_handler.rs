@@ -421,10 +421,7 @@ pub(super) async fn active_payment_route_selection(
     fallback_non_direct
 }
 
-fn resolve_ai_host_provider(
-    host: &str,
-    st: &crate::state::AppStateData,
-) -> Option<ProviderId> {
+fn resolve_ai_host_provider(host: &str, st: &crate::state::AppStateData) -> Option<ProviderId> {
     if is_shared_google_auth_host(host) {
         if !st.is_provider_disabled("gemini") {
             return Some(ProviderId::Gemini);

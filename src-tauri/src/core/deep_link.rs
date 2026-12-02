@@ -70,7 +70,9 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
         let Some((raw_k, raw_v)) = pair.split_once('=') else {
             continue;
         };
-        let key = percent_decode_preserve_plus(raw_k).trim().to_ascii_lowercase();
+        let key = percent_decode_preserve_plus(raw_k)
+            .trim()
+            .to_ascii_lowercase();
         let val = strip_outer_quotes_and_ws(&percent_decode_preserve_plus(raw_v))
             .trim_end_matches('/')
             .to_string();
@@ -86,7 +88,10 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
     }
 
     if let Some(val) = primary {
-        if val.get(..ZASTAVA_SCHEME.len()).is_some_and(|p| p.eq_ignore_ascii_case(ZASTAVA_SCHEME)) {
+        if val
+            .get(..ZASTAVA_SCHEME.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(ZASTAVA_SCHEME))
+        {
             return normalize_inner(&val, depth + 1);
         }
         return normalize_inner(&format!("{scheme}{val}"), depth + 1);

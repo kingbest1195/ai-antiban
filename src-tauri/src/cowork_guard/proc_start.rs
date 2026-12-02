@@ -24,11 +24,36 @@ struct AiAppSpec {
 
 /// Supported AI desktop apps in canonical output order.
 const AI_APPS: [AiAppSpec; 5] = [
-    AiAppSpec { name: "ChatGPT", mac_bundle: "ChatGPT.app", mac_exe: "ChatGPT", win_exe: "chatgpt.exe" },
-    AiAppSpec { name: "Claude", mac_bundle: "Claude.app", mac_exe: "Claude", win_exe: "claude.exe" },
-    AiAppSpec { name: "Cursor", mac_bundle: "Cursor.app", mac_exe: "Cursor", win_exe: "cursor.exe" },
-    AiAppSpec { name: "Antigravity", mac_bundle: "Antigravity.app", mac_exe: "Antigravity", win_exe: "antigravity.exe" },
-    AiAppSpec { name: "VSCode", mac_bundle: "Visual Studio Code.app", mac_exe: "Electron", win_exe: "code.exe" },
+    AiAppSpec {
+        name: "ChatGPT",
+        mac_bundle: "ChatGPT.app",
+        mac_exe: "ChatGPT",
+        win_exe: "chatgpt.exe",
+    },
+    AiAppSpec {
+        name: "Claude",
+        mac_bundle: "Claude.app",
+        mac_exe: "Claude",
+        win_exe: "claude.exe",
+    },
+    AiAppSpec {
+        name: "Cursor",
+        mac_bundle: "Cursor.app",
+        mac_exe: "Cursor",
+        win_exe: "cursor.exe",
+    },
+    AiAppSpec {
+        name: "Antigravity",
+        mac_bundle: "Antigravity.app",
+        mac_exe: "Antigravity",
+        win_exe: "antigravity.exe",
+    },
+    AiAppSpec {
+        name: "VSCode",
+        mac_bundle: "Visual Studio Code.app",
+        mac_exe: "Electron",
+        win_exe: "code.exe",
+    },
 ];
 
 /// Windows directories where a same-named binary is a CLI, not the desktop app (e.g. Claude Code).
@@ -159,8 +184,7 @@ where
 pub fn is_electron_child_cmdline(cmdline: &str) -> bool {
     cmdline.split_whitespace().any(|token| {
         let arg = token.trim_matches('"');
-        arg.starts_with("--type=")
-            || arg.eq_ignore_ascii_case("--ms-enable-electron-run-as-node")
+        arg.starts_with("--type=") || arg.eq_ignore_ascii_case("--ms-enable-electron-run-as-node")
     })
 }
 

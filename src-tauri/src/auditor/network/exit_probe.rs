@@ -20,14 +20,13 @@ use crate::auditor::rules::ProviderMatrix;
 use crate::auditor::seams::{HttpProbeOutcome, IpProbe};
 use crate::routing::Route;
 
-pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 pub(super) use helpers::build_chained_probe_client;
 #[cfg(test)]
 pub(super) use helpers::default_exit_probe_url;
+pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 use helpers::{
-    NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls,
-    is_provider_domain_url, looks_like_html, parse_exit_probe_body, probe_url_with_client,
-    via_host_for_url,
+    NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls, is_provider_domain_url,
+    looks_like_html, parse_exit_probe_body, probe_url_with_client, via_host_for_url,
 };
 
 impl NetworkResolver {
@@ -187,7 +186,10 @@ impl NetworkResolver {
             && client_override.is_none()
             && r.entries.is_empty()
         {
-            let first_url = probe_urls.first().copied().unwrap_or(NEUTRAL_EXIT_PROBE_URL);
+            let first_url = probe_urls
+                .first()
+                .copied()
+                .unwrap_or(NEUTRAL_EXIT_PROBE_URL);
             let via_host = via_host_for_url(provider, true, first_url);
             return CheckResult::unknown(
                 "PROVIDER_EXIT_NO_ROUTE_ENTRY",
@@ -285,23 +287,23 @@ impl NetworkResolver {
                 let msg = if matches!(provider, ProviderId::Gemini | ProviderId::Antigravity) {
                     format!("Не удалось разобрать ответ проверки реального выхода {via_host}.")
                 } else {
-                    format!("Ответ {via_host} не содержит корректного поля ip= для проверки выхода.")
+                    format!(
+                        "Ответ {via_host} не содержит корректного поля ip= для проверки выхода."
+                    )
                 };
                 last_failure = Some(
-                    CheckResult::unknown("PROVIDER_EXIT_REFUSED", msg, UnknownReason::SourceRefused)
-                        .with_measured_via(via_label),
+                    CheckResult::unknown(
+                        "PROVIDER_EXIT_REFUSED",
+                        msg,
+                        UnknownReason::SourceRefused,
+                    )
+                    .with_measured_via(via_label),
                 );
                 continue;
             };
 
             return evaluate_parsed_exit(
-                provider,
-                route,
-                telemetry,
-                matrix,
-                via_host,
-                via_label,
-                parsed,
+                provider, route, telemetry, matrix, via_host, via_label, parsed,
             );
         }
 

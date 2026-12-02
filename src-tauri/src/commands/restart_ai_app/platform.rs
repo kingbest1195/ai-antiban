@@ -2,9 +2,9 @@
 #[path = "macos.rs"]
 mod mac;
 
-use super::{AiRestartOps, RunningAiApp};
 #[cfg(target_os = "macos")]
 use super::macos_open_args;
+use super::{AiRestartOps, RunningAiApp};
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -147,9 +147,7 @@ impl AiRestartOps for RealRestartOps {
 mod win {
     use super::super::targets::resolve_windows_launch_target;
     use super::{RunningAiApp, earliest_pid_start_ms};
-    use crate::cowork_guard::proc_start::{
-        classify_ai_main_image, classify_windows_process_tree,
-    };
+    use crate::cowork_guard::proc_start::{classify_ai_main_image, classify_windows_process_tree};
     use crate::win_native::process::{list_processes, query_process_image_path};
     use crate::win_native::shell::open_path;
     use std::path::{Path, PathBuf};

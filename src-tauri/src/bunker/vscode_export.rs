@@ -131,9 +131,10 @@ fn collect_copilot_instructions(
     for root in workspace_roots {
         let candidate = root.join(".github").join("copilot-instructions.md");
         if candidate.is_file() && !is_symlink(&candidate) && seen_files.insert(candidate.clone()) {
-            let label = root
-                .file_name()
-                .map_or_else(|| "workspace".to_string(), |n| n.to_string_lossy().into_owned());
+            let label = root.file_name().map_or_else(
+                || "workspace".to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
             out.push((label, candidate));
         }
     }
@@ -201,7 +202,8 @@ fn count_safe_files(dir: &Path) -> (usize, u64) {
 /// Scans VS Code `User` settings/snippets/MCP and workspace `.github/copilot-instructions.md`.
 pub fn scan_vscode_data(home_dir: &Path, claude_dir: &Path) -> VscodeScanInfo {
     let user_dir = resolve_vscode_user_dir(home_dir);
-    let copilot_instructions = collect_copilot_instructions(home_dir, claude_dir, user_dir.as_deref());
+    let copilot_instructions =
+        collect_copilot_instructions(home_dir, claude_dir, user_dir.as_deref());
     let mut items_count = 0usize;
     let mut total_bytes = 0u64;
 

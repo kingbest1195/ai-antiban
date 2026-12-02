@@ -91,7 +91,10 @@ fn github_oauth_domains_only_route_when_proxy_github_oauth_enabled() {
 
 #[test]
 fn antigravity_split_owns_antigravity_and_cloudcode_separately_from_gemini() {
-    assert_eq!(ProviderId::from_id("antigravity"), Some(ProviderId::Antigravity));
+    assert_eq!(
+        ProviderId::from_id("antigravity"),
+        Some(ProviderId::Antigravity)
+    );
     assert_eq!(ProviderId::Antigravity.as_str(), "antigravity");
 
     for host in [

@@ -94,7 +94,7 @@ impl NetworkGuard {
         self.inner.lock().await.last_probe = None;
         if let Some(env) = self.env.get() {
             self.check_route_and_tick(env).await;
-            self.wait_probe_settled_for_test().await;
+            self.wait_tick_settled_for_test().await;
         }
     }
 

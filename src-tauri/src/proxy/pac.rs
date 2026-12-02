@@ -222,8 +222,7 @@ pub fn get_all_ai_domains_filtered_with_options(
             }
         })
         .collect();
-    let keep_shared_google_auth =
-        !disabled.contains("gemini") || !disabled.contains("antigravity");
+    let keep_shared_google_auth = !disabled.contains("gemini") || !disabled.contains("antigravity");
 
     let mut domains = Vec::new();
     if matrix.providers.is_empty() {

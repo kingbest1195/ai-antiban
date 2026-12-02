@@ -163,7 +163,10 @@ fn oversized_and_non_utf8_text_files_never_copy_raw_unsanitized_bytes() {
     copy_sanitized_text_file(&big_src, &big_dst, false).unwrap();
     let big_out = fs::read_to_string(&big_dst).unwrap();
     assert!(!big_out.contains("sk-proj-hugehead"), "head secret leaked");
-    assert!(!big_out.contains("sk-ant-api03-hugetail"), "tail secret leaked");
+    assert!(
+        !big_out.contains("sk-ant-api03-hugetail"),
+        "tail secret leaked"
+    );
     assert!(big_out.contains("[TRUNCATED BY SANITIZER]"));
 
     // 3) Invalid UTF-8 bytes in a text file must still redact secrets

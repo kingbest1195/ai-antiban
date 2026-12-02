@@ -48,18 +48,22 @@ pub fn validate_snapshot_id(snapshots_dir: &Path, snapshot_id: &str) -> Result<P
         || trimmed.contains("..")
         || trimmed.starts_with(".tmp-")
     {
-        return Err(format!("Некорректный идентификатор снапшота: {snapshot_id}"));
+        return Err(format!(
+            "Некорректный идентификатор снапшота: {snapshot_id}"
+        ));
     }
     let snap_dir = snapshots_dir.join(trimmed);
-    let meta = fs::symlink_metadata(&snap_dir)
-        .map_err(|_| format!("Снапшот «{trimmed}» не найден."))?;
+    let meta =
+        fs::symlink_metadata(&snap_dir).map_err(|_| format!("Снапшот «{trimmed}» не найден."))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(format!("Снапшот «{trimmed}» недоступен или является ссылкой."));
+        return Err(format!(
+            "Снапшот «{trimmed}» недоступен или является ссылкой."
+        ));
     }
     let canon_root = fs::canonicalize(snapshots_dir)
         .map_err(|e| format!("Ошибка доступа к каталогу снапшотов: {e}"))?;
-    let canon_snap = fs::canonicalize(&snap_dir)
-        .map_err(|e| format!("Ошибка проверки снапшота: {e}"))?;
+    let canon_snap =
+        fs::canonicalize(&snap_dir).map_err(|e| format!("Ошибка проверки снапшота: {e}"))?;
     if !canon_snap.starts_with(&canon_root) {
         return Err("Выход за пределы каталога снапшотов запрещён.".to_string());
     }
@@ -85,16 +89,20 @@ pub fn verify_safe_restore_paths(
         return Err("Некорректный нулевой байт в пути восстановления.".to_string());
     }
 
-    let src_meta = fs::symlink_metadata(src_path)
-        .map_err(|e| format!("Не удалось проверить исходный файл {}: {e}", src_path.display()))?;
+    let src_meta = fs::symlink_metadata(src_path).map_err(|e| {
+        format!(
+            "Не удалось проверить исходный файл {}: {e}",
+            src_path.display()
+        )
+    })?;
     if src_meta.file_type().is_symlink() {
         return Err(format!(
             "Восстановление symlink-файла из снапшота запрещено: {}",
             src_path.display()
         ));
     }
-    let canon_snap = fs::canonicalize(snapshot_dir)
-        .map_err(|e| format!("Ошибка канонизации снапшота: {e}"))?;
+    let canon_snap =
+        fs::canonicalize(snapshot_dir).map_err(|e| format!("Ошибка канонизации снапшота: {e}"))?;
     let canon_src = fs::canonicalize(src_path)
         .map_err(|e| format!("Ошибка канонизации файла снапшота: {e}"))?;
     if !canon_src.starts_with(&canon_snap) {
@@ -323,7 +331,9 @@ fn map_rel_path(
             .get(slug)
             .cloned()
             .unwrap_or_else(|| PathBuf::from(decode_project_slug(slug)));
-        if !has_parent_dir(&project_dir) && project_dir.is_dir() && project_dir.starts_with(home_dir)
+        if !has_parent_dir(&project_dir)
+            && project_dir.is_dir()
+            && project_dir.starts_with(home_dir)
         {
             let root = project_dir.join(".cursor").join("rules");
             return Some(("cursor".to_string(), root.clone(), root.join(sub)));
@@ -341,11 +351,7 @@ fn map_rel_path(
         && let Some(target) = ctx.ws_map.get(fname)
         && is_valid_copilot_instructions_target(target, home_dir)
     {
-        return Some((
-            "vscode".to_string(),
-            home_dir.to_path_buf(),
-            target.clone(),
-        ));
+        return Some(("vscode".to_string(), home_dir.to_path_buf(), target.clone()));
     }
     None
 }

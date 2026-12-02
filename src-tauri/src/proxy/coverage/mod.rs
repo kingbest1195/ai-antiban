@@ -24,10 +24,11 @@ pub use cli_scanners::check_app_installed;
 #[cfg(test)]
 use cli_scanners::check_app_installed_in;
 pub(crate) use ide_scanners::antigravity_app_path;
-pub(crate) use pac_verify::detect_macos_vpn_state;
 pub use ide_scanners::proxy_value_targets_gateway;
 #[cfg(test)]
 use ide_scanners::{AntigravityKind, antigravity_kind, jetbrains_fact, listing_has_antigravity};
+#[cfg(target_os = "macos")]
+pub(crate) use pac_verify::detect_macos_vpn_state;
 pub use process_lookup::{
     lookup_process_name_by_port, lookup_process_name_by_port_sync, lookup_process_with,
     parse_lsof_owner, parse_netstat_pid, parse_ss_owner, parse_tasklist_name,

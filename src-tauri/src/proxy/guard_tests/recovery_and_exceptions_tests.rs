@@ -131,8 +131,14 @@ async fn test_trusted_exception_survives_restart_and_network_change_no_alert() {
         .add_trusted_exception("openai", "5.5.5.5")
         .await
         .unwrap();
-    state1.add_trusted_exception("gemini", "5.5.5.5").await.unwrap();
-    state1.add_trusted_exception("antigravity", "5.5.5.5").await.unwrap();
+    state1
+        .add_trusted_exception("gemini", "5.5.5.5")
+        .await
+        .unwrap();
+    state1
+        .add_trusted_exception("antigravity", "5.5.5.5")
+        .await
+        .unwrap();
     drop(state1);
 
     let state2 = AppState::load_or_default(state_path);
@@ -240,8 +246,14 @@ async fn test_already_blocked_alert_suppression_and_partial_newly_affected_alert
     });
     let h = harness(audit, "6.6.6.6").await;
     // Disable gemini & antigravity; block BOTH anthropic and openai before network change.
-    h.state.set_provider_monitoring("gemini", false).await.unwrap();
-    h.state.set_provider_monitoring("antigravity", false).await.unwrap();
+    h.state
+        .set_provider_monitoring("gemini", false)
+        .await
+        .unwrap();
+    h.state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
     h.state.block_provider("anthropic").await.unwrap();
     h.state.block_provider("openai").await.unwrap();
     h.guard.sync_gates_with_state(&h.state).await;
@@ -345,8 +357,14 @@ async fn test_silent_auto_recovery_when_checks_become_yellow_pinned_or_excepted(
         .add_trusted_exception("openai", "5.5.5.5")
         .await
         .unwrap();
-    h.state.set_provider_monitoring("gemini", false).await.unwrap();
-    h.state.set_provider_monitoring("antigravity", false).await.unwrap();
+    h.state
+        .set_provider_monitoring("gemini", false)
+        .await
+        .unwrap();
+    h.state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
     h.guard.sync_gates_with_state(&h.state).await;
     {
         let mut inner = h.guard.inner.lock().await;
@@ -380,8 +398,14 @@ async fn test_silent_auto_recovery_when_checks_become_yellow_pinned_or_excepted(
         .add_trusted_exception("openai", "5.5.5.5")
         .await
         .unwrap();
-    h2.state.set_provider_monitoring("gemini", false).await.unwrap();
-    h2.state.set_provider_monitoring("antigravity", false).await.unwrap();
+    h2.state
+        .set_provider_monitoring("gemini", false)
+        .await
+        .unwrap();
+    h2.state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
     h2.guard.sync_gates_with_state(&h2.state).await;
     h2.guard
         .verify_and_restore_baseline(&h2.env, "5.5.5.5", true)
@@ -491,8 +515,14 @@ async fn test_first_provider_failure_preserves_siblings_and_blocks_failed_provid
         .add_trusted_exception("openai", "9.9.9.9")
         .await
         .unwrap();
-    h.state.add_trusted_exception("gemini", "9.9.9.9").await.unwrap();
-    h.state.add_trusted_exception("antigravity", "9.9.9.9").await.unwrap();
+    h.state
+        .add_trusted_exception("gemini", "9.9.9.9")
+        .await
+        .unwrap();
+    h.state
+        .add_trusted_exception("antigravity", "9.9.9.9")
+        .await
+        .unwrap();
     h.change("9.9.9.9").await;
     h.io.wait_for("network://changed", 2000)
         .await
@@ -513,8 +543,14 @@ async fn test_first_provider_failure_preserves_siblings_and_blocks_failed_provid
         .add_trusted_exception("openai", "9.9.9.9")
         .await
         .unwrap();
-    h2.state.add_trusted_exception("gemini", "9.9.9.9").await.unwrap();
-    h2.state.add_trusted_exception("antigravity", "9.9.9.9").await.unwrap();
+    h2.state
+        .add_trusted_exception("gemini", "9.9.9.9")
+        .await
+        .unwrap();
+    h2.state
+        .add_trusted_exception("antigravity", "9.9.9.9")
+        .await
+        .unwrap();
     h2.change("9.9.9.9").await;
     let ev = h2
         .io
@@ -631,49 +667,4 @@ async fn test_kick_reaudit_and_route_sync_never_drop_when_inner_is_locked() {
         h.guard.inner.lock().await.pending.is_none(),
         "pending alert containing routed openai must have been pruned"
     );
-}
-
-#[tokio::test(start_paused = true)]
-async fn test_partial_blocked_switch_to_trusted_exception_clears_lock_without_trap() {
-    let audit: AuditFn = Arc::new(|provider, _force| {
-        Box::pin(async move {
-            let mut r = test_report(provider, OverallStatus::Red, "7.7.7.7", "DE");
-            r.checks = vec![CheckResult::critical(
-                "IMPOSSIBLE_TRAVEL_CRITICAL",
-                "RU -> DE",
-                None,
-            )];
-            Ok(r)
-        })
-    });
-    let h = harness(audit, "7.7.7.7").await;
-    h.state
-        .set_interception_behavior(InterceptionBehavior::AutoLockSilent)
-        .await
-        .unwrap();
-    h.state.set_provider_monitoring("gemini", false).await.unwrap();
-    h.state.set_provider_monitoring("antigravity", false).await.unwrap();
-    h.state.block_provider("anthropic").await.unwrap();
-    h.state.block_provider("openai").await.unwrap();
-    h.state
-        .add_trusted_exception("anthropic", "7.7.7.7")
-        .await
-        .unwrap();
-    h.guard.set_pause_mode_raw(PauseMode::UntilNetworkChange);
-    {
-        let mut inner = h.guard.inner.lock().await;
-        inner.paused_ip = Some("9.9.9.9".to_string());
-    }
-    h.guard.sync_gates_with_state(&h.state).await;
-
-    h.change("7.7.7.7").await;
-    h.io.wait_for("network://changed", 2000)
-        .await
-        .expect("trusted exception recovery");
-    assert_eq!(h.guard.gate_for(ProviderId::Anthropic), Gate::Open);
-    assert!(!h.state.is_provider_blocked("anthropic").await);
-    assert_eq!(h.guard.gate_for(ProviderId::Openai), Gate::Blocked);
-    assert!(h.state.is_provider_blocked("openai").await);
-    assert_eq!(h.guard.pause_mode(), PauseMode::None);
-    assert!(h.io.count("interceptor://resolved") >= 1);
 }

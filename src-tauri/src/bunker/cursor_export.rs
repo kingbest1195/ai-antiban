@@ -264,10 +264,7 @@ fn collect_cursorrules_paths(home_dir: &Path, claude_dir: &Path) -> Vec<(String,
     out
 }
 
-fn collect_cursor_mdc_paths(
-    home_dir: &Path,
-    claude_dir: &Path,
-) -> Vec<(String, PathBuf, PathBuf)> {
+fn collect_cursor_mdc_paths(home_dir: &Path, claude_dir: &Path) -> Vec<(String, PathBuf, PathBuf)> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 

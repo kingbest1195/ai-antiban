@@ -1,6 +1,6 @@
 use super::super::{
-    RunningAiApp, is_macos_bundle_runtime_path, is_macos_main_process_path,
-    macos_bundle_name, macos_bundle_root_from_path,
+    RunningAiApp, is_macos_bundle_runtime_path, is_macos_main_process_path, macos_bundle_name,
+    macos_bundle_root_from_path,
 };
 use super::earliest_pid_start_ms;
 use core::ffi::{CStr, c_char, c_int, c_void};

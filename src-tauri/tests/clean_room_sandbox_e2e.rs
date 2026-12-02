@@ -407,11 +407,7 @@ fn windows_clean_room_policy_isolation_and_v331_upgrade_cleanup() {
         bp::KEY_PROXY_PAC_URL,
         bp::PolicyValue::Sz("https://corp.internal/proxy.pac".into()),
     );
-    store.preset_machine(
-        edge,
-        bp::KEY_DOH_MODE,
-        bp::PolicyValue::Sz("secure".into()),
-    );
+    store.preset_machine(edge, bp::KEY_DOH_MODE, bp::PolicyValue::Sz("secure".into()));
 
     // Direct cleanup removes stale v3.3.1 Chrome/Edge policies while preserving corporate Brave.
     let cleaned = bp::cleanup_stale_windows_proxy_policies(&*store);
@@ -422,7 +418,9 @@ fn windows_clean_room_policy_isolation_and_v331_upgrade_cleanup() {
     assert_eq!(store.get(edge, bp::KEY_PROXY_PAC_URL), None);
     assert_eq!(
         store.get(brave, bp::KEY_PROXY_PAC_URL),
-        Some(bp::PolicyValue::Sz("https://corp.internal/proxy.pac".into()))
+        Some(bp::PolicyValue::Sz(
+            "https://corp.internal/proxy.pac".into()
+        ))
     );
 
     // Applying Windows policies writes no ProxyMode/ProxyPacUrl, skips HKCU DoH where HKLM exists.

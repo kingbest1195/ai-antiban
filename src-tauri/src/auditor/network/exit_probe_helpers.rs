@@ -3,8 +3,8 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use super::super::cascade_models::{IpInfoResponse, IpWhoIsResponse};
 use super::super::NEUTRAL_USER_AGENT;
+use super::super::cascade_models::{IpInfoResponse, IpWhoIsResponse};
 use crate::auditor::geo_matrix::ProviderId;
 
 pub(super) const NEUTRAL_EXIT_PROBE_URL: &str = "https://1.1.1.1/cdn-cgi/trace";
@@ -182,11 +182,7 @@ fn url_host_is(url: &str, expected: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn via_host_for_url(
-    provider: ProviderId,
-    has_route: bool,
-    url: &str,
-) -> &'static str {
+pub(super) fn via_host_for_url(provider: ProviderId, has_route: bool, url: &str) -> &'static str {
     if !has_route {
         return "1.1.1.1";
     }

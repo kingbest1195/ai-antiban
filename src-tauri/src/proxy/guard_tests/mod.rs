@@ -327,3 +327,4 @@ mod provider_isolation_tests;
 mod real_ticker_changed_tests;
 mod real_ticker_tests;
 mod recovery_and_exceptions_tests;
+mod trusted_recovery_tests;

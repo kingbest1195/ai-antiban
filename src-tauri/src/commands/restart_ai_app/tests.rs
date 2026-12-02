@@ -393,7 +393,10 @@ fn macos_vscode_bundle_matching_and_open_args_normalize_aliases() {
     let cli = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
 
     assert_eq!(macos_bundle_name("VSCode"), "Visual Studio Code");
-    assert_eq!(macos_bundle_name("Visual Studio Code"), "Visual Studio Code");
+    assert_eq!(
+        macos_bundle_name("Visual Studio Code"),
+        "Visual Studio Code"
+    );
     assert_eq!(
         macos_bundle_root_from_path(main, "VSCode"),
         Some(PathBuf::from("/Applications/Visual Studio Code.app"))
@@ -418,7 +421,11 @@ fn macos_vscode_bundle_matching_and_open_args_normalize_aliases() {
         vec!["-a", "Visual Studio Code"]
     );
     assert_eq!(
-        macos_open_args("VSCode", Some(Path::new("/Applications/Visual Studio Code.app")), None),
+        macos_open_args(
+            "VSCode",
+            Some(Path::new("/Applications/Visual Studio Code.app")),
+            None
+        ),
         vec!["-a", "/Applications/Visual Studio Code.app"]
     );
 }
@@ -437,8 +444,11 @@ fn macos_and_windows_restart_vscode_with_alias_and_standard_paths() {
         launch_target: None,
         started_at_ms: None,
     };
-    let ops_mac = FakeOps::new(false, vec![Ok(running_mac), Ok(stopped.clone()), Ok(stopped.clone())])
-        .with_exit_on_event("sigterm:");
+    let ops_mac = FakeOps::new(
+        false,
+        vec![Ok(running_mac), Ok(stopped.clone()), Ok(stopped.clone())],
+    )
+    .with_exit_on_event("sigterm:");
     assert_eq!(
         restart_ai_app_with_ops("Visual Studio Code", None, &ops_mac, FAST),
         Ok(())
@@ -464,7 +474,11 @@ fn macos_and_windows_restart_vscode_with_alias_and_standard_paths() {
     );
     let win_events = ops_win.events();
     assert_eq!(win_events[0], "graceful_quit:[6100]");
-    assert!(win_events.iter().any(|e| e == "force_terminate:[6100, 6101]"));
+    assert!(
+        win_events
+            .iter()
+            .any(|e| e == "force_terminate:[6100, 6101]")
+    );
     assert_eq!(
         win_events.last().unwrap(),
         r"launch:VSCode:C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe:None"

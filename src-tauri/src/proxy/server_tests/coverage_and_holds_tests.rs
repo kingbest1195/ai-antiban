@@ -252,8 +252,14 @@ async fn pac_excludes_disabled_providers_and_disables_cache() {
     let Some(resp_both) = request(addr, &req).await else {
         return;
     };
-    assert!(!resp_both.contains("\"accounts.google.com\""), "{resp_both}");
-    assert!(!resp_both.contains("\"oauth2.googleapis.com\""), "{resp_both}");
+    assert!(
+        !resp_both.contains("\"accounts.google.com\""),
+        "{resp_both}"
+    );
+    assert!(
+        !resp_both.contains("\"oauth2.googleapis.com\""),
+        "{resp_both}"
+    );
 }
 
 #[tokio::test]

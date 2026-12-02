@@ -11,9 +11,7 @@ pub struct ProcessEntry {
 mod win {
     use super::ProcessEntry;
     use crate::win_native::decode_utf16_nul_slice;
-    use windows::Win32::Foundation::{
-        CloseHandle, HANDLE, MAX_PATH, STILL_ACTIVE, WAIT_TIMEOUT,
-    };
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, MAX_PATH, STILL_ACTIVE, WAIT_TIMEOUT};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -328,6 +326,9 @@ mod tests {
             },
         );
         assert_eq!(closed, 2);
-        assert_eq!(*events.borrow(), vec!["wm_close:[201, 202]", "terminate:202"]);
+        assert_eq!(
+            *events.borrow(),
+            vec!["wm_close:[201, 202]", "terminate:202"]
+        );
     }
 }

@@ -138,8 +138,8 @@ pub fn check_web_export_nudge_with_summary(
 
     let latest_ts = latest_web_export_timestamp(app_data_dir);
     let days_since_export = latest_ts.map(|ts| now_secs.saturating_sub(ts) / 86_400);
-    let has_fresh_export = latest_ts
-        .is_some_and(|ts| now_secs.saturating_sub(ts) < WEB_EXPORT_FRESH_DAYS * 86_400);
+    let has_fresh_export =
+        latest_ts.is_some_and(|ts| now_secs.saturating_sub(ts) < WEB_EXPORT_FRESH_DAYS * 86_400);
 
     if active_providers.is_empty() || has_fresh_export {
         return WebExportNudge {
@@ -190,8 +190,12 @@ pub fn record_imported_web_export(
     source_path: &Path,
     now_secs: u64,
 ) -> Result<(), String> {
-    let meta = fs::metadata(source_path)
-        .map_err(|e| format!("Не удалось прочитать метаданные {}: {e}", source_path.display()))?;
+    let meta = fs::metadata(source_path).map_err(|e| {
+        format!(
+            "Не удалось прочитать метаданные {}: {e}",
+            source_path.display()
+        )
+    })?;
     let modified_at = mtime_secs(source_path).unwrap_or(now_secs);
     let file_name = source_path
         .file_name()

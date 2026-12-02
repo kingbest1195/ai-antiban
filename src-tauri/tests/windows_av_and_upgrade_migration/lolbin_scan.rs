@@ -507,11 +507,15 @@ fn windows_prod_sources_and_cargo_avoid_defender_api_triggers() {
         let lower = prod_folded.to_ascii_lowercase();
         for forbidden in ["ntqueryinformationprocess", "getprocaddress"] {
             if lower.contains(forbidden) {
-                violations.push(format!("src/{rel}: forbidden Defender API trigger `{forbidden}`"));
+                violations.push(format!(
+                    "src/{rel}: forbidden Defender API trigger `{forbidden}`"
+                ));
             }
         }
         if lower.contains("sw_hide") && lower.contains("runas") {
-            violations.push(format!("src/{rel}: `SW_HIDE` must never be paired with `runas`"));
+            violations.push(format!(
+                "src/{rel}: `SW_HIDE` must never be paired with `runas`"
+            ));
         }
     }
 
@@ -521,7 +525,10 @@ fn windows_prod_sources_and_cargo_avoid_defender_api_triggers() {
         let lower = code.to_ascii_lowercase();
         for forbidden in ["wdk_system_threading", "wdk_foundation"] {
             if lower.contains(forbidden) {
-                violations.push(format!("Cargo.toml:{}: forbidden WDK feature `{forbidden}`", idx + 1));
+                violations.push(format!(
+                    "Cargo.toml:{}: forbidden WDK feature `{forbidden}`",
+                    idx + 1
+                ));
             }
         }
     }
