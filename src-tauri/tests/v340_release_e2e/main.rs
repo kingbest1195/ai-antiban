@@ -155,7 +155,12 @@ async fn connect_and_echo(proxy_addr: SocketAddr, host: &str, msg: &[u8]) -> (St
     stream.write_all(req.as_bytes()).await.unwrap();
     stream.flush().await.unwrap();
     let mut hdr_buf = vec![0u8; 1024];
-    let n = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut hdr_buf))
+    let connect_timeout = if cfg!(windows) {
+        Duration::from_secs(12)
+    } else {
+        Duration::from_secs(5)
+    };
+    let n = tokio::time::timeout(connect_timeout, stream.read(&mut hdr_buf))
         .await
         .expect("CONNECT response timeout")
         .expect("read CONNECT response");

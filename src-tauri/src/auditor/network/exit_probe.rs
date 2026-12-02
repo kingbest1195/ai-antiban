@@ -26,7 +26,8 @@ pub(super) use helpers::default_exit_probe_url;
 pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 use helpers::{
     NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls, is_provider_domain_url,
-    looks_like_html, parse_exit_probe_body, probe_url_with_client, via_host_for_url,
+    looks_like_html, parse_exit_probe_body, probe_url_via_route_client, probe_url_with_client,
+    via_host_for_url,
 };
 
 impl NetworkResolver {
@@ -203,8 +204,13 @@ impl NetworkResolver {
         }
 
         let mut last_failure: Option<CheckResult> = None;
+        let deadline = tokio::time::Instant::now() + timeout;
 
         for &raw_url in probe_urls {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
             // Never send unbound (route: None) probes to provider domains (claude.ai / chatgpt.com)
             // from the user's real IP; use neutral IP/geo endpoints (or chained proxy if configured).
             let effective_url = if route.is_none() && is_provider_domain_url(raw_url) {
@@ -230,7 +236,7 @@ impl NetworkResolver {
                     direct_probe,
                     chained_client.as_ref(),
                     gateway_port,
-                    timeout,
+                    remaining,
                 )
                 .await;
 
@@ -251,7 +257,11 @@ impl NetworkResolver {
                     );
                     continue;
                 }
-                Err(ProbeFetchError::Unreachable(e)) => {
+                Err(
+                    ref err @ (ProbeFetchError::Unreachable(ref e)
+                    | ProbeFetchError::ProxyConnectFailed(ref e)),
+                ) => {
+                    let is_proxy_connect = matches!(err, ProbeFetchError::ProxyConnectFailed(_));
                     last_failure = Some(
                         CheckResult::unknown(
                             "PROVIDER_EXIT_UNREACHABLE",
@@ -264,6 +274,9 @@ impl NetworkResolver {
                         )
                         .with_measured_via(via_label),
                     );
+                    if is_proxy_connect {
+                        break;
+                    }
                     continue;
                 }
             };
@@ -334,17 +347,30 @@ impl NetworkResolver {
             probe_url_with_client(c, effective_url, timeout).await
         } else if let Some(r) = route {
             let allow_local = r.allows_local_entries();
-            let mut last_err = ProbeFetchError::Unreachable("no route entry attempted".into());
+            let mut last_non_connect_err: Option<ProbeFetchError> = None;
+            let mut last_connect_err: Option<ProbeFetchError> = None;
             for entry in &r.entries {
-                match build_entry_client(entry, allow_local, gateway_port).await {
-                    Ok(c) => match probe_url_with_client(&c, effective_url, timeout).await {
+                let err = match build_entry_client(entry, allow_local, gateway_port).await {
+                    Ok(c) => match probe_url_via_route_client(&c, effective_url, timeout).await {
                         Ok(payload) => return Ok(payload),
-                        Err(e) => last_err = e,
+                        Err(e) => e,
                     },
-                    Err(e) => last_err = ProbeFetchError::Unreachable(e),
+                    Err(e) => ProbeFetchError::ProxyConnectFailed(e),
+                };
+                match err {
+                    ProbeFetchError::ProxyConnectFailed(_) => last_connect_err = Some(err),
+                    other => last_non_connect_err = Some(other),
                 }
             }
-            Err(last_err)
+            if let Some(err) = last_non_connect_err {
+                Err(err)
+            } else if let Some(err) = last_connect_err {
+                Err(err)
+            } else {
+                Err(ProbeFetchError::Unreachable(
+                    "no route entry attempted".into(),
+                ))
+            }
         } else if let Some(probe) = direct_probe {
             match probe.get(effective_url, timeout).await {
                 HttpProbeOutcome::Response { status, body } => Ok((status, body)),

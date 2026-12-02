@@ -216,7 +216,56 @@ pub(super) fn via_host_for_url(provider: ProviderId, has_route: bool, url: &str)
 
 pub(super) enum ProbeFetchError {
     Timeout,
+    ProxyConnectFailed(String),
     Unreachable(String),
+}
+
+fn is_tcp_connect_unreachable(err: &reqwest::Error) -> bool {
+    use std::error::Error as _;
+    use std::io::ErrorKind;
+
+    const CONNECT_MARKERS: &[&str] = &[
+        "failed to create underlying connection",
+        "tcp connect error",
+        "kind: connectionrefused",
+        "kind: hostunreachable",
+        "kind: networkunreachable",
+        "kind: addrnotavailable",
+        "os error 61",
+        "os error 10061",
+        "actively refused",
+    ];
+    let has_connect_marker = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        CONNECT_MARKERS.iter().any(|m| lower.contains(m))
+    };
+
+    let is_connect = err.is_connect();
+    if is_connect
+        && (has_connect_marker(&format!("{err:?}")) || has_connect_marker(&err.to_string()))
+    {
+        return true;
+    }
+
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = err.source();
+    while let Some(source) = cur {
+        if let Some(io_err) = source.downcast_ref::<std::io::Error>()
+            && matches!(
+                io_err.kind(),
+                ErrorKind::ConnectionRefused
+                    | ErrorKind::HostUnreachable
+                    | ErrorKind::NetworkUnreachable
+                    | ErrorKind::AddrNotAvailable
+            )
+        {
+            return true;
+        }
+        if is_connect && has_connect_marker(&source.to_string()) {
+            return true;
+        }
+        cur = source.source();
+    }
+    false
 }
 
 pub(super) async fn probe_url_with_client(
@@ -224,9 +273,28 @@ pub(super) async fn probe_url_with_client(
     url: &str,
     timeout: Duration,
 ) -> Result<(u16, String), ProbeFetchError> {
+    probe_url_inner(client, url, timeout, false).await
+}
+
+pub(super) async fn probe_url_via_route_client(
+    client: &reqwest::Client,
+    url: &str,
+    timeout: Duration,
+) -> Result<(u16, String), ProbeFetchError> {
+    probe_url_inner(client, url, timeout, true).await
+}
+
+async fn probe_url_inner(
+    client: &reqwest::Client,
+    url: &str,
+    timeout: Duration,
+    is_route_proxy: bool,
+) -> Result<(u16, String), ProbeFetchError> {
     let resp = client.get(url).timeout(timeout).send().await.map_err(|e| {
         if e.is_timeout() {
             ProbeFetchError::Timeout
+        } else if is_route_proxy && is_tcp_connect_unreachable(&e) {
+            ProbeFetchError::ProxyConnectFailed(e.to_string())
         } else {
             ProbeFetchError::Unreachable(e.to_string())
         }

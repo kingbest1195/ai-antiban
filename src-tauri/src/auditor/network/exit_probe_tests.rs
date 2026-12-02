@@ -193,3 +193,41 @@ async fn gemini_probe_returns_source_refused_when_all_endpoints_return_406() {
     assert_eq!(res.status, CheckStatus::Unknown);
     assert_eq!(res.reason, Some(UnknownReason::SourceRefused));
 }
+
+#[tokio::test]
+async fn gemini_probe_short_circuits_on_unreachable_route_entry_without_repeating_all_urls() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = listener.local_addr().unwrap().port();
+    drop(listener);
+
+    let mut route = test_route();
+    route.entries = vec![crate::routing::Entry {
+        proto: crate::routing::EntryProto::Socks5,
+        host: "127.0.0.1".to_string(),
+        port: dead_port,
+        username: None,
+        password: None,
+        sni: None,
+    }];
+    route.raw_key = format!("socks5://127.0.0.1:{dead_port}");
+    assert!(route.allows_local_entries());
+
+    let resolver = NetworkResolver::new();
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let telemetry = test_telemetry("185.55.66.77", "DE");
+
+    let res = resolver
+        .probe_provider_exit(ProviderId::Gemini, Some(&route), &telemetry, &matrix)
+        .await;
+    assert_eq!(
+        res.status,
+        CheckStatus::Unknown,
+        "unexpected result: {res:?}"
+    );
+    assert_eq!(res.code, "PROVIDER_EXIT_UNREACHABLE");
+    assert_eq!(res.reason, Some(UnknownReason::NetworkError));
+    assert_eq!(
+        res.measured_via.as_deref(),
+        Some("gemini (cloudflare.com) (маршрут ключа)")
+    );
+}
