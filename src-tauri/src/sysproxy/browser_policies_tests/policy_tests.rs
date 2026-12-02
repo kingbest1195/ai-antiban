@@ -169,6 +169,12 @@ fn policy_specs_with_pac_covers_all_chromium_browsers_macos_and_windows() {
     );
 
     let mac_with_pac = policy_specs_for_macos(Some(pac));
+    assert!(
+        mac_with_pac
+            .iter()
+            .all(|s| s.key != KEY_PROXY_MODE && s.key != KEY_PROXY_PAC_URL),
+        "macOS must NOT write Chromium ProxyMode or ProxyPacUrl plist policies"
+    );
     for domain in [
         "com.google.Chrome",
         "com.google.Chrome.beta",
@@ -186,22 +192,6 @@ fn policy_specs_with_pac_covers_all_chromium_browsers_macos_and_windows() {
         "ai.perplexity.comet",
         "com.openai.atlas",
     ] {
-        assert!(
-            mac_with_pac.iter().any(|s| {
-                s.domain == domain
-                    && s.key == KEY_PROXY_MODE
-                    && s.value == PolicyValue::Sz("pac_script".to_string())
-            }),
-            "missing ProxyMode for {domain}"
-        );
-        assert!(
-            mac_with_pac.iter().any(|s| {
-                s.domain == domain
-                    && s.key == KEY_PROXY_PAC_URL
-                    && s.value == PolicyValue::Sz(pac.to_string())
-            }),
-            "missing ProxyPacUrl for {domain}"
-        );
         assert!(
             mac_with_pac.iter().any(|s| {
                 s.domain == domain
@@ -291,8 +281,17 @@ fn pac_policies_are_journaled_and_restored_cleanly() {
         .unwrap()
         .with_policy_store(store.clone());
 
-    let specs = policy_specs_for_macos(Some(pac));
-    let rep = apply_policy_specs(&mut j, &plat, &specs);
+    // Explicit ProxyMode/ProxyPacUrl specs (used on legacy/external checks) preserve corporate baselines.
+    let legacy_specs: Vec<PolicySpec> = ["com.google.Chrome", "company.thebrowser.Browser"]
+        .into_iter()
+        .flat_map(|d| {
+            [
+                PolicySpec::new(d, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".to_string())),
+                PolicySpec::new(d, KEY_PROXY_PAC_URL, PolicyValue::Sz(pac.to_string())),
+            ]
+        })
+        .collect();
+    let rep = apply_policy_specs(&mut j, &plat, &legacy_specs);
     assert_eq!(rep.failed, 0);
     assert!(is_pac_policy_active_in(
         &*store,
@@ -343,55 +342,37 @@ fn is_pac_policy_active_requires_matching_mode_and_url() {
     }
     store.set_domain_applicable("com.google.Chrome", true);
 
+    let active = |u| is_pac_policy_active_in(&*store, &MACOS_CHROMIUM_DOMAIN_NAMES, u);
+
     // Missing keys -> false
-    assert!(!is_pac_policy_active_in(
-        &*store,
-        &MACOS_CHROMIUM_DOMAIN_NAMES,
-        pac
-    ));
+    assert!(!active(pac));
 
     // URL alone without ProxyMode=pac_script -> false
     store.preset(
         "com.google.Chrome",
         KEY_PROXY_PAC_URL,
-        PolicyValue::Sz(pac.to_string()),
+        PolicyValue::Sz(pac.into()),
     );
-    assert!(!is_pac_policy_active_in(
-        &*store,
-        &MACOS_CHROMIUM_DOMAIN_NAMES,
-        pac
-    ));
+    assert!(!active(pac));
 
     // Wrong ProxyMode -> false
     store.preset(
         "com.google.Chrome",
         KEY_PROXY_MODE,
-        PolicyValue::Sz("direct".to_string()),
+        PolicyValue::Sz("direct".into()),
     );
-    assert!(!is_pac_policy_active_in(
-        &*store,
-        &MACOS_CHROMIUM_DOMAIN_NAMES,
-        pac
-    ));
+    assert!(!active(pac));
 
     // Correct ProxyMode + matching URL -> true
     store.preset(
         "com.google.Chrome",
         KEY_PROXY_MODE,
-        PolicyValue::Sz("pac_script".to_string()),
+        PolicyValue::Sz("pac_script".into()),
     );
-    assert!(is_pac_policy_active_in(
-        &*store,
-        &MACOS_CHROMIUM_DOMAIN_NAMES,
-        pac
-    ));
+    assert!(active(pac));
 
     // Wrong port -> false
-    assert!(!is_pac_policy_active_in(
-        &*store,
-        &MACOS_CHROMIUM_DOMAIN_NAMES,
-        "http://127.0.0.1:9999/proxy.pac"
-    ));
+    assert!(!active("http://127.0.0.1:9999/proxy.pac"));
 }
 
 #[test]
@@ -461,18 +442,10 @@ fn apply_and_revert_browser_policies_covers_comet_yandex_opera_dia_atlas_and_bet
 
     #[cfg(target_os = "macos")]
     {
-        assert_eq!(rep.applied, target_domains.len() * 4);
+        assert_eq!(rep.applied, target_domains.len() * 2);
         for domain in target_domains {
-            assert_eq!(
-                store.get(domain, KEY_PROXY_MODE),
-                Some(PolicyValue::Sz("pac_script".to_string())),
-                "{domain}"
-            );
-            assert_eq!(
-                store.get(domain, KEY_PROXY_PAC_URL),
-                Some(PolicyValue::Sz(pac.to_string())),
-                "{domain}"
-            );
+            assert_eq!(store.get(domain, KEY_PROXY_MODE), None, "{domain}");
+            assert_eq!(store.get(domain, KEY_PROXY_PAC_URL), None, "{domain}");
             assert_eq!(
                 store.get(domain, KEY_QUIC_ALLOWED),
                 Some(PolicyValue::Bool(false)),
@@ -567,4 +540,149 @@ fn hklm_machine_doh_policy_skips_conflicting_hkcu_write_and_restores_journaled_o
     let rep2 = apply_policy_specs(&mut j, &plat, &specs);
     assert_eq!(rep2.failed, 0);
     assert_eq!(store.get(edge, KEY_DOH_MODE), None);
+}
+
+#[test]
+fn macos_upgrade_cleanup_removes_legacy_zastava_proxy_policies_and_preserves_corporate() {
+    let pac = "http://127.0.0.1:8899/proxy.pac";
+    let fs = Arc::new(FakeFs::new());
+    let plat = FakePlatform::new();
+    let store = FakePolicyStore::new();
+    let probe = StubProbe::fixed(Some(""));
+
+    let (chrome, comet, brave, vivaldi, opera, arc, atlas) = (
+        "com.google.Chrome",
+        "ai.perplexity.comet",
+        "com.brave.Browser",
+        "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera",
+        "company.thebrowser.Browser",
+        "com.openai.atlas",
+    );
+    for d in MACOS_CHROMIUM_DOMAIN_NAMES {
+        store.set_domain_applicable(
+            d,
+            [chrome, comet, brave, vivaldi, opera, arc, atlas].contains(&d),
+        );
+    }
+    // Pre-existing corporate baseline on Arc before v3.4.0 journaled proxy policies.
+    store.preset(arc, KEY_PROXY_MODE, PolicyValue::Sz("fixed_servers".into()));
+    store.preset(
+        arc,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("https://corp.arc/proxy.pac".into()),
+    );
+    let mut j = Journal::open(fs.clone(), Path::new(DIR))
+        .unwrap()
+        .with_policy_store(store.clone());
+    let legacy: Vec<PolicySpec> = [arc, atlas]
+        .into_iter()
+        .flat_map(|d| {
+            [
+                PolicySpec::new(d, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into())),
+                PolicySpec::new(d, KEY_PROXY_PAC_URL, PolicyValue::Sz(pac.into())),
+            ]
+        })
+        .collect();
+    apply_policy_specs(&mut j, &plat, &legacy);
+
+    // Unjournaled v3.4.0 Zastava leftovers (127.0.0.1 & localhost).
+    store.preset(chrome, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(chrome, KEY_PROXY_PAC_URL, PolicyValue::Sz(pac.into()));
+    store.preset(comet, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(
+        comet,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("http://localhost:54321/proxy.pac".into()),
+    );
+    // Corporate & non-Zastava settings that MUST NOT be clobbered.
+    store.preset(brave, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(
+        brave,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("https://corp.example.com/proxy.pac".into()),
+    );
+    store.preset(
+        vivaldi,
+        KEY_PROXY_MODE,
+        PolicyValue::Sz("fixed_servers".into()),
+    );
+    store.preset(
+        vivaldi,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("http://127.0.0.1:8900/proxy.pac".into()),
+    );
+    store.preset(opera, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+
+    let rep = apply_browser_policies_with_pac_in(&mut j, &plat, Some(pac), None, Os::Macos, &probe);
+    assert_eq!(rep.failed, 0);
+    for d in [chrome, comet, atlas] {
+        assert_eq!(store.get(d, KEY_PROXY_MODE), None, "{d}");
+        assert_eq!(store.get(d, KEY_PROXY_PAC_URL), None, "{d}");
+    }
+    assert_eq!(
+        store.get(arc, KEY_PROXY_MODE),
+        Some(PolicyValue::Sz("fixed_servers".into()))
+    );
+    assert_eq!(
+        store.get(arc, KEY_PROXY_PAC_URL),
+        Some(PolicyValue::Sz("https://corp.arc/proxy.pac".into()))
+    );
+    assert_eq!(
+        store.get(brave, KEY_PROXY_MODE),
+        Some(PolicyValue::Sz("pac_script".into()))
+    );
+    assert_eq!(
+        store.get(brave, KEY_PROXY_PAC_URL),
+        Some(PolicyValue::Sz("https://corp.example.com/proxy.pac".into()))
+    );
+    assert_eq!(
+        store.get(vivaldi, KEY_PROXY_MODE),
+        Some(PolicyValue::Sz("fixed_servers".into()))
+    );
+    assert_eq!(store.get(vivaldi, KEY_PROXY_PAC_URL), None);
+    assert_eq!(
+        store.get(opera, KEY_PROXY_MODE),
+        Some(PolicyValue::Sz("pac_script".into()))
+    );
+    assert_eq!(
+        store.get(chrome, KEY_QUIC_ALLOWED),
+        Some(PolicyValue::Bool(false))
+    );
+    assert_eq!(
+        store.get(chrome, KEY_DOH_MODE),
+        Some(PolicyValue::Sz("off".into()))
+    );
+
+    // Re-seeding unjournaled Zastava keys is also cleaned on revert_browser_policies_with.
+    store.preset(chrome, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(chrome, KEY_PROXY_PAC_URL, PolicyValue::Sz(pac.into()));
+    let rec = revert_browser_policies_with(&mut j, &plat, Os::Macos, &probe);
+    assert!(!rec.has_failures());
+    assert_eq!(store.get(chrome, KEY_PROXY_MODE), None);
+    assert_eq!(store.get(chrome, KEY_PROXY_PAC_URL), None);
+    assert_eq!(store.get(chrome, KEY_QUIC_ALLOWED), None);
+    assert_eq!(
+        store.get(brave, KEY_PROXY_PAC_URL),
+        Some(PolicyValue::Sz("https://corp.example.com/proxy.pac".into()))
+    );
+}
+
+#[test]
+fn macos_defaults_not_found_matches_legacy_and_modern_stderr() {
+    use super::super::store::is_defaults_not_found;
+    assert!(is_defaults_not_found(
+        "Error: Could not find key 'ProxyMode' in domain 'com.google.Chrome'."
+    ));
+    assert!(is_defaults_not_found(
+        "Error: Domain 'com.google.Chrome' not found."
+    ));
+    assert!(is_defaults_not_found(
+        "The domain/default pair of (com.google.Chrome, ProxyMode) does not exist"
+    ));
+    assert!(is_defaults_not_found(
+        "There is no (ProxyMode) default for the (com.google.Chrome) domain."
+    ));
+    assert!(!is_defaults_not_found("Permission denied"));
+    assert!(!is_defaults_not_found(""));
 }

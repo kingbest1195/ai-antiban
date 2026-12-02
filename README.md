@@ -1,11 +1,11 @@
 <div align="center">
   <img src="public/icon.png" alt="Застава Logo" width="88" height="88" />
 
-  # Застава (`Zastava`) v3.4.0
+  # Застава (`Zastava`) v3.4.1
 
   **Первый open-source рабочий кокпит для безопасной работы с Claude, ChatGPT, Cursor, VS Code, Antigravity, Codex и Gemini на macOS и Windows.** Мгновенно перехватывает обрыв или скачок VPN (`~0.056 мс` P50 warm-cache / `< 0.2 мс` P99 на шлюзе до передачи данных в сеть, 0 байт утечки), изолирует браузерные сессии в **«Чистой комнате»** без split-IP утечек, переносит рабочий контекст между ИИ в **локальном Бункере 2.0** и помогает безопасно подготовиться к оплате подписки, апгрейду и **SOS-верификации**.
 
-  [![Скачать Застава v3.4.0](https://img.shields.io/github/v/release/kingbest1195/ai-antiban?style=for-the-badge&color=10b981&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%97%D0%B0%D1%81%D1%82%D0%B0%D1%82%D1%83%20v3.4.0)](https://github.com/kingbest1195/ai-antiban/releases/latest)
+  [![Скачать Застава v3.4.1](https://img.shields.io/github/v/release/kingbest1195/ai-antiban?style=for-the-badge&color=10b981&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%97%D0%B0%D1%81%D1%82%D0%B0%D1%82%D1%83%20v3.4.1)](https://github.com/kingbest1195/ai-antiban/releases/latest)
   [![Платформы](https://img.shields.io/badge/macOS%20(Apple%20Silicon%20%2B%20Intel)%20%7C%20Windows%2010%2F11-18181b?style=for-the-badge)](#установка)
   [![Приватность](https://img.shields.io/badge/Zero--MITM-0f172a?style=for-the-badge)](#приватность-и-безопасность)
   [![Лицензия MIT](https://img.shields.io/badge/Open%20Source-MIT-334155?style=for-the-badge)](LICENSE)
@@ -40,7 +40,7 @@
 
 ## Застава 3.4 vs обычный VPN vs антидетект
 
-| Критерий | Обычный VPN | Антидетект-браузер | Застава v3.4.0 |
+| Критерий | Обычный VPN | Антидетект-браузер | Застава v3.4.1 |
 | :--- | :---: | :---: | :---: |
 | **Остановка запроса при обрыве VPN (до `0.2 мс` P99 на шлюзе)** | Нет (тихий слив домашнего IP) | Нет | **Да (0 байт до апстрима)** |
 | **Защита IDE и CLI (`Cursor`, `VS Code`, `Claude Code`, `Codex CLI`, `Antigravity`, `Gemini CLI`)** | Нет | Нет | **Да (вкл. `NODE_USE_ENV_PROXY=1`)** |
@@ -58,7 +58,10 @@
 
 **Как начать пользоваться новичку:** скачайте установщик для macOS или Windows, запустите Заставу поверх вашего обычного VPN (или подключите выделенный ключ `zastava://`) и нажмите кнопку включения на главном экране — пошаговый онбординг сразу покажет, какие приложения и браузеры защищены, и подскажет, когда новый аккаунт лучше заводить через «Чистую комнату».
 
-Застава v3.4.0 решает эти задачи без второго VPN, без подписок на антидетект и без чтения вашей переписки:
+Застава v3.4.1 решает эти задачи без второго VPN, без подписок на антидетект и без чтения вашей переписки:
+
+* **Изоляция «Чистой комнаты» на macOS и авто-таймзона на Windows (Zero-LOLBin).** На Windows песочница автоматически синхронизирует часовой пояс под маршрут без прав администратора (UAC) и без изменения системных часов ОС, а на macOS исключена перезапись `--proxy-server` глобальными политиками браузера. Дополнительно фиксируется отключение встроенного DoH/AsyncDNS в профиле песочницы.
+* **Расширенная матрица ИИ-доменов, опциональный X OAuth и стабильность ключей Заставы.** Добавлена поддержка региональных и служебных доменов (`*-aiplatform.googleapis.com`, `*cloudcode-pa*.googleapis.com`, `chat.com` и др.), нормализация PAC-правил и консистентная маршрутизация shared auth/payment доменов без утечки в `DIRECT`, а также опциональный тумблер проксирования X OAuth (`x.com` / `twitter.com`) для входа в Grok/xAI. Для ключей Заставы устранены обрывы долгих стриминговых ответов (`>45s`), тихие `403` от локальных гейтов при активном ключе и добавлен multi-IP fallback при рукопожатии.
 
 * **Бункер 2.0 и 1-Click Safe Restore.** Расширенная поддержка локальных источников: **Codex CLI** (`~/.codex/`), **Antigravity и Gemini CLI** (`~/.gemini/`, `~/.antigravity/`), **VS Code / Copilot** (`settings.json` и проектный `copilot-instructions.md`) и рекурсивные правила **Cursor** (`.cursor/rules/*.mdc`) — строго с фильтрацией секретов, токенов и auth-файлов. Безопасное восстановление окружения в 1 клик сначала создаёт автоматический pre-restore снапшот текущего состояния и не перезаписывает локальные auth/cookie-файлы; также добавлен проактивный авто-подхват свежих веб-экспортов (`data-*.zip` / `conversations*.json`) из `Downloads`.
 * **Pre-Upgrade и Anti-KYC Shield.** Перед апгрейдом подписки (`$20 → $100`) автоматически сверяет страну карты, биллинга и выходного IP с `PaymentPassport`, предупреждая о рисках рассогласования, а при запросе верификации личности (KYC) показывает памятку с рекомендацией не загружать документы РФ и сначала выгрузить чаты и контекст в Бункер 2.0.
@@ -90,8 +93,8 @@
 
 | Платформа | Установщик / Пакетный менеджер | Как поставить |
 | :--- | :--- | :--- |
-| **macOS** *(Apple Silicon и Intel)* | **[Скачать `Zastava_3.4.0_universal.dmg`](https://github.com/kingbest1195/ai-antiban/releases/latest)**<br>или **Homebrew tap** | Откройте `.dmg` и перетащите **Zastava** в `Applications`, либо поставьте через Homebrew:<br>`brew install --cask kingbest1195/zastava/zastava`<br>Приложение пока не подписано Apple Developer ID — при предупреждении Gatekeeper выполните:<br>`xattr -cr /Applications/Zastava.app` |
-| **Windows 10 / 11** *(x64)* | **[`-setup.exe`, `.msi` или `Zastava_3.4.0_windows-x64-portable.zip`](https://github.com/kingbest1195/ai-antiban/releases/latest)**<br>или **Scoop / Winget** | Рекомендуется `-setup.exe` (NSIS, с автообновлением и откатом) либо portable `.zip` без установки.<br>Через **Scoop**: `scoop bucket add zastava https://github.com/kingbest1195/scoop-zastava && scoop install zastava`<br>Через **Winget**: `winget install Zastava.Zastava` |
+| **macOS** *(Apple Silicon и Intel)* | **[Скачать `Zastava_3.4.1_universal.dmg`](https://github.com/kingbest1195/ai-antiban/releases/latest)**<br>или **Homebrew tap** | Откройте `.dmg` и перетащите **Zastava** в `Applications`, либо поставьте через Homebrew:<br>`brew install --cask kingbest1195/zastava/zastava`<br>Приложение пока не подписано Apple Developer ID — при предупреждении Gatekeeper выполните:<br>`xattr -cr /Applications/Zastava.app` |
+| **Windows 10 / 11** *(x64)* | **[`-setup.exe`, `.msi` или `Zastava_3.4.1_windows-x64-portable.zip`](https://github.com/kingbest1195/ai-antiban/releases/latest)**<br>или **Scoop / Winget** | Рекомендуется `-setup.exe` (NSIS, с автообновлением и откатом) либо portable `.zip` без установки.<br>Через **Scoop**: `scoop bucket add zastava https://github.com/kingbest1195/scoop-zastava && scoop install zastava`<br>Через **Winget**: `winget install Zastava.Zastava` |
 
 > **Уже стоит 1.3.x, 2.x или 3.0.x–3.2.x?** Откройте меню `···` → **«Проверить обновления»**. Пакет обновления проверяется криптоподписью minisign до установки, а при переходе с `2.x` на `3.x` автоматически создаётся резервная копия `state.v2.bak.json`.
 

@@ -314,8 +314,10 @@ pub async fn launch_clean_browser(
     )
     .await?;
     let (engine, exe_path) = resolve_browser_executable(&profile.browser_engine)?;
-    let tz_for_spawn =
-        resolve_target_tz_for_spawn(cfg!(target_os = "macos"), audit.exit_timezone.as_deref());
+    let tz_for_spawn = resolve_target_tz_for_spawn(
+        cfg!(any(target_os = "macos", target_os = "windows")),
+        audit.exit_timezone.as_deref(),
+    );
 
     let result = launch_hardened_sandbox_with_country(
         &sandbox_registry,

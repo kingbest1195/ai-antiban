@@ -161,12 +161,30 @@ pub fn write_fail_closed_preferences_with_country(
 
     let serialized = serde_json::to_string_pretty(&Value::Object(root))
         .map_err(|e| format!("Не удалось подготовить настройки браузера: {e}"))?;
+    write_atomic_file(&prefs_path, serialized.as_bytes(), "настройки браузера")?;
+    Ok(prefs_path)
+}
 
-    let tmp_path = default_dir.join(format!("Preferences.tmp.{}", std::process::id()));
+fn read_json_object_or_empty(path: &Path) -> Map<String, Value> {
+    match fs::read_to_string(path) {
+        Ok(raw) => match serde_json::from_str::<Value>(&raw) {
+            Ok(Value::Object(map)) => map,
+            _ => Map::new(),
+        },
+        Err(_) => Map::new(),
+    }
+}
+
+fn write_atomic_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("sandbox");
+    let tmp_path = path.with_file_name(format!("{name}.tmp.{}", std::process::id()));
     {
         let mut f = fs::File::create(&tmp_path).map_err(|e| {
             format!(
-                "Не удалось создать временный файл настроек {}: {e}",
+                "Не удалось создать временный файл ({label}) {}: {e}",
                 tmp_path.display()
             )
         })?;
@@ -175,19 +193,30 @@ pub fn write_fail_closed_preferences_with_country(
             use std::os::unix::fs::PermissionsExt;
             let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
         }
-        f.write_all(serialized.as_bytes())
-            .map_err(|e| format!("Не удалось записать настройки браузера: {e}"))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("Не удалось записать {label}: {e}"))?;
         f.sync_all()
-            .map_err(|e| format!("Не удалось сохранить настройки браузера на диск: {e}"))?;
+            .map_err(|e| format!("Не удалось сохранить {label} на диск: {e}"))?;
     }
-    fs::rename(&tmp_path, &prefs_path).map_err(|e| {
+    fs::rename(&tmp_path, path).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
-        format!(
-            "Не удалось применить настройки браузера {}: {e}",
-            prefs_path.display()
-        )
-    })?;
-    Ok(prefs_path)
+        format!("Не удалось применить {label} {}: {e}", path.display())
+    })
+}
+
+/// Atomically writes `<profile_dir>/Local State` disabling DoH and Chromium's built-in
+/// async DNS client while preserving any existing valid JSON keys.
+pub fn write_local_state(profile_dir: &Path) -> Result<PathBuf, String> {
+    ensure_private_dir(profile_dir)?;
+    let local_state_path = profile_dir.join("Local State");
+    let mut root = read_json_object_or_empty(&local_state_path);
+    merge_object_fields(&mut root, "dns_over_https", vec![("mode", json!("off"))]);
+    merge_object_fields(&mut root, "async_dns", vec![("enabled", json!(false))]);
+
+    let serialized = serde_json::to_string_pretty(&Value::Object(root))
+        .map_err(|e| format!("Не удалось подготовить Local State браузера: {e}"))?;
+    write_atomic_file(&local_state_path, serialized.as_bytes(), "Local State")?;
+    Ok(local_state_path)
 }
 
 pub fn read_sandbox_meta(profile_dir: &Path) -> Option<SandboxMeta> {

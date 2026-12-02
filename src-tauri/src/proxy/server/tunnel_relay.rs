@@ -32,7 +32,7 @@ pub(super) async fn pump(
     provider: Option<ProviderId>,
     watch: Option<RouteWatch>,
 ) -> Result<(), std::io::Error> {
-    pump_with_drain(
+    pump_with_drains(
         client,
         target,
         guard,
@@ -40,6 +40,7 @@ pub(super) async fn pump(
         provider,
         watch,
         super::HALF_CLOSE_DRAIN_TIMEOUT,
+        super::HALF_CLOSE_SERVER_DRAIN_TIMEOUT,
     )
     .await
 }
@@ -53,13 +54,43 @@ pub(super) async fn pump_with_drain(
     watch: Option<RouteWatch>,
     half_close_drain_timeout: Duration,
 ) -> Result<(), std::io::Error> {
+    let server_drain_timeout = if half_close_drain_timeout == super::HALF_CLOSE_DRAIN_TIMEOUT {
+        super::HALF_CLOSE_SERVER_DRAIN_TIMEOUT
+    } else {
+        half_close_drain_timeout
+    };
+    pump_with_drains(
+        client,
+        target,
+        guard,
+        policy,
+        provider,
+        watch,
+        half_close_drain_timeout,
+        server_drain_timeout,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn pump_with_drains(
+    client: &mut TcpStream,
+    target: &mut UpstreamStream,
+    guard: &Arc<NetworkGuard>,
+    policy: TunnelPolicy,
+    provider: Option<ProviderId>,
+    watch: Option<RouteWatch>,
+    client_drain_timeout: Duration,
+    server_drain_timeout: Duration,
+) -> Result<(), std::io::Error> {
     let relay = relay(
         client,
         target,
         guard,
         policy,
         provider,
-        half_close_drain_timeout,
+        client_drain_timeout,
+        server_drain_timeout,
     );
     match watch {
         Some(mut w) => {
@@ -78,10 +109,11 @@ async fn relay(
     guard: &Arc<NetworkGuard>,
     policy: TunnelPolicy,
     provider: Option<ProviderId>,
-    half_close_drain_timeout: Duration,
+    client_drain_timeout: Duration,
+    server_drain_timeout: Duration,
 ) -> Result<(), std::io::Error> {
     // Never send TLS close_notify on outer HTTPS entry tunnel when client half-closes write side.
-    let mut state = RelayState::new(!target.is_tls(), half_close_drain_timeout);
+    let mut state = RelayState::new(!target.is_tls(), client_drain_timeout, server_drain_timeout);
     match policy {
         TunnelPolicy::FollowGate => {
             relay_follow_gate(client, target, &mut state, guard, provider).await
@@ -236,18 +268,24 @@ struct RelayState {
     c2t: HalfRelay,
     t2c: HalfRelay,
     half_closed: bool,
-    drain_timeout: Duration,
+    client_drain_timeout: Duration,
+    server_drain_timeout: Duration,
     drain_sleep: Pin<Box<tokio::time::Sleep>>,
 }
 
 impl RelayState {
-    fn new(shutdown_upstream_on_eof: bool, drain_timeout: Duration) -> Self {
+    fn new(
+        shutdown_upstream_on_eof: bool,
+        client_drain_timeout: Duration,
+        server_drain_timeout: Duration,
+    ) -> Self {
         Self {
             c2t: HalfRelay::new(shutdown_upstream_on_eof),
             t2c: HalfRelay::new(true),
             half_closed: false,
-            drain_timeout,
-            drain_sleep: Box::pin(tokio::time::sleep(drain_timeout)),
+            client_drain_timeout,
+            server_drain_timeout,
+            drain_sleep: Box::pin(tokio::time::sleep(server_drain_timeout)),
         }
     }
 }
@@ -283,17 +321,17 @@ where
         }
 
         if state.c2t.done ^ state.t2c.done {
-            let active_progressed = if state.c2t.done {
-                t2c_progress
+            let (active_progressed, drain_timeout) = if state.c2t.done {
+                (t2c_progress, state.server_drain_timeout)
             } else {
-                c2t_progress
+                (c2t_progress, state.client_drain_timeout)
             };
             if !state.half_closed || active_progressed {
                 state.half_closed = true;
                 state
                     .drain_sleep
                     .as_mut()
-                    .reset(tokio::time::Instant::now() + state.drain_timeout);
+                    .reset(tokio::time::Instant::now() + drain_timeout);
             }
             if state.drain_sleep.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Ok(RelayStep::Finished));

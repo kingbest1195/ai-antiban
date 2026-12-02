@@ -2,8 +2,9 @@
 //! profiles, IDE settings), disable, and status detection.
 //!
 //! Two independent things are written, each with its own condition and its own journal records:
-//! * the **proxy** keys (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`; `http.proxy` of the
-//!   editors) while the CLI / IDE protection is on;
+//! * the **proxy** keys (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, lowercase
+//!   `http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`; `http.proxy`, `http.proxySupport`,
+//!   `http.noProxy` of the editors) while the CLI / IDE protection is on;
 //! * the **time zone / locale** keys (`TZ`, `LANG`, `LC_TIME`; never `LC_ALL`) while the
 //!   independent time zone switch is on and a zone is known.
 //!
@@ -174,7 +175,7 @@ fn finish_enable(
     st.set_cli_protection_active(true);
 
     let mut shell_command = format!(
-        "export HTTP_PROXY=\"{proxy_url}\" HTTPS_PROXY=\"{proxy_url}\" ALL_PROXY=\"{proxy_url}\" NO_PROXY=\"{NO_PROXY_VALUE}\" NODE_USE_ENV_PROXY=\"1\""
+        "export HTTP_PROXY=\"{proxy_url}\" HTTPS_PROXY=\"{proxy_url}\" ALL_PROXY=\"{proxy_url}\" NO_PROXY=\"{NO_PROXY_VALUE}\" http_proxy=\"{proxy_url}\" https_proxy=\"{proxy_url}\" all_proxy=\"{proxy_url}\" no_proxy=\"{NO_PROXY_VALUE}\" NODE_USE_ENV_PROXY=\"1\""
     );
     if let Some(zone) = &tz {
         shell_command.push_str(&format!(

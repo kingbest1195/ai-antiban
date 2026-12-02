@@ -3,6 +3,7 @@
 
 pub mod browser_discovery;
 pub mod browser_sandbox;
+pub mod cdp_tz;
 pub mod detector;
 pub mod detector_env;
 pub mod quarantine;
@@ -10,6 +11,8 @@ pub mod sandbox_prefs;
 pub mod sandbox_proc;
 pub mod tz_guard;
 
+#[cfg(test)]
+mod cdp_tz_tests;
 #[cfg(test)]
 mod quarantine_tests;
 #[cfg(test)]
@@ -58,6 +61,7 @@ pub struct CleanRoomAuditReport {
     pub exit_timezone: Option<String>,
     pub ip_is_tainted: bool,
     pub os_tz_matches_exit: bool,
+    pub requires_os_sync: bool,
     pub findings: Vec<CleanRoomFinding>,
     pub critical_count: usize,
     pub warning_count: usize,

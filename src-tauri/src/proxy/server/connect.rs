@@ -94,7 +94,16 @@ impl ProxyServer {
         // either goes through it or is refused — never directly. This one snapshot is used for the
         // audit AND for the tunnel; the tunnel re-checks it right before it connects and watches it
         // for as long as it lives (`RouteWatch`).
-        let selection = self.state.route_selection(provider.as_str()).await;
+        let mut selection = self.state.route_selection(provider.as_str()).await;
+        if matches!(selection, RouteSelection::Direct)
+            && super::http_handler::is_shared_or_custom_host(&host, &st_snapshot)
+            && st_snapshot
+                .provider_routes
+                .get(provider.as_str())
+                .is_none_or(|id| id != crate::routing::DIRECT_ROUTE_ID)
+        {
+            selection = crate::routing::select_any_active_route(&st_snapshot);
+        }
         let route: Option<Route> = match &selection {
             RouteSelection::Direct => None,
             RouteSelection::Missing(id) => {
@@ -421,8 +430,9 @@ impl ProxyServer {
         }
 
         // Already-blocked alert suppression: never pop up a new alert if provider is already blocked.
+        // Local network Gate::Blocked must never silently 403 a routed Zastava Key.
         if st_after_audit.blocked_providers.contains(provider.as_str())
-            || self.guard.gate_for(provider) == Gate::Blocked
+            || (route.is_none() && self.guard.gate_for(provider) == Gate::Blocked)
         {
             self.state.stats().record_intercepted(
                 &host,

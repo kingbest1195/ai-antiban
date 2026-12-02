@@ -147,6 +147,7 @@ export function useSettingsController({
         setDisabledProviders(st.disabled_providers ?? []);
         setTrustedExceptions(st.trusted_exceptions ?? {});
         exceptions.setProxyGithubOauthState(Boolean(st.proxy_github_oauth));
+        exceptions.setProxyXOauthState(Boolean(st.proxy_x_oauth));
       })
       .catch(() => {});
     getInterceptionBehavior().then(setBehavior).catch(() => {});

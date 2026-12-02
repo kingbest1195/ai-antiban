@@ -183,6 +183,7 @@ export function mockRunCleanRoomAudit(profileId?: string, routeId?: string): Cle
     exit_timezone: exit.timezone,
     ip_is_tainted: ipIsTainted,
     os_tz_matches_exit: osTzMatchesExit,
+    requires_os_sync: false,
     findings,
     critical_count: criticalCount,
     warning_count: warningCount,

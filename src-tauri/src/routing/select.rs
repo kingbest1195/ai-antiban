@@ -4,7 +4,7 @@ use std::hash::{Hash, Hasher};
 
 use super::key::parse_route_key;
 use super::{DIRECT_ROUTE_ID, INVALID_PROFILE_ROUTE_ID, Route, key};
-use crate::state::{AppState, AppStateData, PROVIDER_ANTHROPIC};
+use crate::state::{AppState, AppStateData, KNOWN_PROVIDERS, PROVIDER_ANTHROPIC};
 
 /// The route id that should carry `provider` traffic, `None` = direct. While the profile key is
 /// invalid, [`INVALID_PROFILE_ROUTE_ID`] is returned wherever the profile route would apply.
@@ -55,6 +55,46 @@ pub fn select_route(data: &AppStateData, provider: &str) -> RouteSelection {
             None => RouteSelection::Missing(id),
         },
     }
+}
+
+/// Selects an active route from enabled providers (preferring `default_route_id` when an enabled
+/// provider selects it), or from a usable `default_route_id` only when all built-in providers are
+/// disabled; falls back to [`RouteSelection::Direct`].
+pub fn select_any_active_route(data: &AppStateData) -> RouteSelection {
+    let now = crate::auditor::network::current_timestamp();
+    let any_enabled = KNOWN_PROVIDERS
+        .iter()
+        .any(|p| !data.is_provider_disabled(p));
+    let default_id = data
+        .default_route_id
+        .as_deref()
+        .filter(|id| *id != DIRECT_ROUTE_ID);
+
+    if !any_enabled {
+        return default_id
+            .and_then(|id| data.routes.iter().find(|r| r.id == id))
+            .filter(|r| r.check_usable(now).is_ok())
+            .cloned()
+            .map_or(RouteSelection::Direct, RouteSelection::Route);
+    }
+
+    let mut first_usable: Option<Route> = None;
+    for provider in KNOWN_PROVIDERS {
+        if data.is_provider_disabled(provider) {
+            continue;
+        }
+        if let RouteSelection::Route(r) = select_route(data, provider)
+            && r.check_usable(now).is_ok()
+        {
+            if default_id == Some(r.id.as_str()) {
+                return RouteSelection::Route(r);
+            }
+            if first_usable.is_none() {
+                first_usable = Some(r);
+            }
+        }
+    }
+    first_usable.map_or(RouteSelection::Direct, RouteSelection::Route)
 }
 
 /// Fingerprint of the nodes (and credentials) of a route: a route re-imported under the same id

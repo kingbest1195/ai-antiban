@@ -18,14 +18,14 @@ use crate::state::{AppStateData, CleanProfileStatus, CleanRoomProfile, IpHistory
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-struct FakeDetectorEnv {
-    existing: HashSet<PathBuf>,
-    running: Vec<String>,
-    browsers: Vec<(&'static str, PathBuf)>,
-    claude_dirs: Vec<PathBuf>,
-    chatgpt_dirs: Vec<PathBuf>,
-    cursor_dirs: Vec<PathBuf>,
-    windows: bool,
+pub(super) struct FakeDetectorEnv {
+    pub(super) existing: HashSet<PathBuf>,
+    pub(super) running: Vec<String>,
+    pub(super) browsers: Vec<(&'static str, PathBuf)>,
+    pub(super) claude_dirs: Vec<PathBuf>,
+    pub(super) chatgpt_dirs: Vec<PathBuf>,
+    pub(super) cursor_dirs: Vec<PathBuf>,
+    pub(super) windows: bool,
 }
 
 impl DetectorEnv for FakeDetectorEnv {
@@ -65,7 +65,7 @@ fn ok_check(code: &str) -> CheckResult {
     }
 }
 
-fn sample_report(ip: &str, country: &str, tz: Option<&str>) -> RiskReport {
+pub(super) fn sample_report(ip: &str, country: &str, tz: Option<&str>) -> RiskReport {
     RiskReport {
         provider: ProviderId::Anthropic,
         overall_status: OverallStatus::Green,
@@ -200,7 +200,10 @@ fn hardened_args_and_fail_closed_preferences() {
             .any(|a| a == "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1")
     );
     assert!(args.iter().any(|a| a == "--disable-quic"));
-    assert!(args.iter().any(|a| a == "--disable-features=DnsOverHttps"));
+    assert!(
+        args.iter()
+            .any(|a| a == "--disable-features=DnsOverHttps,AsyncDns")
+    );
     assert!(
         args.iter()
             .any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
@@ -217,7 +220,7 @@ fn hardened_args_and_fail_closed_preferences() {
     assert!(
         edge_args
             .iter()
-            .any(|a| a == "--disable-features=DnsOverHttps,msEdgeFRE")
+            .any(|a| a == "--disable-features=DnsOverHttps,AsyncDns,msEdgeFRE")
     );
 }
 
@@ -637,4 +640,45 @@ fn launch_cleans_all_singleton_artifacts_and_writes_new_port_preferences() {
     let prefs = std::fs::read_to_string(profile_dir.join("Default").join("Preferences")).unwrap();
     assert!(prefs.contains("127.0.0.1:44444"));
     assert!(!prefs.contains("11111"));
+}
+
+#[test]
+fn sandbox_pid_verifier_and_command_builder_preserve_isolation() {
+    use super::browser_sandbox::{build_browser_command, is_sandbox_browser_cmdline};
+    let profile_dir = Path::new("/tmp/zastava-clean/clean-profiles/cr-test-1");
+    let matching = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/tmp/zastava-clean/clean-profiles/cr-test-1 --disable-quic";
+    assert!(is_sandbox_browser_cmdline(matching, profile_dir));
+    assert!(!is_sandbox_browser_cmdline(
+        "/usr/sbin/syslogd",
+        profile_dir
+    ));
+    assert!(!is_sandbox_browser_cmdline(
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/alice/Chrome",
+        profile_dir
+    ));
+
+    let args = build_hardened_chromium_args_for_engine(
+        profile_dir,
+        18899,
+        Some("https://claude.ai"),
+        "edge",
+    );
+    let cmd = build_browser_command("msedge.exe", &args, Some("Europe/Amsterdam"));
+    assert_eq!(cmd.get_program(), "msedge.exe");
+    let got: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        got.iter()
+            .any(|a| a == "--proxy-server=http://127.0.0.1:18899")
+    );
+    assert!(
+        got.iter()
+            .any(|a| a == "--disable-features=DnsOverHttps,AsyncDns,msEdgeFRE")
+    );
+    assert!(
+        cmd.get_envs()
+            .any(|(k, v)| k == "TZ" && v == Some(std::ffi::OsStr::new("Europe/Amsterdam")))
+    );
 }

@@ -352,28 +352,227 @@ fn gemini_is_configured_only_when_its_directory_exists() {
 }
 
 #[test]
-fn codex_is_configured_only_when_dot_codex_exists_and_restored_cleanly() {
+fn codex_cli_avoids_stray_settings_json_guides_ai_only_and_keeps_legacy_rollback() {
     let e = env();
-    let codex_settings = e.ctx.home.join(".codex").join("settings.json");
+    let codex_dir = e.ctx.home.join(".codex");
+    let codex_settings = codex_dir.join("settings.json");
     assert!(!e.enable(None).contains(&"Codex CLI".to_string()));
     assert!(e.fs.get(&codex_settings).is_none());
     e.disable();
 
-    e.fs.create_private_dir_all(&e.ctx.home.join(".codex"))
+    // Real Codex CLI setup (~/.codex/config.toml, no settings.json):
+    // AiOnly skips shell RC -> must not create settings.json, must not misreport protection,
+    // and must warn user to enable GlobalTerminal or run `export`.
+    e.fs.create_private_dir_all(&codex_dir).unwrap();
+    e.fs.put(
+        &codex_dir.join("config.toml"),
+        b"model = \"gpt-5-codex\"\n",
+        0o644,
+    );
+    let ai_only = e.apply(Some(URL), None, CliMode::AiOnly, HostOs::Unix);
+    assert!(!ai_only.targets.contains(&"Codex CLI".to_string()));
+    assert!(e.fs.get(&codex_settings).is_none());
+    assert!(
+        ai_only
+            .notes
+            .iter()
+            .any(|n| n.contains("Codex CLI") && n.contains("export")),
+        "{:?}",
+        ai_only.notes
+    );
+    assert!(
+        ai_only
+            .notes
+            .iter()
+            .all(|n| !n.contains("127.0.0.1") && !n.contains(HOME)),
+        "notes must not leak values or home paths: {:?}",
+        ai_only.notes
+    );
+
+    // Without Claude/IDE/shell RC, Codex alone in AiOnly must not report protection as enabled.
+    let e_codex = env();
+    let cdir = e_codex.ctx.home.join(".codex");
+    e_codex.fs.create_private_dir_all(&cdir).unwrap();
+    e_codex.fs.put(
+        &cdir.join("config.toml"),
+        b"model = \"gpt-5-codex\"\n",
+        0o644,
+    );
+    e_codex.apply(Some(URL), None, CliMode::AiOnly, HostOs::Unix);
+    e_codex
+        .fs
+        .remove_file(&e_codex.ctx.claude_settings())
         .unwrap();
+    assert!(!files_show_protection(&e_codex.ctx));
+
+    // GlobalTerminal writes shell RC -> Codex CLI is covered via terminal without creating settings.json.
+    let global = e.apply(Some(URL), None, CliMode::GlobalTerminal, HostOs::Unix);
+    assert!(global.targets.contains(&"Codex CLI".to_string()));
+    assert!(e.fs.get(&codex_settings).is_none());
+    assert!(files_show_protection(&e.ctx));
+    assert!(
+        !global.notes.iter().any(|n| n.contains("Codex CLI")),
+        "{:?}",
+        global.notes
+    );
+    e.disable();
+    assert!(!files_show_protection(&e.ctx));
+
+    // Pre-existing ~/.codex/settings.json still updates uppercase+lowercase and restores cleanly.
+    let original = "{\"model\":\"o4-mini\",\"env\":{\"USER_VAR\":\"keep\"}}\n";
+    e.fs.put(&codex_settings, original.as_bytes(), 0o644);
     assert!(e.enable(None).contains(&"Codex CLI".to_string()));
     let text = e.text(&codex_settings);
+    for var in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        assert_eq!(
+            raw(&text, &["env", var]),
+            Some(format!("\"{URL}\"")),
+            "{var}"
+        );
+    }
     assert_eq!(
-        raw(&text, &["env", "HTTPS_PROXY"]),
-        Some(format!("\"{URL}\""))
+        raw(&text, &["env", "NO_PROXY"]),
+        Some(json_str(NO_PROXY_VALUE))
+    );
+    assert_eq!(
+        raw(&text, &["env", "no_proxy"]),
+        Some(json_str(NO_PROXY_VALUE))
     );
     assert_eq!(
         raw(&text, &["env", "NODE_USE_ENV_PROXY"]),
         Some("\"1\"".into())
     );
-    assert!(files_show_protection(&e.ctx));
     e.disable();
-    assert!(e.fs.get(&codex_settings).is_none());
+    assert_eq!(e.text(&codex_settings), original);
+}
+
+#[test]
+fn ide_writes_http_no_proxy_and_lowercase_env_vars_and_restores_cleanly() {
+    let e = env();
+    let ide = e.ide_with("{}\n", 0o644);
+    e.enable(None);
+    let after = e.text(&ide);
+    assert_eq!(raw(&after, &["http.proxy"]), Some(format!("\"{URL}\"")));
+    assert_eq!(
+        raw(&after, &["http.proxySupport"]),
+        Some("\"override\"".into())
+    );
+    let no_proxy_raw = raw(&after, &["http.noProxy"]).expect("http.noProxy written");
+    let no_proxy: Vec<String> = serde_json::from_str(&no_proxy_raw).unwrap();
+    for required in [
+        "localhost",
+        "127.0.0.1",
+        "127.0.0.0/8",
+        "::1",
+        "[::1]",
+        ".localhost",
+        "*.localhost",
+    ] {
+        assert!(
+            no_proxy.iter().any(|v| v == required),
+            "missing {required}: {no_proxy:?}"
+        );
+    }
+    for var in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        assert_eq!(
+            raw(&after, &[ide_env_key(), var]),
+            Some(format!("\"{URL}\"")),
+            "{var}"
+        );
+    }
+    assert_eq!(
+        raw(&after, &[ide_env_key(), "NO_PROXY"]),
+        Some(json_str(NO_PROXY_VALUE))
+    );
+    assert_eq!(
+        raw(&after, &[ide_env_key(), "no_proxy"]),
+        Some(json_str(NO_PROXY_VALUE))
+    );
+
+    let writes = e.fs.write_count();
+    e.enable(None);
+    assert_eq!(e.fs.write_count(), writes, "second enable is a no-op");
+
+    let report = e.disable();
+    assert!(!report.has_failures(), "{}", report.summary());
+    assert_eq!(e.text(&ide), "{}\n");
+    assert!(e.journal_is_empty());
+}
+
+#[test]
+fn ide_preserves_existing_http_no_proxy_array_and_string_on_apply_and_restore() {
+    // Array baseline preserved during enable and restored on disable.
+    let e = env();
+    let orig_arr = "{\n  \"http.noProxy\": [\"corp.internal\", \"localhost\"]\n}\n";
+    let ide = e.ide_with(orig_arr, 0o644);
+    e.enable(None);
+    let after = e.text(&ide);
+    let arr: Vec<String> = serde_json::from_str(&raw(&after, &["http.noProxy"]).unwrap()).unwrap();
+    assert_eq!(arr[0], "corp.internal");
+    assert_eq!(arr.iter().filter(|s| s.as_str() == "localhost").count(), 1);
+    assert!(arr.contains(&"127.0.0.0/8".to_string()) && arr.contains(&"[::1]".to_string()));
+    e.disable();
+    assert_eq!(e.text(&ide), orig_arr);
+
+    // String baseline preserved without crashing and restored cleanly.
+    let e2 = env();
+    let orig_str = "{\n  \"http.noProxy\": \"corp.internal\"\n}\n";
+    let ide2 = e2.ide_with(orig_str, 0o644);
+    e2.enable(None);
+    let arr2: Vec<String> =
+        serde_json::from_str(&raw(&e2.text(&ide2), &["http.noProxy"]).unwrap()).unwrap();
+    assert!(
+        arr2.contains(&"corp.internal".to_string()) && arr2.contains(&"*.localhost".to_string())
+    );
+    e2.disable();
+    assert_eq!(e2.text(&ide2), orig_str);
+}
+
+#[test]
+fn agent_settings_write_and_retire_both_uppercase_and_lowercase_proxy_vars() {
+    let e = env();
+    e.fs.create_private_dir_all(&e.ctx.home.join(".gemini"))
+        .unwrap();
+    e.enable(None);
+    for file in [e.ctx.claude_settings(), e.ctx.gemini_settings()] {
+        let t = e.text(&file);
+        for var in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            assert_eq!(raw(&t, &["env", var]), Some(format!("\"{URL}\"")), "{var}");
+        }
+        assert_eq!(
+            raw(&t, &["env", "NO_PROXY"]),
+            Some(json_str(NO_PROXY_VALUE))
+        );
+        assert_eq!(
+            raw(&t, &["env", "no_proxy"]),
+            Some(json_str(NO_PROXY_VALUE))
+        );
+    }
+    e.disable();
+    assert!(e.fs.get(&e.ctx.claude_settings()).is_none());
+    assert!(e.fs.get(&e.ctx.gemini_settings()).is_none());
+    assert!(e.journal_is_empty());
 }
 
 #[test]

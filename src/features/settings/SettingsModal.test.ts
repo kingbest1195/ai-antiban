@@ -11,7 +11,9 @@ vi.mock("../../ui/Modal", () => ({
 
 import { SettingsModal } from "./SettingsModal";
 import { BehaviorSection } from "./sections/BehaviorSection";
+import { MonitoringSection } from "./sections/MonitoringSection";
 import { TerminalSection } from "./sections/TerminalSection";
+import { useSettingsExceptions } from "./useSettingsExceptions";
 import { useStrictPinningSetting } from "./useStrictPinningSetting";
 
 describe("SettingsModal: мониторинг сервисов и сохранённые исключения", () => {
@@ -38,8 +40,79 @@ describe("SettingsModal: мониторинг сервисов и сохранё
     expect(html).toContain(`aria-label="${copy.monitoring.toggleLabel("Gemini")}"`);
     expect(html).toContain(`aria-label="${copy.monitoring.toggleLabel("Antigravity")}"`);
     expect(html).toContain(copy.domains.githubOauthTitle);
+    expect(html).toContain(copy.domains.xOauthTitle);
+    expect(html).toContain(copy.domains.xOauthSub);
     expect(html).toContain('aria-checked="false"');
     expect(html).toContain(copy.trustedExceptions.empty);
+  });
+
+  it("F8: getProxyXOauth / setProxyXOauth, MonitoringSection и useSettingsExceptions переключают проксирование входа через X", async () => {
+    await api.setProxyXOauth(false);
+    expect(await api.getProxyXOauth()).toBe(false);
+
+    const savedOn = await api.setProxyXOauth(true);
+    expect(savedOn).toBe(true);
+    expect(await api.getProxyXOauth()).toBe(true);
+
+    const savedOff = await api.setProxyXOauth(false);
+    expect(savedOff).toBe(false);
+    expect(await api.getProxyXOauth()).toBe(false);
+
+    const setXOauthSpy = vi.spyOn(api, "setProxyXOauth").mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const onStateUpdated = vi.fn(async () => {});
+    const onToast = vi.fn();
+    let captured!: ReturnType<typeof useSettingsExceptions>;
+    function ExceptionsHarness() {
+      captured = useSettingsExceptions({
+        customDomains: [],
+        setCustomDomains: vi.fn(),
+        disabledProviders: [],
+        setDisabledProviders: vi.fn(),
+        trustedExceptions: {},
+        setTrustedExceptions: vi.fn(),
+        onStateUpdated,
+        onToast,
+      });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(ExceptionsHarness));
+    await captured.handleToggleProxyXOauth(true);
+    expect(setXOauthSpy).toHaveBeenCalledWith(true);
+    expect(onToast).toHaveBeenCalledWith(copy.domains.xOauthToastOn, copy.domains.xOauthToastTextOn, "success");
+
+    await captured.handleToggleProxyXOauth(false);
+    expect(setXOauthSpy).toHaveBeenCalledWith(false);
+    expect(onToast).toHaveBeenCalledWith(copy.domains.xOauthToastOff, copy.domains.xOauthToastTextOff, "info");
+    expect(onStateUpdated).toHaveBeenCalledTimes(2);
+    setXOauthSpy.mockRestore();
+
+    const onToggleProxyXOauth = vi.fn(async () => {});
+    const sectionTree = MonitoringSection({
+      disabledSet: new Set(),
+      monitoringBusy: null,
+      exceptionEntries: [],
+      exceptionsBusy: false,
+      customDomains: [],
+      newDomainInput: "",
+      domainBusy: false,
+      proxyGithubOauth: false,
+      proxyGithubOauthBusy: false,
+      proxyXOauth: true,
+      proxyXOauthBusy: false,
+      providerLabel: (p) => p,
+      onToggleProviderMonitoring: vi.fn(async () => {}),
+      onToggleProxyGithubOauth: vi.fn(async () => {}),
+      onToggleProxyXOauth,
+      onRemoveTrustedException: vi.fn(async () => {}),
+      onClearTrustedExceptions: vi.fn(async () => {}),
+      onNewDomainInputChange: vi.fn(),
+      onAddDomain: vi.fn(async () => {}),
+      onRemoveDomain: vi.fn(async () => {}),
+    });
+    const html = renderToStaticMarkup(sectionTree);
+    expect(html).toContain(copy.domains.xOauthTitle);
+    expect(html).toContain(`aria-label="${copy.domains.xOauthTitle}"`);
   });
 
   it("рендерит сохранённые исключения (Сервис + IP) с кнопками удаления и «Очистить все»", () => {

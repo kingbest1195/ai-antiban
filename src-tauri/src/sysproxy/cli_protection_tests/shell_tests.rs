@@ -420,3 +420,66 @@ fn a_settings_file_with_the_2_0_0_no_proxy_is_cleaned_by_its_signature() {
     assert_eq!(raw(&after, &[key]), None, "{after}");
     assert_eq!(raw(&after, &["a"]), Some("1".into()));
 }
+
+#[test]
+fn no_proxy_and_shell_outputs_include_expanded_loopback_and_lowercase_vars() {
+    let items: Vec<&str> = NO_PROXY_VALUE.split(',').collect();
+    for required in [
+        "localhost",
+        "127.0.0.1",
+        "127.0.0.0/8",
+        "::1",
+        "[::1]",
+        ".localhost",
+        "*.localhost",
+        ".local",
+        "*.local",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+    ] {
+        assert!(
+            items.contains(&required),
+            "missing {required} in {NO_PROXY_VALUE}"
+        );
+    }
+    assert!(crate::sysproxy::is_known_no_proxy_value(NO_PROXY_VALUE));
+    assert!(crate::sysproxy::is_known_no_proxy_value(
+        crate::sysproxy::state::NO_PROXY_VALUE_3_4
+    ));
+    assert!(crate::sysproxy::is_known_no_proxy_value(
+        crate::sysproxy::NO_PROXY_VALUE_2_0
+    ));
+
+    let report = finish_enable(
+        &SysState::new(),
+        Run::Done(FilesApplied::default()),
+        (URL.to_string(), 8899),
+        None,
+        CliMode::AiOnly,
+    );
+    for expected in [
+        &format!("HTTP_PROXY=\"{URL}\""),
+        &format!("HTTPS_PROXY=\"{URL}\""),
+        &format!("ALL_PROXY=\"{URL}\""),
+        &format!("NO_PROXY=\"{NO_PROXY_VALUE}\""),
+        &format!("http_proxy=\"{URL}\""),
+        &format!("https_proxy=\"{URL}\""),
+        &format!("all_proxy=\"{URL}\""),
+        &format!("no_proxy=\"{NO_PROXY_VALUE}\""),
+        "NODE_USE_ENV_PROXY=\"1\"",
+    ] {
+        assert!(
+            report.shell_command.contains(expected),
+            "missing {expected}"
+        );
+    }
+
+    let sh = build_shell_block(8899, Some(URL), None);
+    let ps = build_powershell_block(8899, Some(URL), None);
+    for var in ["http_proxy", "https_proxy", "all_proxy", "no_proxy"] {
+        assert!(sh.contains(&format!("export {var}=")), "sh missing {var}");
+        assert!(ps.contains(&format!("$env:{var} = ")), "ps missing {var}");
+    }
+}

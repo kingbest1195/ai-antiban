@@ -231,3 +231,180 @@ async fn gemini_probe_short_circuits_on_unreachable_route_entry_without_repeatin
         Some("gemini (cloudflare.com) (маршрут ключа)")
     );
 }
+
+async fn spawn_blackhole_port(hold: Duration) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                tokio::time::sleep(hold).await;
+                drop(sock);
+            });
+        }
+    });
+    port
+}
+
+async fn spawn_ok_http_proxy(body: &'static str) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut sock, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn gemini_probe_per_url_cap_recovers_from_blackholed_first_url_via_fallback() {
+    let bh_port = spawn_blackhole_port(Duration::from_secs(5)).await;
+    let url_blackhole = format!("http://127.0.0.1:{bh_port}/cdn-cgi/trace");
+    let url_trace_ok = spawn_mock_response(
+        "200 OK",
+        "text/plain",
+        "fl=12f34\nip=185.55.66.77\nloc=DE\ncolo=FRA\n",
+    )
+    .await;
+
+    let resolver = NetworkResolver::new();
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let telemetry = test_telemetry("185.55.66.77", "DE");
+    let route = test_route();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+    let started = std::time::Instant::now();
+    let res = resolver
+        .probe_provider_exit_with_urls(
+            ProviderId::Gemini,
+            Some(&route),
+            &telemetry,
+            &matrix,
+            &[&url_blackhole, &url_trace_ok],
+            Some(&client),
+            Duration::from_millis(800),
+        )
+        .await;
+    let elapsed = started.elapsed();
+
+    assert_eq!(res.status, CheckStatus::Ok, "unexpected result: {res:?}");
+    assert_eq!(res.code, "PROVIDER_EXIT_VERIFIED");
+    assert!(res.message.contains("185.55.66.77"));
+    assert!(
+        elapsed < Duration::from_millis(750),
+        "per-URL cap should leave budget for fallback within deadline, elapsed={elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn route_entries_share_url_timeout_budget_and_recover_on_second_entry() {
+    let blackhole_port = spawn_blackhole_port(Duration::from_secs(5)).await;
+    let ok_proxy_port = spawn_ok_http_proxy("fl=12f34\nip=185.55.66.77\nloc=DE\ncolo=FRA\n").await;
+
+    let mut route = test_route();
+    route.entries = vec![
+        crate::routing::Entry {
+            proto: crate::routing::EntryProto::Http,
+            host: "127.0.0.1".to_string(),
+            port: blackhole_port,
+            username: None,
+            password: None,
+            sni: None,
+        },
+        crate::routing::Entry {
+            proto: crate::routing::EntryProto::Http,
+            host: "127.0.0.1".to_string(),
+            port: ok_proxy_port,
+            username: None,
+            password: None,
+            sni: None,
+        },
+    ];
+    route.raw_key = format!("http://127.0.0.1:{blackhole_port}");
+    assert!(route.allows_local_entries());
+
+    let resolver = NetworkResolver::new();
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let telemetry = test_telemetry("185.55.66.77", "DE");
+
+    let started = std::time::Instant::now();
+    let res = resolver
+        .probe_provider_exit_with_url(
+            ProviderId::Gemini,
+            Some(&route),
+            &telemetry,
+            &matrix,
+            "http://127.0.0.1:9/cdn-cgi/trace",
+            None,
+            Duration::from_millis(800),
+        )
+        .await;
+    let elapsed = started.elapsed();
+
+    assert_eq!(res.status, CheckStatus::Ok, "unexpected result: {res:?}");
+    assert_eq!(res.code, "PROVIDER_EXIT_VERIFIED");
+    assert!(
+        elapsed < Duration::from_millis(750),
+        "second route entry should finish within shared deadline, elapsed={elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn dead_route_client_override_short_circuits_on_first_url() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = listener.local_addr().unwrap().port();
+    drop(listener);
+
+    let mut route = test_route();
+    route.entries = vec![crate::routing::Entry {
+        proto: crate::routing::EntryProto::Socks5,
+        host: "127.0.0.1".to_string(),
+        port: dead_port,
+        username: None,
+        password: None,
+        sni: None,
+    }];
+    route.raw_key = format!("socks5://127.0.0.1:{dead_port}");
+    assert!(route.allows_local_entries());
+
+    let resolver = NetworkResolver::new();
+    let route_client = resolver
+        .client_for_route(&route)
+        .await
+        .expect("client_for_route should build lazy client for local route");
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let telemetry = test_telemetry("185.55.66.77", "DE");
+
+    let res = resolver
+        .probe_provider_exit_with_client(
+            ProviderId::Gemini,
+            Some(&route),
+            &telemetry,
+            &matrix,
+            None,
+            Some(&route_client),
+        )
+        .await;
+    assert_eq!(
+        res.status,
+        CheckStatus::Unknown,
+        "unexpected result: {res:?}"
+    );
+    assert_eq!(res.code, "PROVIDER_EXIT_UNREACHABLE");
+    assert_eq!(res.reason, Some(UnknownReason::NetworkError));
+    assert_eq!(
+        res.measured_via.as_deref(),
+        Some("gemini (cloudflare.com) (маршрут ключа)")
+    );
+}

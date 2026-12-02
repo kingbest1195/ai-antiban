@@ -16,9 +16,12 @@ interface MonitoringSectionProps {
   domainBusy: boolean;
   proxyGithubOauth: boolean;
   proxyGithubOauthBusy: boolean;
+  proxyXOauth: boolean;
+  proxyXOauthBusy: boolean;
   providerLabel: (provider: string) => string;
   onToggleProviderMonitoring: (id: ProviderId, next: boolean) => Promise<void>;
   onToggleProxyGithubOauth: (next: boolean) => Promise<void>;
+  onToggleProxyXOauth: (next: boolean) => Promise<void>;
   onRemoveTrustedException: (provider: string, ip: string) => Promise<void>;
   onClearTrustedExceptions: () => Promise<void>;
   onNewDomainInputChange: (val: string) => void;
@@ -37,9 +40,12 @@ export function MonitoringSection({
   domainBusy,
   proxyGithubOauth,
   proxyGithubOauthBusy,
+  proxyXOauth,
+  proxyXOauthBusy,
   providerLabel,
   onToggleProviderMonitoring,
   onToggleProxyGithubOauth,
+  onToggleProxyXOauth,
   onRemoveTrustedException,
   onClearTrustedExceptions,
   onNewDomainInputChange,
@@ -145,6 +151,20 @@ export function MonitoringSection({
                 disabled={proxyGithubOauthBusy}
                 onChange={(next) => void onToggleProxyGithubOauth(next)}
                 aria-label={copy.domains.githubOauthTitle}
+              />
+            }
+          />
+          <Row
+            icon="globe"
+            tone={proxyXOauth ? "ok" : "neutral"}
+            title={copy.domains.xOauthTitle}
+            sub={copy.domains.xOauthSub}
+            trail={
+              <Switch
+                checked={proxyXOauth}
+                disabled={proxyXOauthBusy}
+                onChange={(next) => void onToggleProxyXOauth(next)}
+                aria-label={copy.domains.xOauthTitle}
               />
             }
           />

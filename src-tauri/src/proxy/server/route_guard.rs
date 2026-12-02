@@ -82,7 +82,7 @@ impl ProxyServer {
                 return false;
             };
             let st = self.state.get_data().await;
-            let allowed = if is_cold_startup {
+            let allowed = if is_cold_startup || routed {
                 crate::proxy::guard::report_allowed_for_state(&report, &st, routed)
             } else {
                 let pinned_or_excepted = st
@@ -108,8 +108,9 @@ impl ProxyServer {
         })
     }
 
-    /// Connects through `route`, performing short jittered retries within `total_timeout` only
-    /// while OS wake-grace (20s) or post-`NetworkChanged` (4s) is active.
+    /// Connects through `route`, performing up to `WAKE_RETRY_MAX_ATTEMPTS` jittered retries
+    /// during wake/`NetworkChanged` windows and up to 2 bounded attempts on transient entry
+    /// failures outside those windows.
     pub(super) async fn connect_route_with_wake_retry(
         &self,
         route: &Route,
@@ -123,7 +124,7 @@ impl ProxyServer {
         let max_attempts = if retry_active {
             crate::proxy::upstream::WAKE_RETRY_MAX_ATTEMPTS
         } else {
-            1
+            2
         };
         let started = tokio::time::Instant::now();
         let mut attempt = 1u32;
@@ -177,16 +178,24 @@ impl ProxyServer {
                     if attempt >= max_attempts
                         || self.guard.is_manual_killswitch()
                         || !crate::proxy::upstream::is_transient_entry_error(&err)
-                        || !self.guard.is_route_retry_window_active()
                     {
                         return Err(err);
                     }
                     let remaining = total_timeout.saturating_sub(started.elapsed());
-                    let seed = crate::proxy::upstream::next_wake_jitter_seed();
-                    let Some(backoff) =
-                        crate::proxy::upstream::wake_retry_backoff(attempt, seed, remaining)
-                    else {
-                        return Err(err);
+                    let backoff = if retry_active {
+                        let seed = crate::proxy::upstream::next_wake_jitter_seed();
+                        let Some(delay) =
+                            crate::proxy::upstream::wake_retry_backoff(attempt, seed, remaining)
+                        else {
+                            return Err(err);
+                        };
+                        delay
+                    } else {
+                        let delay = Duration::from_millis(250);
+                        if remaining <= delay + Duration::from_millis(200) {
+                            return Err(err);
+                        }
+                        delay
                     };
                     crate::routing::net::clear_entry_dns_cache();
                     tokio::time::sleep(backoff).await;
@@ -319,6 +328,36 @@ impl ProxyServer {
         let _ = app.emit("route://unavailable", &payload);
     }
 
+    async fn probe_canary_route(
+        &self,
+        route: &Route,
+        chained: Option<&str>,
+    ) -> std::io::Result<UpstreamStream> {
+        let timeout = Duration::from_millis(CANARY_PROBE_TIMEOUT_MS);
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(tls) = &self.route_tls_override {
+            return crate::proxy::upstream::connect_via_route_with_tls(
+                route,
+                CANARY_PROBE_HOST,
+                443,
+                timeout,
+                tls,
+                self.bound_addr.port(),
+                chained,
+            )
+            .await;
+        }
+        connect_via_route_with_chained(
+            route,
+            CANARY_PROBE_HOST,
+            443,
+            timeout,
+            self.bound_addr.port(),
+            chained,
+        )
+        .await
+    }
+
     /// Crash-test canary: PROTECTED only when the provider's route really carries a tunnel.
     pub(super) async fn canary_protected(
         &self,
@@ -330,15 +369,16 @@ impl ProxyServer {
     ) -> Result<(), std::io::Error> {
         if let Some(r) = route {
             let chained = self.transit.chained_proxy(self.bound_addr.port());
-            let probe = connect_via_route_with_chained(
-                r,
-                CANARY_PROBE_HOST,
-                443,
-                Duration::from_millis(CANARY_PROBE_TIMEOUT_MS),
-                self.bound_addr.port(),
-                chained.as_deref(),
-            )
-            .await;
+            let mut probe = self.probe_canary_route(r, chained.as_deref()).await;
+            if let Err(ref e) = probe
+                && crate::proxy::upstream::is_transient_entry_error(e)
+                && !self.guard.is_manual_killswitch()
+            {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                if !self.guard.is_manual_killswitch() {
+                    probe = self.probe_canary_route(r, chained.as_deref()).await;
+                }
+            }
             match probe {
                 Ok(_) => self.mark_route_reachable(&r.id),
                 Err(e) => {

@@ -11,96 +11,75 @@ use super::platform::Platform;
 use super::{FileCtx, NO_PROXY_VALUE};
 use std::path::Path;
 
+fn is_trailing_comma(chars: &[char], idx: usize) -> bool {
+    let mut k = idx + 1;
+    while k < chars.len() && chars[k].is_whitespace() {
+        k += 1;
+    }
+    k < chars.len() && matches!(chars[k], '}' | ']')
+}
+
 /// Strips `//` and `/* */` comments outside JSON string literals and removes trailing commas
 /// so VS Code `settings.json` (JSONC) can be safely parsed by `serde_json`.
 pub fn sanitize_jsonc(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
     let chars: Vec<char> = input.chars().collect();
-    let mut i = 0;
-    let mut in_string = false;
-
+    let mut out = String::with_capacity(input.len());
+    let (mut i, mut in_str) = (0, false);
     while i < chars.len() {
         let c = chars[i];
-        if in_string {
+        if in_str {
             out.push(c);
             if c == '\\' && i + 1 < chars.len() {
                 i += 1;
                 out.push(chars[i]);
             } else if c == '"' {
-                in_string = false;
+                in_str = false;
             }
             i += 1;
             continue;
         }
-
         if c == '"' {
-            in_string = true;
+            in_str = true;
             out.push(c);
-            i += 1;
-            continue;
-        }
-
-        // Line comment //
-        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+        } else if c == '/' && chars.get(i + 1) == Some(&'/') {
             i += 2;
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
             continue;
-        }
-
-        // Block comment /* ... */
-        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+        } else if c == '/' && chars.get(i + 1) == Some(&'*') {
             i += 2;
             while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
                 i += 1;
             }
             i = (i + 2).min(chars.len());
             continue;
+        } else {
+            out.push(c);
         }
-
-        out.push(c);
         i += 1;
     }
-
-    // Remove trailing commas before `}` or `]` outside strings
     let chars2: Vec<char> = out.chars().collect();
     let mut final_out = String::with_capacity(out.len());
-    let mut j = 0;
-    let mut in_str = false;
+    let (mut j, mut in_s) = (0, false);
     while j < chars2.len() {
         let c = chars2[j];
-        if in_str {
+        if in_s {
             final_out.push(c);
             if c == '\\' && j + 1 < chars2.len() {
                 j += 1;
                 final_out.push(chars2[j]);
             } else if c == '"' {
-                in_str = false;
+                in_s = false;
             }
-            j += 1;
-            continue;
-        }
-        if c == '"' {
-            in_str = true;
+        } else if c == '"' {
+            in_s = true;
             final_out.push(c);
-            j += 1;
-            continue;
+        } else if !(c == ',' && is_trailing_comma(&chars2, j)) {
+            final_out.push(c);
         }
-        if c == ',' {
-            let mut k = j + 1;
-            while k < chars2.len() && chars2[k].is_whitespace() {
-                k += 1;
-            }
-            if k < chars2.len() && (chars2[k] == '}' || chars2[k] == ']') {
-                j += 1;
-                continue;
-            }
-        }
-        final_out.push(c);
         j += 1;
     }
-
     final_out
 }
 
@@ -123,12 +102,27 @@ pub(super) const IDE_ENV_KEYS: [&str; 3] = [
 ];
 
 /// Names of the proxy variables Zastava writes into an `env` object.
-pub(super) const PROXY_VARS: [&str; 5] = [
+pub(super) const PROXY_VARS: [&str; 9] = [
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "ALL_PROXY",
     "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
     "NODE_USE_ENV_PROXY",
+];
+
+/// Loopback exclusions ensured in IDE `http.noProxy` alongside `http.proxySupport: "override"`.
+pub(super) const IDE_LOOPBACK_NO_PROXY: [&str; 7] = [
+    "localhost",
+    "127.0.0.1",
+    "127.0.0.0/8",
+    "::1",
+    "[::1]",
+    ".localhost",
+    "*.localhost",
 ];
 
 /// Names of the timezone / locale variables, written only while a timezone is synced. `LC_ALL` is
@@ -152,9 +146,13 @@ pub(super) struct KeySpec {
 
 impl KeySpec {
     pub fn new(path: &[&str], value: &str) -> Self {
+        Self::raw(path, json_str(value))
+    }
+
+    pub fn raw(path: &[&str], raw: String) -> Self {
         Self {
             path: path.iter().map(|s| s.to_string()).collect(),
-            raw: json_str(value),
+            raw,
         }
     }
 }
@@ -176,15 +174,16 @@ fn object_res(file: &str, path: &[String]) -> Resource {
     }
 }
 
-/// Writes `keys` into the settings file `file` through the journal and gives up the keys in
-/// `retire` that Zastava owns but no longer wants (e.g. the timezone keys once no timezone is
-/// synced).
-///
-/// Nothing is written when the file is damaged or ambiguous (syntax error anywhere, root that is
-/// not an object, a repeated key among the ones touched, a path that crosses a non-object), when
-/// it is not UTF-8, or when it cannot be read: the journal and the file stay as they were. A file
-/// that does not exist yet is created (and removed again on restore while it is still bare).
-/// Errors name an operation, never a value.
+fn read_utf8_settings(fs: &dyn Fs, file: &Path) -> Result<Option<String>, String> {
+    match fs.read(file) {
+        Ok(None) => Ok(None),
+        Ok(Some(b)) => String::from_utf8(b)
+            .map(Some)
+            .map_err(|_| "settings file is not UTF-8".to_string()),
+        Err(_) => Err("settings file cannot be read".to_string()),
+    }
+}
+
 pub(super) fn apply_settings_keys(
     j: &mut Journal,
     p: &dyn Platform,
@@ -193,28 +192,33 @@ pub(super) fn apply_settings_keys(
     keys: &[KeySpec],
     retire: &[Vec<String>],
 ) -> Result<Vec<ReportItem>, String> {
+    let text = if keys.is_empty() {
+        None
+    } else {
+        read_utf8_settings(fs, file)?
+    };
+    apply_settings_keys_loaded(j, p, file, text.as_deref(), keys, retire)
+}
+
+fn apply_settings_keys_loaded(
+    j: &mut Journal,
+    p: &dyn Platform,
+    file: &Path,
+    text: Option<&str>,
+    keys: &[KeySpec],
+    retire: &[Vec<String>],
+) -> Result<Vec<ReportItem>, String> {
     let name = file.to_string_lossy().into_owned();
     if keys.is_empty() {
-        // Nothing to write: only give back what Zastava recorded (no file is read or created).
         return Ok(retire_keys(j, p, &name, retire));
     }
-    let text = match fs.read(file) {
-        Ok(None) => None,
-        Ok(Some(b)) => Some(String::from_utf8(b).map_err(|_| "settings file is not UTF-8")?),
-        Err(_) => return Err("settings file cannot be read".to_string()),
-    };
-    if let Some(t) = text.as_deref().filter(|t| !jsonc::is_blank(t)) {
-        // Check everything first, so that a refusal leaves no half-applied state behind.
+    if let Some(t) = text.filter(|t| !jsonc::is_blank(t)) {
         jsonc::validate(t).map_err(|e| e.to_string())?;
         for k in keys {
-            jsonc::get(t, &k.path.iter().map(String::as_str).collect::<Vec<_>>())
-                .map_err(|e| e.to_string())?;
-            if k.path.len() > 1 {
-                let c: Vec<&str> = k.path[..k.path.len() - 1]
-                    .iter()
-                    .map(String::as_str)
-                    .collect();
-                jsonc::get(t, &c).map_err(|e| e.to_string())?;
+            let path: Vec<&str> = k.path.iter().map(String::as_str).collect();
+            jsonc::get(t, &path).map_err(|e| e.to_string())?;
+            if path.len() > 1 {
+                jsonc::get(t, &path[..path.len() - 1]).map_err(|e| e.to_string())?;
             }
         }
     }
@@ -226,7 +230,6 @@ pub(super) fn apply_settings_keys(
         };
         j.apply(p, &res, Value::Present(true)).map_err(io)?;
     }
-    // Objects first (created empty when missing), then the keys inside them.
     let mut done: Vec<&[String]> = Vec::new();
     for k in keys.iter().filter(|k| k.path.len() > 1) {
         let c = &k.path[..k.path.len() - 1];
@@ -307,8 +310,8 @@ fn release_unused_containers(j: &mut Journal, p: &dyn Platform, name: &str) -> V
 }
 
 /// Keys Zastava writes into an IDE `settings.json`, and the keys it gives back. The proxy keys
-/// (`http.proxy`, `http.proxySupport`, the proxy variables of the integrated terminal) follow
-/// `proxy_url`; the time zone / locale variables follow `tz`. The two are independent.
+/// (`http.proxy`, `http.proxySupport`, `http.noProxy`, the proxy variables of the integrated
+/// terminal) follow `proxy_url`; the time zone / locale variables follow `tz`.
 pub(super) fn ide_keys(
     proxy_url: Option<&str>,
     tz: Option<&str>,
@@ -325,6 +328,7 @@ pub(super) fn ide_keys(
         None => {
             retire.push(vec!["http.proxy".to_string()]);
             retire.push(vec!["http.proxySupport".to_string()]);
+            retire.push(vec!["http.noProxy".to_string()]);
             retire.extend(
                 PROXY_VARS
                     .iter()
@@ -338,14 +342,68 @@ pub(super) fn ide_keys(
     (keys, retire)
 }
 
-/// The proxy variables of one `env` object: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`,
-/// and `NODE_USE_ENV_PROXY=1` (so Node 22.21+/24 `fetch` honors `HTTPS_PROXY`).
+fn append_missing_loopback_entries(items: &mut Vec<serde_json::Value>) -> bool {
+    let mut changed = false;
+    for entry in IDE_LOOPBACK_NO_PROXY {
+        let has = items.iter().any(|v| {
+            v.as_str()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case(entry))
+        });
+        if !has {
+            items.push(serde_json::Value::String(entry.to_string()));
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Builds a `KeySpec` for `http.noProxy` ensuring `IDE_LOOPBACK_NO_PROXY` exclusions are present
+/// while preserving any existing user array/string entries. Returns `Ok(None)` if all exclusions
+/// are already present or the existing setting has an unexpected JSON type.
+fn ide_no_proxy_spec(text: Option<&str>) -> Result<Option<KeySpec>, String> {
+    let existing = match text.filter(|t| !jsonc::is_blank(t)) {
+        Some(t) => jsonc::get(t, &["http.noProxy"]).map_err(|e| e.to_string())?,
+        None => None,
+    };
+    let Some(found) = existing else {
+        let raw = serde_json::to_string(&IDE_LOOPBACK_NO_PROXY).map_err(|e| e.to_string())?;
+        return Ok(Some(KeySpec::raw(&["http.noProxy"], raw)));
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&sanitize_jsonc(found.raw)) else {
+        return Ok(None);
+    };
+    let merged = match parsed {
+        serde_json::Value::Array(mut items) => {
+            if !append_missing_loopback_entries(&mut items) {
+                return Ok(None);
+            }
+            items
+        }
+        serde_json::Value::String(s) => {
+            let mut items: Vec<serde_json::Value> = s
+                .split(',')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(|v| serde_json::Value::String(v.to_string()))
+                .collect();
+            append_missing_loopback_entries(&mut items);
+            items
+        }
+        _ => return Ok(None),
+    };
+    Ok(serde_json::to_string(&merged)
+        .ok()
+        .map(|raw| KeySpec::raw(&["http.noProxy"], raw)))
+}
+
+/// The proxy variables of one `env` object: uppercase & lowercase `HTTP_PROXY`, `HTTPS_PROXY`,
+/// `ALL_PROXY`, `NO_PROXY`, and `NODE_USE_ENV_PROXY=1` (so Node 22.21+/24 `fetch` honors proxy).
 pub(super) fn proxy_env_keys(container: &str, proxy_url: &str) -> Vec<KeySpec> {
     PROXY_VARS
         .iter()
         .map(|v| {
             let value = match *v {
-                "NO_PROXY" => NO_PROXY_VALUE,
+                "NO_PROXY" | "no_proxy" => NO_PROXY_VALUE,
                 "NODE_USE_ENV_PROXY" => "1",
                 _ => proxy_url,
             };
@@ -385,7 +443,14 @@ pub(super) fn apply_ide_settings(
     proxy_url: Option<&str>,
     tz: Option<&str>,
 ) -> Result<Vec<ReportItem>, String> {
-    let (keys, retire) = ide_keys(proxy_url, tz);
+    let (mut keys, retire) = ide_keys(proxy_url, tz);
+    if proxy_url.is_some() {
+        let text = read_utf8_settings(&*ctx.fs, settings_path)?;
+        if let Some(spec) = ide_no_proxy_spec(text.as_deref())? {
+            keys.push(spec);
+        }
+        return apply_settings_keys_loaded(j, p, settings_path, text.as_deref(), &keys, &retire);
+    }
     apply_settings_keys(j, p, &*ctx.fs, settings_path, &keys, &retire)
 }
 

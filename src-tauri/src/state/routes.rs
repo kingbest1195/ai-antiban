@@ -483,6 +483,14 @@ impl AppState {
         self.inner.read().await.enabled_unrouted_providers()
     }
 
+    /// Non-blocking snapshot of enabled unrouted providers (`None` when the lock is contended).
+    pub fn try_enabled_unrouted_providers(&self) -> Option<Vec<&'static str>> {
+        self.inner
+            .try_read()
+            .ok()
+            .map(|d| d.enabled_unrouted_providers())
+    }
+
     /// Effective route id for a provider without cloning the route.
     pub async fn route_id_for_provider(&self, provider: &str) -> Option<String> {
         select_route_id(&*self.inner.read().await, provider)

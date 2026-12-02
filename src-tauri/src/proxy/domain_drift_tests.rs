@@ -63,3 +63,47 @@ fn observes_companion_patterns_deduplicates_and_caps_at_64() {
 
     clear_for_test();
 }
+
+#[test]
+fn detects_f8_expanded_companion_patterns_without_false_positives() {
+    let _lock = DRIFT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear_for_test();
+
+    for candidate in [
+        "edge.cursor.example",
+        "cdn.windsurf.example",
+        "api.codeium.example",
+        "proxy.exafunction.example",
+        "search.perplexity.example",
+        "cdn.pplx.example",
+        "voice.grok.example",
+        "us-east.x.ai",
+        "telemetry.githubcopilot.example",
+        "edge.gemini.example",
+        "new.alkalimakersuite-edge.example",
+        "us-central1-aiplatform.googleapis.com",
+        "events.datadoghq.com",
+        "stream.launchdarkly.com",
+        "eu.posthog.com",
+        "ingest.honeycomb.io",
+        "assets.hcaptcha.example",
+        "edge.funcaptcha.example",
+        "static.recaptcha.example",
+    ] {
+        assert!(
+            is_companion_drift_candidate(candidate),
+            "expected companion drift candidate: {candidate}"
+        );
+    }
+
+    for noise in [
+        "box.airbnb.com",
+        "max.airlines.com",
+        "unrelated.example.org",
+    ] {
+        assert!(
+            !is_companion_drift_candidate(noise),
+            "unexpected drift match for {noise}"
+        );
+    }
+}

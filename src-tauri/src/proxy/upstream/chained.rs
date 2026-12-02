@@ -192,20 +192,21 @@ pub(super) fn should_try_chained_for_entry(
     is_chained_eligible_for_entry(entry, resolved_addrs, gateway_port, chained)
 }
 
-/// Opens a tunneled TCP stream to `entry.host:entry.port` via `chained`: tries HTTP `CONNECT`
-/// first, and if `chained` closes/rejects non-HTTP bytes (e.g. a SOCKS5-only local proxy), falls
-/// back once to unauthenticated SOCKS5 `CONNECT`.
+/// Opens a tunneled stream to `entry.host:entry.port` via `chained`: tries HTTP `CONNECT`
+/// first (preserving any coalesced payload bytes as `UpstreamStream::Prefixed`), and if `chained`
+/// closes/rejects non-HTTP bytes (e.g. a SOCKS5-only local proxy), falls back once to
+/// unauthenticated SOCKS5 `CONNECT`.
 pub(super) async fn connect_entry_tcp_via_chained(
     chained: &str,
     entry: &Entry,
     timeout: Duration,
     gateway_port: u16,
-) -> Result<TcpStream, ChainedError> {
+) -> Result<UpstreamStream, ChainedError> {
     match connect_via_chained_proxy(chained, &entry.host, entry.port, timeout, gateway_port).await {
-        Ok(UpstreamStream::Plain(s)) => return Ok(s),
-        Ok(UpstreamStream::Tls(_) | UpstreamStream::Prefixed { .. }) => {
+        Ok(s @ UpstreamStream::Plain(_)) | Ok(s @ UpstreamStream::Prefixed { .. }) => return Ok(s),
+        Ok(UpstreamStream::Tls(_)) => {
             return Err(ChainedError::Unreachable(io::Error::other(
-                "unexpected TLS or prefixed stream from chained proxy",
+                "unexpected TLS stream from chained proxy",
             )));
         }
         Err(ChainedError::Refused { status }) => {
@@ -232,7 +233,7 @@ pub(super) async fn connect_entry_tcp_via_chained(
         socks5_handshake(&mut s, &cp, &entry.host, entry.port)
             .await
             .map_err(ChainedError::Unreachable)?;
-        Ok(s)
+        Ok(UpstreamStream::Plain(s))
     };
     tokio::time::timeout(timeout, fut).await.map_err(|_| {
         ChainedError::Unreachable(io::Error::new(
@@ -338,5 +339,38 @@ mod tests {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
             Err(e) => panic!("happy eyeballs failed: {e}"),
         }
+    }
+
+    #[tokio::test]
+    async fn chained_http_connect_preserves_coalesced_prefixed_bytes() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let mut req = [0u8; 512];
+            let _ = sock.read(&mut req).await;
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\nEARLY_HELLO")
+                .await;
+            let _ = sock.write_all(b"_TAIL").await;
+        });
+
+        let entry = mk_entry("93.184.216.34", 443);
+        let mut stream = connect_entry_tcp_via_chained(
+            &format!("127.0.0.1:{port}"),
+            &entry,
+            Duration::from_secs(2),
+            0,
+        )
+        .await
+        .expect("coalesced 200 + payload must succeed as Prefixed");
+        assert!(matches!(stream, UpstreamStream::Prefixed { .. }));
+        let mut buf = [0u8; 16];
+        stream.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"EARLY_HELLO_TAIL");
     }
 }

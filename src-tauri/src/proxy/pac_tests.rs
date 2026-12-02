@@ -63,7 +63,11 @@ fn local_direct_rule_covers_every_private_range_and_local_names() {
     for needle in [
         "isPlainHostName(host)",
         "shExpMatch(host, \"*.local\")",
+        "/^fe[89ab][0-9a-f]:/.test(host)",
+        "/^f[cd][0-9a-f]{2}:/.test(host)",
+        "isInNet(host, \"0.0.0.0\", \"255.0.0.0\")",
         "isInNet(host, \"10.0.0.0\", \"255.0.0.0\")",
+        "isInNet(host, \"100.64.0.0\", \"255.192.0.0\")",
         "isInNet(host, \"172.16.0.0\", \"255.240.0.0\")",
         "isInNet(host, \"192.168.0.0\", \"255.255.0.0\")",
         "isInNet(host, \"169.254.0.0\", \"255.255.0.0\")",
@@ -81,7 +85,7 @@ fn is_in_net_is_only_reached_for_ipv4_literals_so_ai_names_are_never_resolved() 
     assert!(guard < first_is_in_net, "{pac}");
     assert!(!pac.contains("dnsResolve"), "{pac}");
     // Every isInNet call sits behind the literal guard (one condition), none stands alone.
-    assert_eq!(pac.matches("isInNet(").count(), 5);
+    assert_eq!(pac.matches("isInNet(").count(), 7);
 }
 
 #[test]
@@ -149,6 +153,11 @@ fn gemini_domains_match_across_matrix_and_pac_defaults() {
         "serviceusage.googleapis.com",
         "stitch.withgoogle.com",
         "firebase.studio",
+        "waa-pa.googleapis.com",
+        "consent.google.com",
+        "myaccount.google.com",
+        "identitytoolkit.googleapis.com",
+        "securetoken.googleapis.com",
     ];
 
     for domain in expected {
@@ -176,7 +185,6 @@ fn gemini_domains_match_across_matrix_and_pac_defaults() {
         "footprints-pa.googleapis.com",
         "people-pa.googleapis.com",
         "myactivity.google.com",
-        "myaccount.google.com",
     ] {
         assert!(
             !matrix_gemini.iter().any(|d| d == noisy),
@@ -297,12 +305,14 @@ fn disabling_all_providers_produces_empty_ai_domains_in_pac() {
         .into_iter()
         .map(String::from)
         .collect();
-    let domains = get_all_ai_domains_filtered(&matrix, &["custom-ai.org".to_string()], &disabled);
+    let domains = get_all_ai_domains_filtered(&matrix, &[], &disabled);
     assert!(domains.is_empty(), "expected empty domains: {domains:?}");
     let pac = generate_pac_script(&domains, "127.0.0.1:8899", None);
     assert!(pac.contains("var aiDomains = [];"));
     assert!(pac.contains("return \"DIRECT\";"));
     assert!(!pac.contains("checkout.stripe.com"));
+    assert!(!pac.contains("*cloudcode-pa*.googleapis.com"));
+    assert!(!pac.contains("*-aiplatform.googleapis.com"));
 }
 
 fn eval_pac_find_proxy(pac: &str, host: &str) -> String {
@@ -509,4 +519,60 @@ async fn build_pac_script_reflects_live_runtime_provider_matrix_snapshot() {
         eval_pac_find_proxy(&pac_after, "pay.hot-pac-pay.example"),
         "PROXY 127.0.0.1:8899"
     );
+}
+
+#[test]
+fn f8_pac_hardening_normalizes_domains_preserves_custom_and_emits_wildcards() {
+    let mut matrix = ProviderMatrix::load_bundled().unwrap();
+    matrix
+        .providers
+        .get_mut("openai")
+        .unwrap()
+        .domains
+        .push("  *.Edge-Chat.Example.  ".to_string());
+    matrix
+        .payment_kyc_domains
+        .push(" .Pay-Gateway.Example. ".to_string());
+
+    let mut disabled = HashSet::new();
+    disabled.insert("anthropic".to_string());
+
+    // Disabling anthropic must NOT drop custom domains or shared telemetry/companion helpers.
+    let domains = get_all_ai_domains_filtered_with_oauth_options(
+        &matrix,
+        &["  *.Custom-AI.Org. ".to_string()],
+        &disabled,
+        false,
+        true,
+    );
+    assert!(domains.iter().any(|d| d == "custom-ai.org"));
+    assert!(domains.iter().any(|d| d == "edge-chat.example"));
+    assert!(domains.iter().any(|d| d == "pay-gateway.example"));
+    assert!(domains.iter().any(|d| d == "statsigapi.net"));
+    assert!(domains.iter().any(|d| d == "ingest.sentry.io"));
+    assert!(domains.iter().any(|d| d == "browser-intake-datadoghq.com"));
+    assert!(domains.iter().any(|d| d == "api.honeycomb.io"));
+    assert!(domains.iter().any(|d| d == "x.com"));
+    assert!(!domains.iter().any(|d| d == "claude.ai"));
+    assert!(!domains.iter().any(|d| d == "statsig.anthropic.com"));
+
+    let pac = generate_pac_script(&domains, "127.0.0.1:8899", None);
+    // PAC JS strips port and trailing dots before LOCAL_DIRECT_RULE and AI checks.
+    assert!(pac.contains(r#"host.replace(/:\d+$/, "")"#));
+    assert!(pac.contains(r#"replace(/\.+$/, "")"#));
+    assert!(pac.contains(r#"shExpMatch(host, "*cloudcode-pa*.googleapis.com")"#));
+    assert!(pac.contains(r#"shExpMatch(host, "*-aiplatform.googleapis.com")"#));
+
+    // Disabling gemini removes *-aiplatform.googleapis.com wildcard; disabling antigravity removes *cloudcode-pa*.
+    disabled.insert("gemini".to_string());
+    let no_gemini = get_all_ai_domains_filtered(&matrix, &[], &disabled);
+    let pac_no_gemini = generate_pac_script(&no_gemini, "127.0.0.1:8899", None);
+    assert!(!pac_no_gemini.contains("*-aiplatform.googleapis.com"));
+    assert!(pac_no_gemini.contains("*cloudcode-pa*.googleapis.com"));
+
+    disabled.insert("antigravity".to_string());
+    let no_google = get_all_ai_domains_filtered(&matrix, &[], &disabled);
+    let pac_no_google = generate_pac_script(&no_google, "127.0.0.1:8899", None);
+    assert!(!pac_no_google.contains("*-aiplatform.googleapis.com"));
+    assert!(!pac_no_google.contains("*cloudcode-pa*.googleapis.com"));
 }

@@ -290,10 +290,13 @@ fn macos_domain_installed(domain: &str) -> bool {
     })
 }
 
-#[cfg(target_os = "macos")]
-fn is_defaults_not_found(stderr: &str) -> bool {
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn is_defaults_not_found(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
-    lower.contains("does not exist") || lower.contains("not found")
+    lower.contains("does not exist")
+        || lower.contains("not found")
+        || lower.contains("could not find")
+        || lower.contains("there is no (")
 }
 
 #[cfg(target_os = "macos")]

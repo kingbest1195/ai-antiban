@@ -27,6 +27,7 @@ function makeAudit(over: Partial<CleanRoomAuditReport> = {}): CleanRoomAuditRepo
     exit_timezone: "Europe/Berlin",
     ip_is_tainted: false,
     os_tz_matches_exit: true,
+    requires_os_sync: false,
     findings: [
       {
         id: "clean_ready",
@@ -465,5 +466,47 @@ describe("v3.0.1 Clean Room UX: дедупликация tainted-IP, споко�
     expect(html).toContain("Открыть AI Studio");
     expect(html).toContain("Открыть Gemini");
     expect(html).toContain("Открыть NotebookLM");
+  });
+
+  it("F5 & F6: отображает «Авто в песочнице» только при !requires_os_sync, предупреждает при requires_os_sync=true и показывает справку о DNS резидентского прокси", () => {
+    const htmlAuto = renderToStaticMarkup(
+      createElement(CleanRoomScreen, {
+        state: makeState(),
+        initialAudit: makeAudit({
+          os_tz_matches_exit: false,
+          requires_os_sync: false,
+          findings: [
+            {
+              id: "windows_os_tz_mismatch",
+              category: "os_tz_locale",
+              title: "Часовой пояс Windows отличается от региона выхода",
+              detail: "Должен быть скрыт при активной подмене в песочнице.",
+              severity: "warning",
+              path_hint: null,
+              fix_action: { kind: "sync_os_timezone", target_iana: "Europe/Berlin" },
+            },
+          ],
+        }),
+        initialBrowsers: AVAILABLE_BROWSERS,
+      }),
+    );
+    expect(htmlAuto).toContain(copy.audit.meta.tzAutoSandbox);
+    expect(htmlAuto).not.toContain(copy.audit.meta.tzMismatch);
+    expect(htmlAuto).not.toContain("Часовой пояс Windows отличается от региона выхода");
+    expect(htmlAuto).toContain(copy.audit.proxyDnsNote);
+    expect(htmlAuto).toContain("2ip.io/privacy/");
+
+    const htmlSyncNeeded = renderToStaticMarkup(
+      createElement(CleanRoomScreen, {
+        state: makeState(),
+        initialAudit: makeAudit({
+          os_tz_matches_exit: true,
+          requires_os_sync: true,
+        }),
+        initialBrowsers: AVAILABLE_BROWSERS,
+      }),
+    );
+    expect(htmlSyncNeeded).toContain(copy.audit.meta.tzMismatch);
+    expect(htmlSyncNeeded).not.toContain(copy.audit.meta.tzAutoSandbox);
   });
 });

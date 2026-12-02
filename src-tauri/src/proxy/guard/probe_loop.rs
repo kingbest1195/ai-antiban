@@ -235,6 +235,7 @@ impl NetworkGuard {
         {
             crate::routing::net::clear_entry_dns_cache();
             crate::proxy::transit::invalidate_all_dns_caches();
+            self.on_os_network_changed().await;
         }
 
         // A provider that just lost its route or re-enabled monitoring must be re-checked.
@@ -314,6 +315,9 @@ impl NetworkGuard {
         };
 
         if route_changed {
+            if !fp_moved {
+                self.on_os_network_changed().await;
+            }
             let default_moved = inner.default_route_moved
                 || inner.last_route_fp.as_ref().is_some_and(|old_fp| {
                     default_udp_route_changed(old_fp, &current_fp)
@@ -419,6 +423,7 @@ impl NetworkGuard {
                             .await;
                     }
                     None => {
+                        self.on_os_network_changed().await;
                         self.handle_fp_moved_during_regular_probe(env, was_blocked)
                             .await;
                     }

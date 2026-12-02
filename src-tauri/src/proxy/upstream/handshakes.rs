@@ -152,12 +152,15 @@ fn authority(host: &str, port: u16) -> String {
     }
 }
 
-pub(super) async fn socks5_handshake(
-    stream: &mut TcpStream,
+pub(super) async fn socks5_handshake<S>(
+    stream: &mut S,
     entry: &Entry,
     target_host: &str,
     target_port: u16,
-) -> io::Result<()> {
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     // 1. Greeting (RFC 1928)
     if entry.username.is_some() {
         stream.write_all(&[0x05, 0x02, 0x00, 0x02]).await?;

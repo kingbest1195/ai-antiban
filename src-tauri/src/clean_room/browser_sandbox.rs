@@ -7,11 +7,12 @@ use std::sync::Mutex;
 
 use super::CleanProfileId;
 use super::LaunchCleanBrowserResult;
+use super::cdp_tz::{CdpTzSyncHandle, DEVTOOLS_ACTIVE_PORT_FILE, spawn_cdp_tz_sync};
 pub use super::sandbox_prefs::{
     SANDBOX_META_FILENAME, SandboxMeta, accept_languages_for_country,
     cleanup_stale_singleton_files, ensure_private_dir, read_sandbox_meta,
     write_fail_closed_preferences, write_fail_closed_preferences_with_country,
-    write_first_run_sentinel, write_sandbox_meta,
+    write_first_run_sentinel, write_local_state, write_sandbox_meta,
 };
 pub use super::sandbox_proc::{
     find_sandbox_pids_for_profile, is_sandbox_browser_cmdline, parse_ps_pids_for_profile,
@@ -31,6 +32,7 @@ pub struct RunningSandboxProcess {
 #[derive(Debug, Default)]
 pub struct SandboxProcessRegistry {
     running: Mutex<HashMap<String, RunningSandboxProcess>>,
+    cdp_handles: Mutex<HashMap<String, CdpTzSyncHandle>>,
 }
 
 impl SandboxProcessRegistry {
@@ -47,17 +49,62 @@ impl SandboxProcessRegistry {
     }
 
     pub fn record(&self, profile_id: &str, info: RunningSandboxProcess) {
+        self.record_with_cdp(profile_id, info, None);
+    }
+
+    pub fn record_with_cdp(
+        &self,
+        profile_id: &str,
+        info: RunningSandboxProcess,
+        cdp_handle: Option<CdpTzSyncHandle>,
+    ) {
         self.running
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(profile_id.to_string(), info);
+        let mut handles = self.cdp_handles.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = match cdp_handle {
+            Some(h) => handles.insert(profile_id.to_string(), h),
+            None => handles.remove(profile_id),
+        };
+        if let Some(old) = prev {
+            old.cancel();
+        }
+    }
+
+    pub fn attach_cdp_handle(&self, profile_id: &str, handle: CdpTzSyncHandle) {
+        let prev = self
+            .cdp_handles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(profile_id.to_string(), handle);
+        if let Some(old) = prev {
+            old.cancel();
+        }
+    }
+
+    pub fn has_cdp_handle(&self, profile_id: &str) -> bool {
+        self.cdp_handles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(profile_id)
     }
 
     pub fn remove(&self, profile_id: &str) -> Option<RunningSandboxProcess> {
-        self.running
+        let removed = self
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(profile_id);
+        if let Some(h) = self
+            .cdp_handles
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(profile_id)
+        {
+            h.cancel();
+        }
+        removed
     }
 
     /// Returns `Some(old_process)` if `profile_id` is currently tracked on a different `alias_port`.
@@ -71,18 +118,39 @@ impl SandboxProcessRegistry {
             .get(profile_id)
             .is_some_and(|p| p.alias_port != new_alias_port);
         if is_stale {
-            guard.remove(profile_id)
+            let old = guard.remove(profile_id);
+            drop(guard);
+            if let Some(h) = self
+                .cdp_handles
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(profile_id)
+            {
+                h.cancel();
+            }
+            old
         } else {
             None
         }
     }
 
     pub fn drain_all(&self) -> Vec<(String, RunningSandboxProcess)> {
-        self.running
+        let drained = self
+            .running
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .drain()
-            .collect()
+            .collect();
+        let handles: Vec<_> = self
+            .cdp_handles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .collect();
+        for (_, h) in handles {
+            h.cancel();
+        }
+        drained
     }
 }
 
@@ -104,17 +172,35 @@ pub fn build_hardened_chromium_args(
 }
 
 /// Builds hardened Chromium launch flags tailored to `browser_engine` (suppressing Edge FRE
-/// without clobbering `DnsOverHttps`).
+/// and AsyncDns without clobbering `DnsOverHttps`).
 pub fn build_hardened_chromium_args_for_engine(
     profile_dir: &Path,
     alias_port: u16,
     target_url: Option<&str>,
     browser_engine: &str,
 ) -> Vec<String> {
+    build_hardened_chromium_args_with_cdp(
+        profile_dir,
+        alias_port,
+        target_url,
+        browser_engine,
+        false,
+    )
+}
+
+/// Builds hardened Chromium launch flags, optionally enabling `--remote-debugging-port=0`
+/// for loopback CDP timezone synchronization on Windows.
+pub fn build_hardened_chromium_args_with_cdp(
+    profile_dir: &Path,
+    alias_port: u16,
+    target_url: Option<&str>,
+    browser_engine: &str,
+    enable_cdp_tz: bool,
+) -> Vec<String> {
     let disabled_features = if browser_engine.eq_ignore_ascii_case("edge") {
-        "--disable-features=DnsOverHttps,msEdgeFRE".to_string()
+        "--disable-features=DnsOverHttps,AsyncDns,msEdgeFRE".to_string()
     } else {
-        "--disable-features=DnsOverHttps".to_string()
+        "--disable-features=DnsOverHttps,AsyncDns".to_string()
     };
 
     let mut args = vec![
@@ -139,6 +225,10 @@ pub fn build_hardened_chromium_args_for_engine(
     args.push("--use-mock-keychain".to_string());
     #[cfg(target_os = "linux")]
     args.push("--password-store=basic".to_string());
+
+    if enable_cdp_tz {
+        args.push("--remote-debugging-port=0".to_string());
+    }
 
     if let Some(url) = target_url.map(str::trim).filter(|u| !u.is_empty())
         && (url.starts_with("https://") || url.starts_with("http://"))
@@ -191,10 +281,12 @@ pub fn launch_hardened_sandbox_with_country(
     // 1. FIRST: find & terminate ALL live sandbox browser processes for this profile_dir
     //    (registry + .zastava-sandbox.json + live OS cmdline scan) and wait up to 1500ms.
     terminate_sandbox_for_profile(registry, &profile_dir, profile_id.as_str());
-    // 2. SECOND: remove stale SingletonLock / SingletonSocket / SingletonCookie.
+    // 2. SECOND: remove stale Singleton* and DevToolsActivePort artifacts.
     cleanup_stale_singleton_files(&profile_dir);
-    // 3. THIRD: write fail-closed Preferences after exiting browser can no longer overwrite them.
+    let _ = std::fs::remove_file(profile_dir.join(DEVTOOLS_ACTIVE_PORT_FILE));
+    // 3. THIRD: write fail-closed Preferences + Local State before launch.
     write_fail_closed_preferences_with_country(&profile_dir, alias_port, exit_country)?;
+    write_local_state(&profile_dir)?;
 
     // 4. FOURTH (Windows): remove any stale v3.3.1 HKCU ProxyMode/ProxyPacUrl leftovers so
     //    `--proxy-server=http://127.0.0.1:<alias_port>` is never overridden by Chromium policy.
@@ -205,11 +297,13 @@ pub fn launch_hardened_sandbox_with_country(
         );
     }
 
-    let args = build_hardened_chromium_args_for_engine(
+    let enable_cdp_tz = cfg!(target_os = "windows") && tz_for_spawn.is_some();
+    let args = build_hardened_chromium_args_with_cdp(
         &profile_dir,
         alias_port,
         target_url,
         browser_engine,
+        enable_cdp_tz,
     );
     let clean_url = target_url
         .map(str::trim)
@@ -222,13 +316,19 @@ pub fn launch_hardened_sandbox_with_country(
             format!("Не удалось запустить браузер {browser_engine} ({executable_path}): {e}")
         })?;
         let child_pid = child.id();
-        registry.record(
+        let cdp_handle = if enable_cdp_tz {
+            tz_for_spawn.and_then(|tz| spawn_cdp_tz_sync(profile_dir.clone(), tz.to_string()))
+        } else {
+            None
+        };
+        registry.record_with_cdp(
             profile_id.as_str(),
             RunningSandboxProcess {
                 pid: child_pid,
                 alias_port,
                 browser_engine: browser_engine.to_string(),
             },
+            cdp_handle,
         );
         let _ = write_sandbox_meta(
             &profile_dir,
@@ -254,7 +354,7 @@ pub fn launch_hardened_sandbox_with_country(
     })
 }
 
-fn build_browser_command(
+pub(crate) fn build_browser_command(
     executable_path: &str,
     args: &[String],
     tz_for_spawn: Option<&str>,
@@ -302,63 +402,5 @@ pub mod test_policy_bridge {
             crate::sysproxy::Os::Windows,
             &EmptyProbe,
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sandbox_pid_verifier_rejects_reused_or_personal_browser_pids() {
-        let profile_dir = Path::new("/tmp/zastava-clean/clean-profiles/cr-test-1");
-        let matching_cmd = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/tmp/zastava-clean/clean-profiles/cr-test-1 --disable-quic";
-        assert!(is_sandbox_browser_cmdline(matching_cmd, profile_dir));
-
-        // Reused PID running an unrelated system/CLI process must NOT be killed.
-        assert!(!is_sandbox_browser_cmdline(
-            "/usr/sbin/syslogd",
-            profile_dir
-        ));
-        assert!(!is_sandbox_browser_cmdline(
-            "cat /tmp/zastava-clean/clean-profiles/cr-test-1/Preferences",
-            profile_dir
-        ));
-
-        // Reused PID running user's personal Chrome profile must NOT be killed.
-        let personal_chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/alice/Library/Application Support/Google/Chrome";
-        assert!(!is_sandbox_browser_cmdline(personal_chrome, profile_dir));
-
-        // Empty profile_dir or empty cmdline must never match.
-        assert!(!is_sandbox_browser_cmdline(matching_cmd, Path::new("")));
-        assert!(!is_sandbox_browser_cmdline("", profile_dir));
-    }
-
-    #[test]
-    fn build_browser_command_preserves_sandbox_args_and_tz_without_silent_command() {
-        let profile_dir = Path::new("/tmp/zastava-clean/clean-profiles/cr-test-2");
-        let args = build_hardened_chromium_args_for_engine(
-            profile_dir,
-            18899,
-            Some("https://claude.ai"),
-            "edge",
-        );
-        let cmd = build_browser_command("msedge.exe", &args, Some("Europe/Amsterdam"));
-        assert_eq!(cmd.get_program(), "msedge.exe");
-        let got_args: Vec<String> = cmd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(
-            got_args
-                .iter()
-                .any(|a| a == "--proxy-server=http://127.0.0.1:18899")
-        );
-        assert!(got_args.iter().any(|a| a == "--disable-quic"));
-        assert!(got_args.iter().any(|a| a == "https://claude.ai"));
-        assert!(
-            cmd.get_envs()
-                .any(|(k, v)| k == "TZ" && v == Some(std::ffi::OsStr::new("Europe/Amsterdam")))
-        );
     }
 }

@@ -33,6 +33,7 @@ export const mockState: AppStateData = {
   popup_position: "top_right",
   custom_ai_domains: [],
   proxy_github_oauth: false,
+  proxy_x_oauth: false,
   // Как в шлюзе: подмена включена по умолчанию, применяется только при известной зоне.
   sync_ai_tz_enabled: true,
   keep_system_tz_on_exit: false,

@@ -7,6 +7,34 @@
 
 ---
 
+## [3.4.1] - 2026-12-02
+
+Патч-релиз **Застава v3.4.1**: полная изоляция «Чистой комнаты» на macOS, автоматическая синхронизация часового пояса в песочнице на Windows без изменения системных часов (Zero-LOLBin), расширенная матрица ИИ-доменов с опциональным тумблером X OAuth, повышенная стабильность ключей Заставы на длинных сессиях и расширенное покрытие CLI/IDE.
+
+### Добавлено
+* **Автоматический часовой пояс в «Чистой комнате» на Windows (`src-tauri/src/clean_room/{cdp_tz.rs, browser_sandbox.rs, detector.rs, tz_guard.rs}`):**
+  * Нативная синхронизация часового пояса песочницы через loopback CDP (`Emulation.setTimezoneOverride` + `Target.setAutoAttach`) без `tzutil`, прав администратора (UAC) и изменения системного времени ОС (`Zero-LOLBin`), корректная передача флага `requires_os_sync` в UI и эквивалентное сравнение Windows-зон (`Europe/Amsterdam` ↔ `Europe/Berlin`).
+* **Расширенная матрица ИИ-доменов и опциональный тумблер `proxy_x_oauth` (`rules/provider_matrix.json`, `src-tauri/src/auditor/geo_matrix/domains.rs`, `src-tauri/src/proxy/pac.rs`, `src/features/settings/`):**
+  * Добавлены вспомогательные и региональные домены Google/Antigravity/Copilot/OpenAI (`*-aiplatform.googleapis.com`, `*cloudcode-pa*.googleapis.com`, `antigravity.googleapis.com`, `chat.com`, `myaccount.google.com`, `consent.google.com` и др.), нормализация хостов в PAC, расширенный `LOCAL_DIRECT_RULE` и независимость `custom_ai_domains`.
+  * Добавлен опциональный переключатель `proxy_x_oauth` (по умолчанию выключен) для проксирования `x.com` / `twitter.com` при входе в Grok/xAI через X OAuth, а также гарантирована консистентная маршрутизация shared auth/payment доменов через активный ключ без утечки в `DIRECT`.
+
+### Изменено
+* **Изоляция DNS и пояснение по upstream DNS в «Чистой комнате» (`src-tauri/src/clean_room/sandbox_prefs.rs`, `src/features/clean-room/`):**
+  * В `Local State` песочницы атомарно фиксируются `dns_over_https.mode = "off"` и `async_dns.enabled = false` (`--disable-features=AsyncDns`), а в интерфейсе добавлено пояснение, что публичный DNS на `2ip.io/privacy/` за резидентским ключом относится к выходной прокси-ноде, а не к локальной утечке.
+* **Покрытие прокси для CLI/IDE и loopback-исключения (`src-tauri/src/sysproxy/{state.rs, ide.rs, ai_cli.rs, cli_protection/}`):**
+  * В `NO_PROXY_VALUE` добавлены `127.0.0.0/8,[::1],.localhost,*.localhost`, поддержаны переменные окружения в нижнем регистре (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`), сохранение `http.noProxy` в IDE-конфигах и корректная настройка Codex CLI / Gemini CLI при отсутствии каталога `~/.gemini`.
+
+### Исправлено
+* **Изоляция «Чистой комнаты» на macOS (`src-tauri/src/sysproxy/browser_policies/chromium.rs`, `policy_apply.rs`):**
+  * Из `policy_specs_for_macos` убраны `ProxyMode` и `ProxyPacUrl` (с очисткой ранее записанных ключей из `~/Library/Preferences/*.plist`), чтобы глобальная политика Chromium не перебивала `--proxy-server` изолированной песочницы на не-ИИ сайтах.
+* **Стабильность ключей Заставы и `exit_probe` (`src-tauri/src/proxy/server/{tunnel_relay.rs, connect.rs, route_guard.rs}`, `src-tauri/src/proxy/upstream/{entry_connect.rs, chained.rs}`, `src-tauri/src/auditor/network/exit_probe.rs`):**
+  * Увеличен таймаут серверного дренирования half-close до `300s` для долгих SSE/стриминговых ответов (`>45s`), добавлен multi-IP fallback с транзиентным retry при рукопожатии и обработка `UpstreamStream::Prefixed` в `chained_proxy`.
+  * Исключён тихий `403` от локальных сетевых гейтов при активном маршруте через ключ Заставы (`route.is_some()`), добавлена синхронизация гейтов при `fp_moved`/пробуждении и per-URL fairness внутри общего дедлайна `exit_probe` с сохранением `is_route_proxy` при `client_override`.
+* **Усиление безопасности Бункера и CI (`src-tauri/src/bunker/restore_mapping.rs`, `.github/workflows/release.yml`):**
+  * В `join_rel_segments` добавлена явная блокировка `..` и Windows drive-префиксов (`:`), ветка `claude_code` переведена на `join_rel_segments`; исправлен парсинг PowerShell-шага `Windows Defender diagnostic scan` в release workflow.
+
+---
+
 ## [3.4.0] — 2026-12-02
 
 Минорный релиз **Застава v3.4.0**: Бункер 2.0 с новыми локальными источниками и 1-Click Safe Restore, Pre-Upgrade и Anti-KYC Shield, полная маршрутизация VS Code и разделение провайдеров `Antigravity` / `Gemini`, устойчивость шлюза при выходе из сна (`wake_grace`), лента до 200 событий шлюза, усиленная совместимость с Windows и Defender, антикризисный мобильный мост `/claude-rescue` и политика подписи кода SignPath Foundation.

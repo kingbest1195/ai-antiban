@@ -183,12 +183,15 @@ impl ProxyServer {
                 let st_now = self.state.get_data().await;
                 let epoch_changed = self.guard.restore_epoch() != hold_epoch;
                 let provider_disabled = st_now.is_provider_disabled(provider.as_str());
-                let provider_routed =
-                    crate::routing::select_route_id(&st_now, provider.as_str()).is_some();
+                // Only an *unrouted* hold that gained a route while waiting supersedes cleanly;
+                // a routed hold (`route.is_some()`) is only here for a Risk Auditor violation and
+                // must never fail open on 60s timeout.
+                let gained_route = route.is_none()
+                    && crate::routing::select_route_id(&st_now, provider.as_str()).is_some();
                 let session_allowed = st_now.session_allowed_providers.contains(provider.as_str());
                 let now_allowed = epoch_changed
                     || provider_disabled
-                    || provider_routed
+                    || gained_route
                     || session_allowed
                     || crate::proxy::guard::report_allowed_for_state(
                         report,
@@ -206,12 +209,15 @@ impl ProxyServer {
                         crate::proxy::popup_port::hide_alert_popup(app);
                         let _ = app.emit("interceptor://resolved", "");
                     }
-                    if !self.guard.is_manual_killswitch() && provider_routed && route.is_none() {
+                    if !self.guard.is_manual_killswitch() && gained_route {
+                        self.guard.sync_gates_with_state(&self.state).await;
                         return send_routing_changed(client).await;
                     }
+                    self.guard.sync_gates_with_state(&self.state).await;
+                    let st_synced = self.state.get_data().await;
                     if !self.guard.is_manual_killswitch()
                         && (provider_disabled
-                            || (!st_now.blocked_providers.contains(provider.as_str())
+                            || (!st_synced.blocked_providers.contains(provider.as_str())
                                 && self.guard.gate_for(provider) == Gate::Open))
                     {
                         if crate::core::sanctions::is_blocked_geo_code(

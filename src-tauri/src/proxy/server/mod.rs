@@ -2,6 +2,7 @@ mod alias;
 pub mod checkout_guard;
 mod connect;
 mod connect_hold;
+mod connect_routing;
 mod http_handler;
 mod responses;
 mod route_audit;
@@ -58,10 +59,13 @@ const PLAIN_HTTP_IDLE_TIMEOUT_SECS: u64 = 60;
 const CHAINED_CONNECT_TIMEOUT_SECS: u64 = 8;
 pub const MAX_CONCURRENT_CONNECTIONS: usize = 1024;
 pub const HALF_CLOSE_DRAIN_TIMEOUT: Duration = Duration::from_secs(45);
+/// Extended half-close drain timeout when the client closed its write side and is waiting on a
+/// slow server response (e.g. long thinking / streaming AI turns).
+pub const HALF_CLOSE_SERVER_DRAIN_TIMEOUT: Duration = Duration::from_secs(300);
 /// Per-entry connect timeout when tunneling through a route (DNS + direct + optional chained fallback).
 const ROUTE_ENTRY_TIMEOUT_SECS: u64 = 12;
 /// The crash-test canary is only reported as PROTECTED when its route really carries a tunnel.
-const CANARY_PROBE_TIMEOUT_MS: u64 = 600;
+const CANARY_PROBE_TIMEOUT_MS: u64 = 2500;
 const CANARY_PROBE_HOST: &str = "1.1.1.1";
 /// `route://unavailable` is emitted at most once per route in this window.
 const ROUTE_ALERT_THROTTLE_SECS: u64 = 30;

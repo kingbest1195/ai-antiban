@@ -114,12 +114,19 @@ export function buildRadarLayers(
   const desktopStatus = layerStatusFromCategories(list, ["desktop_traces"], scanning);
   const networkStatus = layerStatusFromCategories(list, ["ip_collision", "network_leak"], scanning);
   const baseOsTzStatus = layerStatusFromCategories(list, ["os_tz_locale"], scanning);
-  const osTzStatus: RadarLayerStatus =
-    !scanning && audit?.requires_os_sync && baseOsTzStatus !== "critical" ? "warn" : baseOsTzStatus;
+  const osTzStatus: RadarLayerStatus = !scanning && audit
+    ? audit.requires_os_sync
+      ? baseOsTzStatus === "critical"
+        ? "critical"
+        : "warn"
+      : baseOsTzStatus === "warn"
+        ? "ok"
+        : baseOsTzStatus
+    : baseOsTzStatus;
 
   const osTzOverrideTip =
     !scanning && audit && !audit.os_tz_matches_exit && !audit.requires_os_sync
-      ? "На macOS Застава сама задаёт нужный часовой пояс внутри окна песочницы — менять часы системы не нужно"
+      ? "Застава сама задаёт нужный часовой пояс внутри окна песочницы — менять часы системы не нужно"
       : !scanning && audit?.requires_os_sync
         ? "Часовой пояс системы не совпадает с выходом — синхронизируйте в шаге ниже"
         : undefined;

@@ -1,9 +1,12 @@
-//! Claude Code (`~/.claude/settings.json`) and Gemini CLI (`~/.gemini/settings.json`) settings.
+//! Claude Code (`~/.claude/settings.json`), Gemini CLI (`~/.gemini/settings.json`), and legacy
+//! Codex CLI (`~/.codex/settings.json` when pre-existing) settings.
 //!
-//! Both files keep the child-process environment in an `env` object. Zastava owns the individual
-//! variables it writes there (through the ownership journal, see `ide::apply_settings_keys`); the
-//! rest of the file is never rewritten. The proxy variables and the time zone / locale variables
-//! are independent: each group is written, or given back, on its own.
+//! Each file keeps the child-process environment in an `env` object (`HTTP_PROXY`, `HTTPS_PROXY`,
+//! `ALL_PROXY`, `NO_PROXY`, lowercase `http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, and
+//! `NODE_USE_ENV_PROXY`). Zastava owns only the individual variables it writes there (through the
+//! ownership journal, see `ide::apply_settings_keys`); the rest of the file is never rewritten.
+//! The proxy variables and the time zone / locale variables are independent: each group is written,
+//! or given back, on its own.
 
 use super::FileCtx;
 use super::ide::{KeySpec, PROXY_VARS, apply_settings_keys, proxy_env_keys, tz_key_specs};

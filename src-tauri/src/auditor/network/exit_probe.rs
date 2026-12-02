@@ -26,8 +26,7 @@ pub(super) use helpers::default_exit_probe_url;
 pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 use helpers::{
     NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls, is_provider_domain_url,
-    looks_like_html, parse_exit_probe_body, probe_url_via_route_client, probe_url_with_client,
-    via_host_for_url,
+    looks_like_html, parse_exit_probe_body, probe_url_inner, via_host_for_url,
 };
 
 impl NetworkResolver {
@@ -206,11 +205,14 @@ impl NetworkResolver {
         let mut last_failure: Option<CheckResult> = None;
         let deadline = tokio::time::Instant::now() + timeout;
 
-        for &raw_url in probe_urls {
+        for (idx, &raw_url) in probe_urls.iter().enumerate() {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 break;
             }
+            let urls_left = (probe_urls.len() - idx) as u32;
+            let per_url_cap = (remaining / urls_left).max(Duration::from_millis(1));
+            let url_timeout = remaining.min(per_url_cap);
             // Never send unbound (route: None) probes to provider domains (claude.ai / chatgpt.com)
             // from the user's real IP; use neutral IP/geo endpoints (or chained proxy if configured).
             let effective_url = if route.is_none() && is_provider_domain_url(raw_url) {
@@ -236,7 +238,7 @@ impl NetworkResolver {
                     direct_probe,
                     chained_client.as_ref(),
                     gateway_port,
-                    remaining,
+                    url_timeout,
                 )
                 .await;
 
@@ -344,17 +346,36 @@ impl NetworkResolver {
         timeout: Duration,
     ) -> Result<(u16, String), ProbeFetchError> {
         if let Some(c) = client_override {
-            probe_url_with_client(c, effective_url, timeout).await
+            probe_url_inner(c, effective_url, timeout, route.is_some()).await
         } else if let Some(r) = route {
             let allow_local = r.allows_local_entries();
+            let entry_deadline = tokio::time::Instant::now() + timeout;
             let mut last_non_connect_err: Option<ProbeFetchError> = None;
             let mut last_connect_err: Option<ProbeFetchError> = None;
-            for entry in &r.entries {
+            for (idx, entry) in r.entries.iter().enumerate() {
+                let entry_rem =
+                    entry_deadline.saturating_duration_since(tokio::time::Instant::now());
+                if entry_rem.is_zero() {
+                    last_non_connect_err.get_or_insert(ProbeFetchError::Timeout);
+                    break;
+                }
+                let entries_left = (r.entries.len() - idx) as u32;
+                let entry_cap = (entry_rem / entries_left).max(Duration::from_millis(1));
                 let err = match build_entry_client(entry, allow_local, gateway_port).await {
-                    Ok(c) => match probe_url_via_route_client(&c, effective_url, timeout).await {
-                        Ok(payload) => return Ok(payload),
-                        Err(e) => e,
-                    },
+                    Ok(c) => {
+                        let req_rem =
+                            entry_deadline.saturating_duration_since(tokio::time::Instant::now());
+                        if req_rem.is_zero() {
+                            ProbeFetchError::Timeout
+                        } else {
+                            match probe_url_inner(&c, effective_url, entry_cap.min(req_rem), true)
+                                .await
+                            {
+                                Ok(payload) => return Ok(payload),
+                                Err(e) => e,
+                            }
+                        }
+                    }
                     Err(e) => ProbeFetchError::ProxyConnectFailed(e),
                 };
                 match err {
@@ -382,9 +403,9 @@ impl NetworkResolver {
                 }
             }
         } else if let Some(c) = chained_client {
-            probe_url_with_client(c, effective_url, timeout).await
+            probe_url_inner(c, effective_url, timeout, false).await
         } else {
-            probe_url_with_client(&self.client, effective_url, timeout).await
+            probe_url_inner(&self.client, effective_url, timeout, false).await
         }
     }
 }

@@ -260,6 +260,9 @@ pub struct AppStateData {
     /// Route GitHub OAuth hosts (`github.com`, `api.github.com`) through PAC for VS Code / Copilot.
     #[serde(default)]
     pub proxy_github_oauth: bool,
+    /// Route X/Twitter OAuth hosts (`x.com`, `twitter.com`, `api.x.com`, `api.twitter.com`) through PAC for Grok/xAI.
+    #[serde(default)]
+    pub proxy_x_oauth: bool,
     /// One-time migration flag for v3.4.0 `antigravity` inheritance from `gemini`.
     #[serde(default)]
     pub antigravity_migrated: bool,
@@ -346,6 +349,7 @@ impl std::fmt::Debug for AppStateData {
             .field("popup_position", &self.popup_position)
             .field("custom_ai_domains", &self.custom_ai_domains)
             .field("proxy_github_oauth", &self.proxy_github_oauth)
+            .field("proxy_x_oauth", &self.proxy_x_oauth)
             .field("antigravity_migrated", &self.antigravity_migrated)
             .field("routes", &self.routes)
             .field("provider_routes", &self.provider_routes)
@@ -438,6 +442,7 @@ impl Default for AppStateData {
             popup_position: PopupPosition::TopRight,
             custom_ai_domains: Vec::new(),
             proxy_github_oauth: false,
+            proxy_x_oauth: false,
             antigravity_migrated: true,
             routes: Vec::new(),
             provider_routes: HashMap::new(),

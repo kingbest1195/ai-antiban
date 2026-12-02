@@ -278,6 +278,11 @@ fn test_gemini_full_domain_coverage_and_subdomains() {
         "jnn-pa.googleapis.com",
         "signaler-pa.googleapis.com",
         "apis.google.com",
+        "waa-pa.googleapis.com",
+        "consent.google.com",
+        "myaccount.google.com",
+        "identitytoolkit.googleapis.com",
+        "securetoken.googleapis.com",
     ] {
         assert_eq!(
             ProviderId::from_host(host),
@@ -297,7 +302,6 @@ fn test_gemini_full_domain_coverage_and_subdomains() {
         "footprints-pa.googleapis.com",
         "people-pa.googleapis.com",
         "myactivity.google.com",
-        "myaccount.google.com",
     ] {
         assert_eq!(
             ProviderId::from_host(noisy),

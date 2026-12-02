@@ -1,5 +1,6 @@
 use crate::auditor::geo_matrix::{
-    GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, ProviderId, SHARED_GOOGLE_AUTH_DOMAINS,
+    GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, ProviderId, SHARED_COMPANION_DOMAINS,
+    SHARED_GOOGLE_AUTH_DOMAINS, X_OAUTH_DOMAINS, is_shared_companion_host,
     is_shared_google_auth_host,
 };
 use crate::auditor::rules::ProviderMatrix;
@@ -31,10 +32,21 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "ingest.de.sentry.io",
     "api.segment.io",
     "api-iam.intercom.io",
+    "widget.intercom.io",
+    "intercom.io",
+    "intercomcdn.com",
+    "browser-intake-datadoghq.com",
+    "datadoghq.com",
+    "clientstream.launchdarkly.com",
+    "launchdarkly.com",
+    "api.statsig.com",
+    "statsig.com",
+    "api.honeycomb.io",
     "workos.com",
     "authkit.com",
     // OpenAI / ChatGPT / Microsoft Copilot / DeepSeek / Mistral / Grok
     "chatgpt.com",
+    "chat.com",
     "openai.com",
     "oaistatic.com",
     "oaiusercontent.com",
@@ -49,6 +61,8 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "githubcopilot.com",
     "api.githubcopilot.com",
     "copilot-proxy.githubusercontent.com",
+    "copilot-telemetry.githubusercontent.com",
+    "origin-tracker.githubusercontent.com",
     "default.exp-tas.com",
     "codeium.com",
     "windsurf.com",
@@ -97,7 +111,9 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "cloudcode-pa.googleapis.com",
     "daily-cloudcode-pa.sandbox.googleapis.com",
     "autopush-cloudcode-pa.sandbox.googleapis.com",
+    "autopush-daily-cloudcode-pa.sandbox.googleapis.com",
     "preprod-daily-cloudcode-pa.sandbox.googleapis.com",
+    "antigravity.googleapis.com",
     "aicode.googleapis.com",
     "autopush-aicode.sandbox.googleapis.com",
     "preprod-aicode.sandbox.googleapis.com",
@@ -123,18 +139,33 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "antigravity-unleash.goog",
     "stitch.withgoogle.com",
     "firebase.studio",
+    "waa-pa.googleapis.com",
+    "consent.google.com",
+    "myaccount.google.com",
+    "identitytoolkit.googleapis.com",
+    "securetoken.googleapis.com",
 ];
+
+fn normalize_matrix_domain(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches("*.")
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
 
 fn append_unique_domains<'a>(domains: &mut Vec<String>, extra: impl IntoIterator<Item = &'a str>) {
     if domains.is_empty() {
         return;
     }
-    for d in extra {
-        if !domains
-            .iter()
-            .any(|existing| existing.eq_ignore_ascii_case(d))
+    for raw in extra {
+        let d = normalize_matrix_domain(raw);
+        if !d.is_empty()
+            && !domains
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&d))
         {
-            domains.push(d.to_string());
+            domains.push(d);
         }
     }
 }
@@ -167,11 +198,12 @@ fn append_matrix_payment_and_kyc_domains(matrix: &ProviderMatrix, domains: &mut 
 
 /// Collects all configured AI domains from the matrix.
 pub fn get_all_ai_domains(matrix: &ProviderMatrix) -> Vec<String> {
-    let mut domains = Vec::new();
+    let mut domains: Vec<String> = Vec::new();
     for provider in matrix.providers.values() {
-        for domain in &provider.domains {
-            if !domains.contains(domain) {
-                domains.push(domain.clone());
+        for raw in &provider.domains {
+            let domain = normalize_matrix_domain(raw);
+            if !domain.is_empty() && !domains.iter().any(|d| d.eq_ignore_ascii_case(&domain)) {
+                domains.push(domain);
             }
         }
     }
@@ -209,6 +241,24 @@ pub fn get_all_ai_domains_filtered_with_options(
     disabled_providers: &HashSet<String>,
     proxy_github_oauth: bool,
 ) -> Vec<String> {
+    get_all_ai_domains_filtered_with_oauth_options(
+        matrix,
+        custom_domains,
+        disabled_providers,
+        proxy_github_oauth,
+        false,
+    )
+}
+
+/// Same as [`get_all_ai_domains_filtered_with_options`], plus optional `proxy_x_oauth` routing
+/// for `x.com` / `twitter.com` OAuth flows.
+pub fn get_all_ai_domains_filtered_with_oauth_options(
+    matrix: &ProviderMatrix,
+    custom_domains: &[String],
+    disabled_providers: &HashSet<String>,
+    proxy_github_oauth: bool,
+    proxy_x_oauth: bool,
+) -> Vec<String> {
     let disabled: HashSet<String> = disabled_providers
         .iter()
         .filter_map(|p| {
@@ -223,12 +273,18 @@ pub fn get_all_ai_domains_filtered_with_options(
         })
         .collect();
     let keep_shared_google_auth = !disabled.contains("gemini") || !disabled.contains("antigravity");
+    let any_ai_provider_enabled = !disabled.contains("anthropic")
+        || !disabled.contains("openai")
+        || !disabled.contains("gemini")
+        || !disabled.contains("antigravity");
 
     let mut domains = Vec::new();
     if matrix.providers.is_empty() {
         for &d in DEFAULT_AI_DOMAINS {
             let include = if is_shared_google_auth_host(d) {
                 keep_shared_google_auth
+            } else if is_shared_companion_host(d) {
+                any_ai_provider_enabled
             } else {
                 !ProviderId::from_host(d).is_some_and(|p| disabled.contains(p.as_str()))
             };
@@ -242,45 +298,49 @@ pub fn get_all_ai_domains_filtered_with_options(
                 .map(|p| p.as_str().to_string())
                 .unwrap_or_else(|| provider_id.trim().to_ascii_lowercase());
             let provider_disabled = disabled.contains(&key);
-            for domain in &provider.domains {
-                let is_shared = is_shared_google_auth_host(domain);
-                let include = if is_shared {
+            for raw_domain in &provider.domains {
+                let domain = normalize_matrix_domain(raw_domain);
+                if domain.is_empty() {
+                    continue;
+                }
+                let include = if is_shared_google_auth_host(&domain) {
                     keep_shared_google_auth
+                } else if is_shared_companion_host(&domain) {
+                    any_ai_provider_enabled
                 } else {
                     !provider_disabled
                 };
-                if !include {
-                    continue;
-                }
-                if !domains.iter().any(|d| d.eq_ignore_ascii_case(domain)) {
-                    domains.push(domain.clone());
+                if include && !domains.iter().any(|d| d.eq_ignore_ascii_case(&domain)) {
+                    domains.push(domain);
                 }
             }
         }
         if keep_shared_google_auth && !domains.is_empty() {
             append_unique_domains(&mut domains, SHARED_GOOGLE_AUTH_DOMAINS.iter().copied());
         }
+        if any_ai_provider_enabled && !domains.is_empty() {
+            append_unique_domains(&mut domains, SHARED_COMPANION_DOMAINS.iter().copied());
+        }
     }
 
     for cd in custom_domains {
-        let clean = cd
-            .trim()
-            .trim_start_matches("*.")
-            .trim_start_matches('.')
-            .to_lowercase();
+        let clean = normalize_matrix_domain(cd);
         if clean.is_empty() {
             continue;
         }
-        let owner_disabled =
-            ProviderId::from_host_with_custom(&clean, std::slice::from_ref(&clean))
-                .map(|p| disabled.contains(p.as_str()))
-                .unwrap_or(false);
-        if !owner_disabled && !domains.iter().any(|d| d.eq_ignore_ascii_case(&clean)) {
+        // Only skip when the custom entry explicitly names a disabled built-in provider domain;
+        // pure custom domains are decoupled from `anthropic` and stay routed.
+        let builtin_owner_disabled =
+            ProviderId::from_host(&clean).is_some_and(|p| disabled.contains(p.as_str()));
+        if !builtin_owner_disabled && !domains.iter().any(|d| d.eq_ignore_ascii_case(&clean)) {
             domains.push(clean);
         }
     }
     if proxy_github_oauth {
         append_unique_domains(&mut domains, GITHUB_OAUTH_DOMAINS.iter().copied());
+    }
+    if proxy_x_oauth {
+        append_unique_domains(&mut domains, X_OAUTH_DOMAINS.iter().copied());
     }
     append_matrix_payment_and_kyc_domains(matrix, &mut domains);
     domains
@@ -294,14 +354,18 @@ pub fn get_all_ai_domains_filtered_with_options(
 /// look up every AI domain on its own before the gateway ever sees it (a DNS leak and extra
 /// latency). It is therefore only applied to IPv4 literals; names are covered by the plain-host
 /// and `*.local` checks.
-const LOCAL_DIRECT_RULE: &str = r#"    // Local network first: printers (AirPrint / IPP), router, Bonjour, loopback.
+const LOCAL_DIRECT_RULE: &str = r#"    // Local network first: printers (AirPrint / IPP), router, Bonjour, loopback, CGNAT, IPv6 local.
     if (isPlainHostName(host) ||
         shExpMatch(host, "*.local") ||
-        host === "::1" || host === "[::1]") {
+        host === "::1" || host === "[::1]" ||
+        /^fe[89ab][0-9a-f]:/.test(host) ||
+        /^f[cd][0-9a-f]{2}:/.test(host)) {
         return "DIRECT";
     }
     if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) &&
-        (isInNet(host, "10.0.0.0", "255.0.0.0") ||
+        (isInNet(host, "0.0.0.0", "255.0.0.0") ||
+         isInNet(host, "10.0.0.0", "255.0.0.0") ||
+         isInNet(host, "100.64.0.0", "255.192.0.0") ||
          isInNet(host, "172.16.0.0", "255.240.0.0") ||
          isInNet(host, "192.168.0.0", "255.255.0.0") ||
          isInNet(host, "169.254.0.0", "255.255.0.0") ||
@@ -353,9 +417,33 @@ pub fn generate_pac_script(
 ) -> String {
     let mut effective_domains = domains.to_vec();
     append_payment_and_kyc_domains(&mut effective_domains);
+    let has_antigravity = effective_domains.iter().any(|d| {
+        let clean = normalize_matrix_domain(d);
+        clean == "cloudcode-pa.googleapis.com"
+            || clean == "antigravity.google"
+            || ProviderId::from_host(&clean) == Some(ProviderId::Antigravity)
+    });
+    let has_gemini = effective_domains.iter().any(|d| {
+        let clean = normalize_matrix_domain(d);
+        !is_shared_google_auth_host(&clean)
+            && (clean == "aiplatform.googleapis.com"
+                || clean == "gemini.google.com"
+                || ProviderId::from_host(&clean) == Some(ProviderId::Gemini))
+    });
     let domains_json =
         serde_json::to_string_pretty(&effective_domains).unwrap_or_else(|_| "[]".to_string());
     let fallback = format_pac_fallback(chained_proxy);
+    let mut wildcard_rules = String::new();
+    if has_antigravity {
+        wildcard_rules.push_str(&format!(
+            "    if (shExpMatch(host, \"*cloudcode-pa*.googleapis.com\")) {{\n        return \"PROXY {proxy_host_port}\";\n    }}\n"
+        ));
+    }
+    if has_gemini {
+        wildcard_rules.push_str(&format!(
+            "    if (shExpMatch(host, \"*-aiplatform.googleapis.com\")) {{\n        return \"PROXY {proxy_host_port}\";\n    }}\n"
+        ));
+    }
 
     format!(
         r#"// Zastava Selective PAC Script
@@ -363,6 +451,16 @@ pub fn generate_pac_script(
 function FindProxyForURL(url, host) {{
     var aiDomains = {domains_json};
     host = (host || "").toLowerCase();
+    host = host.replace(/^\s+|\s+$/g, "").replace(/\.+$/, "");
+    if (host.charAt(0) === "[") {{
+        var rb = host.indexOf("]");
+        if (rb !== -1) {{
+            host = host.slice(1, rb);
+        }}
+    }} else if (host.indexOf(":") !== -1 && host.indexOf(":") === host.lastIndexOf(":")) {{
+        host = host.replace(/:\d+$/, "");
+    }}
+    host = host.replace(/\.+$/, "");
 {LOCAL_DIRECT_RULE}
     for (var i = 0; i < aiDomains.length; i++) {{
         var d = aiDomains[i];
@@ -370,7 +468,7 @@ function FindProxyForURL(url, host) {{
             return "PROXY {proxy_host_port}";
         }}
     }}
-    return "{fallback}";
+{wildcard_rules}    return "{fallback}";
 }}
 "#
     )

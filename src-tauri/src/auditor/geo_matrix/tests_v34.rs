@@ -6,7 +6,7 @@ use super::*;
 use crate::auditor::rules::ProviderMatrix;
 use crate::proxy::pac::{
     DEFAULT_AI_DOMAINS, generate_pac_script, get_all_ai_domains, get_all_ai_domains_filtered,
-    get_all_ai_domains_filtered_with_options,
+    get_all_ai_domains_filtered_with_oauth_options, get_all_ai_domains_filtered_with_options,
 };
 use crate::state::AppStateData;
 use std::collections::HashSet;
@@ -217,4 +217,100 @@ fn v331_state_migration_preserves_explicit_antigravity_entry_if_present() {
         data.provider_routes.get("antigravity").map(String::as_str),
         Some("__direct__")
     );
+}
+
+#[test]
+fn f8_syncs_new_domains_regional_aiplatform_x_oauth_and_custom_decoupling() {
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let all_domains = get_all_ai_domains(&matrix);
+    let pac = generate_pac_script(&all_domains, "127.0.0.1:8899", None);
+
+    for (host, expected) in [
+        ("waa-pa.googleapis.com", ProviderId::Gemini),
+        ("consent.google.com", ProviderId::Gemini),
+        ("myaccount.google.com", ProviderId::Gemini),
+        ("identitytoolkit.googleapis.com", ProviderId::Gemini),
+        ("securetoken.googleapis.com", ProviderId::Gemini),
+        (
+            "autopush-daily-cloudcode-pa.sandbox.googleapis.com",
+            ProviderId::Antigravity,
+        ),
+        ("antigravity.googleapis.com", ProviderId::Antigravity),
+        ("chat.com", ProviderId::Openai),
+        (
+            "copilot-telemetry.githubusercontent.com",
+            ProviderId::Openai,
+        ),
+        ("origin-tracker.githubusercontent.com", ProviderId::Openai),
+        ("browser-intake-datadoghq.com", ProviderId::Anthropic),
+        ("datadoghq.com", ProviderId::Anthropic),
+        ("clientstream.launchdarkly.com", ProviderId::Anthropic),
+        ("launchdarkly.com", ProviderId::Anthropic),
+        ("api.statsig.com", ProviderId::Anthropic),
+        ("statsig.com", ProviderId::Anthropic),
+        ("api.honeycomb.io", ProviderId::Anthropic),
+        ("widget.intercom.io", ProviderId::Anthropic),
+        ("intercom.io", ProviderId::Anthropic),
+        ("intercomcdn.com", ProviderId::Anthropic),
+    ] {
+        assert_eq!(ProviderId::from_host(host), Some(expected), "{host}");
+        assert!(
+            DEFAULT_AI_DOMAINS.contains(&host),
+            "DEFAULT_AI_DOMAINS: {host}"
+        );
+        assert!(all_domains.iter().any(|d| d == host), "matrix: {host}");
+        assert!(pac.contains(&format!("\"{host}\"")), "PAC: {host}");
+    }
+
+    assert!(is_regional_aiplatform_googleapis(
+        "us-central1-aiplatform.googleapis.com"
+    ));
+    assert!(is_regional_aiplatform_googleapis(
+        "EUROPE-WEST4-AIPLATFORM.GOOGLEAPIS.COM:443."
+    ));
+    assert!(!is_regional_aiplatform_googleapis(
+        "-aiplatform.googleapis.com"
+    ));
+    assert!(!is_regional_aiplatform_googleapis(
+        "aiplatform.googleapis.com"
+    ));
+    assert_eq!(
+        ProviderId::from_host("us-central1-aiplatform.googleapis.com"),
+        Some(ProviderId::Gemini)
+    );
+
+    // X OAuth defaults to false, never matches built-in ProviderId::from_host, and routes only when enabled.
+    let default_state = AppStateData::default();
+    assert!(!default_state.proxy_x_oauth);
+    let legacy: AppStateData = serde_json::from_str(r#"{"schema_version":3}"#).unwrap();
+    assert!(!legacy.proxy_x_oauth);
+    for host in ["x.com", "twitter.com", "api.x.com", "api.twitter.com"] {
+        assert!(is_x_oauth_host(host), "{host}");
+        assert_eq!(ProviderId::from_host(host), None, "{host}");
+    }
+    let x_off =
+        get_all_ai_domains_filtered_with_oauth_options(&matrix, &[], &HashSet::new(), false, false);
+    assert!(!x_off.iter().any(|d| d == "x.com" || d == "twitter.com"));
+    let x_on =
+        get_all_ai_domains_filtered_with_oauth_options(&matrix, &[], &HashSet::new(), false, true);
+    for host in X_OAUTH_DOMAINS {
+        assert!(x_on.iter().any(|d| d == host), "missing X OAuth {host}");
+    }
+
+    // Custom AI helper distinguishes custom domains from Anthropic.
+    let custom = vec!["my-llm.corp".to_string()];
+    assert!(is_custom_ai_host("api.my-llm.corp:8443", &custom));
+    assert_eq!(ProviderId::from_host("api.my-llm.corp:8443"), None);
+    assert!(is_shared_companion_host("browser-intake-datadoghq.com"));
+    assert!(is_shared_companion_host("api.honeycomb.io"));
+}
+
+#[tokio::test]
+async fn proxy_x_oauth_state_setting_defaults_false_and_toggles() {
+    let state = crate::state::AppState::new_in_memory();
+    assert!(!state.is_proxy_x_oauth().await);
+    state.set_proxy_x_oauth(true).await.unwrap();
+    assert!(state.is_proxy_x_oauth().await);
+    state.set_proxy_x_oauth(false).await.unwrap();
+    assert!(!state.is_proxy_x_oauth().await);
 }

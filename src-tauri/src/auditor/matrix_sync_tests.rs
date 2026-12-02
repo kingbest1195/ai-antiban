@@ -4,8 +4,26 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static MATRIX_SYNC_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static DIAG_MARKER_SEQ: AtomicU64 = AtomicU64::new(1);
+const DIAG_RING_MAX_ENTRIES: usize = 120;
+
+fn record_diag_marker(tag: &str) -> String {
+    let seq = DIAG_MARKER_SEQ.fetch_add(1, Ordering::Relaxed);
+    let marker = format!("matrix-sync-marker-{tag}-{}-{seq}", std::process::id());
+    crate::diagnostics::record("matrix-sync-test", &marker);
+    marker
+}
+
+fn diag_entries_since<'a>(snapshot: &'a [String], marker: &str) -> &'a [String] {
+    snapshot
+        .iter()
+        .rposition(|line| line.contains(marker))
+        .map(|idx| &snapshot[idx + 1..])
+        .unwrap_or(snapshot)
+}
 
 fn test_keypair() -> (Ed25519KeyPair, Vec<u8>) {
     let rng = SystemRandom::new();
@@ -261,7 +279,7 @@ async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_sta
         .push("unsigned-should-not-apply.example".to_string());
     let unsigned_same_json = serde_json::to_string(&unsigned_same).unwrap();
 
-    let before_len = crate::diagnostics::dump().len();
+    let diag_marker = record_diag_marker("unsigned-noop");
     let res = apply_signed_matrix_update_with_key(
         Some(dir.path()),
         &rules,
@@ -281,7 +299,7 @@ async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_sta
         "unsigned payload must not be written to disk"
     );
     let diag_after = crate::diagnostics::dump();
-    let new_diag = diag_after.get(before_len..).unwrap_or(&diag_after);
+    let new_diag = diag_entries_since(&diag_after, &diag_marker);
     assert!(
         !new_diag
             .iter()
@@ -318,5 +336,66 @@ async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_sta
         .await
         .is_err(),
         "corrupted signature must always fail closed even if version <= embedded"
+    );
+}
+
+#[tokio::test]
+async fn diagnostics_tail_inspection_handles_full_ring_wrap_around() {
+    let _lock = RUNTIME_MATRIX_TEST_LOCK.lock().await;
+    let _guard = MATRIX_SYNC_TEST_LOCK.lock().await;
+    let _restore = SnapshotRestoreGuard;
+
+    let (_pair, pub_key) = test_keypair();
+    let dir = tempfile::tempdir().unwrap();
+    let rules = RuleSet::load_bundled().unwrap();
+    let bundled = ProviderMatrix::load_bundled().unwrap();
+
+    // Pre-fill global diagnostics::RING to MAX_ENTRIES = 120 so any subsequent push wraps around.
+    for i in 0..DIAG_RING_MAX_ENTRIES {
+        crate::diagnostics::record("matrix-sync-prefill", &format!("prefill-{i}"));
+    }
+    assert_eq!(crate::diagnostics::dump().len(), DIAG_RING_MAX_ENTRIES);
+
+    let marker = record_diag_marker("full-ring-wrap");
+
+    // 1. Trigger a real diagnostic record via a tampered cached matrix on a unique path.
+    let rdir = rules_data_dir(dir.path());
+    fs::create_dir_all(&rdir).unwrap();
+    let mut bad_cached = bundled.clone();
+    bad_cached.signature_ed25519_b64 = "AAAA".to_string();
+    fs::write(
+        rdir.join(MATRIX_FILE_NAME),
+        serde_json::to_string(&bad_cached).unwrap(),
+    )
+    .unwrap();
+    let loaded = load_provider_matrix_with_key(Some(dir.path()), &pub_key);
+    assert_eq!(loaded.version, bundled.version);
+
+    // 2. Also exercise unsigned same-version no-op while RING is wrapped at 120.
+    let mut unsigned_same = bundled;
+    unsigned_same.signature_ed25519_b64.clear();
+    let unsigned_json = serde_json::to_string(&unsigned_same).unwrap();
+    apply_signed_matrix_update_with_key(Some(dir.path()), &rules, &unsigned_json, &pub_key)
+        .await
+        .expect("unsigned same-version update should be no-op");
+
+    let diag_after = crate::diagnostics::dump();
+    assert_eq!(diag_after.len(), DIAG_RING_MAX_ENTRIES);
+    assert!(
+        diag_after.iter().any(|line| line.contains(&marker)),
+        "sentinel marker must remain observable after wrap-around"
+    );
+    let new_diag = diag_entries_since(&diag_after, &marker);
+    assert!(
+        new_diag
+            .iter()
+            .any(|line| line.contains("[rules:matrix]") && line.contains("rejected")),
+        "expected sync rejection log after RING wrap-around, got: {new_diag:?}"
+    );
+    assert!(
+        !new_diag
+            .iter()
+            .any(|line| line.contains("Отсутствует подпись Ed25519")),
+        "unexpected Ed25519 log spam after RING wrap-around: {new_diag:?}"
     );
 }

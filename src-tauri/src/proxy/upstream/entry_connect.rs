@@ -3,7 +3,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::ClientConfig;
 use tokio_rustls::rustls::pki_types::ServerName;
@@ -12,15 +11,17 @@ use crate::diagnostics::sanitize_diagnostic_text;
 use crate::routing::net::resolve_entry_checked;
 use crate::routing::{Entry, EntryProto};
 
-use super::UpstreamStream;
 use super::chained::{
     ChainedError, connect_entry_tcp_via_chained, is_chained_eligible_for_entry,
     should_try_chained_for_entry,
 };
-use super::handshakes::{http_connect_handshake, socks5_handshake, tcp_connect_addrs};
+use super::handshakes::{
+    http_connect_handshake, socks5_handshake, tcp_connect_addrs, tcp_connect_addrs_with_v4_priority,
+};
+use super::{UpstreamStream, is_transient_entry_error};
 
 #[derive(Clone, Copy)]
-enum RoutePhase {
+pub(super) enum RoutePhase {
     Dns,
     TcpDirect,
     TcpChained,
@@ -40,9 +41,9 @@ impl RoutePhase {
     }
 }
 
-struct PhaseError {
+pub(super) struct PhaseError {
     phase: RoutePhase,
-    err: io::Error,
+    pub(super) err: io::Error,
 }
 
 impl PhaseError {
@@ -51,8 +52,8 @@ impl PhaseError {
     }
 }
 
-async fn handshake_on_tcp(
-    mut tcp: TcpStream,
+async fn handshake_on_stream(
+    mut stream: UpstreamStream,
     entry: &Entry,
     target_host: &str,
     target_port: u16,
@@ -60,16 +61,16 @@ async fn handshake_on_tcp(
 ) -> Result<UpstreamStream, PhaseError> {
     match entry.proto {
         EntryProto::Socks5 => {
-            socks5_handshake(&mut tcp, entry, target_host, target_port)
+            socks5_handshake(&mut stream, entry, target_host, target_port)
                 .await
                 .map_err(|e| PhaseError::new(RoutePhase::Connect, e))?;
-            Ok(UpstreamStream::Plain(tcp))
+            Ok(stream)
         }
         EntryProto::Http => {
-            let leftover = http_connect_handshake(&mut tcp, entry, target_host, target_port)
+            let leftover = http_connect_handshake(&mut stream, entry, target_host, target_port)
                 .await
                 .map_err(|e| PhaseError::new(RoutePhase::Connect, e))?;
-            Ok(UpstreamStream::Plain(tcp).with_prefix(leftover))
+            Ok(stream.with_prefix(leftover))
         }
         EntryProto::Https => {
             let server_name =
@@ -80,7 +81,7 @@ async fn handshake_on_tcp(
                     )
                 })?;
             let mut tls_stream = TlsConnector::from(Arc::clone(tls))
-                .connect(server_name, tcp)
+                .connect(server_name, stream)
                 .await
                 .map_err(|e| {
                     PhaseError::new(
@@ -121,49 +122,8 @@ fn record_route_phase(route_id: &str, phase: RoutePhase, entry: &Entry, note: &s
 }
 
 const HEDGED_DIRECT_HEADSTART: Duration = Duration::from_millis(750);
-pub(crate) const WAKE_RETRY_MAX_ATTEMPTS: u32 = 3;
-const WAKE_RETRY_BASE_MS: u64 = 250;
-const WAKE_RETRY_JITTER_MAX_MS: u64 = 150;
-const WAKE_RETRY_MIN_ATTEMPT_BUDGET: Duration = Duration::from_millis(200);
-
-/// Returns `true` when an entry connection failure may be transient right after OS wake or
-/// `NetworkChanged` (e.g. Wi-Fi/tunnel still associating), and `false` for deterministic config/auth errors.
-pub(crate) fn is_transient_entry_error(err: &io::Error) -> bool {
-    !matches!(
-        err.kind(),
-        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound
-    )
-}
-
-/// Computes the jittered backoff before retry `attempt` (`1` = after first failure) if enough
-/// budget remains within the caller's total timeout; returns `None` when retries must stop.
-pub(crate) fn wake_retry_backoff(
-    attempt: u32,
-    jitter_seed: u64,
-    remaining: Duration,
-) -> Option<Duration> {
-    if attempt == 0 || attempt >= WAKE_RETRY_MAX_ATTEMPTS {
-        return None;
-    }
-    let exp = 1u64.checked_shl(attempt - 1).unwrap_or(4);
-    let base_ms = WAKE_RETRY_BASE_MS.saturating_mul(exp);
-    let jitter_ms = jitter_seed % WAKE_RETRY_JITTER_MAX_MS;
-    let delay = Duration::from_millis(base_ms + jitter_ms);
-    if remaining <= delay + WAKE_RETRY_MIN_ATTEMPT_BUDGET {
-        return None;
-    }
-    Some(delay)
-}
-
-pub(crate) fn next_wake_jitter_seed() -> u64 {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0);
-    nanos ^ seq.wrapping_mul(37)
-}
+const FAST_HANDSHAKE_RETRY_BACKOFF: Duration = Duration::from_millis(150);
+const FAST_HANDSHAKE_RETRY_MIN_BUDGET: Duration = Duration::from_millis(200);
 
 #[allow(clippy::too_many_arguments)]
 async fn connect_chained_attempt(
@@ -176,7 +136,7 @@ async fn connect_chained_attempt(
     gateway_port: u16,
 ) -> Result<UpstreamStream, PhaseError> {
     match tokio::time::timeout(budget, async {
-        let tcp = connect_entry_tcp_via_chained(cp, entry, budget, gateway_port)
+        let stream = connect_entry_tcp_via_chained(cp, entry, budget, gateway_port)
             .await
             .map_err(|ce| match ce {
                 ChainedError::Unreachable(e) => PhaseError::new(RoutePhase::TcpChained, e),
@@ -188,7 +148,7 @@ async fn connect_chained_attempt(
                     ),
                 ),
             })?;
-        handshake_on_tcp(tcp, entry, target_host, target_port, tls).await
+        handshake_on_stream(stream, entry, target_host, target_port, tls).await
     })
     .await
     {
@@ -203,6 +163,149 @@ async fn connect_chained_attempt(
                 ),
             ),
         )),
+    }
+}
+
+fn per_ip_budget(rem: Duration, remaining_ips: usize) -> Duration {
+    if remaining_ips > 1 {
+        (rem / (remaining_ips as u32)).max(Duration::from_millis(250).min(rem))
+    } else {
+        rem
+    }
+}
+
+fn record_chained_outcome(
+    route_id: &str,
+    entry: &Entry,
+    res: Result<UpstreamStream, PhaseError>,
+) -> io::Result<UpstreamStream> {
+    match res {
+        Ok(stream) => {
+            record_route_phase(
+                route_id,
+                RoutePhase::TcpChained,
+                entry,
+                "status=recovered_via_chained",
+            );
+            Ok(stream)
+        }
+        Err(pe) => {
+            record_route_phase(route_id, pe.phase, entry, &format!("err={}", pe.err));
+            Err(pe.err)
+        }
+    }
+}
+
+/// Connects to `addrs` via Happy Eyeballs and runs the entry handshake, falling back through
+/// remaining resolved IPs when a peer fails handshake with a transient error and allowing 1 fast
+/// retry on transient `UnexpectedEof`/`ConnectionReset` when only 1 IP resolved.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn connect_direct_addrs_and_handshake(
+    addrs: Vec<SocketAddr>,
+    entry: &Entry,
+    target_host: &str,
+    target_port: u16,
+    budget: Duration,
+    tls: &Arc<ClientConfig>,
+    prefer_v4_hint: Option<bool>,
+) -> Result<UpstreamStream, PhaseError> {
+    let mut remaining: Vec<SocketAddr> = Vec::with_capacity(addrs.len());
+    for addr in addrs {
+        if !remaining.contains(&addr) {
+            remaining.push(addr);
+        }
+    }
+    let single_ip = remaining.len() == 1;
+    let mut retried_single = false;
+    let deadline = tokio::time::Instant::now() + budget;
+
+    loop {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() || remaining.is_empty() {
+            return Err(PhaseError::new(
+                RoutePhase::TcpDirect,
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("{} direct entry connection timed out", entry.proto.as_str()),
+                ),
+            ));
+        }
+
+        let attempt_budget = per_ip_budget(rem, remaining.len());
+        let tcp_res = match prefer_v4_hint {
+            Some(hint) => {
+                tcp_connect_addrs_with_v4_priority(remaining.clone(), attempt_budget, hint).await
+            }
+            None => tcp_connect_addrs(remaining.clone(), attempt_budget).await,
+        };
+        let tcp = tcp_res.map_err(|e| PhaseError::new(RoutePhase::TcpDirect, e))?;
+
+        let connected_peer = tcp.peer_addr().ok();
+        let hs_rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let hs_budget = per_ip_budget(hs_rem, remaining.len());
+        let hs_res = tokio::time::timeout(
+            hs_budget,
+            handshake_on_stream(
+                UpstreamStream::Plain(tcp),
+                entry,
+                target_host,
+                target_port,
+                tls,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            let phase = if entry.proto == EntryProto::Https {
+                RoutePhase::Tls
+            } else {
+                RoutePhase::Connect
+            };
+            Err(PhaseError::new(
+                phase,
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("{} direct entry handshake timed out", entry.proto.as_str()),
+                ),
+            ))
+        });
+
+        match hs_res {
+            Ok(stream) => return Ok(stream),
+            Err(pe) => {
+                if single_ip {
+                    let can_fast_retry = !retried_single
+                        && matches!(
+                            pe.err.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                        );
+                    let rem_after = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if can_fast_retry
+                        && rem_after
+                            > FAST_HANDSHAKE_RETRY_BACKOFF + FAST_HANDSHAKE_RETRY_MIN_BUDGET
+                    {
+                        retried_single = true;
+                        tokio::time::sleep(FAST_HANDSHAKE_RETRY_BACKOFF).await;
+                        continue;
+                    }
+                    return Err(pe);
+                }
+                if !is_transient_entry_error(&pe.err) {
+                    return Err(pe);
+                }
+                if let Some(peer) = connected_peer {
+                    let prev_len = remaining.len();
+                    remaining.retain(|a| *a != peer);
+                    if remaining.len() == prev_len {
+                        remaining.remove(0);
+                    }
+                } else {
+                    remaining.remove(0);
+                }
+                if remaining.is_empty() {
+                    return Err(pe);
+                }
+            }
+        }
     }
 }
 
@@ -243,32 +346,15 @@ pub(super) async fn connect_entry_with(
                 let has_fake_ip = addrs
                     .iter()
                     .any(|a| crate::core::net_safety::is_tun_fake_ip(&a.ip()));
-                let mut direct_fut = Box::pin(async {
-                    match tokio::time::timeout(rem, async {
-                        let tcp = super::handshakes::tcp_connect_addrs_with_v4_priority(
-                            addrs,
-                            rem,
-                            has_fake_ip,
-                        )
-                        .await
-                        .map_err(|e| PhaseError::new(RoutePhase::TcpDirect, e))?;
-                        handshake_on_tcp(tcp, entry, target_host, target_port, tls).await
-                    })
-                    .await
-                    {
-                        Ok(res) => res,
-                        Err(_) => Err(PhaseError::new(
-                            RoutePhase::TcpDirect,
-                            io::Error::new(
-                                io::ErrorKind::TimedOut,
-                                format!(
-                                    "{} direct entry connection timed out",
-                                    entry.proto.as_str()
-                                ),
-                            ),
-                        )),
-                    }
-                });
+                let mut direct_fut = Box::pin(connect_direct_addrs_and_handshake(
+                    addrs,
+                    entry,
+                    target_host,
+                    target_port,
+                    rem,
+                    tls,
+                    Some(has_fake_ip),
+                ));
 
                 let headstart = if has_fake_ip {
                     Duration::ZERO
@@ -294,16 +380,7 @@ pub(super) async fn connect_entry_with(
                                 Ok(stream) => return Ok(stream),
                                 Err(pe) => {
                                     record_route_phase(route_id, pe.phase, entry, &format!("err={}", pe.err));
-                                    return match chained_fut.await {
-                                        Ok(stream) => {
-                                            record_route_phase(route_id, RoutePhase::TcpChained, entry, "status=recovered_via_chained");
-                                            Ok(stream)
-                                        }
-                                        Err(cpe) => {
-                                            record_route_phase(route_id, cpe.phase, entry, &format!("err={}", cpe.err));
-                                            Err(cpe.err)
-                                        }
-                                    };
+                                    return record_chained_outcome(route_id, entry, chained_fut.await);
                                 }
                             },
                             c = &mut chained_fut => match c {
@@ -323,23 +400,16 @@ pub(super) async fn connect_entry_with(
                     }
                 }
             } else {
-                match tokio::time::timeout(rem, async {
-                    let tcp = tcp_connect_addrs(addrs, rem)
-                        .await
-                        .map_err(|e| PhaseError::new(RoutePhase::TcpDirect, e))?;
-                    handshake_on_tcp(tcp, entry, target_host, target_port, tls).await
-                })
+                connect_direct_addrs_and_handshake(
+                    addrs,
+                    entry,
+                    target_host,
+                    target_port,
+                    rem,
+                    tls,
+                    None,
+                )
                 .await
-                {
-                    Ok(res) => res,
-                    Err(_) => Err(PhaseError::new(
-                        RoutePhase::TcpDirect,
-                        io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            format!("{} direct entry connection timed out", entry.proto.as_str()),
-                        ),
-                    )),
-                }
             }
         }
         Ok(Err(e)) => Err(PhaseError::new(RoutePhase::Dns, e)),
@@ -391,20 +461,7 @@ pub(super) async fn connect_entry_with(
         return Err(err);
     }
 
-    match connect_chained_attempt(cp, entry, target_host, target_port, rem, tls, gateway_port).await
-    {
-        Ok(stream) => {
-            record_route_phase(
-                route_id,
-                RoutePhase::TcpChained,
-                entry,
-                "status=recovered_via_chained",
-            );
-            Ok(stream)
-        }
-        Err(pe) => {
-            record_route_phase(route_id, pe.phase, entry, &format!("err={}", pe.err));
-            Err(pe.err)
-        }
-    }
+    let res =
+        connect_chained_attempt(cp, entry, target_host, target_port, rem, tls, gateway_port).await;
+    record_chained_outcome(route_id, entry, res)
 }

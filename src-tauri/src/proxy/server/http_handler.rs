@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::auditor::geo_matrix::{ProviderId, is_github_oauth_host, is_shared_google_auth_host};
+use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::http_forward::{
     MAX_HEAD_BYTES, ParsedRequest, RequestForm, find_head_end, parse_request, relay_exchange,
     split_authority,
@@ -13,6 +13,7 @@ use crate::proxy::pac::generate_pac_script;
 use crate::proxy::upstream::{
     UpstreamStream, connect_chained_tcp, connect_via_chained_proxy, is_socks5_chained,
 };
+use crate::routing::RouteSelection;
 
 use super::responses::{
     KILLSWITCH_MESSAGE, is_absolute_http_target, is_peer_gone, killswitch_engaged,
@@ -31,11 +32,12 @@ impl ProxyServer {
         let matrix_guard = self.auditor.rules.provider_matrix.read().await;
         let matrix = runtime_snap.as_deref().unwrap_or(&matrix_guard);
         let st = self.state.get_data().await;
-        let domains = crate::proxy::pac::get_all_ai_domains_filtered_with_options(
+        let domains = crate::proxy::pac::get_all_ai_domains_filtered_with_oauth_options(
             matrix,
             &st.custom_ai_domains,
             &st.disabled_providers,
             st.proxy_github_oauth,
+            st.proxy_x_oauth,
         );
 
         let gateway_port = self.bound_addr.port();
@@ -248,34 +250,24 @@ impl ProxyServer {
             return send_status(client, "503 Service Unavailable", KILLSWITCH_MESSAGE).await;
         }
 
-        // Through the chained proxy first (absolute-form, the proxy does the rest). Only a failure
-        // to connect / send the head counts as "unreachable": the answer of the proxy is final.
-        let chained_stream = self.open_chained_plain(req).await;
-
-        let mut upstream = match chained_stream {
-            Some(s) => s,
-            None => {
-                let connected = if let Some(redirect_addr) = self.upstream_redirect {
-                    self.direct_connects.fetch_add(1, Ordering::SeqCst);
-                    TcpStream::connect(redirect_addr).await
-                } else {
-                    self.connect_direct(&req.host, req.port).await
-                };
-                let mut s = match connected {
-                    Ok(s) => s,
-                    Err(e) => {
-                        let msg =
-                            format!("Failed to connect to target {}:{}: {e}", req.host, req.port);
-                        send_bad_gateway(client, &msg).await?;
-                        return Err(e);
-                    }
-                };
-                if let Err(e) = s.write_all(&req.build_head(RequestForm::Origin)).await {
-                    send_bad_gateway(client, "Failed to send the request to the target.").await?;
-                    return Err(e);
-                }
-                s
-            }
+        // Through active Zastava Key for payment/KYC hosts first; otherwise chained proxy or direct.
+        let pay_sel = if guard_kill {
+            let st_snapshot = self.state.get_data().await;
+            active_payment_route_selection(&self.state, &st_snapshot)
+                .await
+                .map(|(_, s)| s)
+        } else {
+            None
+        };
+        let mut upstream = match pay_sel {
+            Some(sel) => match self.open_payment_plain_route(client, req, &sel).await? {
+                Some(s) => s,
+                None => return Ok(()),
+            },
+            None => match self.open_chained_plain(req).await {
+                Some(s) => UpstreamStream::Plain(s),
+                None => UpstreamStream::Plain(self.open_direct_plain(client, req).await?),
+            },
         };
 
         // Transit traffic is not tied to the gate: a network re-check never cuts a transfer.
@@ -374,6 +366,85 @@ impl ProxyServer {
             .await
     }
 
+    async fn open_direct_plain(
+        &self,
+        client: &mut TcpStream,
+        req: &ParsedRequest,
+    ) -> Result<TcpStream, std::io::Error> {
+        let connected = if let Some(redirect_addr) = self.upstream_redirect {
+            self.direct_connects.fetch_add(1, Ordering::SeqCst);
+            TcpStream::connect(redirect_addr).await
+        } else {
+            self.connect_direct(&req.host, req.port).await
+        };
+        let mut s = match connected {
+            Ok(s) => s,
+            Err(e) => {
+                let msg = format!("Failed to connect to target {}:{}: {e}", req.host, req.port);
+                send_bad_gateway(client, &msg).await?;
+                return Err(e);
+            }
+        };
+        if let Err(e) = s.write_all(&req.build_head(RequestForm::Origin)).await {
+            send_bad_gateway(client, "Failed to send the request to the target.").await?;
+            return Err(e);
+        }
+        Ok(s)
+    }
+
+    async fn open_payment_plain_route(
+        &self,
+        client: &mut TcpStream,
+        req: &ParsedRequest,
+        sel: &RouteSelection,
+    ) -> Result<Option<UpstreamStream>, std::io::Error> {
+        let r = match sel {
+            RouteSelection::Route(r) => r,
+            RouteSelection::Direct => {
+                return Ok(Some(UpstreamStream::Plain(
+                    self.open_direct_plain(client, req).await?,
+                )));
+            }
+            RouteSelection::Missing(_) | RouteSelection::Invalid(_) => {
+                send_forbidden(client, "Payment route unavailable.").await?;
+                return Ok(None);
+            }
+        };
+        if let Err(reason) = r.check_usable(crate::auditor::network::current_timestamp()) {
+            send_forbidden(client, reason.message()).await?;
+            return Ok(None);
+        }
+        let gw_port = self.bound_addr.port();
+        let chained = self.transit.chained_proxy(gw_port);
+        let mut s = match self
+            .connect_route_with_wake_retry(
+                r,
+                &req.host,
+                req.port,
+                Duration::from_secs(super::ROUTE_ENTRY_TIMEOUT_SECS),
+                gw_port,
+                chained.as_deref(),
+            )
+            .await
+        {
+            Ok(s) => s,
+            Err(e) => {
+                let msg = format!(
+                    "Payment route unreachable for {}:{}: {e}",
+                    req.host, req.port
+                );
+                send_bad_gateway(client, &msg).await?;
+                return Err(std::io::Error::other(msg));
+            }
+        };
+        self.mark_route_reachable(&r.id);
+        if let Err(e) = s.write_all(&req.build_head(RequestForm::Origin)).await {
+            send_bad_gateway(client, "Failed to send the request to the target.").await?;
+            return Err(e);
+        }
+        Ok(Some(s))
+    }
+
     pub(super) async fn should_hold_studio_session(
         &self,
         provider: ProviderId,
@@ -393,63 +464,7 @@ impl ProxyServer {
     }
 }
 
-pub(super) async fn active_payment_route_selection(
-    state: &crate::state::AppState,
-    snapshot: &crate::state::AppStateData,
-) -> Option<(ProviderId, crate::routing::RouteSelection)> {
-    let mut fallback_non_direct = None;
-    for provider in [
-        ProviderId::Anthropic,
-        ProviderId::Openai,
-        ProviderId::Gemini,
-        ProviderId::Antigravity,
-    ] {
-        if snapshot.is_provider_disabled(provider.as_str()) {
-            continue;
-        }
-        let sel = state.route_selection(provider.as_str()).await;
-        match sel {
-            crate::routing::RouteSelection::Route(_) => return Some((provider, sel)),
-            crate::routing::RouteSelection::Direct => {}
-            other => {
-                if fallback_non_direct.is_none() {
-                    fallback_non_direct = Some((provider, other));
-                }
-            }
-        }
-    }
-    fallback_non_direct
-}
-
-fn resolve_ai_host_provider(host: &str, st: &crate::state::AppStateData) -> Option<ProviderId> {
-    if is_shared_google_auth_host(host) {
-        if !st.is_provider_disabled("gemini") {
-            return Some(ProviderId::Gemini);
-        }
-        if !st.is_provider_disabled("antigravity") {
-            return Some(ProviderId::Antigravity);
-        }
-        return None;
-    }
-    ProviderId::from_host_with_custom(host, &st.custom_ai_domains)
-        .filter(|p| !st.is_provider_disabled(p.as_str()))
-}
-
-pub(super) fn resolve_connect_provider(
-    host: &str,
-    st: &crate::state::AppStateData,
-) -> Option<ProviderId> {
-    if let Some(p) = resolve_ai_host_provider(host, st) {
-        return Some(p);
-    }
-    if st.proxy_github_oauth && is_github_oauth_host(host) {
-        if !st.is_provider_disabled("openai") {
-            return Some(ProviderId::Openai);
-        }
-        return st
-            .enabled_providers()
-            .into_iter()
-            .find_map(ProviderId::from_id);
-    }
-    None
-}
+pub(super) use super::connect_routing::{
+    active_payment_route_selection, is_shared_or_custom_host, resolve_ai_host_provider,
+    resolve_connect_provider,
+};

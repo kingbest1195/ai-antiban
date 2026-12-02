@@ -250,7 +250,8 @@ async fn scenario_1_wake_grace_and_network_changed_recovery_e2e() {
     assert_eq!(attempts.load(Ordering::SeqCst), 4);
     assert_eq!(state.stats().snapshot().await.intercepted_leaks, 0);
 
-    // 3. Outside windows: fails closed immediately on attempt 1 (502 + ROUTE_DOWN, 0 direct connects).
+    // 3. Outside windows: bounded retry (2 route_guard attempts x (1 initial + 1 single-IP fast
+    //    handshake retry) = 4 attempts) fails closed with 502 + ROUTE_DOWN and 0 direct connects.
     server.guard.clear_wake_grace();
     assert!(!server.guard.is_route_retry_window_active());
     failures_left.store(5, Ordering::SeqCst);
@@ -259,7 +260,7 @@ async fn scenario_1_wake_grace_and_network_changed_recovery_e2e() {
         hdr3.starts_with("HTTP/1.1 502") && hdr3.contains("fail-closed"),
         "{hdr3}"
     );
-    assert_eq!(attempts.load(Ordering::SeqCst), 5);
+    assert_eq!(attempts.load(Ordering::SeqCst), 8);
     assert_eq!(server.direct_connect_count(), 0);
     assert_eq!(
         state

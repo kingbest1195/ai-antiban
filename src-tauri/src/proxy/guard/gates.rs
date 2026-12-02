@@ -265,9 +265,25 @@ impl NetworkGuard {
         false
     }
 
-    /// Freezes ONLY currently `Gate::Open` providers to `Gate::Pending`, preserving any
-    /// already `Gate::Blocked` providers (and coercing all to `Blocked` under manual kill-switch).
-    pub(super) fn freeze_open_gates_pending(&self) {
+    /// Freezes ONLY currently `Gate::Open` unrouted providers to `Gate::Pending`, preserving
+    /// `Gate::Open` for routed/disabled providers and preserving any already `Gate::Blocked`
+    /// providers (coercing all to `Blocked` under manual kill-switch).
+    pub(crate) fn freeze_open_gates_pending(&self) {
+        let unrouted = self
+            .env
+            .get()
+            .and_then(|env| env.state.try_enabled_unrouted_providers())
+            .or_else(|| {
+                self.inner
+                    .try_lock()
+                    .ok()
+                    .and_then(|g| g.last_unrouted.clone())
+            });
+        let pending_sync = self
+            .pending_route_sync
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         {
             let _g = self.gate_lock.lock().unwrap_or_else(|p| p.into_inner());
             if *self.kill_tx.borrow() {
@@ -277,16 +293,27 @@ impl NetworkGuard {
                 }
             } else {
                 let mut any_pending = false;
-                for tx in self.provider_gates.values() {
-                    if *tx.borrow() == Gate::Open {
+                let mut any_open = false;
+                for (pid, tx) in &self.provider_gates {
+                    let name = pid.as_str();
+                    let keep_open = match pending_sync.get(name) {
+                        Some(&true) => true,
+                        Some(&false) => false,
+                        None => unrouted.as_ref().is_some_and(|u| !u.contains(&name)),
+                    };
+                    if *tx.borrow() == Gate::Open && !keep_open {
                         tx.send_replace(Gate::Pending);
                     }
-                    if *tx.borrow() == Gate::Pending {
-                        any_pending = true;
+                    match *tx.borrow() {
+                        Gate::Pending => any_pending = true,
+                        Gate::Open => any_open = true,
+                        Gate::Blocked => {}
                     }
                 }
                 let global = if any_pending {
                     Gate::Pending
+                } else if any_open {
+                    Gate::Open
                 } else {
                     Gate::Blocked
                 };

@@ -15,7 +15,7 @@ use crate::routing::{Entry, EntryProto, Route, RouteDownReason, RouteHealthRegis
 use crate::state::AppState;
 use crate::win_native::network::AdapterInfo;
 
-fn socks5_route(id: &str, port: u16) -> Route {
+pub(super) fn socks5_route(id: &str, port: u16) -> Route {
     Route {
         id: id.to_string(),
         label: "Wake Test".to_string(),
@@ -41,7 +41,7 @@ fn socks5_route(id: &str, port: u16) -> Route {
     }
 }
 
-async fn spawn_flaky_socks5_server(fail_first_n: usize) -> (u16, Arc<AtomicUsize>) {
+pub(super) async fn spawn_flaky_socks5_server(fail_first_n: usize) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -163,9 +163,10 @@ async fn wake_and_network_changed_windows_retry_succeeds_before_route_down() {
 }
 
 #[tokio::test]
-async fn outside_wake_window_connect_fails_closed_on_first_attempt_without_retry() {
+async fn outside_wake_window_retries_bounded_and_fails_closed_when_exhausted() {
     crate::sysproxy::force_os_dry_run();
-    let (port, attempts) = spawn_flaky_socks5_server(1).await;
+    // Single transient EOF recovers cleanly outside wake/NetworkChanged windows.
+    let (port_ok, attempts_ok) = spawn_flaky_socks5_server(1).await;
     let server = Arc::new(
         ProxyServer::bind_ephemeral(
             offline_test_auditor(),
@@ -177,11 +178,10 @@ async fn outside_wake_window_connect_fails_closed_on_first_attempt_without_retry
         .unwrap(),
     );
     assert!(!server.guard.is_route_retry_window_active());
-
-    let route = socks5_route("no-wake-fail-closed", port);
-    let res = server
+    let route_ok = socks5_route("no-wake-recover-ok", port_ok);
+    let res_ok = server
         .connect_route_with_wake_retry(
-            &route,
+            &route_ok,
             "api.anthropic.com",
             443,
             Duration::from_secs(5),
@@ -189,16 +189,32 @@ async fn outside_wake_window_connect_fails_closed_on_first_attempt_without_retry
             None,
         )
         .await;
-    if let Err(e) = &res
+    if let Err(e) = &res_ok
         && e.kind() == std::io::ErrorKind::PermissionDenied
     {
         return;
     }
-    assert!(res.is_err());
-    assert_eq!(
-        attempts.load(Ordering::SeqCst),
-        1,
-        "must fail closed on attempt 1 outside wake/network-change windows"
+    assert!(res_ok.is_ok(), "transient error outside wake must recover");
+    assert_eq!(attempts_ok.load(Ordering::SeqCst), 2);
+
+    // Persistent failure fails closed after bounded attempts (no infinite retry / no direct fallback).
+    let (port_fail, attempts_fail) = spawn_flaky_socks5_server(10).await;
+    let route_fail = socks5_route("no-wake-fail-closed", port_fail);
+    let res_fail = server
+        .connect_route_with_wake_retry(
+            &route_fail,
+            "api.anthropic.com",
+            443,
+            Duration::from_secs(5),
+            0,
+            None,
+        )
+        .await;
+    assert!(res_fail.is_err());
+    assert!(
+        attempts_fail.load(Ordering::SeqCst) <= 4,
+        "outside-wake retries must be tightly bounded, got {}",
+        attempts_fail.load(Ordering::SeqCst)
     );
 }
 

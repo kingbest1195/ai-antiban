@@ -347,7 +347,10 @@ fn readiness_gate_fail_closed_preferences_and_path_traversal_guard() {
 
     let args = build_hardened_chromium_args(&profile_dir, 51234, Some("https://claude.ai"));
     assert!(args.iter().any(|a| a == "--disable-quic"));
-    assert!(args.iter().any(|a| a == "--disable-features=DnsOverHttps"));
+    assert!(
+        args.iter()
+            .any(|a| a == "--disable-features=DnsOverHttps,AsyncDns")
+    );
     assert!(
         !args
             .iter()
@@ -446,18 +449,24 @@ fn windows_clean_room_policy_isolation_and_v331_upgrade_cleanup() {
         "HKLM DnsOverHttpsMode must prevent conflicting HKCU write"
     );
 
-    // Zero-Regression: macOS policy specs still include ProxyMode & ProxyPacUrl.
+    // F4: macOS policy specs omit ProxyMode & ProxyPacUrl (preventing PolicyLoaderMac from
+    // overriding Clean Room `--proxy-server`) while preserving QuicAllowed & DnsOverHttpsMode.
     let mac_specs = bp::policy_specs_for_macos(Some(pac));
     assert!(
         mac_specs
             .iter()
-            .any(|s| s.key == bp::KEY_PROXY_MODE && s.domain == "com.google.Chrome")
+            .all(|s| s.key != bp::KEY_PROXY_MODE && s.key != bp::KEY_PROXY_PAC_URL)
     );
-    assert!(
-        mac_specs
-            .iter()
-            .any(|s| s.key == bp::KEY_PROXY_PAC_URL && s.domain == "com.google.Chrome")
-    );
+    assert!(mac_specs.iter().any(|s| {
+        s.domain == "com.google.Chrome"
+            && s.key == bp::KEY_QUIC_ALLOWED
+            && s.value == bp::PolicyValue::Bool(false)
+    }));
+    assert!(mac_specs.iter().any(|s| {
+        s.domain == "com.google.Chrome"
+            && s.key == bp::KEY_DOH_MODE
+            && s.value == bp::PolicyValue::Sz("off".to_string())
+    }));
 
     // Sandbox launch prepares fail-closed alias proxy without any conflicting policy override.
     let tmp = tempfile::tempdir().unwrap();

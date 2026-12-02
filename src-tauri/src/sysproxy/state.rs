@@ -170,7 +170,10 @@ pub(crate) const ZASTAVA_RC_END: &str = "# <<< Zastava AI CLI & IDE Guard <<<";
 /// private range, so local-network traffic never goes through a proxy. One constant for every
 /// place (shell profiles, IDE and agent `settings.json`, Windows environment, PAC bypass list).
 /// Note: not every client understands CIDR (`10.0.0.0/8`); the ones that do not simply ignore it.
-pub(crate) const NO_PROXY_VALUE: &str =
+pub(crate) const NO_PROXY_VALUE: &str = "localhost,127.0.0.1,127.0.0.0/8,::1,[::1],.localhost,*.localhost,.local,*.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16";
+
+/// The `NO_PROXY` that Zastava 2.1..3.4.0 wrote. Still recognised as "ours" for upgrade rollback.
+pub(crate) const NO_PROXY_VALUE_3_4: &str =
     "localhost,127.0.0.1,::1,.local,*.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16";
 
 /// The `NO_PROXY` that Zastava 2.0.0 wrote. Still recognised as "ours", otherwise what 2.0.0
@@ -178,7 +181,8 @@ pub(crate) const NO_PROXY_VALUE: &str =
 pub(crate) const NO_PROXY_VALUE_2_0: &str = "localhost,127.0.0.1,::1,.local";
 
 /// Every `NO_PROXY` value a Zastava build ever wrote (old and new).
-pub(crate) const KNOWN_NO_PROXY_VALUES: [&str; 2] = [NO_PROXY_VALUE, NO_PROXY_VALUE_2_0];
+pub(crate) const KNOWN_NO_PROXY_VALUES: [&str; 3] =
+    [NO_PROXY_VALUE, NO_PROXY_VALUE_3_4, NO_PROXY_VALUE_2_0];
 
 /// Whether `value` is a `NO_PROXY` written by some Zastava version.
 pub(crate) fn is_known_no_proxy_value(value: &str) -> bool {

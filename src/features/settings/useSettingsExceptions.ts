@@ -9,6 +9,7 @@ import {
   removeTrustedException,
   setProviderMonitoring,
   setProxyGithubOauth,
+  setProxyXOauth,
 } from "../../utils/api";
 import { providers as providerCopy, settings as copy } from "../../shared/copy/ru";
 import { formatIp } from "../../shared/lib/format";
@@ -44,6 +45,8 @@ export function useSettingsExceptions({
   const [domainBusy, setDomainBusy] = useState(false);
   const [proxyGithubOauth, setProxyGithubOauthState] = useState(false);
   const [proxyGithubOauthBusy, setProxyGithubOauthBusy] = useState(false);
+  const [proxyXOauth, setProxyXOauthState] = useState(false);
+  const [proxyXOauthBusy, setProxyXOauthBusy] = useState(false);
 
   const disabledSet = useMemo(() => new Set(disabledProviders.map((p) => p.toLowerCase())), [disabledProviders]);
 
@@ -155,21 +158,63 @@ export function useSettingsExceptions({
     }
   };
 
-  const handleToggleProxyGithubOauth = async (enabled: boolean) => {
-    if (proxyGithubOauthBusy) return;
-    setProxyGithubOauthBusy(true);
+  const runOauthToggle = async ({
+    busy,
+    setBusy,
+    save,
+    setState,
+    enabled,
+    toastOn,
+    toastOff,
+    toastErr,
+  }: {
+    busy: boolean;
+    setBusy: (v: boolean) => void;
+    save: (v: boolean) => Promise<boolean>;
+    setState: (v: boolean) => void;
+    enabled: boolean;
+    toastOn: readonly [string, string];
+    toastOff: readonly [string, string];
+    toastErr: string;
+  }) => {
+    if (busy) return;
+    setBusy(true);
     try {
-      const saved = await setProxyGithubOauth(enabled);
-      setProxyGithubOauthState(saved);
+      const saved = await save(enabled);
+      setState(saved);
       await onStateUpdated?.();
-      if (saved) onToast?.(copy.domains.githubOauthToastOn, copy.domains.githubOauthToastTextOn, "success");
-      else onToast?.(copy.domains.githubOauthToastOff, copy.domains.githubOauthToastTextOff, "info");
+      if (saved) onToast?.(toastOn[0], toastOn[1], "success");
+      else onToast?.(toastOff[0], toastOff[1], "info");
     } catch (err) {
-      onToast?.(copy.domains.githubOauthError, errText(err), "warning");
+      onToast?.(toastErr, errText(err), "warning");
     } finally {
-      setProxyGithubOauthBusy(false);
+      setBusy(false);
     }
   };
+
+  const handleToggleProxyGithubOauth = (enabled: boolean) =>
+    runOauthToggle({
+      busy: proxyGithubOauthBusy,
+      setBusy: setProxyGithubOauthBusy,
+      save: setProxyGithubOauth,
+      setState: setProxyGithubOauthState,
+      enabled,
+      toastOn: [copy.domains.githubOauthToastOn, copy.domains.githubOauthToastTextOn],
+      toastOff: [copy.domains.githubOauthToastOff, copy.domains.githubOauthToastTextOff],
+      toastErr: copy.domains.githubOauthError,
+    });
+
+  const handleToggleProxyXOauth = (enabled: boolean) =>
+    runOauthToggle({
+      busy: proxyXOauthBusy,
+      setBusy: setProxyXOauthBusy,
+      save: setProxyXOauth,
+      setState: setProxyXOauthState,
+      enabled,
+      toastOn: [copy.domains.xOauthToastOn, copy.domains.xOauthToastTextOn],
+      toastOff: [copy.domains.xOauthToastOff, copy.domains.xOauthToastTextOff],
+      toastErr: copy.domains.xOauthError,
+    });
 
   return {
     customDomains,
@@ -183,11 +228,15 @@ export function useSettingsExceptions({
     proxyGithubOauth,
     setProxyGithubOauthState,
     proxyGithubOauthBusy,
+    proxyXOauth,
+    setProxyXOauthState,
+    proxyXOauthBusy,
     providerLabel,
     handleAddDomain,
     handleRemoveDomain,
     handleToggleProviderMonitoring,
     handleToggleProxyGithubOauth,
+    handleToggleProxyXOauth,
     handleRemoveTrustedException,
     handleClearTrustedExceptions,
   };

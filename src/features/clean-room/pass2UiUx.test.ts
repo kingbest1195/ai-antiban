@@ -61,7 +61,24 @@ describe("Pass 2 UI/UX & Anti-Slop regressions", () => {
     const macLayers = buildRadarLayers(macAudit, false);
     const macTzLayer = macLayers.find((l) => l.id === "os_tz");
     expect(macTzLayer?.status).toBe("pending");
-    expect(macTzLayer?.tip).toContain("На macOS Застава сама задаёт нужный часовой пояс");
+    expect(macTzLayer?.tip).toContain("Застава сама задаёт нужный часовой пояс");
+
+    const cdpAudit = makeAudit({
+      os_tz_matches_exit: false,
+      requires_os_sync: false,
+      findings: [
+        {
+          id: "windows_os_tz_mismatch",
+          category: "os_tz_locale",
+          title: "Часовой пояс Windows отличается",
+          detail: "Деталь",
+          severity: "warning",
+          path_hint: null,
+          fix_action: { kind: "sync_os_timezone", target_iana: "Europe/Stockholm" },
+        },
+      ],
+    });
+    expect(buildRadarLayers(cdpAudit, false).find((l) => l.id === "os_tz")?.status).toBe("ok");
 
     const macHtml = renderToStaticMarkup(createElement(PreFlightAuditCard, { audit: macAudit }));
     expect(macHtml).toContain(copy.audit.meta.tzAutoSandbox);

@@ -1,11 +1,13 @@
 //! Journaled application, revert, and active-policy checks for browser policy specs.
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 use super::chromium::MACOS_CHROMIUM_DOMAIN_NAMES;
 #[cfg(all(test, target_os = "windows"))]
 use super::chromium::WINDOWS_CHROMIUM_DOMAIN_NAMES;
 #[cfg(test)]
 use super::process::inspect_running_browsers;
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+use super::win_cleanup::is_zastava_loopback_pac_url;
 use super::{
     KEY_DOH_MODE, KEY_PROXY_MODE, KEY_PROXY_PAC_URL, PROXY_MODE_PAC_SCRIPT, PolicyApplyReport,
     PolicySpec, PolicyStore, PolicyValue,
@@ -14,9 +16,11 @@ use super::{
     win_cleanup::cleanup_stale_windows_proxy_policies_with_journal,
 };
 use crate::sysproxy::FileCtx;
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+use crate::sysproxy::journal::Outcome;
 use crate::sysproxy::journal::{ApplyOutcome, Journal, JournalError, Resource, Value};
 #[cfg(test)]
-use crate::sysproxy::journal::{Outcome, RecoveryReport, ReportItem};
+use crate::sysproxy::journal::{RecoveryReport, ReportItem};
 #[cfg(test)]
 use crate::sysproxy::os_effects_enabled;
 use crate::sysproxy::platform::{Platform, PlatformError};
@@ -24,9 +28,10 @@ use crate::sysproxy::{Os, RealProbe, SystemProbe};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
-/// Applies browser QUIC/DoH policies and, when `pac_url` is `Some`, also sets
-/// `ProxyMode = "pac_script"` and `ProxyPacUrl = <pac_url>` across Chromium-family browsers,
-/// plus injects `"proxy"` into non-running Chromium profile `Preferences` files.
+/// Applies browser QUIC/DoH policies (`QuicAllowed`, `DnsOverHttpsMode`) across Chromium-family
+/// browsers, cleans up any legacy/stale Zastava-owned `ProxyMode`/`ProxyPacUrl` entries (HKCU on
+/// Windows, `~/Library/Preferences/<bundle_id>.plist` on macOS), and when `pac_url` is `Some` on
+/// macOS/Linux also injects `"proxy"` into non-running Chromium profile `Preferences` files.
 pub fn apply_browser_policies_with_pac(
     j: &mut Journal,
     p: &dyn Platform,
@@ -40,9 +45,9 @@ pub fn apply_browser_policies_with_pac(
     apply_browser_policies_with_pac_in(j, p, pac_url, ctx.as_ref(), Os::current(), &RealProbe)
 }
 
-/// Applies browser QUIC/DoH/PAC policies and (when `ctx` is `Some` and `pac_url` is `Some`)
-/// injects `"proxy"` into `Preferences` files of non-running Chromium-family browsers.
-/// On Windows, also cleans up any legacy `v3.3.1` Zastava-owned `ProxyMode`/`ProxyPacUrl` entries.
+/// Applies browser QUIC/DoH policies and (when `ctx` is `Some` and `pac_url` is `Some` on
+/// macOS/Linux) injects `"proxy"` into `Preferences` files of non-running Chromium-family browsers.
+/// Cleans up any legacy Zastava-owned `ProxyMode`/`ProxyPacUrl` overrides on Windows and macOS.
 pub fn apply_browser_policies_with_pac_in(
     j: &mut Journal,
     p: &dyn Platform,
@@ -53,6 +58,10 @@ pub fn apply_browser_policies_with_pac_in(
 ) -> PolicyApplyReport {
     if os == Os::Windows {
         let _ = cleanup_stale_windows_proxy_policies_with_journal(j, p);
+    }
+    #[cfg(any(target_os = "macos", test, feature = "test-support"))]
+    if os == Os::Macos {
+        let _ = cleanup_stale_macos_proxy_policies_with_journal(j, p);
     }
     let specs = policy_specs_for_os(os, pac_url);
     let mut report = apply_policy_specs(j, p, &specs);
@@ -133,8 +142,73 @@ pub fn revert_browser_policies_with(
     }
     if os == Os::Windows {
         let _ = cleanup_stale_windows_proxy_policies_with_journal(j, p);
+    } else {
+        #[cfg(any(target_os = "macos", test, feature = "test-support"))]
+        if os == Os::Macos {
+            let _ = cleanup_stale_macos_proxy_policies_with_journal(j, p);
+        }
     }
     report
+}
+
+/// Removes stale Zastava-owned `ProxyMode` (`"pac_script"`) and `ProxyPacUrl` (loopback
+/// `/proxy.pac`) keys from macOS Chromium preference domains without touching corporate policies.
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+pub(super) fn cleanup_stale_macos_proxy_policies(store: &dyn PolicyStore) -> usize {
+    let mut cleaned = 0usize;
+    for domain in MACOS_CHROMIUM_DOMAIN_NAMES {
+        let Ok(Some(PolicyValue::Sz(url))) = store.read(domain, KEY_PROXY_PAC_URL) else {
+            continue;
+        };
+        if !is_zastava_loopback_pac_url(&url) {
+            continue;
+        }
+        let mut domain_cleaned = false;
+        if store.delete(domain, KEY_PROXY_PAC_URL).is_ok() {
+            domain_cleaned = true;
+        }
+        if let Ok(Some(PolicyValue::Sz(mode))) = store.read(domain, KEY_PROXY_MODE)
+            && mode.trim().eq_ignore_ascii_case(PROXY_MODE_PAC_SCRIPT)
+            && store.delete(domain, KEY_PROXY_MODE).is_ok()
+        {
+            domain_cleaned = true;
+        }
+        if domain_cleaned {
+            cleaned += 1;
+        }
+    }
+    cleaned
+}
+
+/// Restores any journaled macOS `ProxyMode`/`ProxyPacUrl` entries first (preserving pre-existing
+/// baselines), then sweeps any remaining unjournaled Zastava loopback PAC plist keys.
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+pub(super) fn cleanup_stale_macos_proxy_policies_with_journal(
+    j: &mut Journal,
+    p: &dyn Platform,
+) -> usize {
+    let is_macos_proxy_policy = |r: &Resource| {
+        matches!(
+            r,
+            Resource::BrowserPolicy { domain, key }
+                if MACOS_CHROMIUM_DOMAIN_NAMES.contains(&domain.as_str())
+                    && (key == KEY_PROXY_MODE || key == KEY_PROXY_PAC_URL)
+        )
+    };
+    let mut cleaned = 0usize;
+    if j.entries()
+        .iter()
+        .any(|e| is_macos_proxy_policy(&e.resource))
+    {
+        let rec = j.restore_where(p, is_macos_proxy_policy);
+        cleaned += rec
+            .items
+            .iter()
+            .filter(|i| matches!(i.outcome, Outcome::Restored))
+            .count();
+    }
+    let store = j.policy_store_arc();
+    cleaned + cleanup_stale_macos_proxy_policies(&*store)
 }
 
 /// Returns `true` when at least one installed/applicable browser domain in `domains` currently has

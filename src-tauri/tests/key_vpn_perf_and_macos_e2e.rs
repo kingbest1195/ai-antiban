@@ -318,12 +318,7 @@ async fn sec7_8_rdns_and_external_list_unknown_cooldown_and_pac_domain_trim() {
     // while Gemini, AI Studio, and auth domains stay routed.
     let matrix = ProviderMatrix::load_bundled().unwrap();
     let pac = generate_pac_script(&get_all_ai_domains(&matrix), "127.0.0.1:8899", None);
-    for noisy in [
-        "www.google.com",
-        "play.google.com",
-        "ogs.google.com",
-        "myaccount.google.com",
-    ] {
+    for noisy in ["www.google.com", "play.google.com", "ogs.google.com"] {
         assert_eq!(ProviderId::from_host(noisy), None);
         assert!(!pac.contains(&format!("\"{noisy}\"")), "{noisy} in PAC");
     }
@@ -333,6 +328,7 @@ async fn sec7_8_rdns_and_external_list_unknown_cooldown_and_pac_domain_trim() {
         "generativelanguage.googleapis.com",
         "alkalimakersuite-pa.clients6.google.com",
         "accounts.google.com",
+        "myaccount.google.com",
         "oauth2.googleapis.com",
         "apis.google.com",
         "jnn-pa.googleapis.com",

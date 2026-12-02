@@ -56,6 +56,10 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
 
     let ip_is_tainted = check_ip_collision(input, exit_ip.as_deref(), &mut findings);
     let tz_eval = evaluate_tz_guard(env.is_windows(), input.os_tz, exit_timezone.as_deref());
+    let cdp_override_available =
+        super::tz_guard::resolve_target_tz_for_spawn(env.is_windows(), exit_timezone.as_deref())
+            .is_some();
+    let requires_os_sync = env.is_windows() && tz_eval.requires_os_sync && !cdp_override_available;
     check_network_and_os_hygiene(
         input.risk_report,
         input.audit_error,
@@ -82,7 +86,10 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
         .count();
     let warning_count = findings
         .iter()
-        .filter(|f| f.severity == TraceSeverity::Warning)
+        .filter(|f| {
+            f.severity == TraceSeverity::Warning
+                && (requires_os_sync || f.id != "windows_os_tz_mismatch")
+        })
         .count();
     let ready_to_launch = critical_count == 0 && !input.state_data.manual_killswitch;
 
@@ -93,6 +100,7 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
         exit_timezone,
         ip_is_tainted,
         os_tz_matches_exit: tz_eval.os_tz_matches_exit,
+        requires_os_sync,
         findings,
         critical_count,
         warning_count,

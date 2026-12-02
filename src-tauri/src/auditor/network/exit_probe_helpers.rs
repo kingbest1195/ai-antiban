@@ -268,23 +268,7 @@ fn is_tcp_connect_unreachable(err: &reqwest::Error) -> bool {
     false
 }
 
-pub(super) async fn probe_url_with_client(
-    client: &reqwest::Client,
-    url: &str,
-    timeout: Duration,
-) -> Result<(u16, String), ProbeFetchError> {
-    probe_url_inner(client, url, timeout, false).await
-}
-
-pub(super) async fn probe_url_via_route_client(
-    client: &reqwest::Client,
-    url: &str,
-    timeout: Duration,
-) -> Result<(u16, String), ProbeFetchError> {
-    probe_url_inner(client, url, timeout, true).await
-}
-
-async fn probe_url_inner(
+pub(super) async fn probe_url_inner(
     client: &reqwest::Client,
     url: &str,
     timeout: Duration,

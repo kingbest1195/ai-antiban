@@ -151,7 +151,8 @@ pub(super) fn apply_files(
     let r = apply_agent_settings(j, p, ctx, &ctx.claude_settings(), plan.proxy_url, plan.tz);
     note("Claude Code", r, &mut out);
 
-    // 2. Gemini CLI / Antigravity settings (~/.gemini/settings.json if the directory exists)
+    // 2. Gemini CLI / Antigravity settings (~/.gemini/settings.json if ~/.gemini exists; never
+    // creates stray ~/.gemini directories when Gemini CLI is not installed)
     let gemini_present = ctx.fs.exists(&ctx.home.join(".gemini"));
     let (g_proxy, g_tz) = if gemini_present {
         (plan.proxy_url, plan.tz)
@@ -165,23 +166,28 @@ pub(super) fn apply_files(
         out.report.items.extend(items);
     }
 
-    // 3. OpenAI Codex CLI settings (~/.codex/settings.json if the ~/.codex directory exists)
+    // 3. OpenAI Codex CLI (~/.codex/config.toml or ~/.codex directory):
+    // Codex CLI reads ~/.codex/config.toml and shell env vars, not ~/.codex/settings.json.
+    // We never invent unverified TOML keys or create a stray settings.json; only a pre-existing
+    // settings.json is updated/rolled back, while otherwise Codex relies on GlobalTerminal or
+    // manual `export` (noted below when shell RC is not configured).
     let codex_dir = ctx.home.join(".codex");
     let codex_settings = codex_dir.join("settings.json");
-    let codex_present = ctx.fs.exists(&codex_dir);
-    let (c_proxy, c_tz) = if codex_present {
+    let codex_present = ctx.fs.exists(&codex_dir) || ctx.fs.exists(&codex_dir.join("config.toml"));
+    let codex_settings_exists = ctx.fs.exists(&codex_settings);
+    let (c_proxy, c_tz) = if codex_present && codex_settings_exists {
         (plan.proxy_url, plan.tz)
     } else {
         (None, None)
     };
     let r = apply_agent_settings(j, p, ctx, &codex_settings, c_proxy, c_tz);
-    if codex_present {
+    if codex_present && codex_settings_exists {
         note("Codex CLI", r, &mut out);
     } else if let Ok(items) = r {
         out.report.items.extend(items);
     }
 
-    // 3. Shell profiles (~/.zshrc, ~/.bash_profile) or PowerShell profiles, `global_terminal` only.
+    // 4. Shell profiles (~/.zshrc, ~/.bash_profile) or PowerShell profiles, `global_terminal` only.
     // NEVER ~/.zshenv, and NEVER proxy vars or TZ / LANG / LC_TIME into the global
     // HKCU\Environment: the Windows CRT (_tzset) and Qt/Electron cannot parse IANA timezones and
     // fall back to UTC+0. Stale values from old builds are removed only by the signature-based
@@ -220,6 +226,15 @@ pub(super) fn apply_files(
             HostOs::Unix => "Терминал (~/.zshrc)".to_string(),
             HostOs::Windows => "PowerShell ($PROFILE)".to_string(),
         });
+    }
+    if codex_present && plan.proxy_url.is_some() {
+        if configured && !codex_settings_exists {
+            out.targets.push("Codex CLI".to_string());
+        } else if plan.mode == CliMode::AiOnly || !configured {
+            out.notes.push(
+                "Codex CLI использует переменные окружения терминала: включите «Весь терминал» или выполните скопированную команду export".to_string(),
+            );
+        }
     }
 
     // 4. Installed IDEs (VS Code, Cursor, Windsurf, VSCodium, Antigravity)

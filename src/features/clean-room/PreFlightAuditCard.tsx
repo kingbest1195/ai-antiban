@@ -230,9 +230,12 @@ export function PreFlightAuditCard({
   const ready = isCleanRoomReadyToLaunch(audit, manualKillswitch);
   const rawFindings = audit ? sortFindingsBySeverity(audit.findings) : [];
   // Дедупликация (photo_348): если показан баннер tainted-IP, убираем дубль exit_ip_tainted из списка карточек.
-  const findings = audit?.ip_is_tainted
-    ? rawFindings.filter((f) => f.id !== "exit_ip_tainted" && f.id !== "ip_tainted")
-    : rawFindings;
+  // Если !requires_os_sync (активна подмена часового пояса в песочнице), не пугаем предупреждением windows_os_tz_mismatch.
+  const findings = rawFindings.filter((f) => {
+    if (audit?.ip_is_tainted && (f.id === "exit_ip_tainted" || f.id === "ip_tainted")) return false;
+    if (audit && !audit.requires_os_sync && f.id === "windows_os_tz_mismatch") return false;
+    return true;
+  });
 
   const gateBadge = manualKillswitch ? (
     <Badge tone="danger" icon="lock">
@@ -332,14 +335,14 @@ export function PreFlightAuditCard({
               </span>
               <span className="cr-meta-item__value">
                 <Badge
-                  tone={audit.os_tz_matches_exit || !audit.requires_os_sync ? "ok" : "warn"}
-                  icon={audit.os_tz_matches_exit || !audit.requires_os_sync ? "check" : "alert"}
+                  tone={!audit.requires_os_sync ? "ok" : "warn"}
+                  icon={!audit.requires_os_sync ? "check" : "alert"}
                 >
-                  {audit.os_tz_matches_exit
-                    ? copy.audit.meta.tzMatch
-                    : !audit.requires_os_sync
-                      ? copy.audit.meta.tzAutoSandbox
-                      : copy.audit.meta.tzMismatch}
+                  {audit.requires_os_sync
+                    ? copy.audit.meta.tzMismatch
+                    : audit.os_tz_matches_exit
+                      ? copy.audit.meta.tzMatch
+                      : copy.audit.meta.tzAutoSandbox}
                 </Badge>
               </span>
             </div>
@@ -445,6 +448,8 @@ export function PreFlightAuditCard({
             }
             return listEl(false);
           })()}
+
+          <p className="cr-honesty-note">{copy.audit.proxyDnsNote}</p>
         </>
       ) : (
         <EmptyState

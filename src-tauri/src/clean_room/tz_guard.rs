@@ -3,10 +3,11 @@
 //! - macOS: Chromium honors `TZ=<target_iana>` on child process spawn, so OS timezone does not
 //!   need to be mutated.
 //! - Windows: Chromium ignores `TZ` env and reads Win32 system timezone directly, so Clean Room
-//!   verifies `os_tz_matches_exit` and requires `sync_os_timezone` before launch.
+//!   compares IANA & Windows many-to-one zones and uses CDP `Emulation.setTimezoneOverride`
+//!   when a target IANA timezone is available.
 
 use crate::auditor::os_env::is_russian_or_belarusian_timezone;
-use crate::os_tz::canonicalize_iana_tz;
+use crate::os_tz::{canonicalize_iana_tz, iana_to_windows_tz, validate_iana_tz, zones_equivalent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TzGuardEvaluation {
@@ -31,7 +32,14 @@ pub fn evaluate_tz_guard(
     let is_ru_by_os_tz = canon_os.is_some_and(is_russian_or_belarusian_timezone);
 
     let os_matches_exit = match (canon_os, canon_exit) {
-        (Some(o), Some(e)) => o.eq_ignore_ascii_case(e),
+        (Some(o), Some(e)) => {
+            zones_equivalent(o, e)
+                || (is_windows
+                    && matches!(
+                        (iana_to_windows_tz(o), iana_to_windows_tz(e)),
+                        (Some(wo), Some(we)) if wo.eq_ignore_ascii_case(we)
+                    ))
+        }
         (Some(_), None) => !is_ru_by_os_tz,
         (None, _) => !is_windows,
     };
@@ -55,15 +63,17 @@ pub fn evaluate_tz_guard(
     }
 }
 
-/// Returns the IANA timezone string to pass as `TZ` env on macOS browser spawn.
-pub fn resolve_target_tz_for_spawn(is_macos: bool, exit_tz: Option<&str>) -> Option<String> {
-    if !is_macos {
+/// Returns the validated, canonical IANA timezone string for sandbox TZ injection
+/// (`TZ` env on macOS; CDP `Emulation.setTimezoneOverride` on Windows).
+pub fn resolve_target_tz_for_spawn(is_supported_os: bool, exit_tz: Option<&str>) -> Option<String> {
+    if !is_supported_os {
         return None;
     }
-    exit_tz
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(canonicalize_iana_tz)
-        .filter(|tz| !is_russian_or_belarusian_timezone(tz))
-        .map(str::to_string)
+    let trimmed = exit_tz.map(str::trim).filter(|s| !s.is_empty())?;
+    let valid = validate_iana_tz(trimmed).ok()?;
+    let canon = canonicalize_iana_tz(&valid);
+    if is_russian_or_belarusian_timezone(canon) {
+        return None;
+    }
+    Some(canon.to_string())
 }

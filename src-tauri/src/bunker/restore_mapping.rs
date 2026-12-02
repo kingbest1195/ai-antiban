@@ -77,13 +77,11 @@ pub fn verify_safe_restore_paths(
     src_path: &Path,
     snapshot_dir: &Path,
 ) -> Result<(), String> {
-    for comp in target_path.components() {
-        if matches!(comp, Component::ParentDir) {
-            return Err(format!(
-                "Запрещённый path traversal в целевом пути: {}",
-                target_path.display()
-            ));
-        }
+    if has_parent_dir(target_path) {
+        return Err(format!(
+            "Запрещённый path traversal в целевом пути: {}",
+            target_path.display()
+        ));
     }
     if target_path.to_string_lossy().contains('\0') {
         return Err("Некорректный нулевой байт в пути восстановления.".to_string());
@@ -125,31 +123,22 @@ pub fn verify_safe_restore_paths(
     } else {
         target_root
     };
-    check_no_symlinks_along(check_base, target_path)?;
+    check_no_symlinks_along(check_base, target_path)
+}
+
+fn ensure_not_symlink(path: &Path, msg: &str) -> Result<(), String> {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("{msg}: {}", path.display()));
+    }
     Ok(())
 }
 
 fn check_no_symlinks_along(base: &Path, target: &Path) -> Result<(), String> {
-    if let Ok(meta) = fs::symlink_metadata(base)
-        && meta.file_type().is_symlink()
-    {
-        return Err(format!(
-            "Обнаружена символическая ссылка в базовом пути: {}",
-            base.display()
-        ));
-    }
-    let rel = target.strip_prefix(base).unwrap_or(target);
+    ensure_not_symlink(base, "Обнаружена символическая ссылка в базовом пути")?;
     let mut cur = base.to_path_buf();
-    for comp in rel.components() {
+    for comp in target.strip_prefix(base).unwrap_or(target).components() {
         cur.push(comp);
-        if let Ok(meta) = fs::symlink_metadata(&cur)
-            && meta.file_type().is_symlink()
-        {
-            return Err(format!(
-                "Восстановление через symlink запрещено: {}",
-                cur.display()
-            ));
-        }
+        ensure_not_symlink(&cur, "Восстановление через symlink запрещено")?;
     }
     Ok(())
 }
@@ -162,7 +151,7 @@ pub fn merge_json_preserving_secrets(snapshot: &Value, local: &Value) -> Value {
                 if is_sensitive_json_key(k) {
                     if let Some(local_v) = local_map.get(k) {
                         out.insert(k.clone(), local_v.clone());
-                    } else if !is_redacted_marker(snap_v) {
+                    } else if !matches!(snap_v, Value::String(s) if s == "[REDACTED]") {
                         out.insert(k.clone(), snap_v.clone());
                     }
                 } else if let Some(local_v) = local_map.get(k) {
@@ -178,19 +167,13 @@ pub fn merge_json_preserving_secrets(snapshot: &Value, local: &Value) -> Value {
             }
             Value::Object(out)
         }
-        (Value::String(snap_s), Value::String(local_s)) => {
-            if snap_s.contains("[REDACTED]") && !local_s.is_empty() {
-                Value::String(local_s.clone())
-            } else {
-                Value::String(snap_s.clone())
-            }
+        (Value::String(snap_s), Value::String(local_s))
+            if snap_s.contains("[REDACTED]") && !local_s.is_empty() =>
+        {
+            Value::String(local_s.clone())
         }
         _ => snapshot.clone(),
     }
-}
-
-fn is_redacted_marker(v: &Value) -> bool {
-    matches!(v, Value::String(s) if s == "[REDACTED]")
 }
 
 pub fn collect_restore_candidates(
@@ -229,8 +212,7 @@ pub fn collect_restore_candidates(
             continue;
         }
 
-        let mapped = map_rel_path(&rel_str, &rel, &ctx);
-        if let Some((category, target_root, target_path)) = mapped {
+        if let Some((category, target_root, target_path)) = map_rel_path(&rel_str, &ctx) {
             let target_name = target_path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -263,33 +245,60 @@ struct RestoreMapContext<'a> {
     ws_map: &'a HashMap<String, PathBuf>,
 }
 
-pub(super) fn join_rel_segments(base: &Path, rel: &str) -> PathBuf {
+/// Safely joins relative path segments onto `base`, rejecting NULs, `..`, Windows drive
+/// prefixes (`:`), and any rooted/non-normal path component.
+pub(super) fn try_join_rel_segments(base: &Path, rel: &str) -> Option<PathBuf> {
+    if rel.contains('\0') {
+        return None;
+    }
     let mut out = base.to_path_buf();
     for seg in rel.split(['/', '\\']) {
-        if !seg.is_empty() && seg != "." {
-            out.push(seg);
+        if seg.is_empty() || seg == "." {
+            continue;
         }
+        let p = Path::new(seg);
+        if seg == ".."
+            || seg.contains(':')
+            || p.has_root()
+            || p.components().any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return None;
+        }
+        out.push(seg);
     }
-    out
+    Some(out)
 }
 
-fn map_rel_path(
-    rel_str: &str,
-    rel: &Path,
-    ctx: &RestoreMapContext<'_>,
-) -> Option<(String, PathBuf, PathBuf)> {
+pub(super) fn join_rel_segments(base: &Path, rel: &str) -> PathBuf {
+    try_join_rel_segments(base, rel).unwrap_or_else(|| base.to_path_buf())
+}
+
+fn join_checked_sub(base: &Path, sub: &str) -> Option<PathBuf> {
+    if sub.starts_with(['/', '\\']) {
+        return None;
+    }
+    try_join_rel_segments(base, sub)
+}
+
+fn map_rel_path(rel_str: &str, ctx: &RestoreMapContext<'_>) -> Option<(String, PathBuf, PathBuf)> {
+    if rel_str.starts_with(['/', '\\']) {
+        return None;
+    }
     let home_dir = ctx.home_dir;
-    if rel_str == "configs/claude_cli_config.json" {
-        return Some((
-            "claude_code".to_string(),
-            home_dir.to_path_buf(),
-            home_dir.join(".claude.json"),
-        ));
+    if let Some((cat, file)) = match rel_str {
+        "configs/claude_cli_config.json" => Some(("claude_code", ".claude.json")),
+        "cursor/rules/global.cursorrules" => Some(("cursor", ".cursorrules")),
+        _ => None,
+    } {
+        return Some((cat.to_string(), home_dir.to_path_buf(), home_dir.join(file)));
     }
     if rel_str == "configs/claude_desktop_config.json" {
         let dt = ctx.desktop_target.as_deref()?;
-        let root = dt.parent()?.to_path_buf();
-        return Some(("claude_code".to_string(), root, dt.to_path_buf()));
+        return Some((
+            "claude_code".to_string(),
+            dt.parent()?.to_path_buf(),
+            dt.to_path_buf(),
+        ));
     }
     if rel_str.starts_with("projects/")
         || rel_str.starts_with("plans/")
@@ -297,7 +306,8 @@ fn map_rel_path(
         || matches!(rel_str, "CLAUDE.md" | "history.jsonl" | "settings.json")
     {
         let root = home_dir.join(".claude");
-        return Some(("claude_code".to_string(), root.clone(), root.join(rel)));
+        let target = try_join_rel_segments(&root, rel_str)?;
+        return Some(("claude_code".to_string(), root, target));
     }
     for (prefix, cat, dot_dir) in [
         ("codex/", "codex", ".codex"),
@@ -310,8 +320,7 @@ fn map_rel_path(
     ] {
         if let Some(sub) = rel_str.strip_prefix(prefix) {
             let root = home_dir.join(dot_dir);
-            let target = join_rel_segments(&root, sub);
-            return Some((cat.to_string(), root, target));
+            return Some((cat.to_string(), root.clone(), join_checked_sub(&root, sub)?));
         }
     }
     for (prefix, cat, base) in [
@@ -319,27 +328,17 @@ fn map_rel_path(
         ("vscode/User/", "vscode", ctx.vscode_user),
     ] {
         if let Some(sub) = rel_str.strip_prefix(prefix) {
-            return Some((
-                cat.to_string(),
-                base.to_path_buf(),
-                join_rel_segments(base, sub),
-            ));
+            let target = join_checked_sub(base, sub)?;
+            return Some((cat.to_string(), base.to_path_buf(), target));
         }
     }
     if rel_str == "cursor/mcp.json" {
         let root = home_dir.join(".cursor");
         return Some(("cursor".to_string(), root.clone(), root.join("mcp.json")));
     }
-    if rel_str == "cursor/rules/global.cursorrules" {
-        return Some((
-            "cursor".to_string(),
-            home_dir.to_path_buf(),
-            home_dir.join(".cursorrules"),
-        ));
-    }
     if let Some(sub) = rel_str.strip_prefix("cursor/rules_mdc/global/") {
         let root = home_dir.join(".cursor").join("rules");
-        let target = join_rel_segments(&root, sub);
+        let target = join_checked_sub(&root, sub)?;
         return Some(("cursor".to_string(), root, target));
     }
     if let Some(rest) = rel_str.strip_prefix("cursor/rules_mdc/")
@@ -355,7 +354,7 @@ fn map_rel_path(
             && project_dir.starts_with(home_dir)
         {
             let root = project_dir.join(".cursor").join("rules");
-            let target = join_rel_segments(&root, sub);
+            let target = join_checked_sub(&root, sub)?;
             return Some(("cursor".to_string(), root, target));
         }
         return None;
@@ -391,28 +390,32 @@ fn is_valid_copilot_instructions_target(target: &Path, home_dir: &Path) -> bool 
         .is_some_and(|w| w.is_dir() && w.starts_with(home_dir))
 }
 
+fn os_app_config_rel(mac: &'static str, win: &'static str, linux: &'static str) -> &'static str {
+    match std::env::consts::OS {
+        "macos" => mac,
+        "windows" => win,
+        _ => linux,
+    }
+}
+
 fn target_cursor_user_dir(home_dir: &Path) -> PathBuf {
     resolve_cursor_user_dir(home_dir).unwrap_or_else(|| {
-        let rel = if cfg!(target_os = "macos") {
-            "Library/Application Support/Cursor/User"
-        } else if cfg!(target_os = "windows") {
-            "AppData/Roaming/Cursor/User"
-        } else {
-            ".config/Cursor/User"
-        };
+        let rel = os_app_config_rel(
+            "Library/Application Support/Cursor/User",
+            "AppData/Roaming/Cursor/User",
+            ".config/Cursor/User",
+        );
         join_rel_segments(home_dir, rel)
     })
 }
 
 fn target_claude_desktop_config_path(home_dir: &Path) -> Option<PathBuf> {
     get_claude_desktop_config_path(home_dir).or_else(|| {
-        let rel = if cfg!(target_os = "macos") {
-            "Library/Application Support/Claude/claude_desktop_config.json"
-        } else if cfg!(target_os = "windows") {
-            "AppData/Roaming/Claude/claude_desktop_config.json"
-        } else {
-            ".config/Claude/claude_desktop_config.json"
-        };
+        let rel = os_app_config_rel(
+            "Library/Application Support/Claude/claude_desktop_config.json",
+            "AppData/Roaming/Claude/claude_desktop_config.json",
+            ".config/Claude/claude_desktop_config.json",
+        );
         Some(join_rel_segments(home_dir, rel))
     })
 }
@@ -439,9 +442,7 @@ fn walk_snapshot_files(root: &Path, cur: &Path, out: &mut Vec<(PathBuf, PathBuf)
     let mut sorted: Vec<_> = entries.flatten().collect();
     sorted.sort_by_key(|e| e.file_name());
     for entry in sorted {
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
+        let Ok(ft) = entry.file_type() else { continue };
         let path = entry.path();
         if ft.is_dir() && !ft.is_symlink() {
             walk_snapshot_files(root, &path, out);
@@ -481,16 +482,19 @@ pub fn build_safe_diff_summary(
     if snap_txt == local_txt {
         return "Без изменений".to_string();
     }
-    let snap_lines = snap_txt.lines().count();
-    let local_lines = local_txt.lines().count();
-    let preview_line = snap_txt
+    let (snap_lines, local_lines) = (snap_txt.lines().count(), local_txt.lines().count());
+    let preview = snap_txt
         .lines()
         .find(|l| !l.trim().is_empty())
         .map(|l| redact_secrets_in_text(&l.chars().take(60).collect::<String>()))
         .unwrap_or_default();
-    if preview_line.is_empty() {
+    if preview.is_empty() {
         format!("Обновление ({local_lines} → {snap_lines} строк)")
     } else {
-        format!("Обновление ({local_lines} → {snap_lines} строк): {preview_line}")
+        format!("Обновление ({local_lines} → {snap_lines} строк): {preview}")
     }
 }
+
+#[cfg(test)]
+#[path = "restore_mapping_tests.rs"]
+mod tests;

@@ -78,6 +78,8 @@ export interface AppStateData {
   custom_ai_domains?: string[];
   /** Проксировать GitHub OAuth (github.com / api.github.com) для VS Code / Copilot. */
   proxy_github_oauth?: boolean;
+  /** Проксировать вход через X (x.com / twitter.com / api.twitter.com) для Grok / xAI. */
+  proxy_x_oauth?: boolean;
   /** Независимый тумблер «Подменять часовой пояс и локаль для ИИ в терминале/IDE». */
   sync_ai_tz_enabled?: boolean;
   /** Сохранять системный часовой пояс ОС при выходе, обновлении и отключении защиты. */

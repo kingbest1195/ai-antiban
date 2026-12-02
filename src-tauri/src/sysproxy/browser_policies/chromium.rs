@@ -1,9 +1,6 @@
 //! Chromium-family browser catalog, policy domain lists, and platform policy specs.
 
-use super::{
-    KEY_DOH_MODE, KEY_PROXY_MODE, KEY_PROXY_PAC_URL, KEY_QUIC_ALLOWED, PROXY_MODE_PAC_SCRIPT,
-    PolicySpec, PolicyValue,
-};
+use super::{KEY_DOH_MODE, KEY_QUIC_ALLOWED, PolicySpec, PolicyValue};
 
 /// Metadata for one supported Chromium-family browser across macOS, Windows, and Linux.
 #[derive(Clone, Copy, Debug)]
@@ -240,9 +237,13 @@ pub fn policy_specs_for_windows(_pac_url: Option<&str>) -> Vec<PolicySpec> {
 }
 
 /// Builds Chromium-family policy specs for macOS.
+///
+/// Intentionally omits `ProxyMode` and `ProxyPacUrl` on macOS: regular browsers already route via
+/// per-profile `Preferences` PAC patching and `networksetup` PAC, whereas writing managed plist
+/// proxy policies (`~/Library/Preferences/<bundle_id>.plist`) makes `PolicyLoaderMac` override
+/// Clean Room `--proxy-server` isolation (`2ip.io` / non-AI domains bypass via `proxy.pac`).
 #[cfg(any(target_os = "macos", test, feature = "test-support"))]
-pub fn policy_specs_for_macos(pac_url: Option<&str>) -> Vec<PolicySpec> {
-    let pac = clean_pac_url(pac_url);
+pub fn policy_specs_for_macos(_pac_url: Option<&str>) -> Vec<PolicySpec> {
     let mut specs = Vec::new();
     for domain in MACOS_CHROMIUM_DOMAIN_NAMES {
         specs.push(PolicySpec::new(
@@ -255,18 +256,6 @@ pub fn policy_specs_for_macos(pac_url: Option<&str>) -> Vec<PolicySpec> {
             KEY_DOH_MODE,
             PolicyValue::Sz("off".to_string()),
         ));
-        if let Some(url) = pac {
-            specs.push(PolicySpec::new(
-                domain,
-                KEY_PROXY_MODE,
-                PolicyValue::Sz(PROXY_MODE_PAC_SCRIPT.to_string()),
-            ));
-            specs.push(PolicySpec::new(
-                domain,
-                KEY_PROXY_PAC_URL,
-                PolicyValue::Sz(url.to_string()),
-            ));
-        }
     }
     specs
 }

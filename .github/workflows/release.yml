@@ -306,9 +306,9 @@ jobs:
       - name: Windows Defender diagnostic scan (non-blocking)
         if: matrix.platform == 'windows-latest'
         continue-on-error: true
-        shell: powershell
+        shell: pwsh
         run: |
-          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          $mp = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
           if (-not (Test-Path $mp)) {
             Write-Host "::warning::MpCmdRun.exe not found at $mp; skipping Defender scan."
             exit 0
@@ -322,7 +322,7 @@ jobs:
           }
           $targets = @("src-tauri\target\release\zastava.exe")
           if (Test-Path "src-tauri\target\release\bundle") {
-            $targets += Get-ChildItem -Path "src-tauri\target\release\bundle" -Include *.exe,*.msi -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+            $targets += Get-ChildItem -Path "src-tauri\target\release\bundle" -Include "*.exe", "*.msi" -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           }
           foreach ($t in $targets) {
             if (Test-Path $t) {
@@ -331,7 +331,7 @@ jobs:
               $scanExit = $LASTEXITCODE
               Write-Host $scanOut
               if ($scanOut -match '0x80508023' -or $scanOut -match '(?i)skipped') {
-                Write-Host "::warning::MpCmdRun scan skipped or failed with hr=0x80508023 for $t (exit=$scanExit) — Defender service/signatures unavailable on GitHub runner."
+                Write-Host "::warning::MpCmdRun scan skipped or failed with hr=0x80508023 for $t (exit=$scanExit) - Defender service/signatures unavailable on GitHub runner."
               } elseif ($scanExit -eq 2) {
                 Write-Host "::warning::MpCmdRun reported threat detection (exit=2) for $t!"
               } elseif ($scanExit -ne 0) {

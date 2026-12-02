@@ -42,10 +42,28 @@ const COMPANION_SUBSTRINGS: &[&str] = &[
     "aicode",
     "antigravity",
     "makersuite",
+    "alkalimakersuite",
+    "aiplatform",
+    "gemini",
+    "cursor",
+    "windsurf",
+    "codeium",
+    "exafunction",
+    "perplexity",
+    "pplx",
+    "grok",
+    "githubcopilot",
     "statsig",
     "intercom",
+    "datadog",
+    "launchdarkly",
+    "posthog",
+    "honeycomb",
     "stripe",
     "arkoselabs",
+    "hcaptcha",
+    "funcaptcha",
+    "recaptcha",
 ];
 
 const COMPANION_SUFFIXES: &[&str] = &[
@@ -53,6 +71,7 @@ const COMPANION_SUFFIXES: &[&str] = &[
     "sentry.io",
     "paddle.com",
     "livekit.cloud",
+    "x.ai",
 ];
 
 const BENIGN_NOISE_SUBSTRINGS: &[&str] = &["diaspora", "pinstripe", "broadstripe"];

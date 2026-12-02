@@ -277,6 +277,7 @@ function makeAudit(exitIp: string): CleanRoomAuditReport {
     exit_country: "NL",
     exit_timezone: "Europe/Amsterdam",
     os_tz_matches_exit: true,
+    requires_os_sync: false,
     ip_is_tainted: false,
     findings: [],
     checked_at: Date.now(),

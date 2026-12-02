@@ -97,6 +97,16 @@
         "ingest.de.sentry.io",
         "api.segment.io",
         "api-iam.intercom.io",
+        "widget.intercom.io",
+        "intercom.io",
+        "intercomcdn.com",
+        "browser-intake-datadoghq.com",
+        "datadoghq.com",
+        "clientstream.launchdarkly.com",
+        "launchdarkly.com",
+        "api.statsig.com",
+        "statsig.com",
+        "api.honeycomb.io",
         "workos.com",
         "authkit.com"
       ],
@@ -124,6 +134,7 @@
       "exit_probe_url": "https://chatgpt.com/cdn-cgi/trace",
       "domains": [
         "chatgpt.com",
+        "chat.com",
         "openai.com",
         "oaistatic.com",
         "oaiusercontent.com",
@@ -138,6 +149,8 @@
         "githubcopilot.com",
         "api.githubcopilot.com",
         "copilot-proxy.githubusercontent.com",
+        "copilot-telemetry.githubusercontent.com",
+        "origin-tracker.githubusercontent.com",
         "default.exp-tas.com",
         "codeium.com",
         "windsurf.com",
@@ -209,7 +222,12 @@
         "cloudresourcemanager.googleapis.com",
         "serviceusage.googleapis.com",
         "stitch.withgoogle.com",
-        "firebase.studio"
+        "firebase.studio",
+        "waa-pa.googleapis.com",
+        "consent.google.com",
+        "myaccount.google.com",
+        "identitytoolkit.googleapis.com",
+        "securetoken.googleapis.com"
       ],
       "blocked_countries": [
         "RU", "BY", "CN", "HK", "MO", "IR", "KP", "SY", "CU"
@@ -242,8 +260,10 @@
         "cloudcode-pa.googleapis.com",
         "daily-cloudcode-pa.sandbox.googleapis.com",
         "autopush-cloudcode-pa.sandbox.googleapis.com",
+        "autopush-daily-cloudcode-pa.sandbox.googleapis.com",
         "preprod-daily-cloudcode-pa.sandbox.googleapis.com",
         "autopush-cloudcode-pa.googleapis.com",
+        "antigravity.googleapis.com",
         "aicode.googleapis.com",
         "autopush-aicode.sandbox.googleapis.com",
         "preprod-aicode.sandbox.googleapis.com"

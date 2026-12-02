@@ -1,7 +1,10 @@
 use super::super::ai_cli::AGENT_ENV_KEY;
 use super::super::cleanup::is_zastava_proxy_json;
 use super::super::fs::{Fs, WriteMode};
-use super::super::ide::{IDE_ENV_KEYS, PROXY_VARS, TZ_VARS_REMOVABLE, ide_candidates, json_str};
+use super::super::ide::{
+    IDE_ENV_KEYS, IDE_LOOPBACK_NO_PROXY, PROXY_VARS, TZ_VARS_REMOVABLE, ide_candidates, json_str,
+    sanitize_jsonc,
+};
 use super::super::journal::{Journal, Outcome, ReportItem, Resource};
 use super::super::jsonc;
 use super::super::platform::Platform;
@@ -207,6 +210,33 @@ pub(super) fn clean_legacy_json(
                 if support && !known(&["http.proxySupport"]) {
                     cur = jsonc::remove(&cur, &["http.proxySupport"])?;
                 }
+                if !known(&["http.noProxy"])
+                    && let Some(np) = jsonc::get(&cur, &["http.noProxy"])?
+                    && let Ok(serde_json::Value::Array(items)) =
+                        serde_json::from_str::<serde_json::Value>(&sanitize_jsonc(np.raw))
+                {
+                    let is_lb = |s: &str| {
+                        IDE_LOOPBACK_NO_PROXY
+                            .iter()
+                            .any(|e| s.trim().eq_ignore_ascii_case(e))
+                    };
+                    let has_all = IDE_LOOPBACK_NO_PROXY.iter().all(|e| {
+                        items
+                            .iter()
+                            .any(|v| v.as_str().is_some_and(|s| s.trim().eq_ignore_ascii_case(e)))
+                    });
+                    if has_all {
+                        let kept: Vec<_> = items
+                            .into_iter()
+                            .filter(|v| !v.as_str().is_some_and(is_lb))
+                            .collect();
+                        if kept.is_empty() {
+                            cur = jsonc::remove(&cur, &["http.noProxy"])?;
+                        } else if let Ok(raw) = serde_json::to_string(&kept) {
+                            cur = jsonc::set(&cur, &["http.noProxy"], &raw)?;
+                        }
+                    }
+                }
             }
         }
         for c in containers {
@@ -231,7 +261,9 @@ pub(super) fn clean_legacy_json(
                     continue;
                 };
                 let ours = match *var {
-                    "NO_PROXY" => KNOWN_NO_PROXY_VALUES.iter().any(|v| f.raw == json_str(v)),
+                    "NO_PROXY" | "no_proxy" => {
+                        KNOWN_NO_PROXY_VALUES.iter().any(|v| f.raw == json_str(v))
+                    }
                     "NODE_USE_ENV_PROXY" => f.raw == json_str("1"),
                     // The zone only next to a signed proxy variable (checked above).
                     "TZ" => serde_json::from_str::<String>(f.raw)
@@ -333,4 +365,35 @@ pub(super) fn migrate_legacy_files(
         let _ = j.set_mark(p, LEGACY_FILES_MARK);
     }
     notes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sysproxy::{NO_PROXY_VALUE, fs::FakeFs};
+
+    #[test]
+    fn clean_legacy_json_strips_lowercase_no_proxy_and_zastava_http_no_proxy() {
+        let fs = std::sync::Arc::new(FakeFs::new());
+        let j = Journal::open(fs.clone(), Path::new("/j")).unwrap();
+        let f = Path::new("/ide/settings.json");
+        let np = serde_json::to_string(&IDE_LOOPBACK_NO_PROXY).unwrap();
+        let p = "\"http.proxy\":\"http://127.0.0.1:8899\"";
+        let s1 = format!(
+            "{{{p},\"http.noProxy\":{np},\"env\":{{\"HTTPS_PROXY\":\"http://127.0.0.1:8899\",\"no_proxy\":\"{NO_PROXY_VALUE}\"}}}}"
+        );
+        fs.put(f, s1.as_bytes(), 0o644);
+        assert!(clean_legacy_json(&j, &*fs, f, true, &["env"], None));
+        let o1 = String::from_utf8(fs.get(f).unwrap()).unwrap();
+        assert!(jsonc::get(&o1, &["http.noProxy"]).unwrap().is_none());
+        assert!(jsonc::get(&o1, &["env", "no_proxy"]).unwrap().is_none());
+        let s2 = format!("{{{p},\"http.noProxy\":[\"corp.internal\",{}}}", &np[1..]);
+        fs.put(f, s2.as_bytes(), 0o644);
+        assert!(clean_legacy_json(&j, &*fs, f, true, &["env"], None));
+        let o2 = String::from_utf8(fs.get(f).unwrap()).unwrap();
+        assert_eq!(
+            jsonc::get(&o2, &["http.noProxy"]).unwrap().unwrap().raw,
+            "[\"corp.internal\"]"
+        );
+    }
 }

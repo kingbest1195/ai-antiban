@@ -156,9 +156,12 @@ export function SettingsModal({
             domainBusy={ctrl.domainBusy}
             proxyGithubOauth={ctrl.proxyGithubOauth}
             proxyGithubOauthBusy={ctrl.proxyGithubOauthBusy}
+            proxyXOauth={ctrl.proxyXOauth}
+            proxyXOauthBusy={ctrl.proxyXOauthBusy}
             providerLabel={ctrl.providerLabel}
             onToggleProviderMonitoring={ctrl.handleToggleProviderMonitoring}
             onToggleProxyGithubOauth={ctrl.handleToggleProxyGithubOauth}
+            onToggleProxyXOauth={ctrl.handleToggleProxyXOauth}
             onRemoveTrustedException={ctrl.handleRemoveTrustedException}
             onClearTrustedExceptions={ctrl.handleClearTrustedExceptions}
             onNewDomainInputChange={ctrl.setNewDomainInput}

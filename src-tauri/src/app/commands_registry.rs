@@ -88,6 +88,8 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::domains::remove_custom_ai_domain_cmd,
         commands::domains::get_proxy_github_oauth,
         commands::domains::set_proxy_github_oauth,
+        commands::domains::get_proxy_x_oauth,
+        commands::domains::set_proxy_x_oauth,
         commands::crash_test::run_vpn_crash_test_step,
         commands::crash_test::trigger_crash_test_drop,
         commands::crash_test::reset_crash_test_drop,
