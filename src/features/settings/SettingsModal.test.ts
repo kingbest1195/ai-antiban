@@ -32,9 +32,12 @@ describe("SettingsModal: мониторинг сервисов и сохранё
     expect(providerCopy.openai.name).toBe("ChatGPT");
     expect(html).toContain(providerCopy.openai.name);
     expect(html).toContain(providerCopy.gemini.name);
+    expect(html).toContain(providerCopy.antigravity.name);
     expect(html).toContain("Google");
     expect(html).toContain(`aria-label="${copy.monitoring.toggleLabel("Claude")}"`);
     expect(html).toContain(`aria-label="${copy.monitoring.toggleLabel("Gemini")}"`);
+    expect(html).toContain(`aria-label="${copy.monitoring.toggleLabel("Antigravity")}"`);
+    expect(html).toContain(copy.domains.githubOauthTitle);
     expect(html).toContain('aria-checked="false"');
     expect(html).toContain(copy.trustedExceptions.empty);
   });

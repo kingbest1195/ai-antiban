@@ -40,7 +40,7 @@ export interface OverviewModel {
   services: ServiceModel[];
 }
 
-const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini"];
+const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 /** Позиции проверок DNS-резолвера в `RiskReport.checks` (`dns` = 6, `dns_country` = 10). */
 const DNS_RESOLVER_CHECK_INDICES = new Set([6, 10]);

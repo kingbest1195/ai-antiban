@@ -14,6 +14,9 @@ use super::{
     },
     process::inspect_running_browsers,
     store::RealPolicyStore,
+    win_cleanup::{
+        cleanup_stale_windows_proxy_policies, cleanup_stale_windows_proxy_policies_with_journal,
+    },
 };
 use crate::sysproxy::FileCtx;
 use crate::sysproxy::fs::Fs;
@@ -316,8 +319,9 @@ pub fn any_non_running_browser_needs_pac_sync_in(
 
 /// Reconciles `Preferences` JSON for browsers that have exited since protection was toggled:
 /// when `pac_url` is `Some`, injects PAC into newly closed browsers; when `None`, restores any
-/// deferred journaled `BrowserPacPref` entries whose browser has exited. Returns `true` if any
-/// file changed.
+/// deferred journaled `BrowserPacPref` entries whose browser has exited. On Windows, cleans up
+/// stale legacy Zastava `ProxyMode`/`ProxyPacUrl` HKCU policies instead of touching `Preferences`.
+/// Returns `true` if any file or registry policy changed.
 pub fn reconcile_browser_pac_prefs_in(
     j: &mut Journal,
     p: &dyn Platform,
@@ -327,7 +331,7 @@ pub fn reconcile_browser_pac_prefs_in(
     probe: &dyn SystemProbe,
 ) -> bool {
     if os == Os::Windows {
-        return false;
+        return cleanup_stale_windows_proxy_policies_with_journal(j, p) > 0;
     }
     if let Some(url) = clean_pac_url(pac_url) {
         let mut report = PolicyApplyReport::default();
@@ -362,9 +366,13 @@ pub fn reconcile_browser_pac_prefs_in(
 }
 
 /// Removes `"proxy"` from `Preferences` files of non-running browsers ONLY when `proxy.pac_url`
-/// points to `http://127.0.0.1:<any>/proxy.pac`. Returns the count of cleaned files.
+/// points to `http://127.0.0.1:<any>/proxy.pac` (and on Windows, cleans stale Zastava loopback
+/// `ProxyMode`/`ProxyPacUrl` HKCU policies). Returns the count of cleaned files/domains.
 pub fn clear_stale_browser_pac_prefs_in(ctx: &FileCtx, os: Os, probe: &dyn SystemProbe) -> usize {
-    if os == Os::Windows || !any_chromium_browser_present(ctx, os) {
+    if os == Os::Windows {
+        return cleanup_stale_windows_proxy_policies(&RealPolicyStore);
+    }
+    if !any_chromium_browser_present(ctx, os) {
         return 0;
     }
     let Some(running_map) = inspect_running_browsers(probe, os, None) else {

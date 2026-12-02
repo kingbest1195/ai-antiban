@@ -591,4 +591,43 @@ fn windows_native_adapter_signature_detects_vpn_interface_changes_without_lolbin
     assert_ne!(sig_with_vpn, sig_switched);
 }
 
+#[test]
+fn clean_room_sandbox_descendant_traversal_collects_tree_and_blocks_reused_pids() {
+    use zastava_lib::clean_room::sandbox_proc::collect_sandbox_descendants;
+    use zastava_lib::win_native::process::ProcessEntry;
+
+    let mk = |pid: u32, parent_pid: u32, exe_name: &str| ProcessEntry {
+        pid,
+        parent_pid,
+        exe_name: exe_name.to_string(),
+    };
+
+    let entries = vec![
+        mk(100, 50, "explorer.exe"),
+        // Sandbox Chrome root (200) -> renderer (201), gpu (202) -> utility (203), plus unrelated child (204)
+        mk(200, 100, "chrome.exe"),
+        mk(201, 200, "chrome.exe"),
+        mk(202, 200, "chrome.exe"),
+        mk(203, 202, "chrome.exe"),
+        mk(204, 200, "notepad.exe"),
+        // User's personal Edge browser (300 -> 301) must never be touched
+        mk(300, 100, "msedge.exe"),
+        mk(301, 300, "msedge.exe"),
+        // Reused PID 400 now running svchost.exe (must be rejected even if passed as root)
+        mk(400, 10, "svchost.exe"),
+    ];
+
+    assert_eq!(
+        collect_sandbox_descendants(&entries, &[200], 9999),
+        vec![200, 201, 202, 203]
+    );
+    // Reused non-Chromium root PID and missing root PID yield empty without touching personal Edge.
+    assert!(collect_sandbox_descendants(&entries, &[400, 999], 9999).is_empty());
+    // Self PID is never included.
+    assert_eq!(
+        collect_sandbox_descendants(&entries, &[200], 201),
+        vec![200, 202, 203]
+    );
+}
+
 mod lolbin_scan;

@@ -20,6 +20,9 @@ fn socks_route(id: &str, port: u16) -> Route {
         country: Some("NL".to_string()),
         exit_ip: None,
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -309,6 +312,9 @@ fn public_socks_route(id: &str, host: &str, port: u16) -> Route {
         country: Some("NL".to_string()),
         exit_ip: None,
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {

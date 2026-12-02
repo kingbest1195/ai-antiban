@@ -18,6 +18,10 @@ pub const CLOCK_JUMP_THRESHOLD_SECS: u64 = 15;
 /// `PBT_APMRESUMEAUTOMATIC` + `PBT_APMRESUMESUSPEND`).
 pub const WAKE_EVENT_DEDUP_WINDOW_SECS: u64 = 3;
 
+/// Short post-`NetworkChanged` grace window during which route entry connections perform
+/// jittered retries before failing closed into `route://unavailable`.
+pub const NETWORK_CHANGE_RETRY_WINDOW_SECS: u64 = 4;
+
 const DEFAULT_OFFLINE_PROBE_BUDGET_SECS: u64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +127,7 @@ impl WakeEventDeduplicator {
 pub(super) struct WakeGraceState {
     sleeping: bool,
     grace_until: Option<tokio::time::Instant>,
+    network_changed_until: Option<tokio::time::Instant>,
     dedup: WakeEventDeduplicator,
 }
 
@@ -174,6 +179,30 @@ impl NetworkGuard {
         let mut st = self.wake_grace.lock().unwrap_or_else(|p| p.into_inner());
         st.sleeping = false;
         st.grace_until = None;
+        st.network_changed_until = None;
+    }
+
+    /// Returns `true` during the 20s OS wake grace window or the 4s window after `NetworkChanged`.
+    pub fn is_route_retry_window_active(&self) -> bool {
+        let now = current_tokio_instant();
+        let mut st = self.wake_grace.lock().unwrap_or_else(|p| p.into_inner());
+        let wake_active = match st.grace_until {
+            Some(until) if now < until => true,
+            Some(_) => {
+                st.grace_until = None;
+                false
+            }
+            None => false,
+        };
+        let net_active = match st.network_changed_until {
+            Some(until) if now < until => true,
+            Some(_) => {
+                st.network_changed_until = None;
+                false
+            }
+            None => false,
+        };
+        wake_active || net_active
     }
 
     pub(super) fn effective_offline_probe_budget(
@@ -253,6 +282,7 @@ impl NetworkGuard {
             let mut st = self.wake_grace.lock().unwrap_or_else(|p| p.into_inner());
             st.sleeping = true;
             st.grace_until = None;
+            st.network_changed_until = None;
             st.dedup.record_sleep();
         }
         crate::diagnostics::record_startup("power", "os_sleep: fail_closed_pending");
@@ -318,6 +348,12 @@ impl NetworkGuard {
 
     /// Wakes route checks and clears stale OS/DNS caches on an OS network change notification.
     pub async fn on_os_network_changed(&self) {
+        {
+            let mut st = self.wake_grace.lock().unwrap_or_else(|p| p.into_inner());
+            st.network_changed_until = Some(
+                current_tokio_instant() + Duration::from_secs(NETWORK_CHANGE_RETRY_WINDOW_SECS),
+            );
+        }
         super::fingerprint_os::invalidate_os_caches();
         crate::routing::net::clear_entry_dns_cache();
         crate::proxy::transit::invalidate_all_dns_caches();

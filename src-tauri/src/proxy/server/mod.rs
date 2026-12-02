@@ -9,6 +9,7 @@ mod route_guard;
 mod ssrf;
 mod tunnel;
 mod tunnel_relay;
+mod vpn_conflict;
 
 pub use checkout_guard::{CheckoutGuardState, invalidate_all_checkout_guards};
 #[cfg(any(test, feature = "test-support"))]
@@ -20,7 +21,7 @@ pub use ssrf::{
     is_tun_fake_ip, parse_host_port, validate_tunnel_target,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -68,13 +69,24 @@ const ROUTE_ALERT_THROTTLE_SECS: u64 = 30;
 pub const VERDICT_ROUTE_DOWN: &str = "ROUTE_DOWN";
 
 /// Payload of the `route://unavailable` event (no secrets).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RouteUnavailablePayload {
     pub route_id: String,
     pub provider: String,
     /// `disabled` | `expired` | `no_entries` | `missing` | `unreachable`
     pub reason: String,
     pub message: String,
+    #[serde(default)]
+    pub vpn_conflict: Option<String>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+type RouteRecoveredHook = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Payload of the `route://recovered` event.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RouteRecoveredPayload {
+    pub route_id: String,
 }
 
 /// How an established tunnel reacts to the network guard.
@@ -114,6 +126,8 @@ pub struct ProxyServer {
     route_tls_override: Option<Arc<tokio_rustls::rustls::ClientConfig>>,
     #[cfg(any(test, feature = "test-support"))]
     half_close_drain_timeout: Duration,
+    #[cfg(any(test, feature = "test-support"))]
+    route_recovered_hook: Option<RouteRecoveredHook>,
 }
 
 impl Drop for ProxyServer {
@@ -179,6 +193,8 @@ impl ProxyServer {
             route_tls_override: None,
             #[cfg(any(test, feature = "test-support"))]
             half_close_drain_timeout: HALF_CLOSE_DRAIN_TIMEOUT,
+            #[cfg(any(test, feature = "test-support"))]
+            route_recovered_hook: None,
         })
     }
 
@@ -224,6 +240,8 @@ impl ProxyServer {
             route_tls_override: None,
             #[cfg(any(test, feature = "test-support"))]
             half_close_drain_timeout: HALF_CLOSE_DRAIN_TIMEOUT,
+            #[cfg(any(test, feature = "test-support"))]
+            route_recovered_hook: None,
         })
     }
 
@@ -248,6 +266,12 @@ impl ProxyServer {
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_half_close_drain_timeout(mut self, timeout: Duration) -> Self {
         self.half_close_drain_timeout = timeout;
+        self
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_route_recovered_hook(mut self, hook: RouteRecoveredHook) -> Self {
+        self.route_recovered_hook = Some(hook);
         self
     }
 
@@ -308,6 +332,8 @@ impl ProxyServer {
             route_tls_override: self.route_tls_override.clone(),
             #[cfg(any(test, feature = "test-support"))]
             half_close_drain_timeout: self.half_close_drain_timeout,
+            #[cfg(any(test, feature = "test-support"))]
+            route_recovered_hook: self.route_recovered_hook.clone(),
         })
     }
 

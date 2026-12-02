@@ -129,7 +129,6 @@ export function HomeHub({
     routeUnavailable: routeBroken,
     guardGate: overview.guardPauseStatus?.gate,
   });
-  const displayTrustScore = routeBroken ? 0 : overview.trustScore;
 
   const ip = overview.currentIp !== "--" ? formatIp(overview.currentIp, overview.hideIpMode) : null;
   const country =
@@ -209,22 +208,42 @@ export function HomeHub({
                   />
                 )}
                 <div className="zs-v3-trust-row">
-                  <span>Доверие к адресу</span>
-                  <b className={`zs-v3-trust__num zs-v3-trust__num--${toneForScore(displayTrustScore)}`}>
-                    {Math.round(displayTrustScore)} из 100
-                  </b>
-                  <InfoTip
-                    title="Доверие к адресу"
-                    text={`Оценка IP по ${model.checksTotal || 13} проверкам.${model.providerName ? ` Провайдер: ${model.providerName}.` : ""}`}
-                  />
-                  <button
-                    type="button"
-                    className={`zs-v3-persona-pill zs-v3-persona-pill--${personaPill.tone}`}
-                    onClick={() => onPushRoute({ page: "backup" })}
-                    title="Проверить риск блокировки и сохранённые профили"
-                  >
-                    {personaPill.label}
-                  </button>
+                  {routeBroken ? (
+                    <>
+                      <b className="zs-v3-trust__num zs-v3-trust__num--danger">
+                        {routeUnavailableBanner?.vpn_conflict
+                          ? "Конфликт с внешним VPN"
+                          : "Проверка адреса недоступна"}
+                      </b>
+                      <button
+                        type="button"
+                        className="zs-v3-persona-pill"
+                        onClick={() => onPushRoute({ page: "connect" })}
+                        title="Открыть настройки маршрутов и подключения"
+                      >
+                        Маршруты
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span>Доверие к адресу</span>
+                      <b className={`zs-v3-trust__num zs-v3-trust__num--${toneForScore(overview.trustScore)}`}>
+                        {Math.round(overview.trustScore)} из 100
+                      </b>
+                      <InfoTip
+                        title="Доверие к адресу"
+                        text={`Оценка IP по ${model.checksTotal || 13} проверкам.${model.providerName ? ` Провайдер: ${model.providerName}.` : ""}`}
+                      />
+                      <button
+                        type="button"
+                        className={`zs-v3-persona-pill zs-v3-persona-pill--${personaPill.tone}`}
+                        onClick={() => onPushRoute({ page: "backup" })}
+                        title="Проверить риск блокировки и сохранённые профили"
+                      >
+                        {personaPill.label}
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}

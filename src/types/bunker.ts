@@ -6,10 +6,21 @@ export type BunkerSourceKind =
   | "claude_code"
   | "claude_desktop"
   | "cursor"
+  | "codex"
+  | "antigravity"
+  | "vscode"
   | "web_export"
   | (string & {});
 
-export type BunkerTrigger = "auto" | "manual" | "emergency" | (string & {});
+export type BunkerTrigger = "auto" | "manual" | "emergency" | "auto-pre-restore" | (string & {});
+
+export type BunkerRestoreCategory =
+  | "claude_code"
+  | "codex"
+  | "antigravity"
+  | "cursor"
+  | "vscode"
+  | (string & {});
 
 export interface BunkerSourceSummary {
   kind: BunkerSourceKind;
@@ -78,4 +89,64 @@ export interface ContextTeleportResult {
   secretsRedactedCount: number;
   primaryPasteText: string;
   filesWritten: string[];
+}
+
+export interface RestoreFilePreview {
+  category: BunkerRestoreCategory;
+  snapshot_rel_path: string;
+  target_path: string;
+  exists_locally: boolean;
+  snapshot_bytes: number;
+  local_bytes: number | null;
+  merges_secrets: boolean;
+  diff_summary: string;
+}
+
+export interface RestoreCategoryPreview {
+  category: BunkerRestoreCategory;
+  label: string;
+  files_count: number;
+  existing_count: number;
+  total_bytes: number;
+  files: RestoreFilePreview[];
+}
+
+export interface BunkerRestorePreview {
+  snapshot_id: string;
+  categories: RestoreCategoryPreview[];
+  total_files: number;
+  existing_files: number;
+  skipped_protected_files: number;
+}
+
+export interface BunkerRestoreResult {
+  snapshot_id: string;
+  safety_snapshot_id: string;
+  safety_snapshot_dir: string;
+  restored_files: number;
+  skipped_files: number;
+  merged_json_files: number;
+  restored_paths: string[];
+}
+
+export interface WebExportNudge {
+  should_nudge: boolean;
+  days_since_export: number | null;
+  recommended_url: string | null;
+  recommended_provider: string | null;
+  active_providers: string[];
+}
+
+export interface DetectedWebExport {
+  path: string;
+  file_name: string;
+  size_bytes: number;
+  modified_at: number;
+  age_hours: number;
+  kind: "zip" | "json" | (string & {});
+}
+
+export interface WebExportImportResult {
+  convert: WebExportConvertResult;
+  teleport: ContextTeleportResult;
 }

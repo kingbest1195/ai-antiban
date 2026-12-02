@@ -1,6 +1,52 @@
-import type { CleanRoomAuditReport, CleanRoomFinding } from "../../types";
+import type { CleanRoomAuditReport, CleanRoomFinding, RouteView } from "../../types";
 import { isMacPlatform } from "../mascot";
 import type { RadarLayerItem, RadarLayerStatus } from "../mascot";
+
+/** Проверяет, что маршрут Заставы включён и не отключён/не истёк. */
+export function isActiveZastavaRoute(
+  route: RouteView,
+  nowSec = Math.floor(Date.now() / 1000),
+): boolean {
+  if (!route.enabled) return false;
+  if (route.status === "disabled" || route.status === "expired") return false;
+  if (!route.grace_extended && route.expires_at != null && route.expires_at <= nowSec) {
+    return false;
+  }
+  return true;
+}
+
+/** Возвращает id активного маршрута по умолчанию (или первого активного), либо null. */
+export function pickPreferredActiveRouteId(
+  routes: readonly RouteView[],
+  defaultRouteId?: string | null,
+  nowSec = Math.floor(Date.now() / 1000),
+): string | null {
+  if (defaultRouteId) {
+    const def = routes.find((r) => r.id === defaultRouteId && isActiveZastavaRoute(r, nowSec));
+    if (def) return def.id;
+  }
+  const snapDefault = routes.find((r) => r.is_default && isActiveZastavaRoute(r, nowSec));
+  if (snapDefault) return snapDefault.id;
+  const firstActive = routes.find((r) => isActiveZastavaRoute(r, nowSec));
+  return firstActive?.id ?? null;
+}
+
+/** Выбирает маршрут аудита: привязанный активный -> активный по умолчанию -> directValue. */
+export function resolveCleanRoomAuditRouteId(params: {
+  activeProfileId?: string | null;
+  activeProfileRouteId?: string | null;
+  routes: readonly RouteView[];
+  defaultRouteId?: string | null;
+  directValue: string;
+}): string {
+  const { activeProfileId, activeProfileRouteId, routes, defaultRouteId, directValue } = params;
+  if (activeProfileId && activeProfileRouteId) {
+    const bound = routes.find((r) => r.id === activeProfileRouteId);
+    if (bound && isActiveZastavaRoute(bound)) return bound.id;
+    if (routes.length === 0) return activeProfileRouteId;
+  }
+  return pickPreferredActiveRouteId(routes, defaultRouteId) ?? directValue;
+}
 
 const SEVERITY_RANK: Record<CleanRoomFinding["severity"], number> = {
   critical: 0,

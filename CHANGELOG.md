@@ -7,6 +7,40 @@
 
 ---
 
+## [3.4.0] — 2026-12-02
+
+Минорный релиз **Застава v3.4.0**: Бункер 2.0 с новыми локальными источниками и 1-Click Safe Restore, Pre-Upgrade и Anti-KYC Shield, полная маршрутизация VS Code и разделение провайдеров `Antigravity` / `Gemini`, устойчивость шлюза при выходе из сна (`wake_grace`), лента до 200 событий шлюза, усиленная совместимость с Windows и Defender, антикризисный мобильный мост `/claude-rescue` и политика подписи кода SignPath Foundation.
+
+### Добавлено
+* **Бункер 2.0 и 1-Click Safe Restore (`src-tauri/src/bunker/{codex_export.rs, antigravity_export.rs, vscode_export.rs, restore.rs, restore_mapping.rs, sources.rs, web_nudge.rs}`, `src/features/bunker/{BunkerRestoreModal.tsx, WebExportNudgeBanner.tsx}`):**
+  * Добавлено резервное копирование **Codex CLI** (`~/.codex/`), **Antigravity / Gemini CLI** (`~/.gemini/`, `~/.antigravity/`), **VS Code / Copilot** (`settings.json` и проектный `copilot-instructions.md`) и рекурсивный сбор правил **Cursor** (`.cursor/rules/*.mdc`) с фильтрацией токенов, ключей и auth-файлов.
+  * Реализовано безопасное восстановление в 1 клик с автоматическим pre-restore снапшотом, превью категорий и защитой локальных auth/cookie-файлов от перезаписи, а также авто-подхват веб-архивов (`data-*.zip` / `conversations*.json`) из `Downloads`.
+* **Pre-Upgrade и Anti-KYC Shield (`src-tauri/src/bunker/payment_passport.rs`, `src/features/subscription/{PreUpgradeShieldCard.tsx, AntiKycWarningCard.tsx, preUpgradeShield.ts}`):**
+  * Автоматическая проверка готовности к апгрейду (`$20 → $100`) с сопоставлением страны карты, биллинга и выходного IP в `PaymentPassport`, а также антикризисная памятка Anti-KYC с быстрым переходом в Бункер 2.0.
+* **Полная поддержка VS Code и разделение `Antigravity` / `Gemini` (`rules/provider_matrix.json`, `src-tauri/src/auditor/geo_matrix/domains.rs`, `src-tauri/src/commands/restart_ai_app/`, `src-tauri/src/state/antigravity_migration.rs`):**
+  * Добавлены маршрутизация доменов VS Code, Microsoft Auth и Marketplace, распознавание в `Startup Proof` и мягкий перезапуск с защитой, опциональный тумблер GitHub OAuth для Copilot, а также разделение настроек и маршрутов `Antigravity` и `Gemini` с общим правилом Google Auth.
+* **Лента событий шлюза и мобильный мост `/claude-rescue` (`src/features/stats/`, `site/src/pages/ClaudeRescuePage.tsx`):**
+  * Экран статистики с лентой до 200 событий шлюза, фильтрами (`Все`, `Сбои`, `Защищено`, `Напрямую`) и копированием очищенного лога.
+  * Новая страница [`zastava.site/claude-rescue`](https://zastava.site/claude-rescue) с чек-листом апгрейда `$20 → $100` и памяткой Anti-KYC.
+* **Политика подписи кода SignPath Foundation (`README.md`, `.github/workflows/release.yml`):**
+  * Документирована политика подписи кода (Team Roles, Build Provenance, Zero-Telemetry Privacy Policy) и подготовлены этапы Authenticode-подписи Windows-бинарника в релизном workflow.
+
+### Изменено
+* **Защита тумблера питания, «Остановить сеть» и экран подключения (`src/features/shell-v3/{PowerPill.tsx, StopNetwork.tsx}`, `src/features/connect/{ConnectScreen.tsx, ConnectSalesCards.tsx, routeExpiry.ts}`):**
+  * Отключение защиты через `PowerPill` требует подтверждающего клика в течение 4 секунд; кнопка `StopNetwork` в штатном состоянии переведена в контурный стиль; на экране подключения убрано дублирование карточки «ВПН Заставы» при активных маршрутах; порог предупреждения об истечении триального 72ч-ключа снижен до `< 12 ч`.
+* **Честный Safe Logout и Чистая комната (`src/features/backup/SafeLogoutSummary.tsx`, `src-tauri/src/auditor/profile_switcher/{safe_logout.rs, browsers.rs}`, `src-tauri/src/clean_room/browser_sandbox.rs`):**
+  * После Safe Logout Claude показывается стойкая сводка с обнаруженными открытыми браузерами (включая Safari); при наличии активного ключа Заставы Чистая комната выбирает его маршрутом по умолчанию.
+* **Цель #1 (`site/public/status/goal1.json`, `src/features/supporter/SupporterModal.tsx`):**
+  * Обновлён прогресс Цели #1 до `34%` (`3 400 ₽` из `10 000 ₽`), а при `guardians_count === 0` скрывается пустой счётчик «Стражей: 0».
+
+### Исправлено
+* **Совместимость с Windows, Defender и не-ИИ сайты в «Чистой комнате» (`src-tauri/src/sysproxy/browser_policies/{chromium.rs, win_cleanup.rs, reconcile.rs}`, `src-tauri/src/clean_room/browser_sandbox.rs`):**
+  * На Windows убрана запись конфликтующих `ProxyMode`/`ProxyPacUrl` в политики Chromium `HKCU` (с учётом корпоративных `HKLM`-политик и автоочисткой устаревших loopback PAC-политик), что устранило сбои обычных сайтов в Чистой комнате и снизило ложные срабатывания Defender.
+* **Устойчивость после сна, детект конфликта VPN, exit-пробы и диплинки (`src-tauri/src/proxy/guard/wake_grace.rs`, `src-tauri/src/proxy/server/vpn_conflict.rs`, `src-tauri/src/auditor/network/exit_probe.rs`, `src-tauri/src/core/deep_link.rs`, `src-tauri/src/app/deep_links.rs`):**
+  * Добавлен короткий retry/backoff в окне `wake_grace`, информативный детект конфликта со сторонним VPN с автоочисткой баннера при восстановлении (`route://recovered`), более надёжная проверка выхода для Gemini / Antigravity и улучшенный парсинг/импорт ссылок `zastava://` на Windows.
+
+---
+
 ## [3.2.2] — 2026-11-28
 
 Патч-релиз **Застава v3.2.2**: устранение циклов повторных проверок и миганий интерфейса/трея при частичной блокировке и сменах сети, спокойная кнопка «Принять замечание» для неблокирующих предупреждений в `ServiceRow`, явное пояснение плашки Chrome `--host-resolver-rules` в «Чистой комнате» и точечные UX-улучшения онбординга, оплаты US Apple ID и подсказок по VPS.

@@ -4,13 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { StartupProof } from "../../../utils/api/startupProof";
 import { mockStartupProof, resetMockStartupProof } from "../../../utils/api/mocks/startupProof";
-import { restartAiApp } from "../../../utils/api/startupProof";
+import { isRestartableAiApp, restartAiApp } from "../../../utils/api/startupProof";
 import { StartupProofBlockView } from "./StartupProofBlock";
 import {
   describeStartupProof,
   formatDelaySeconds,
   loadStartupProof,
   restartAndRefreshStartupProof,
+  startupAppDisplayName,
 } from "./startupProofView";
 
 function proof(overrides: Partial<StartupProof> = {}): StartupProof {
@@ -198,5 +199,43 @@ describe("Порядок запуска", () => {
       expect(view.tone).toBe("warn");
       expect(view.apps.map((a) => a.verdict)).toEqual(["after_protection", "before_protection"]);
     }
+  });
+
+  it("VSCode: отображается как «VS Code», поддерживает перезапуск и передаёт каноничный ID", () => {
+    expect(isRestartableAiApp("VSCode")).toBe(true);
+    expect(isRestartableAiApp("Visual Studio Code")).toBe(true);
+    expect(startupAppDisplayName("VSCode")).toBe("VS Code");
+    expect(startupAppDisplayName("Cursor")).toBe("Cursor");
+
+    const html = render(proof({ apps: [{ name: "VSCode", started_at_ms: 10, verdict: "before_protection" }] }));
+    expect(html).toContain("VS Code");
+    expect(html).toMatch(/<button[^>]*>Перезапустить<\/button>/);
+
+    const onRestartApp = vi.fn();
+    const tree = StartupProofBlockView({
+      proof: proof({ apps: [{ name: "VSCode", started_at_ms: 10, verdict: "before_protection" }] }),
+      loading: false,
+      error: false,
+      logError: false,
+      restartingApp: null,
+      onOpenLog: vi.fn(),
+      onRecheck: vi.fn(),
+      onRestartApp,
+    }) as ReactElement;
+    const buttons: Array<{ props?: { children?: unknown; onClick?: () => void } }> = [];
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      const el = node as { props?: { children?: unknown; onClick?: () => void; trail?: unknown } };
+      if (typeof el.props?.onClick === "function") buttons.push(el);
+      if (el.props?.trail) walk(el.props.trail);
+      if (el.props?.children) walk(el.props.children);
+    };
+    walk(tree);
+    buttons.find((b) => b.props?.children === "Перезапустить")?.props?.onClick?.();
+    expect(onRestartApp).toHaveBeenCalledWith("VSCode");
   });
 });

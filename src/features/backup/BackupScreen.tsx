@@ -122,6 +122,7 @@ export function BackupScreen({
           activeUpstreamKey={activeUpstreamKey}
           routesSnapshot={routesSnapshot}
           refreshTrigger={profileRefreshTrigger}
+          visible={visible}
           onRoutesUpdated={onRoutesUpdated}
           onProfileSwitched={onProfileSwitched}
           onToast={onToast}

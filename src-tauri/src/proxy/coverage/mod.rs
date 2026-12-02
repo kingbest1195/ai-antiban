@@ -24,6 +24,7 @@ pub use cli_scanners::check_app_installed;
 #[cfg(test)]
 use cli_scanners::check_app_installed_in;
 pub(crate) use ide_scanners::antigravity_app_path;
+pub(crate) use pac_verify::detect_macos_vpn_state;
 pub use ide_scanners::proxy_value_targets_gateway;
 #[cfg(test)]
 use ide_scanners::{AntigravityKind, antigravity_kind, jetbrains_fact, listing_has_antigravity};

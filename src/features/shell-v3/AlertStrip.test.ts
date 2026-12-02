@@ -396,4 +396,47 @@ describe("AlertStrip click-to-repair error toast & OS TZ sync", () => {
     expect(buttons).toHaveLength(1);
     expect(String(buttons[0].props.children ?? "")).toContain("Сбросить таймер");
   });
+
+  it("подавляет дублирующий ProblemBanner «Запросы к ИИ удерживаются» при активном RouteUnavailableBanner для того же провайдера", () => {
+    const tree = AlertStrip({
+      view: {
+        loading: false,
+        failed: false,
+        progress: { done: 13, total: 13 },
+        model: {
+          verdict: "Маршрут недоступен",
+          tone: "danger",
+          checksPassed: 13,
+          checksTotal: 13,
+          checksUnknown: 0,
+          checksLabel: "13 из 13",
+          pinState: "none",
+          providerName: null,
+          banner: "stopped",
+          services: [
+            { id: "anthropic", status: "critical" },
+            { id: "openai", status: "ok" },
+            { id: "gemini", status: "ok" },
+          ],
+        },
+      },
+      overview: baseOverview(),
+      coworkGuard: baseCoworkGuard(),
+      ipChangeCooldownUntil: null,
+      routeUnavailableBanner: {
+        route_id: "key-1",
+        provider: "anthropic",
+        reason: "unreachable",
+        message: "timed out",
+        vpn_conflict: "AmneziaVPN",
+      },
+      routesSnapshot: null,
+      onPushRoute: vi.fn(),
+      onDismissRouteUnavailable: vi.fn(),
+      onRefreshRoutes: vi.fn(async () => {}),
+      onRefreshState: vi.fn(async () => {}),
+      onAuditRefresh: vi.fn(),
+    });
+    expect(collectProblemBanners(tree)).toHaveLength(0);
+  });
 });

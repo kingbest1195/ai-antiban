@@ -164,7 +164,7 @@ pub fn resolve_ai_app_data_dirs_for_platform(
     let (app_name, msix_prefix) = match provider {
         ProviderId::Anthropic => ("Claude", "Claude_"),
         ProviderId::Openai => ("ChatGPT", "OpenAI.ChatGPT-Desktop_"),
-        ProviderId::Gemini => return Vec::new(),
+        ProviderId::Gemini | ProviderId::Antigravity => return Vec::new(),
     };
 
     match os {

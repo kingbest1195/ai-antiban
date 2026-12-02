@@ -3,10 +3,10 @@ import { markMockAiAppRestarted, mockStartupProof } from "./mocks/startupProof";
 
 export type StartupVerdict = "after_protection" | "before_protection" | "unknown";
 
-export const RESTARTABLE_AI_APPS = new Set(["ChatGPT", "Claude", "Cursor", "Antigravity"]);
+export const RESTARTABLE_AI_APPS = new Set(["ChatGPT", "Claude", "Cursor", "Antigravity", "VSCode"]);
 
 export function isRestartableAiApp(name: string): boolean {
-  return RESTARTABLE_AI_APPS.has(name);
+  return RESTARTABLE_AI_APPS.has(name) || name === "Visual Studio Code" || name === "VS Code";
 }
 
 export interface StartupProofApp {

@@ -17,7 +17,12 @@ import {
   useTrayEvents,
   useUpdater,
 } from "../shared/hooks";
-import type { PersonaRiskReport, RouteUnavailablePayload, ShutdownProgressPayload } from "../types";
+import type {
+  PersonaRiskReport,
+  RouteRecoveredPayload,
+  RouteUnavailablePayload,
+  ShutdownProgressPayload,
+} from "../types";
 import { openTelegramSupport } from "../utils/opener";
 import {
   bindUpstreamToClaudeProfile,
@@ -27,6 +32,7 @@ import {
   markWhatsNewV3Seen,
   onDeepLink,
   onOpenPaymentCheck,
+  onRouteRecovered,
   onRouteUnavailable,
   onShutdownProgress,
   setHideIpMode,
@@ -38,6 +44,16 @@ import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
+
+/** Clears `routeUnavailableBanner` when `route://recovered` matches its `route_id` (or no specific id). */
+export function applyRouteRecovered(
+  prev: RouteUnavailablePayload | null,
+  recovered?: RouteRecoveredPayload | null,
+): RouteUnavailablePayload | null {
+  if (!prev) return null;
+  if (!recovered?.route_id || prev.route_id === recovered.route_id) return null;
+  return prev;
+}
 
 export function useAppShellController() {
   const nav = useNavigation();
@@ -194,26 +210,41 @@ export function useAppShellController() {
 
   useEffect(() => {
     let active = true;
-    let unlisten: (() => void) | undefined;
+    let unlistenUnavailable: (() => void) | undefined;
+    let unlistenRecovered: (() => void) | undefined;
     onRouteUnavailable((info) => {
       if (!active) return;
       setRouteUnavailableBanner(info);
       showToast(
         `Маршрут недоступен (${info.provider.toUpperCase()})`,
-        info.message || "Подключение через выбранный ключ остановлено для защиты IP.",
+        info.vpn_conflict
+          ? "Ключ Заставы конфликтует с включённым сторонним VPN — отключите внешний VPN или переключите режим"
+          : info.message || "Подключение через выбранный ключ остановлено для защиты IP.",
         "error",
       );
       gw.refreshRoutes().catch(() => {});
     })
       .then((fn) => {
-        if (active) unlisten = fn;
+        if (active) unlistenUnavailable = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    onRouteRecovered((info) => {
+      if (!active) return;
+      setRouteUnavailableBanner((prev) => applyRouteRecovered(prev, info));
+      gw.refreshRoutes().catch(() => {});
+    })
+      .then((fn) => {
+        if (active) unlistenRecovered = fn;
         else fn();
       })
       .catch(() => {});
 
     return () => {
       active = false;
-      unlisten?.();
+      unlistenUnavailable?.();
+      unlistenRecovered?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

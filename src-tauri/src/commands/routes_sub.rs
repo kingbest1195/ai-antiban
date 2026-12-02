@@ -13,7 +13,7 @@ use crate::{auditor, proxy};
 const SUB_FETCH_TIMEOUT: Duration = Duration::from_secs(6);
 const SUB_MAX_BODY_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SubscriptionMetadata {
     pub expires_at: Option<u64>,
     pub updated_route: Option<Route>,

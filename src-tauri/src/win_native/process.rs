@@ -1,4 +1,4 @@
-//! Native Win32 process enumeration, image path, command line, and termination.
+//! Native Win32 process enumeration, image path, graceful close, and termination.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessEntry {
@@ -9,11 +9,10 @@ pub struct ProcessEntry {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use super::{ProcessEntry, validate_unicode_string_span};
+    use super::ProcessEntry;
     use crate::win_native::decode_utf16_nul_slice;
-    use core::ffi::c_void;
     use windows::Win32::Foundation::{
-        CloseHandle, HANDLE, MAX_PATH, NTSTATUS, STILL_ACTIVE, UNICODE_STRING, WAIT_TIMEOUT,
+        CloseHandle, HANDLE, MAX_PATH, STILL_ACTIVE, WAIT_TIMEOUT,
     };
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
@@ -25,41 +24,6 @@ mod win {
         WaitForSingleObject,
     };
     use windows::core::PWSTR;
-
-    const PROCESS_COMMAND_LINE_INFORMATION: i32 = 60;
-
-    type NtQueryInformationProcessFn = unsafe extern "system" fn(
-        process_handle: HANDLE,
-        process_information_class: i32,
-        process_information: *mut c_void,
-        process_information_length: u32,
-        return_length: *mut u32,
-    ) -> NTSTATUS;
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
-        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *const c_void;
-    }
-
-    /// Resolves `NtQueryInformationProcess` dynamically from already-loaded `ntdll.dll` on demand,
-    /// avoiding a static WDK IAT import entry while keeping Clean Room behavior intact.
-    fn resolve_nt_query_information_process() -> Result<NtQueryInformationProcessFn, String> {
-        let ntdll_w = crate::win_native::encode_wide_nul("ntdll.dll");
-        // SAFETY: `ntdll_w` is NUL-terminated and `ntdll.dll` is loaded in every Win32 process.
-        let hmod = unsafe { GetModuleHandleW(ntdll_w.as_ptr()) };
-        if hmod.is_null() {
-            return Err("GetModuleHandleW(ntdll.dll) returned null".to_string());
-        }
-        // SAFETY: `hmod` is a valid module handle and the symbol name is NUL-terminated ASCII.
-        let sym =
-            unsafe { GetProcAddress(hmod, c"NtQueryInformationProcess".as_ptr().cast::<u8>()) };
-        if sym.is_null() {
-            return Err("GetProcAddress(NtQueryInformationProcess) returned null".to_string());
-        }
-        // SAFETY: `NtQueryInformationProcess` matches `NtQueryInformationProcessFn` on Windows.
-        Ok(unsafe { core::mem::transmute::<*const c_void, NtQueryInformationProcessFn>(sym) })
-    }
 
     struct HandleGuard(HANDLE);
 
@@ -122,82 +86,6 @@ mod win {
         }
         .map_err(|e| format!("QueryFullProcessImageNameW({pid}) failed: {e}"))?;
         Ok(String::from_utf16_lossy(&buf[..len as usize]))
-    }
-
-    pub fn query_process_command_line(pid: u32) -> Result<Option<String>, String> {
-        const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
-        const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023_u32 as i32;
-        const STATUS_BUFFER_OVERFLOW: i32 = 0x8000_0005_u32 as i32;
-
-        let nt_query = resolve_nt_query_information_process()?;
-
-        // SAFETY: Opens target process only for limited query rights.
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-            .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
-        let _guard = HandleGuard(handle);
-
-        let mut needed: u32 = 0;
-        // SAFETY: Null buffer query returns required byte length in `needed`.
-        let st = unsafe {
-            nt_query(
-                handle,
-                PROCESS_COMMAND_LINE_INFORMATION,
-                core::ptr::null_mut(),
-                0,
-                &mut needed,
-            )
-        };
-        if st.0 != STATUS_INFO_LENGTH_MISMATCH
-            && st.0 != STATUS_BUFFER_TOO_SMALL
-            && st.0 != STATUS_BUFFER_OVERFLOW
-        {
-            if st.0 < 0 {
-                return Err(format!(
-                    "NtQueryInformationProcess({pid}) failed: 0x{:08X}",
-                    st.0 as u32
-                ));
-            }
-            return Ok(None);
-        }
-        if needed < core::mem::size_of::<UNICODE_STRING>() as u32 {
-            return Ok(None);
-        }
-
-        let word_count = (needed as usize).div_ceil(core::mem::size_of::<usize>());
-        let mut aligned_buf = vec![0usize; word_count];
-        let byte_len = (word_count * core::mem::size_of::<usize>()) as u32;
-        let mut ret_len: u32 = 0;
-        // SAFETY: `aligned_buf` is pointer-aligned and `byte_len` bytes long.
-        let st2 = unsafe {
-            nt_query(
-                handle,
-                PROCESS_COMMAND_LINE_INFORMATION,
-                aligned_buf.as_mut_ptr().cast::<c_void>(),
-                byte_len,
-                &mut ret_len,
-            )
-        };
-        if st2.0 < 0 {
-            return Err(format!(
-                "NtQueryInformationProcess({pid}) read failed: 0x{:08X}",
-                st2.0 as u32
-            ));
-        }
-
-        // SAFETY: Buffer starts with `UNICODE_STRING` whose `Buffer` points inside `aligned_buf`.
-        let us = unsafe { &*(aligned_buf.as_ptr().cast::<UNICODE_STRING>()) };
-        if us.Buffer.is_null() || us.Length == 0 {
-            return Ok(None);
-        }
-        let unit_count = validate_unicode_string_span(
-            aligned_buf.as_ptr() as usize,
-            byte_len as usize,
-            us.Buffer.0 as usize,
-            us.Length as usize,
-        )?;
-        // SAFETY: `us.Buffer` points within `aligned_buf` and has `unit_count` UTF-16 code units.
-        let units = unsafe { core::slice::from_raw_parts(us.Buffer.0, unit_count) };
-        Ok(Some(String::from_utf16_lossy(units)))
     }
 
     pub fn terminate_process_by_pid(pid: u32, exit_code: u32) -> Result<(), String> {
@@ -288,18 +176,6 @@ pub fn query_process_image_path(pid: u32) -> Result<String, String> {
     }
 }
 
-pub fn query_process_command_line(pid: u32) -> Result<Option<String>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        win::query_process_command_line(pid)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = pid;
-        Ok(None)
-    }
-}
-
 pub fn terminate_process_by_pid(pid: u32, exit_code: u32) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -312,40 +188,146 @@ pub fn terminate_process_by_pid(pid: u32, exit_code: u32) -> Result<(), String> 
     }
 }
 
+/// Gracefully requests shutdown (`WM_CLOSE`) before falling back to hard termination,
+/// parameterized for deterministic unit testing across platforms.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(crate) fn validate_unicode_string_span(
-    buf_start: usize,
-    byte_len: usize,
-    str_ptr: usize,
-    str_bytes: usize,
-) -> Result<usize, String> {
-    let Some(buf_end) = buf_start.checked_add(byte_len) else {
-        return Err("NtQueryInformationProcess buffer span overflow".into());
-    };
-    let Some(str_end) = str_ptr.checked_add(str_bytes) else {
-        return Err("NtQueryInformationProcess UNICODE_STRING span overflow".into());
-    };
-    if str_ptr < buf_start || str_end > buf_end {
-        return Err("NtQueryInformationProcess returned out-of-bounds UNICODE_STRING".into());
+pub(crate) fn graceful_close_or_terminate_with<FClose, FAlive, FTerminate, FSleep>(
+    pids: &[u32],
+    graceful_wait_ms: u64,
+    poll_interval_ms: u64,
+    mut send_close: FClose,
+    mut is_alive: FAlive,
+    mut terminate: FTerminate,
+    mut sleep_fn: FSleep,
+) -> usize
+where
+    FClose: FnMut(&[u32]),
+    FAlive: FnMut(u32) -> bool,
+    FTerminate: FnMut(u32),
+    FSleep: FnMut(u64),
+{
+    let mut targets = Vec::new();
+    for &pid in pids {
+        if pid != 0 && !targets.contains(&pid) {
+            targets.push(pid);
+        }
     }
-    Ok(str_bytes / 2)
+    if targets.is_empty() {
+        return 0;
+    }
+    let initial_count = targets.len();
+    send_close(&targets);
+
+    let step_ms = poll_interval_ms.max(1);
+    let mut elapsed_ms = 0u64;
+    while elapsed_ms < graceful_wait_ms {
+        sleep_fn(step_ms);
+        elapsed_ms = elapsed_ms.saturating_add(step_ms);
+        targets.retain(|&pid| is_alive(pid));
+        if targets.is_empty() {
+            return initial_count;
+        }
+    }
+
+    for &pid in &targets {
+        terminate(pid);
+    }
+    for _ in 0..4 {
+        sleep_fn(step_ms);
+        targets.retain(|&pid| is_alive(pid));
+        if targets.is_empty() {
+            break;
+        }
+    }
+    initial_count
+}
+
+/// Sends `WM_CLOSE` to top-level windows of `pids` and polls `is_pid_alive` up to
+/// `graceful_wait_ms` before falling back to `terminate_process_by_pid` on remaining stragglers.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn graceful_close_or_terminate_pids(
+    pids: &[u32],
+    graceful_wait_ms: u64,
+    exit_code: u32,
+) -> usize {
+    #[cfg(target_os = "windows")]
+    {
+        graceful_close_or_terminate_with(
+            pids,
+            graceful_wait_ms,
+            100,
+            |batch| {
+                let _ = crate::win_native::shell::close_windows_for_pids(batch);
+            },
+            is_pid_alive,
+            |pid| {
+                let _ = terminate_process_by_pid(pid, exit_code);
+            },
+            |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (pids, graceful_wait_ms, exit_code);
+        0
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashSet;
 
     #[test]
-    fn validates_unicode_string_command_line_spans() {
-        assert_eq!(validate_unicode_string_span(1000, 64, 1016, 20), Ok(10));
-        assert!(validate_unicode_string_span(1000, 64, 992, 16).is_err());
-        assert!(validate_unicode_string_span(1000, 64, 1056, 16).is_err());
-        assert!(validate_unicode_string_span(1000, 64, usize::MAX - 4, 16).is_err());
+    fn graceful_close_skips_terminate_when_windows_exit_on_wm_close() {
+        let live: RefCell<HashSet<u32>> = RefCell::new([101, 102].into_iter().collect());
+        let events: RefCell<Vec<String>> = RefCell::new(Vec::new());
+        let polls = Cell::new(0usize);
+        let closed = graceful_close_or_terminate_with(
+            &[0, 101, 102, 101],
+            1200,
+            100,
+            |batch| events.borrow_mut().push(format!("wm_close:{batch:?}")),
+            |pid| live.borrow().contains(&pid),
+            |pid| events.borrow_mut().push(format!("terminate:{pid}")),
+            |_| {
+                let next = polls.get() + 1;
+                polls.set(next);
+                if next == 2 {
+                    live.borrow_mut().clear();
+                }
+            },
+        );
+        assert_eq!(closed, 2);
+        assert_eq!(polls.get(), 2);
+        assert_eq!(*events.borrow(), vec!["wm_close:[101, 102]"]);
     }
 
-    #[cfg(not(target_os = "windows"))]
     #[test]
-    fn non_windows_command_line_query_is_noop() {
-        assert_eq!(query_process_command_line(1234), Ok(None));
+    fn graceful_close_falls_back_to_terminate_only_for_stubborn_pids() {
+        let live: RefCell<HashSet<u32>> = RefCell::new([201, 202].into_iter().collect());
+        let events: RefCell<Vec<String>> = RefCell::new(Vec::new());
+        let polls = Cell::new(0usize);
+        let closed = graceful_close_or_terminate_with(
+            &[201, 202],
+            500,
+            100,
+            |batch| events.borrow_mut().push(format!("wm_close:{batch:?}")),
+            |pid| live.borrow().contains(&pid),
+            |pid| {
+                events.borrow_mut().push(format!("terminate:{pid}"));
+                live.borrow_mut().remove(&pid);
+            },
+            |_| {
+                let next = polls.get() + 1;
+                polls.set(next);
+                if next == 1 {
+                    live.borrow_mut().remove(&201);
+                }
+            },
+        );
+        assert_eq!(closed, 2);
+        assert_eq!(*events.borrow(), vec!["wm_close:[201, 202]", "terminate:202"]);
     }
 }

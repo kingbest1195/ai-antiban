@@ -1,11 +1,14 @@
 mod domains;
 
 pub use domains::{
-    AI_STUDIO_DOMAINS, PAYMENT_AND_KYC_DOMAINS, is_ai_studio_host, is_payment_or_kyc_host,
+    AI_STUDIO_DOMAINS, GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, SHARED_GOOGLE_AUTH_DOMAINS,
+    is_ai_studio_host, is_github_oauth_host, is_payment_or_kyc_host, is_shared_google_auth_host,
 };
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_v34;
 
 use crate::auditor::ip_type::IpType;
 use crate::auditor::rules::ProviderMatrix;
@@ -22,6 +25,7 @@ pub enum ProviderId {
     Anthropic,
     Openai,
     Gemini,
+    Antigravity,
 }
 
 impl ProviderId {
@@ -30,6 +34,7 @@ impl ProviderId {
             ProviderId::Anthropic => "anthropic",
             ProviderId::Openai => "openai",
             ProviderId::Gemini => "gemini",
+            ProviderId::Antigravity => "antigravity",
         }
     }
 
@@ -38,6 +43,7 @@ impl ProviderId {
             ProviderId::Anthropic => "Claude (Anthropic)",
             ProviderId::Openai => "ChatGPT (OpenAI)",
             ProviderId::Gemini => "Google Gemini / AI Studio",
+            ProviderId::Antigravity => "Antigravity (Google)",
         }
     }
 
@@ -46,6 +52,7 @@ impl ProviderId {
             "anthropic" | "claude" => Some(ProviderId::Anthropic),
             "openai" | "chatgpt" => Some(ProviderId::Openai),
             "gemini" | "google" => Some(ProviderId::Gemini),
+            "antigravity" => Some(ProviderId::Antigravity),
             _ => None,
         }
     }
@@ -285,7 +292,7 @@ pub fn evaluate_provider_geo(
     if matrix.global_blocked_countries.contains(&country_code) {
         let msg = match country_code.as_str() {
             "HK" => match provider {
-                ProviderId::Gemini => {
+                ProviderId::Gemini | ProviderId::Antigravity => {
                     "Гонконг (HK) заблокирован для веб-версии Google Gemini (gemini.google.com) и ограничен для Google AI Studio API (в отличие от части платных проектов Vertex AI). Также HK глобально заблокирован в Claude и OpenAI. Переключитесь на NL, DE или US."
                 }
                 _ => {
@@ -293,7 +300,7 @@ pub fn evaluate_provider_geo(
                 }
             },
             "MO" => match provider {
-                ProviderId::Gemini => {
+                ProviderId::Gemini | ProviderId::Antigravity => {
                     "Макао (MO) заблокирован для веб-версии Google Gemini (gemini.google.com) и ограничен для Google AI Studio API. Переключитесь на NL, DE или US."
                 }
                 _ => {
@@ -301,7 +308,7 @@ pub fn evaluate_provider_geo(
                 }
             },
             "CN" => match provider {
-                ProviderId::Gemini => {
+                ProviderId::Gemini | ProviderId::Antigravity => {
                     "Материковый Китай (CN) заблокирован как для веб-версии Google Gemini, так и для Google AI Studio API. Переключитесь на NL, DE или US."
                 }
                 _ => {

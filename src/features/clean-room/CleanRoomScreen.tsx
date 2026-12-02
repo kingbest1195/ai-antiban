@@ -245,6 +245,7 @@ export function CleanRoomScreen({
               profiles={cleanState.profiles}
               activeProfileId={activeProfile?.id ?? null}
               routes={routesSnap?.routes ?? []}
+              defaultRouteId={state?.default_route_id ?? routesSnap?.default_route_id ?? null}
               taintedIps={cleanState.tainted_ips}
               hideIpMode={hideIpMode}
               readyToLaunch={readyToLaunch}

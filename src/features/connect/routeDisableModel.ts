@@ -9,7 +9,7 @@ import {
 } from "../../utils/api";
 import { connect as copy } from "../../shared/copy/ru";
 
-export const ALL_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini"];
+export const ALL_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 export interface RouteDisableUsage {
   inUse: boolean;

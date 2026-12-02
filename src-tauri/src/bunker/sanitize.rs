@@ -5,8 +5,9 @@ use std::path::Path;
 
 #[allow(unused_imports)]
 pub use crate::core::sanitize::{
-    copy_private_dir_filtered, copy_private_file, copy_sanitized_json_file, ensure_private_dir,
-    is_excluded_secret_name, restrict_file_to_owner, sanitize_json_value, write_private_file,
+    copy_private_dir_filtered, copy_private_file, copy_sanitized_json_file,
+    copy_sanitized_text_file, ensure_private_dir, is_excluded_secret_name, is_sensitive_json_key,
+    redact_secrets_in_text, restrict_file_to_owner, sanitize_json_value, write_private_file,
 };
 
 /// Extracts `mcpServers` keys from a Claude Desktop or Cursor `mcp.json` file.

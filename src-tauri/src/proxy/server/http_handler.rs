@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::auditor::geo_matrix::ProviderId;
+use crate::auditor::geo_matrix::{ProviderId, is_github_oauth_host, is_shared_google_auth_host};
 use crate::proxy::http_forward::{
     MAX_HEAD_BYTES, ParsedRequest, RequestForm, find_head_end, parse_request, relay_exchange,
     split_authority,
@@ -31,10 +31,11 @@ impl ProxyServer {
         let matrix_guard = self.auditor.rules.provider_matrix.read().await;
         let matrix = runtime_snap.as_deref().unwrap_or(&matrix_guard);
         let st = self.state.get_data().await;
-        let domains = crate::proxy::pac::get_all_ai_domains_filtered(
+        let domains = crate::proxy::pac::get_all_ai_domains_filtered_with_options(
             matrix,
             &st.custom_ai_domains,
             &st.disabled_providers,
+            st.proxy_github_oauth,
         );
 
         let gateway_port = self.bound_addr.port();
@@ -175,10 +176,8 @@ impl ProxyServer {
             return send_forbidden(client, reason).await;
         }
 
-        let custom_domains = self.state.get_custom_ai_domains().await;
-        if let Some(provider) = ProviderId::from_host_with_custom(&host, &custom_domains)
-            && !self.state.is_provider_disabled(provider.as_str()).await
-        {
+        let st_snapshot = self.state.get_data().await;
+        if let Some(provider) = resolve_ai_host_provider(&host, &st_snapshot) {
             self.state
                 .stats()
                 .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
@@ -403,6 +402,7 @@ pub(super) async fn active_payment_route_selection(
         ProviderId::Anthropic,
         ProviderId::Openai,
         ProviderId::Gemini,
+        ProviderId::Antigravity,
     ] {
         if snapshot.is_provider_disabled(provider.as_str()) {
             continue;
@@ -419,4 +419,40 @@ pub(super) async fn active_payment_route_selection(
         }
     }
     fallback_non_direct
+}
+
+fn resolve_ai_host_provider(
+    host: &str,
+    st: &crate::state::AppStateData,
+) -> Option<ProviderId> {
+    if is_shared_google_auth_host(host) {
+        if !st.is_provider_disabled("gemini") {
+            return Some(ProviderId::Gemini);
+        }
+        if !st.is_provider_disabled("antigravity") {
+            return Some(ProviderId::Antigravity);
+        }
+        return None;
+    }
+    ProviderId::from_host_with_custom(host, &st.custom_ai_domains)
+        .filter(|p| !st.is_provider_disabled(p.as_str()))
+}
+
+pub(super) fn resolve_connect_provider(
+    host: &str,
+    st: &crate::state::AppStateData,
+) -> Option<ProviderId> {
+    if let Some(p) = resolve_ai_host_provider(host, st) {
+        return Some(p);
+    }
+    if st.proxy_github_oauth && is_github_oauth_host(host) {
+        if !st.is_provider_disabled("openai") {
+            return Some(ProviderId::Openai);
+        }
+        return st
+            .enabled_providers()
+            .into_iter()
+            .find_map(ProviderId::from_id);
+    }
+    None
 }

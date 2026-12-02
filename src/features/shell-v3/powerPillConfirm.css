@@ -1,0 +1,17 @@
+/* Подтверждение отключения PowerPill: строго токены дизайна, без изменения геометрии/высоты. */
+.zs-v3-pill.is-on.is-confirming {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.zs-v3-pill.is-on.is-confirming .zs-v3-pill__icon {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.zs-v3-pill.is-on.is-confirming .zs-v3-pill__title,
+.zs-v3-pill.is-on.is-confirming .zs-v3-pill__sub {
+  color: var(--warn-text);
+}
+.zs-v3-pill.is-on.is-confirming .zs-v3-pill__knob {
+  background: var(--warn);
+  border-color: var(--warn);
+}

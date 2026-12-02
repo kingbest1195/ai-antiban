@@ -1,7 +1,8 @@
 export const providers = {
   anthropic: { name: "Claude", domains: "claude.ai · api.anthropic.com" },
-  openai: { name: "ChatGPT", domains: "chatgpt.com · openai.com" },
+  openai: { name: "ChatGPT", domains: "chatgpt.com · openai.com · vscode.dev" },
   gemini: { name: "Gemini", domains: "gemini.google.com · aistudio" },
+  antigravity: { name: "Antigravity", domains: "antigravity.google · cloudcode-pa" },
 } as const;
 
 export const overview = {
@@ -111,6 +112,21 @@ export const overview = {
     last: "Последний запрос",
     waiting: "Ждём первых запросов к Claude, ChatGPT и Gemini.",
     close: "Закрыть",
+    copyLog: "Скопировать лог",
+    copiedLog: "Лог скопирован",
+    copyLogError: "Не удалось скопировать",
+    emptyFiltered: "Событий по выбранному фильтру пока нет.",
+    filters: {
+      all: "Все",
+      failures: "Сбои",
+      protected: "Защищено",
+      direct: "Напрямую",
+    },
+    statsCards: {
+      protected: "Защищено",
+      failures: "Отражено сбоев",
+      direct: "Напрямую",
+    },
   },
   actions: {
     crashTest: "Тест обрыва VPN",

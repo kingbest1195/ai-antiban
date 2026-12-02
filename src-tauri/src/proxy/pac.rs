@@ -1,4 +1,7 @@
-use crate::auditor::geo_matrix::{PAYMENT_AND_KYC_DOMAINS, ProviderId};
+use crate::auditor::geo_matrix::{
+    GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, ProviderId, SHARED_GOOGLE_AUTH_DOMAINS,
+    is_shared_google_auth_host,
+};
 use crate::auditor::rules::ProviderMatrix;
 use std::collections::HashSet;
 
@@ -64,6 +67,16 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "prodregistryv2.org",
     "livekit.cloud",
     "exafunction.com",
+    // VS Code / Microsoft Auth / Marketplace
+    "vscode.dev",
+    "code.visualstudio.com",
+    "update.code.visualstudio.com",
+    "marketplace.visualstudio.com",
+    "gallery.vsassets.io",
+    "vscode-sync.trafficmanager.net",
+    "login.microsoftonline.com",
+    "login.live.com",
+    "dc.services.visualstudio.com",
     // Google Gemini / AI Studio / Cloud Code / Antigravity / Labs
     "gemini.google.com",
     "gemini.google",
@@ -179,11 +192,22 @@ pub fn get_all_ai_domains_with_custom(
 }
 
 /// Collects configured AI domains and custom domains, excluding any provider in `disabled_providers`
-/// so disabled services (e.g., Gemini + general Google domains) go DIRECT cleanly.
+/// so disabled services go DIRECT cleanly.
 pub fn get_all_ai_domains_filtered(
     matrix: &ProviderMatrix,
     custom_domains: &[String],
     disabled_providers: &HashSet<String>,
+) -> Vec<String> {
+    get_all_ai_domains_filtered_with_options(matrix, custom_domains, disabled_providers, false)
+}
+
+/// Same as [`get_all_ai_domains_filtered`], plus optional `proxy_github_oauth` routing for
+/// `github.com` / `api.github.com`.
+pub fn get_all_ai_domains_filtered_with_options(
+    matrix: &ProviderMatrix,
+    custom_domains: &[String],
+    disabled_providers: &HashSet<String>,
+    proxy_github_oauth: bool,
 ) -> Vec<String> {
     let disabled: HashSet<String> = disabled_providers
         .iter()
@@ -198,14 +222,18 @@ pub fn get_all_ai_domains_filtered(
             }
         })
         .collect();
+    let keep_shared_google_auth =
+        !disabled.contains("gemini") || !disabled.contains("antigravity");
 
     let mut domains = Vec::new();
     if matrix.providers.is_empty() {
         for &d in DEFAULT_AI_DOMAINS {
-            let is_disabled = ProviderId::from_host(d)
-                .map(|p| disabled.contains(p.as_str()))
-                .unwrap_or(false);
-            if !is_disabled {
+            let include = if is_shared_google_auth_host(d) {
+                keep_shared_google_auth
+            } else {
+                !ProviderId::from_host(d).is_some_and(|p| disabled.contains(p.as_str()))
+            };
+            if include {
                 domains.push(d.to_string());
             }
         }
@@ -214,14 +242,24 @@ pub fn get_all_ai_domains_filtered(
             let key = ProviderId::from_id(provider_id)
                 .map(|p| p.as_str().to_string())
                 .unwrap_or_else(|| provider_id.trim().to_ascii_lowercase());
-            if disabled.contains(&key) {
-                continue;
-            }
+            let provider_disabled = disabled.contains(&key);
             for domain in &provider.domains {
+                let is_shared = is_shared_google_auth_host(domain);
+                let include = if is_shared {
+                    keep_shared_google_auth
+                } else {
+                    !provider_disabled
+                };
+                if !include {
+                    continue;
+                }
                 if !domains.iter().any(|d| d.eq_ignore_ascii_case(domain)) {
                     domains.push(domain.clone());
                 }
             }
+        }
+        if keep_shared_google_auth && !domains.is_empty() {
+            append_unique_domains(&mut domains, SHARED_GOOGLE_AUTH_DOMAINS.iter().copied());
         }
     }
 
@@ -241,6 +279,9 @@ pub fn get_all_ai_domains_filtered(
         if !owner_disabled && !domains.iter().any(|d| d.eq_ignore_ascii_case(&clean)) {
             domains.push(clean);
         }
+    }
+    if proxy_github_oauth {
+        append_unique_domains(&mut domains, GITHUB_OAUTH_DOMAINS.iter().copied());
     }
     append_matrix_payment_and_kyc_domains(matrix, &mut domains);
     domains

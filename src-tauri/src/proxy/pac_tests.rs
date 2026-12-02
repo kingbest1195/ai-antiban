@@ -144,12 +144,9 @@ fn gemini_domains_match_across_matrix_and_pac_defaults() {
         "jnn-pa.googleapis.com",
         "signaler-pa.googleapis.com",
         "apis.google.com",
-        "autopush-cloudcode-pa.googleapis.com",
         "geller-pa.googleapis.com",
         "cloudresourcemanager.googleapis.com",
         "serviceusage.googleapis.com",
-        "daily-antigravity.sandbox.googleapis.com",
-        "antigravity-unleash.goog",
         "stitch.withgoogle.com",
         "firebase.studio",
     ];
@@ -263,7 +260,6 @@ fn disabling_gemini_excludes_gemini_and_google_domains_from_pac() {
         "gemini.google.com",
         "aistudio.google.com",
         "www.google.com",
-        "accounts.google.com",
         "generativelanguage.googleapis.com",
         "play.google.com",
     ] {
@@ -276,7 +272,11 @@ fn disabling_gemini_excludes_gemini_and_google_domains_from_pac() {
             "PAC script still contains disabled gemini domain: {excluded}"
         );
     }
+    // Shared Google Auth stays routed while antigravity is active.
     for kept in [
+        "accounts.google.com",
+        "oauth2.googleapis.com",
+        "antigravity.google",
         "claude.ai",
         "anthropic.com",
         "chatgpt.com",
@@ -293,7 +293,7 @@ fn disabling_gemini_excludes_gemini_and_google_domains_from_pac() {
 #[test]
 fn disabling_all_providers_produces_empty_ai_domains_in_pac() {
     let matrix = ProviderMatrix::load_bundled().unwrap();
-    let disabled: HashSet<String> = ["anthropic", "openai", "gemini"]
+    let disabled: HashSet<String> = ["anthropic", "openai", "gemini", "antigravity"]
         .into_iter()
         .map(String::from)
         .collect();

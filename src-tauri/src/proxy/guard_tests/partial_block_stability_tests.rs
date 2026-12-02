@@ -15,7 +15,7 @@ fn partial_block_audit(calls: Arc<AtomicUsize>) -> AuditFn {
                     BASELINE_IP,
                     "SE",
                 )),
-                ProviderId::Anthropic | ProviderId::Gemini => {
+                ProviderId::Anthropic | ProviderId::Gemini | ProviderId::Antigravity => {
                     let mut r = test_report(provider, OverallStatus::Red, BASELINE_IP, "SE");
                     r.travel_result =
                         CheckResult::critical("IMPOSSIBLE_TRAVEL_CRITICAL", "RU -> SE", None);
@@ -31,6 +31,10 @@ async fn setup_partial_block_harness(calls: Arc<AtomicUsize>) -> Harness {
     let h = harness(partial_block_audit(calls), BASELINE_IP).await;
     h.state
         .add_trusted_exception("anthropic", BASELINE_IP)
+        .await
+        .unwrap();
+    h.state
+        .set_provider_monitoring("antigravity", false)
         .await
         .unwrap();
     h.state.block_provider("gemini").await.unwrap();

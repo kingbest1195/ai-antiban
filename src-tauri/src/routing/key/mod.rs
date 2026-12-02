@@ -76,6 +76,12 @@ struct KeyV2 {
     #[serde(default)]
     expires_at: Option<u64>,
     #[serde(default)]
+    tier: Option<String>,
+    #[serde(default)]
+    quota_gb: Option<f64>,
+    #[serde(default)]
+    issued_at: Option<u64>,
+    #[serde(default)]
     sub_url: Option<String>,
     entry: Vec<EntryV2>,
 }
@@ -93,6 +99,9 @@ fn single_entry_route(
         country: None,
         exit_ip: None,
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![entry],
@@ -161,6 +170,12 @@ fn parse_v2(value: serde_json::Value, raw_key: &str, now: u64) -> Result<Route, 
         }
     };
     let sub_url = validate_sub_url(key.sub_url)?;
+    let tier = key
+        .tier
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s.len() <= 32 && !s.chars().any(|c| c.is_control()));
+    let quota_gb = key.quota_gb.filter(|q| q.is_finite() && *q > 0.0);
+    let issued_at = key.issued_at.filter(|&ts| ts > 0);
     let label = clean_label(key.label, &entries[0].host)?;
     Ok(Route {
         id,
@@ -168,6 +183,9 @@ fn parse_v2(value: serde_json::Value, raw_key: &str, now: u64) -> Result<Route, 
         country,
         exit_ip,
         expires_at: key.expires_at,
+        tier,
+        quota_gb,
+        issued_at,
         sub_url,
         grace_extended: false,
         entries,

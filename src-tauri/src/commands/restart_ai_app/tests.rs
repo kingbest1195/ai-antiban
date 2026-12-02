@@ -121,12 +121,15 @@ impl AiRestartOps for FakeOps {
 }
 
 #[test]
-fn whitelist_accepts_all_four_startup_proof_apps_only() {
-    for app in ["ChatGPT", "Claude", "Cursor", "Antigravity"] {
+fn whitelist_accepts_all_startup_proof_apps_and_vscode_aliases_only() {
+    for app in ["ChatGPT", "Claude", "Cursor", "Antigravity", "VSCode"] {
         assert_eq!(canonical_ai_app_name(app), Some(app));
     }
+    assert_eq!(canonical_ai_app_name("Visual Studio Code"), Some("VSCode"));
+    assert_eq!(canonical_ai_app_name("VS Code"), Some("VSCode"));
     assert_eq!(canonical_ai_app_name("Safari"), None);
     assert_eq!(canonical_ai_app_name("chatgpt"), None);
+    assert_eq!(canonical_ai_app_name("vscode"), None);
     assert_eq!(canonical_ai_app_name("antigravity; rm -rf /"), None);
 
     let ops = FakeOps::new(false, vec![]);
@@ -381,4 +384,133 @@ fn windows_empty_old_pids_and_respawn_skip_launch() {
         Ok(())
     );
     assert_eq!(ops_respawn.events(), vec!["graceful_quit:[300]"]);
+}
+
+#[test]
+fn macos_vscode_bundle_matching_and_open_args_normalize_aliases() {
+    let main = "/Applications/Visual Studio Code.app/Contents/MacOS/Electron";
+    let helper = "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)";
+    let cli = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+
+    assert_eq!(macos_bundle_name("VSCode"), "Visual Studio Code");
+    assert_eq!(macos_bundle_name("Visual Studio Code"), "Visual Studio Code");
+    assert_eq!(
+        macos_bundle_root_from_path(main, "VSCode"),
+        Some(PathBuf::from("/Applications/Visual Studio Code.app"))
+    );
+    assert_eq!(
+        macos_bundle_root_from_path(helper, "Visual Studio Code"),
+        Some(PathBuf::from("/Applications/Visual Studio Code.app"))
+    );
+    assert!(is_macos_main_process_path(main, "VSCode"));
+    assert!(is_macos_main_process_path(main, "Visual Studio Code"));
+    assert!(!is_macos_main_process_path(helper, "VSCode"));
+    assert!(!is_macos_main_process_path(
+        "/Applications/Visual Studio Code.app/Contents/MacOS/OtherBin",
+        "VSCode"
+    ));
+    assert!(is_macos_bundle_runtime_path(main, "VSCode"));
+    assert!(is_macos_bundle_runtime_path(helper, "VSCode"));
+    assert!(!is_macos_bundle_runtime_path(cli, "VSCode"));
+
+    assert_eq!(
+        macos_open_args("VSCode", None, None),
+        vec!["-a", "Visual Studio Code"]
+    );
+    assert_eq!(
+        macos_open_args("VSCode", Some(Path::new("/Applications/Visual Studio Code.app")), None),
+        vec!["-a", "/Applications/Visual Studio Code.app"]
+    );
+}
+
+#[test]
+fn macos_and_windows_restart_vscode_with_alias_and_standard_paths() {
+    let running_mac = RunningAiApp {
+        main_pids: vec![8100],
+        all_pids: vec![8100, 8101],
+        launch_target: None,
+        started_at_ms: Some(1_000),
+    };
+    let stopped = RunningAiApp {
+        main_pids: vec![],
+        all_pids: vec![],
+        launch_target: None,
+        started_at_ms: None,
+    };
+    let ops_mac = FakeOps::new(false, vec![Ok(running_mac), Ok(stopped.clone()), Ok(stopped.clone())])
+        .with_exit_on_event("sigterm:");
+    assert_eq!(
+        restart_ai_app_with_ops("Visual Studio Code", None, &ops_mac, FAST),
+        Ok(())
+    );
+    let mac_events = ops_mac.events();
+    assert_eq!(mac_events[0], "graceful_quit:[8100]");
+    assert!(mac_events.iter().any(|e| e == "sigterm:[8100, 8101]"));
+    assert_eq!(mac_events.last().unwrap(), "launch:VSCode:<none>:None");
+
+    let running_win = RunningAiApp {
+        main_pids: vec![6100],
+        all_pids: vec![6100, 6101],
+        launch_target: Some(PathBuf::from(
+            r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+        )),
+        started_at_ms: Some(1_000),
+    };
+    let ops_win = FakeOps::new(true, vec![Ok(running_win), Ok(stopped)])
+        .with_exit_on_event("force_terminate:");
+    assert_eq!(
+        restart_ai_app_with_ops("VSCode", None, &ops_win, FAST),
+        Ok(())
+    );
+    let win_events = ops_win.events();
+    assert_eq!(win_events[0], "graceful_quit:[6100]");
+    assert!(win_events.iter().any(|e| e == "force_terminate:[6100, 6101]"));
+    assert_eq!(
+        win_events.last().unwrap(),
+        r"launch:VSCode:C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe:None"
+    );
+}
+
+#[test]
+fn windows_vscode_standard_paths_resolve_in_priority_order() {
+    let local = Some(r"C:\Users\alice\AppData\Local");
+    let pf = Some(r"C:\Program Files");
+    let pf86 = Some(r"C:\Program Files (x86)");
+
+    let candidates = windows_standard_app_paths("Visual Studio Code", local, pf, pf86);
+    assert_eq!(
+        candidates,
+        vec![
+            PathBuf::from(r"C:\Users\alice\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
+            PathBuf::from(r"C:\Program Files\Microsoft VS Code\Code.exe"),
+            PathBuf::from(r"C:\Program Files (x86)\Microsoft VS Code\Code.exe"),
+        ]
+    );
+    assert!(windows_standard_app_paths("Cursor", local, pf, pf86).is_empty());
+
+    let user_exe = Path::new(r"C:\Users\alice\AppData\Local\Programs\Microsoft VS Code\Code.exe");
+    let sys_exe = Path::new(r"C:\Program Files\Microsoft VS Code\Code.exe");
+    let x86_exe = Path::new(r"C:\Program Files (x86)\Microsoft VS Code\Code.exe");
+    let custom_exe = Path::new(r"D:\Tools\VSCode\Code.exe");
+
+    assert_eq!(
+        resolve_windows_launch_target_with("VSCode", Some(custom_exe), local, pf, pf86, |p| {
+            p == custom_exe || p == user_exe
+        }),
+        Some(custom_exe.to_path_buf())
+    );
+    assert_eq!(
+        resolve_windows_launch_target_with("VSCode", None, local, pf, pf86, |p| {
+            p == user_exe || p == sys_exe
+        }),
+        Some(user_exe.to_path_buf())
+    );
+    assert_eq!(
+        resolve_windows_launch_target_with("VSCode", None, local, pf, pf86, |p| p == sys_exe),
+        Some(sys_exe.to_path_buf())
+    );
+    assert_eq!(
+        resolve_windows_launch_target_with("VSCode", None, local, pf, pf86, |p| p == x86_exe),
+        Some(x86_exe.to_path_buf())
+    );
 }

@@ -86,8 +86,16 @@ export const backup = {
     safeLogoutBusy: "Выполняем безопасный выход…",
     safeLogoutModalTitle: "Безопасный выход из Claude",
     safeLogoutModalText:
-      "Закроет Claude Desktop и фоновые процессы, очистит только cookies и хранилище сессий (сохранив идентификатор устройства и настройки инструментов) и запустит 4-часовой таймер смены IP/VPN. Также выйдите из claude.ai во всех браузерах перед сменой сети.",
+      "Очистит вход и локальные cookies только в Claude Desktop и Claude Code CLI (идентификатор устройства и настройки сохранятся) и запустит 4-часовой таймер смены IP/VPN. Браузеры (включая Safari) не затрагиваются — в них нужно выйти из claude.ai вручную.",
     safeLogoutModalConfirm: "Выйти и запустить таймер",
+    safeLogoutSummaryTitle: "Безопасный выход выполнен",
+    safeLogoutSummaryText:
+      "Вышли из Claude Desktop и Claude Code CLI. В Safari и других браузерах нужно выйти из claude.ai вручную",
+    safeLogoutSummaryBrowsers: "Обнаружены открытые браузеры — проверьте выход из claude.ai в каждом:",
+    safeLogoutSummaryCooldown: (formattedDuration: string) =>
+      `4-часовой таймер смены IP (${formattedDuration}) активен — не открывайте Claude и не меняйте IP/VPN до его завершения.`,
+    safeLogoutSummaryOpenClaude: "Открыть claude.ai",
+    safeLogoutSummaryClose: "Закрыть",
   },
   create: {
     title: "Новый профиль",

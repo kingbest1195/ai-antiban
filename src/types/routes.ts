@@ -28,12 +28,17 @@ export interface RouteHealth {
   checked_at: number;
 }
 
+export type KeyTier = "trial" | "isp" | "dedicated_isp" | "residential";
+
 export interface RouteView {
   id: string;
   label: string;
   country?: string | null;
   exit_ip?: string | null;
   expires_at?: number | null;
+  tier?: KeyTier | string | null;
+  quota_gb?: number | null;
+  issued_at?: number | null;
   has_sub_url?: boolean;
   grace_extended?: boolean;
   enabled: boolean;
@@ -78,4 +83,9 @@ export interface RouteUnavailablePayload {
   provider: string;
   reason: string;
   message: string;
+  vpn_conflict?: string | null;
+}
+
+export interface RouteRecoveredPayload {
+  route_id: string;
 }

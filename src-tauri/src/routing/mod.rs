@@ -139,7 +139,7 @@ impl Entry {
 }
 
 /// An imported key: where the traffic of the bound providers leaves to the Internet.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Route {
     pub id: String,
     pub label: String,
@@ -151,6 +151,15 @@ pub struct Route {
     /// Unix seconds; the route is fail-closed once this moment has passed.
     #[serde(default)]
     pub expires_at: Option<u64>,
+    /// Optional key tariff tier (`"trial"` | `"isp"` | `"dedicated_isp"` | `"residential"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    /// Nominal traffic package in GB from key metadata (display only; zero-telemetry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_gb: Option<f64>,
+    /// Unix seconds when the key was issued (used for proportional expiry thresholds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued_at: Option<u64>,
     /// Optional HTTPS subscription metadata URL for auto-refreshing `expires_at` / key payload.
     #[serde(default)]
     pub sub_url: Option<String>,
@@ -174,6 +183,9 @@ impl std::fmt::Debug for Route {
             .field("country", &self.country)
             .field("exit_ip", &self.exit_ip)
             .field("expires_at", &self.expires_at)
+            .field("tier", &self.tier)
+            .field("quota_gb", &self.quota_gb)
+            .field("issued_at", &self.issued_at)
             .field("sub_url", &self.sub_url)
             .field("grace_extended", &self.grace_extended)
             .field("entries", &self.entries)
@@ -298,6 +310,9 @@ impl Route {
             country: None,
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![Entry {
@@ -327,6 +342,22 @@ impl Route {
             password: e.password.clone(),
             label: Some(self.label.clone()),
         })
+    }
+
+    /// Preserves optional subscription & KeyV2 metadata from `existing` when omitted in a refresh.
+    pub fn preserve_missing_metadata_from(&mut self, existing: &Route) {
+        if self.sub_url.is_none() {
+            self.sub_url = existing.sub_url.clone();
+        }
+        if self.tier.is_none() {
+            self.tier = existing.tier.clone();
+        }
+        if self.quota_gb.is_none() {
+            self.quota_gb = existing.quota_gb;
+        }
+        if self.issued_at.is_none() {
+            self.issued_at = existing.issued_at;
+        }
     }
 }
 

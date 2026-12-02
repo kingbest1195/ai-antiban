@@ -8,6 +8,9 @@ pub use chained::{
     ChainedError, connect_chained_tcp, connect_via_chained_proxy, is_socks5_chained,
 };
 use entry_connect::connect_entry_with;
+pub(crate) use entry_connect::{
+    WAKE_RETRY_MAX_ATTEMPTS, is_transient_entry_error, next_wake_jitter_seed, wake_retry_backoff,
+};
 
 use std::collections::HashMap;
 use std::io;

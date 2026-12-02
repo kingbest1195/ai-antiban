@@ -143,7 +143,7 @@ describe("Обзор: неизвестный DNS-резолвер не крас�
     r.checks[10] = unknown("DNS_WHOAMI_DISAGREE");
 
     const m = model({
-      reports: { anthropic: r, openai: r, gemini: r },
+      reports: { anthropic: r, openai: r, gemini: r, antigravity: r },
       activeReport: r,
       sysproxyActive: true,
     });

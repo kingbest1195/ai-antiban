@@ -13,7 +13,7 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::auditor::network::current_timestamp;
 use crate::proxy::guard::{Gate, shutdown_aborted};
 use crate::proxy::http_forward::{ParsedRequest, RequestForm, relay_exchange};
-use crate::proxy::upstream::{UpstreamStream, connect_via_route_with_chained};
+use crate::proxy::upstream::UpstreamStream;
 use crate::routing::{DIRECT_ROUTE_ID, Route, RouteDownReason, RouteSelection};
 
 use super::responses::{
@@ -86,15 +86,16 @@ impl ProxyServer {
             RouteSelection::Route(r) => {
                 let gw_port = self.main_gateway_port();
                 let chained = self.transit.chained_proxy(gw_port);
-                let mut target = match connect_via_route_with_chained(
-                    &r,
-                    host,
-                    port,
-                    Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                    gw_port,
-                    chained.as_deref(),
-                )
-                .await
+                let mut target = match self
+                    .connect_route_with_wake_retry(
+                        &r,
+                        host,
+                        port,
+                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        gw_port,
+                        chained.as_deref(),
+                    )
+                    .await
                 {
                     Ok(s) => s,
                     Err(e) => {
@@ -112,7 +113,7 @@ impl ProxyServer {
                             .await;
                     }
                 };
-                self.state.route_health().mark_reachable(&r.id);
+                self.mark_route_reachable(&r.id);
                 if self.guard.is_manual_killswitch() {
                     return send_forbidden(client, "Network kill-switch is engaged in Zastava.")
                         .await;
@@ -241,17 +242,19 @@ impl ProxyServer {
             RouteSelection::Route(r) => {
                 let gw_port = self.main_gateway_port();
                 let chained = self.transit.chained_proxy(gw_port);
-                match connect_via_route_with_chained(
-                    &r,
-                    &req.host,
-                    req.port,
-                    Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                    gw_port,
-                    chained.as_deref(),
-                )
-                .await
+                match self
+                    .connect_route_with_wake_retry(
+                        &r,
+                        &req.host,
+                        req.port,
+                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        gw_port,
+                        chained.as_deref(),
+                    )
+                    .await
                 {
                     Ok(s) => {
+                        self.mark_route_reachable(&r.id);
                         if alias_route_is_stale(&self.state, &r).await {
                             return send_routing_changed(client).await;
                         }

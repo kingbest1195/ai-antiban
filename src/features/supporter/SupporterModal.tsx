@@ -11,6 +11,54 @@ import "./supporter.css";
 
 export const SUPPORT_GOAL1_BOT_URL = "https://t.me/zastava_app_bot?start=support_goal1";
 export const GIFT_72H_BOT_URL = "https://t.me/zastava_app_bot?start=gift_create";
+export const GOAL1_STATUS_URL = "https://zastava.site/status/goal1.json";
+export const GOAL1_FETCH_TIMEOUT_MS = 3000;
+
+export interface Goal1Status {
+  goal_id: string;
+  target_rub: number;
+  raised_rub: number;
+  guardians_count: number;
+  percent: number;
+  updated_at_utc: string;
+}
+
+export function parseGoal1Status(raw: unknown): Goal1Status | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.goal_id !== "string" ||
+    !r.goal_id.trim() ||
+    typeof r.target_rub !== "number" ||
+    !Number.isFinite(r.target_rub) ||
+    r.target_rub <= 0 ||
+    typeof r.raised_rub !== "number" ||
+    !Number.isFinite(r.raised_rub) ||
+    r.raised_rub < 0 ||
+    typeof r.guardians_count !== "number" ||
+    !Number.isFinite(r.guardians_count) ||
+    r.guardians_count < 0 ||
+    typeof r.percent !== "number" ||
+    !Number.isFinite(r.percent) ||
+    r.percent < 0 ||
+    typeof r.updated_at_utc !== "string" ||
+    !r.updated_at_utc.trim()
+  ) {
+    return null;
+  }
+  return {
+    goal_id: r.goal_id.trim(),
+    target_rub: r.target_rub,
+    raised_rub: r.raised_rub,
+    guardians_count: r.guardians_count,
+    percent: r.percent,
+    updated_at_utc: r.updated_at_utc.trim(),
+  };
+}
+
+function formatRub(amount: number): string {
+  return `${Math.round(amount).toLocaleString("ru-RU")} ₽`;
+}
 
 export interface SupporterModalProps {
   open: boolean;
@@ -42,6 +90,7 @@ export function SupporterModal({
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [unconfiguredNotice, setUnconfiguredNotice] = useState(false);
+  const [goal1, setGoal1] = useState<Goal1Status | null>(null);
 
   useEffect(() => {
     if (open && initialKeyUrl) {
@@ -52,6 +101,40 @@ export function SupporterModal({
       setUnconfiguredNotice(false);
     }
   }, [open, initialKeyUrl]);
+
+  useEffect(() => {
+    if (!open || typeof fetch !== "function") return;
+    let active = true;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      controller?.abort();
+    }, GOAL1_FETCH_TIMEOUT_MS);
+
+    void fetch(GOAL1_STATUS_URL, {
+      cache: "no-store",
+      ...(controller ? { signal: controller.signal } : {}),
+    })
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((json: unknown) => {
+        if (!active) return;
+        const parsed = parseGoal1Status(json);
+        if (parsed) {
+          setGoal1(parsed);
+        }
+      })
+      .catch(() => {
+        // Тихий fallback без ошибок и тостов при офлайне/таймауте.
+      })
+      .finally(() => {
+        clearTimeout(timer);
+      });
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -120,14 +203,42 @@ export function SupporterModal({
           <div className="zs-supporter-goal">
             <div className="zs-supporter-hero__title">
               <span className="zs-t-heading">Цель #1: сертификат разработчика Apple</span>
-              <span className="zs-t-data">10 000 ₽ в год</span>
+              <span className="zs-t-data">
+                {goal1 ? `${formatRub(goal1.target_rub)} в год` : "10 000 ₽ в год"}
+              </span>
             </div>
             <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
               Донаты собираем на сертификат разработчика Apple (10 000 ₽ в год), чтобы Mac не пугал надписью «неизвестный разработчик» при первом запуске.
             </p>
-            <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-              Живой прогресс-бар сбора — в Telegram-боте, а при поддержке от 490 ₽ бот сразу выдаёт ключ к золотому щиту для маскота.
-            </p>
+            {goal1 ? (
+              <div className="zs-supporter-goal__progress">
+                <div className="zs-supporter-goal__meta">
+                  <span>
+                    Собрано {formatRub(goal1.raised_rub)} из {formatRub(goal1.target_rub)} ({Math.round(goal1.percent)}%)
+                  </span>
+                  {goal1.guardians_count > 0 && (
+                    <span>Стражей: {Math.round(goal1.guardians_count)}</span>
+                  )}
+                </div>
+                <div
+                  className="zs-progress__track"
+                  role="progressbar"
+                  aria-label="Прогресс Цели #1"
+                  aria-valuenow={Math.min(100, Math.max(0, Math.round(goal1.percent)))}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="zs-progress__bar"
+                    style={{ width: `${Math.min(100, Math.max(0, goal1.percent))}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
+                Живой прогресс-бар сбора — в Telegram-боте, а при поддержке от 490 ₽ бот сразу выдаёт ключ к золотому щиту для маскота.
+              </p>
+            )}
             <div className="zs-supporter-actions">
               <Button variant="primary" onClick={() => openExternal(SUPPORT_GOAL1_BOT_URL)}>
                 Открыть сбор в Telegram

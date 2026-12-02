@@ -5,6 +5,7 @@ import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
 import type { ShowToast } from "../../shared/hooks";
 import { runBunkerBackupNow } from "../../utils/api/bunker";
 import { getPersonaRiskReport, updatePersonaSelfCheck } from "../../utils/api/sos";
+import { AntiKycWarningCard } from "../subscription/AntiKycWarningCard";
 import type {
   PersonaRiskFixTarget,
   PersonaRiskLevel,
@@ -19,6 +20,7 @@ export interface PersonaRiskCardProps {
   /** Навигация по 1-click fix кнопкам или High-risk CTA в Чистую комнату. */
   onFixTarget?: (target: PersonaRiskFixTarget) => void;
   onNavigateToCleanRoom?: (step?: number) => void;
+  onNavigateToBunker?: () => void;
   onBackupCreated?: () => void;
   visible?: boolean;
   refreshKey?: number;
@@ -40,6 +42,7 @@ export function PersonaRiskCard({
   onToast,
   onFixTarget,
   onNavigateToCleanRoom,
+  onNavigateToBunker,
   onBackupCreated,
   visible,
   refreshKey,
@@ -98,6 +101,22 @@ export function PersonaRiskCard({
   };
 
   const activeFactors = report?.factors.filter((f) => f.active) ?? [];
+  const handleOpenBunker = () => {
+    if (onNavigateToBunker) {
+      onNavigateToBunker();
+      return;
+    }
+    if (onFixTarget) {
+      onFixTarget("open_bunker");
+      return;
+    }
+    if (typeof document !== "undefined") {
+      document.getElementById("bunker-section")?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  };
 
   return (
     <Section title={t.section}>
@@ -212,6 +231,8 @@ export function PersonaRiskCard({
             </div>
           </>
         ) : null}
+
+        <AntiKycWarningCard embedded onNavigateToBunker={handleOpenBunker} />
       </Card>
     </Section>
   );

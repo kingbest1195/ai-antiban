@@ -541,7 +541,7 @@ async fn disabled_providers_persist_clear_blocks_and_filter_unrouted() {
     assert!(!state.is_provider_blocked("gemini").await);
     assert_eq!(
         state.enabled_unrouted_providers().await,
-        vec!["anthropic", "openai"]
+        vec!["anthropic", "openai", "antigravity"]
     );
 
     let reloaded = AppState::load_or_default(path);
@@ -555,7 +555,7 @@ async fn disabled_providers_persist_clear_blocks_and_filter_unrouted() {
     assert!(!reloaded.is_provider_disabled("gemini").await);
     assert_eq!(
         reloaded.enabled_unrouted_providers().await,
-        vec!["anthropic", "openai", "gemini"]
+        vec!["anthropic", "openai", "gemini", "antigravity"]
     );
 }
 

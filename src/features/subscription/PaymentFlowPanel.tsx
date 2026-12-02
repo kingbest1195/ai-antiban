@@ -10,10 +10,13 @@ import { subscription as copy } from "../../shared/copy/ru";
 import { COMMON_COUNTRY_CODES, countryName } from "../../shared/lib/country";
 import type { ShowToast } from "../../shared/hooks";
 import { AddressCard } from "./AddressCard";
+import { AntiKycWarningCard } from "./AntiKycWarningCard";
 import { CardCheck } from "./CardCheck";
 import { PaymentPassportCard } from "./PaymentPassportCard";
 import { PaymentReadinessCard } from "./PaymentReadinessCard";
 import { PostPaymentQuarantineCard } from "./PostPaymentQuarantineCard";
+import { PreUpgradeShieldCard } from "./PreUpgradeShieldCard";
+import { toPassportChannel } from "./preUpgradeShield";
 
 export type PaymentScenarioFlow = "app_store" | "card";
 
@@ -31,6 +34,7 @@ export interface PaymentFlowPanelProps {
   /** При true кнопка «Проверить карту» — primary (SubscriptionScreen); при false — secondary (встраивание на экран с другой primary CTA). */
   compactPrimary?: boolean;
   onNavigateToPaymentGuide?: () => void;
+  onNavigateToBunker?: () => void;
   onStateUpdated?: () => Promise<unknown> | void;
   onToast?: ShowToast;
 }
@@ -55,6 +59,7 @@ export function PaymentFlowPanel({
   binRadarOptIn,
   compactPrimary = true,
   onNavigateToPaymentGuide,
+  onNavigateToBunker,
   onStateUpdated,
   onToast,
 }: PaymentFlowPanelProps) {
@@ -153,6 +158,20 @@ export function PaymentFlowPanel({
           {appleIdCountry === "US" && (
             <AddressCard scenario="apple_iap" onToast={onToast} />
           )}
+
+          <PreUpgradeShieldCard
+            profileId={profileId}
+            currentCardCountry={appleIdCountry}
+            currentBillingCountry={appleIdCountry}
+            currentChannel="appleIAP"
+            currentExitIp={exitIp}
+            currentExitAsn={exitAsn}
+            currentExitCountry={exitCountry}
+            plan={plan}
+            targetService={targetService}
+            refreshTrigger={passportVersion}
+          />
+          <AntiKycWarningCard onNavigateToBunker={onNavigateToBunker} />
         </>
       ) : (
         <>
@@ -193,6 +212,8 @@ export function PaymentFlowPanel({
           <PaymentReadinessCard
             binReport={binReport}
             exitCountry={exitCountry}
+            exitIp={exitIp}
+            exitAsn={exitAsn}
             inCleanRoom={inCleanRoom}
             profileId={profileId}
             channel={webChannel}
@@ -204,6 +225,8 @@ export function PaymentFlowPanel({
             billingCountry={billingCountry}
             onBillingCountryChange={setBillingCountry}
             warmupStartedAt={warmupStartedAt}
+            passportRefreshTrigger={passportVersion}
+            onNavigateToBunker={onNavigateToBunker}
             hideChannelAppleIap
           />
           <AddressCard
@@ -236,15 +259,7 @@ export function PaymentFlowPanel({
         currentBin={flow === "card" ? (binReport?.binPrefix ?? null) : null}
         currentCardCountry={flow === "card" ? (binReport?.countryCode ?? null) : activeBillingCountry}
         currentBillingCountry={activeBillingCountry}
-        currentChannel={
-          activeChannel === "appleIAP"
-            ? "appleIAP"
-            : activeChannel === "googlePlayIap"
-              ? "googlePlayIap"
-              : activeChannel === "api"
-                ? "api"
-                : "directCard"
-        }
+        currentChannel={toPassportChannel(activeChannel)}
         currentExitIp={exitIp}
         currentExitAsn={exitAsn}
         hideIpMode={hideIpMode}

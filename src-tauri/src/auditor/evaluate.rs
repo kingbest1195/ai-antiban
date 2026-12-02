@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::cache::{DNSBL_TTL, EXTERNAL_LIST_UNKNOWN_TTL, IPV6_TTL, OS_TTL, cached_check};
 use super::evaluate_checks::{
-    CHECK_LIMIT_IO, CHECK_LIMIT_IO_ROUTED, CHECK_LIMIT_LOCAL, evaluate_gemini_exit_from_telemetry,
+    CHECK_LIMIT_IO, CHECK_LIMIT_IO_ROUTED, CHECK_LIMIT_LOCAL, evaluate_google_exit_from_telemetry,
     reconcile_key_exit_external_lists, resolver_view, run_dns_resolver_check, run_locale_check,
     run_reverse_dns_check, run_timezone_check, run_udp_stun_check, tracked,
 };
@@ -348,11 +348,12 @@ impl Auditor {
 
         // Real AI provider exit verification (index 13, 14th check).
         let exit_latency_ms = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
-        let use_cached_gemini_route_exit = provider == ProviderId::Gemini
-            && via_zastava_key
-            && !self.use_env_probe_for_direct
-            && !force_refresh_telemetry
-            && telemetry.is_fresh(network::CACHE_TTL_SECONDS);
+        let use_cached_gemini_route_exit =
+            matches!(provider, ProviderId::Gemini | ProviderId::Antigravity)
+                && via_zastava_key
+                && !self.use_env_probe_for_direct
+                && !force_refresh_telemetry
+                && telemetry.is_fresh(network::CACHE_TTL_SECONDS);
         let claude_exit = tracked(
             &sink,
             13,
@@ -370,7 +371,7 @@ impl Auditor {
                 async move {
                     if use_cached_gemini_route_exit {
                         latency_slot.store(tel_elapsed_ms, std::sync::atomic::Ordering::Relaxed);
-                        return evaluate_gemini_exit_from_telemetry(&tel, &matrix);
+                        return evaluate_google_exit_from_telemetry(&tel, &matrix, provider);
                     }
                     let started = std::time::Instant::now();
                     let res = resolver

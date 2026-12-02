@@ -70,7 +70,7 @@ pub fn soft_close_ai_client(provider: ProviderId) -> usize {
         return 0;
     }
     match provider {
-        ProviderId::Gemini => 0,
+        ProviderId::Gemini | ProviderId::Antigravity => 0,
         ProviderId::Anthropic => soft_close_claude_desktop(),
         ProviderId::Openai => soft_close_chatgpt_desktop(),
     }
@@ -111,19 +111,7 @@ where
     if initial.is_empty() {
         return 0;
     }
-    for pid in &initial {
-        let _ = crate::win_native::process::terminate_process_by_pid(*pid, 1);
-    }
-    for _ in 0..8 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        if query_pids().is_empty() {
-            return initial.len();
-        }
-    }
-    for pid in query_pids() {
-        let _ = crate::win_native::process::terminate_process_by_pid(pid, 1);
-    }
-    initial.len()
+    crate::win_native::process::graceful_close_or_terminate_pids(&initial, 1200, 1)
 }
 
 #[cfg(target_os = "windows")]

@@ -7,10 +7,11 @@ use super::chromium::WINDOWS_CHROMIUM_DOMAIN_NAMES;
 #[cfg(test)]
 use super::process::inspect_running_browsers;
 use super::{
-    KEY_PROXY_MODE, KEY_PROXY_PAC_URL, PROXY_MODE_PAC_SCRIPT, PolicyApplyReport, PolicySpec,
-    PolicyStore, PolicyValue,
-    chromium::{clean_pac_url, policy_specs_with_pac, same_pac_url},
+    KEY_DOH_MODE, KEY_PROXY_MODE, KEY_PROXY_PAC_URL, PROXY_MODE_PAC_SCRIPT, PolicyApplyReport,
+    PolicySpec, PolicyStore, PolicyValue,
+    chromium::{clean_pac_url, policy_specs_for_os, same_pac_url},
     reconcile::{apply_browser_prefs_with_pac, detect_browser_pac_status_with},
+    win_cleanup::cleanup_stale_windows_proxy_policies_with_journal,
 };
 use crate::sysproxy::FileCtx;
 use crate::sysproxy::journal::{ApplyOutcome, Journal, JournalError, Resource, Value};
@@ -41,6 +42,7 @@ pub fn apply_browser_policies_with_pac(
 
 /// Applies browser QUIC/DoH/PAC policies and (when `ctx` is `Some` and `pac_url` is `Some`)
 /// injects `"proxy"` into `Preferences` files of non-running Chromium-family browsers.
+/// On Windows, also cleans up any legacy `v3.3.1` Zastava-owned `ProxyMode`/`ProxyPacUrl` entries.
 pub fn apply_browser_policies_with_pac_in(
     j: &mut Journal,
     p: &dyn Platform,
@@ -49,15 +51,17 @@ pub fn apply_browser_policies_with_pac_in(
     os: Os,
     probe: &dyn SystemProbe,
 ) -> PolicyApplyReport {
-    let specs = policy_specs_with_pac(pac_url);
+    if os == Os::Windows {
+        let _ = cleanup_stale_windows_proxy_policies_with_journal(j, p);
+    }
+    let specs = policy_specs_for_os(os, pac_url);
     let mut report = apply_policy_specs(j, p, &specs);
-    if let Some(url) = clean_pac_url(pac_url)
-        && let Some(file_ctx) = ctx
-    {
-        apply_browser_prefs_with_pac(j, p, url, file_ctx, os, probe, &mut report);
+    if let Some(url) = clean_pac_url(pac_url) {
+        if let Some(file_ctx) = ctx {
+            apply_browser_prefs_with_pac(j, p, url, file_ctx, os, probe, &mut report);
+        }
         let store = j.policy_store_arc();
-        let status =
-            detect_browser_pac_status_with(Some(file_ctx), os, probe, Some(url), &*store, p);
+        let status = detect_browser_pac_status_with(ctx, os, probe, Some(url), &*store, p);
         report.pac_policy_active = !status.browsers_pac_active.is_empty();
     }
     report
@@ -127,6 +131,9 @@ pub fn revert_browser_policies_with(
             outcome: Outcome::Skipped("browser_running"),
         });
     }
+    if os == Os::Windows {
+        let _ = cleanup_stale_windows_proxy_policies_with_journal(j, p);
+    }
     report
 }
 
@@ -191,6 +198,13 @@ pub fn apply_policy_specs(
             domain: spec.domain.clone(),
             key: spec.key.clone(),
         };
+        if spec.key == KEY_DOH_MODE && store.has_machine_policy(&spec.domain, &spec.key) {
+            if j.entry(&res).is_some() {
+                let _ = j.restore_where(p, |r| r == &res);
+            }
+            report.skipped += 1;
+            continue;
+        }
         let val = Value::Policy(Some(spec.value.clone()));
         match j.apply(p, &res, val) {
             Ok(ApplyOutcome::Applied | ApplyOutcome::Rebased) => report.applied += 1,

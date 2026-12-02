@@ -1,6 +1,7 @@
 import { Button, InfoTip } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
 import type { OverviewScreenProps } from "../overview/OverviewScreen";
+import "./stopNetwork.css";
 
 /** Аварийная кнопка «Остановить сеть для ИИ / Возобновить» внизу Home Hub. */
 export function StopNetwork({ p }: { p: OverviewScreenProps }) {
@@ -8,7 +9,8 @@ export function StopNetwork({ p }: { p: OverviewScreenProps }) {
   return (
     <div className="zs-v3-stop">
       <Button
-        variant={frozen ? "primary" : "danger"}
+        variant={frozen ? "danger-solid" : "danger"}
+        className={frozen ? "zs-v3-stop__btn--active" : "zs-v3-stop__btn--calm"}
         icon={frozen ? "refresh" : "power"}
         onClick={p.onToggleKillswitch}
       >

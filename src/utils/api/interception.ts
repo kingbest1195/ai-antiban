@@ -136,6 +136,21 @@ export async function removeCustomAiDomain(domain: string): Promise<string[]> {
   return [...(mockState.custom_ai_domains || [])];
 }
 
+export async function getProxyGithubOauth(): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("get_proxy_github_oauth");
+  }
+  return Boolean(mockState.proxy_github_oauth);
+}
+
+export async function setProxyGithubOauth(enabled: boolean): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("set_proxy_github_oauth", { enabled });
+  }
+  mockState.proxy_github_oauth = enabled;
+  return enabled;
+}
+
 export async function toggleNetworkKillswitch(freeze?: boolean): Promise<boolean> {
   if (isTauri()) {
     return await tauriInvoke<boolean>("toggle_network_killswitch_cmd", {

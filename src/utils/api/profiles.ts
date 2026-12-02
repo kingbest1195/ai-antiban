@@ -264,6 +264,7 @@ export async function safeLogoutClaude(): Promise<SafeLogoutResult> {
     preserved_device_id: true,
     cooldown_until: cooldownUntil,
     cooldown_secs: cooldownSecs,
+    running_browsers: ["Safari", "Google Chrome"],
   };
 }
 

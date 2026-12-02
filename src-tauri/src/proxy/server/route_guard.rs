@@ -4,7 +4,7 @@ use tokio::net::TcpStream;
 
 use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::{Gate, PauseMode};
-use crate::proxy::upstream::connect_via_route_with_chained;
+use crate::proxy::upstream::{UpstreamStream, connect_via_route_with_chained};
 use crate::routing::{Route, RouteDownReason, RouteSelection};
 
 use super::responses::{
@@ -12,7 +12,7 @@ use super::responses::{
 };
 use super::{
     CANARY_PROBE_HOST, CANARY_PROBE_TIMEOUT_MS, ProxyServer, ROUTE_ALERT_THROTTLE_SECS,
-    RouteUnavailablePayload, VERDICT_ROUTE_DOWN,
+    RouteRecoveredPayload, RouteUnavailablePayload, VERDICT_ROUTE_DOWN,
 };
 
 impl ProxyServer {
@@ -108,6 +108,117 @@ impl ProxyServer {
         })
     }
 
+    /// Connects through `route`, performing short jittered retries within `total_timeout` only
+    /// while OS wake-grace (20s) or post-`NetworkChanged` (4s) is active.
+    pub(super) async fn connect_route_with_wake_retry(
+        &self,
+        route: &Route,
+        host: &str,
+        port: u16,
+        total_timeout: Duration,
+        gateway_port: u16,
+        chained_proxy: Option<&str>,
+    ) -> std::io::Result<UpstreamStream> {
+        let retry_active = self.guard.is_route_retry_window_active();
+        let max_attempts = if retry_active {
+            crate::proxy::upstream::WAKE_RETRY_MAX_ATTEMPTS
+        } else {
+            1
+        };
+        let started = tokio::time::Instant::now();
+        let mut attempt = 1u32;
+        loop {
+            let remaining = total_timeout.saturating_sub(started.elapsed());
+            let attempt_timeout = if max_attempts > 1 && attempt < max_attempts {
+                remaining.min(Duration::from_secs(5))
+            } else {
+                remaining
+            };
+            let res = {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(tls) = &self.route_tls_override {
+                    crate::proxy::upstream::connect_via_route_with_tls(
+                        route,
+                        host,
+                        port,
+                        attempt_timeout,
+                        tls,
+                        gateway_port,
+                        chained_proxy,
+                    )
+                    .await
+                } else {
+                    connect_via_route_with_chained(
+                        route,
+                        host,
+                        port,
+                        attempt_timeout,
+                        gateway_port,
+                        chained_proxy,
+                    )
+                    .await
+                }
+                #[cfg(not(any(test, feature = "test-support")))]
+                {
+                    connect_via_route_with_chained(
+                        route,
+                        host,
+                        port,
+                        attempt_timeout,
+                        gateway_port,
+                        chained_proxy,
+                    )
+                    .await
+                }
+            };
+            match res {
+                Ok(stream) => return Ok(stream),
+                Err(err) => {
+                    if attempt >= max_attempts
+                        || self.guard.is_manual_killswitch()
+                        || !crate::proxy::upstream::is_transient_entry_error(&err)
+                        || !self.guard.is_route_retry_window_active()
+                    {
+                        return Err(err);
+                    }
+                    let remaining = total_timeout.saturating_sub(started.elapsed());
+                    let seed = crate::proxy::upstream::next_wake_jitter_seed();
+                    let Some(backoff) =
+                        crate::proxy::upstream::wake_retry_backoff(attempt, seed, remaining)
+                    else {
+                        return Err(err);
+                    };
+                    crate::routing::net::clear_entry_dns_cache();
+                    tokio::time::sleep(backoff).await;
+                    if self.guard.is_manual_killswitch() {
+                        return Err(err);
+                    }
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
+    /// Marks `route_id` as reachable and emits `route://recovered` when recovering from
+    /// an unreachable state.
+    pub(super) fn mark_route_reachable(&self, route_id: &str) {
+        if self.state.route_health().mark_reachable(route_id) {
+            if let Ok(mut alerts) = self.route_alerts.lock() {
+                alerts.remove(route_id);
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(hook) = &self.route_recovered_hook {
+                hook(route_id);
+            }
+            if let Some(app) = &self.app_handle {
+                let payload = RouteRecoveredPayload {
+                    route_id: route_id.to_string(),
+                };
+                let _ = app.emit("route://recovered", &payload);
+            }
+        }
+    }
+
     /// Fail-closed refusal for a provider whose route cannot carry traffic: records a
     /// `ROUTE_DOWN` verdict, emits `route://unavailable` (throttled) and answers 502/403.
     #[allow(clippy::too_many_arguments)]
@@ -145,7 +256,8 @@ impl ProxyServer {
                 .route_health()
                 .mark_unreachable(route_id, detail.unwrap_or(reason.message()));
         }
-        self.emit_route_unavailable(route_id, provider, reason, detail);
+        self.emit_route_unavailable(route_id, provider, reason, detail)
+            .await;
         if is_canary {
             return send_canary_intercepted(client).await;
         }
@@ -163,7 +275,7 @@ impl ProxyServer {
         }
     }
 
-    fn emit_route_unavailable(
+    async fn emit_route_unavailable(
         &self,
         route_id: &str,
         provider: ProviderId,
@@ -182,19 +294,29 @@ impl ProxyServer {
             }
             alerts.insert(route_id.to_string(), now);
         }
-        if let Some(app) = &self.app_handle {
-            let payload = RouteUnavailablePayload {
-                route_id: route_id.to_string(),
-                provider: provider.as_str().to_string(),
-                reason: reason.as_str().to_string(),
-                message: detail
-                    .unwrap_or(reason.message_ru())
-                    .chars()
-                    .take(300)
-                    .collect(),
-            };
-            let _ = app.emit("route://unavailable", &payload);
-        }
+        let Some(app) = &self.app_handle else {
+            return;
+        };
+        let vpn_conflict = if reason == RouteDownReason::Unreachable {
+            tokio::task::spawn_blocking(super::vpn_conflict::detect_active_third_party_vpn)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        let payload = RouteUnavailablePayload {
+            route_id: route_id.to_string(),
+            provider: provider.as_str().to_string(),
+            reason: reason.as_str().to_string(),
+            message: detail
+                .unwrap_or(reason.message_ru())
+                .chars()
+                .take(300)
+                .collect(),
+            vpn_conflict,
+        };
+        let _ = app.emit("route://unavailable", &payload);
     }
 
     /// Crash-test canary: PROTECTED only when the provider's route really carries a tunnel.
@@ -218,7 +340,7 @@ impl ProxyServer {
             )
             .await;
             match probe {
-                Ok(_) => self.state.route_health().mark_reachable(&r.id),
+                Ok(_) => self.mark_route_reachable(&r.id),
                 Err(e) => {
                     let detail = e.to_string();
                     return self

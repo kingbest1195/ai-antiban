@@ -32,6 +32,9 @@ fn socks_route(id: &str, port: u16, enabled: bool) -> Route {
         country: Some("US".to_string()),
         exit_ip: Some("198.51.100.10".to_string()),
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -351,4 +354,142 @@ fn readiness_gate_fail_closed_preferences_and_path_traversal_guard() {
             .any(|a| a.contains("WebRtcHideLocalIpsWithMdns"))
     );
     let _ = HashSet::<String>::new();
+}
+
+#[test]
+fn windows_clean_room_policy_isolation_and_v331_upgrade_cleanup() {
+    use zastava_lib::clean_room::browser_sandbox::{
+        SandboxProcessRegistry, build_hardened_chromium_args_for_engine,
+        launch_hardened_sandbox_with_country, test_policy_bridge as bp,
+    };
+    use zastava_lib::sysproxy::fs::FakeFs;
+    use zastava_lib::sysproxy::journal::Journal;
+    use zastava_lib::sysproxy::platform::{FakePlatform, RegValue};
+
+    let pac = "http://127.0.0.1:8899/proxy.pac";
+    let fs = Arc::new(FakeFs::new());
+    let plat = FakePlatform::new();
+    plat.seed_inet("AutoConfigURL", RegValue::sz(pac));
+    let store = bp::FakePolicyStore::new();
+
+    let chrome = r"Software\Policies\Google\Chrome";
+    let edge = r"Software\Policies\Microsoft\Edge";
+    let brave = r"Software\Policies\BraveSoftware\Brave";
+
+    // Simulate v3.3.1 leftovers on Chrome & Edge, corporate PAC on Brave, and HKLM DoH on Edge.
+    store.preset(
+        chrome,
+        bp::KEY_PROXY_MODE,
+        bp::PolicyValue::Sz("pac_script".into()),
+    );
+    store.preset(
+        chrome,
+        bp::KEY_PROXY_PAC_URL,
+        bp::PolicyValue::Sz(pac.into()),
+    );
+    store.preset(
+        edge,
+        bp::KEY_PROXY_MODE,
+        bp::PolicyValue::Sz("pac_script".into()),
+    );
+    store.preset(
+        edge,
+        bp::KEY_PROXY_PAC_URL,
+        bp::PolicyValue::Sz("http://localhost:8900/proxy.pac".into()),
+    );
+    store.preset(
+        brave,
+        bp::KEY_PROXY_MODE,
+        bp::PolicyValue::Sz("pac_script".into()),
+    );
+    store.preset(
+        brave,
+        bp::KEY_PROXY_PAC_URL,
+        bp::PolicyValue::Sz("https://corp.internal/proxy.pac".into()),
+    );
+    store.preset_machine(
+        edge,
+        bp::KEY_DOH_MODE,
+        bp::PolicyValue::Sz("secure".into()),
+    );
+
+    // Direct cleanup removes stale v3.3.1 Chrome/Edge policies while preserving corporate Brave.
+    let cleaned = bp::cleanup_stale_windows_proxy_policies(&*store);
+    assert_eq!(cleaned, 2);
+    assert_eq!(store.get(chrome, bp::KEY_PROXY_MODE), None);
+    assert_eq!(store.get(chrome, bp::KEY_PROXY_PAC_URL), None);
+    assert_eq!(store.get(edge, bp::KEY_PROXY_MODE), None);
+    assert_eq!(store.get(edge, bp::KEY_PROXY_PAC_URL), None);
+    assert_eq!(
+        store.get(brave, bp::KEY_PROXY_PAC_URL),
+        Some(bp::PolicyValue::Sz("https://corp.internal/proxy.pac".into()))
+    );
+
+    // Applying Windows policies writes no ProxyMode/ProxyPacUrl, skips HKCU DoH where HKLM exists.
+    let mut j = Journal::open(fs, Path::new("/win-e2e"))
+        .unwrap()
+        .with_policy_store(store.clone());
+    let rep = bp::apply_windows_policies(&mut j, &plat, Some(pac));
+    assert_eq!(rep.failed, 0);
+    assert!(rep.pac_policy_active);
+    assert_eq!(store.get(chrome, bp::KEY_PROXY_MODE), None);
+    assert_eq!(store.get(chrome, bp::KEY_PROXY_PAC_URL), None);
+    assert_eq!(
+        store.get(chrome, bp::KEY_QUIC_ALLOWED),
+        Some(bp::PolicyValue::Dword(0))
+    );
+    assert_eq!(
+        store.get(chrome, bp::KEY_DOH_MODE),
+        Some(bp::PolicyValue::Sz("off".into()))
+    );
+    assert_eq!(
+        store.get(edge, bp::KEY_DOH_MODE),
+        None,
+        "HKLM DnsOverHttpsMode must prevent conflicting HKCU write"
+    );
+
+    // Zero-Regression: macOS policy specs still include ProxyMode & ProxyPacUrl.
+    let mac_specs = bp::policy_specs_for_macos(Some(pac));
+    assert!(
+        mac_specs
+            .iter()
+            .any(|s| s.key == bp::KEY_PROXY_MODE && s.domain == "com.google.Chrome")
+    );
+    assert!(
+        mac_specs
+            .iter()
+            .any(|s| s.key == bp::KEY_PROXY_PAC_URL && s.domain == "com.google.Chrome")
+    );
+
+    // Sandbox launch prepares fail-closed alias proxy without any conflicting policy override.
+    let tmp = tempfile::tempdir().unwrap();
+    let pid = CleanProfileId::parse("win-cr-e2e").unwrap();
+    let reg = SandboxProcessRegistry::new();
+    let launched = launch_hardened_sandbox_with_country(
+        &reg,
+        tmp.path(),
+        &pid,
+        "edge",
+        "msedge.exe",
+        52345,
+        Some("https://ipinfo.io"),
+        None,
+        Some("US"),
+    )
+    .unwrap();
+    assert_eq!(launched.alias_port, 52345);
+    let args = build_hardened_chromium_args_for_engine(
+        Path::new(&launched.profile_dir),
+        52345,
+        Some("https://ipinfo.io"),
+        "edge",
+    );
+    assert!(
+        args.iter()
+            .any(|a| a == "--proxy-server=http://127.0.0.1:52345")
+    );
+    assert!(
+        args.iter()
+            .any(|a| a == "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1")
+    );
 }

@@ -351,6 +351,13 @@ async fn test_safe_logout_clears_auth_preserves_device_id_and_starts_cooldown() 
     )
     .unwrap();
 
+    // Safari DataVault / Cookies.binarycookies MUST NEVER be touched, read, or deleted
+    let safari_cookies_dir = home_dir.join("Library/Containers/com.apple.Safari/Data/Library/Cookies");
+    fs::create_dir_all(&safari_cookies_dir).unwrap();
+    let safari_cookies_file = safari_cookies_dir.join("Cookies.binarycookies");
+    let safari_cookie_bytes = b"cook\x00\x00\x00\x01safari-untouched";
+    fs::write(&safari_cookies_file, safari_cookie_bytes).unwrap();
+
     // Device identity & configs that MUST BE STRICTLY PRESERVED
     let reg_json = r#"{"deviceId":"dev-preserve-123","version":1}"#;
     let ccd_json = r#"{"device_id":"dev-preserve-123","client_id":"client_dev"}"#;
@@ -412,9 +419,79 @@ async fn test_safe_logout_clears_auth_preserves_device_id_and_starts_cooldown() 
         cli_settings
     );
 
+    // Safari Cookies.binarycookies untouched (§2.2 hard security invariant)
+    assert!(safari_cookies_file.exists());
+    assert_eq!(fs::read(&safari_cookies_file).unwrap(), safari_cookie_bytes);
+
     // 4h cooldown persisted in state.json
     let reloaded = crate::state::AppState::load_or_default(state_path);
     let data = reloaded.get_data().await;
     assert_eq!(data.ip_change_cooldown_until, Some(res.cooldown_until));
     assert!(data.last_safe_logout_at.is_some());
+}
+
+#[test]
+fn test_safe_logout_result_running_browsers_serde_and_classifiers() {
+    // Backward-compatible deserialization when running_browsers is absent
+    let legacy_json = r#"{
+        "closed_processes": 1,
+        "cleared_items": ["Cookies"],
+        "preserved_device_id": true,
+        "cooldown_until": 1700014400,
+        "cooldown_secs": 14400
+    }"#;
+    let parsed: SafeLogoutResult = serde_json::from_str(legacy_json).unwrap();
+    assert!(parsed.running_browsers.is_empty());
+
+    let with_browsers = SafeLogoutResult {
+        running_browsers: vec!["Safari".to_string(), "Google Chrome".to_string()],
+        ..parsed
+    };
+    let roundtrip: SafeLogoutResult =
+        serde_json::from_str(&serde_json::to_string(&with_browsers).unwrap()).unwrap();
+    assert_eq!(roundtrip.running_browsers, vec!["Safari", "Google Chrome"]);
+
+    // macOS process classifier (including Cryptex Safari path)
+    let macos_ps = "\
+/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --flag
+/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper
+/Applications/Arc.app/Contents/MacOS/Arc
+/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge
+/Applications/Firefox.app/Contents/MacOS/firefox
+/Applications/Brave Browser.app/Contents/MacOS/Brave Browser
+/Applications/Claude.app/Contents/MacOS/Claude
+";
+    assert_eq!(
+        browsers::classify_macos_running_browsers(macos_ps),
+        vec![
+            "Safari",
+            "Google Chrome",
+            "Arc",
+            "Microsoft Edge",
+            "Firefox",
+            "Brave Browser",
+        ]
+    );
+
+    // Windows process classifier (pure, tested cross-platform)
+    let win_exes = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "CHROME.EXE",
+        "msedge.exe",
+        r"C:\Program Files\Mozilla Firefox\firefox.exe",
+        "Arc.exe",
+        "brave.exe",
+        "claude.exe",
+    ];
+    assert_eq!(
+        browsers::classify_windows_running_browsers(win_exes),
+        vec![
+            "Google Chrome",
+            "Microsoft Edge",
+            "Firefox",
+            "Arc",
+            "Brave Browser",
+        ]
+    );
 }

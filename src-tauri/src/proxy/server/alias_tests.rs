@@ -11,6 +11,9 @@ fn sample_route(id: &str) -> Route {
         country: Some("NL".to_string()),
         exit_ip: Some("185.220.10.50".to_string()),
         expires_at: Some(now + 3_600),
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: Some("https://sub.example.net/k1".to_string()),
         grace_extended: false,
         entries: vec![Entry {

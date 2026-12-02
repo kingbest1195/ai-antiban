@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { ClaudeProfile, RouteView, RoutesSnapshot } from "../../types";
+import type { ClaudeProfile, RouteView, RoutesSnapshot, SafeLogoutResult } from "../../types";
 import {
   bindIpToClaudeProfile,
   bindRouteToClaudeProfile,
@@ -21,7 +21,6 @@ import { formatIp } from "../../shared/lib/format";
 import {
   KEY_OPTION_NEW,
   KEY_OPTION_NONE,
-  formatCooldownDuration,
   hasProfileKeyBinding,
   isProfileRouteMissing,
   resolveBoundBadge,
@@ -29,6 +28,7 @@ import {
   resolveInitialBindChoice,
 } from "./profileModel";
 import { ProfileModals } from "./ProfileModals";
+import { SafeLogoutSummary } from "./SafeLogoutSummary";
 import { QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
 
@@ -48,6 +48,7 @@ export interface ProfilesSectionProps {
   activeUpstreamKey?: string | null;
   routesSnapshot?: RoutesSnapshot | null;
   refreshTrigger?: number;
+  visible?: boolean;
   onRoutesUpdated?: () => Promise<unknown> | void;
   onProfileSwitched: (profileName: string, pinnedIp?: string | null) => Promise<unknown> | void;
   onToast: ShowToast;
@@ -60,6 +61,7 @@ export function ProfilesSection({
   hideIpMode = false,
   routesSnapshot: propRoutesSnapshot,
   refreshTrigger = 0,
+  visible = true,
   onRoutesUpdated,
   onProfileSwitched,
   onToast,
@@ -77,6 +79,7 @@ export function ProfilesSection({
   const [removeBusy, setRemoveBusy] = useState(false);
   const [safeLogoutOpen, setSafeLogoutOpen] = useState(false);
   const [safeLogoutBusy, setSafeLogoutBusy] = useState(false);
+  const [safeLogoutSummary, setSafeLogoutSummary] = useState<SafeLogoutResult | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [bindCurrentOnCreate, setBindCurrentOnCreate] = useState(true);
@@ -130,6 +133,10 @@ export function ProfilesSection({
     }
   }, [propRoutesSnapshot]);
 
+  useEffect(() => {
+    if (!visible) setSafeLogoutSummary(null);
+  }, [visible]);
+
   const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   const handleSafeLogout = async () => {
@@ -138,12 +145,8 @@ export function ProfilesSection({
     try {
       const res = await safeLogoutClaude();
       setSafeLogoutOpen(false);
+      setSafeLogoutSummary(res);
       await onProfileSwitched("", null);
-      onToast(
-        t_toast.safeLogoutDone,
-        t_toast.safeLogoutDoneText(res.closed_processes, formatCooldownDuration(res.cooldown_secs)),
-        "success",
-      );
     } catch (err) {
       onToast(t_toast.safeLogoutError, errText(err), "error");
     } finally {
@@ -445,6 +448,7 @@ export function ProfilesSection({
           >
             {safeLogoutBusy ? t.safeLogoutBusy : t.safeLogout}
           </Button>
+          <SafeLogoutSummary result={safeLogoutSummary} onClose={() => setSafeLogoutSummary(null)} />
         </Card>
       </Section>
 

@@ -19,8 +19,57 @@ export interface ConnectSalesCardsProps {
   onOpenGuide: (guideId: string) => void;
 }
 
+/** Карточка «Для продвинутых: свой сервер (VPS)» для layout="sales". */
+export function ConnectSalesVpsCard({ onOpenGuide }: { onOpenGuide: (guideId: string) => void }) {
+  return (
+    <div data-tour="connect-vps">
+      <Card title="Для продвинутых: свой сервер (VPS)">
+        <details className="zs-advanced-details">
+          <summary className="zs-advanced-details__summary">
+            <span>{copy.vpn.title}</span>
+            <span className="zs-t-caption text-ink-3">Каскад и личные серверы</span>
+          </summary>
+          <div className="zs-advanced-details__body">
+            <p className="zs-t-body mb-2 text-ink-2">{copy.vpn.text}</p>
+            <ul className="zs-sale__list">
+              {PROMO_COPY.salesServerBenefits.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <Rows>
+              {HOSTINGS.map((h) => (
+                <Row
+                  key={h.id}
+                  icon="globe"
+                  title={h.name}
+                  sub={h.sub}
+                  trail={
+                    <Button size="sm" variant="secondary" onClick={() => openExternal(h.url)}>
+                      {common.goTo}
+                    </Button>
+                  }
+                />
+              ))}
+            </Rows>
+            <Button
+              variant="secondary"
+              block
+              className="mt-3"
+              onClick={() => onOpenGuide("01-personal-vpn-15min")}
+            >
+              {copy.vpn.open}
+            </Button>
+          </div>
+        </details>
+      </Card>
+    </div>
+  );
+}
+
 /** Продающая раскладка (layout="sales"): 1-я карточка — ВПН Заставы с вводом ключа, 2-я — Свой сервер (без бейджа «Бесплатно»). */
 export function ConnectSalesCards({
+  hasRoutes,
+  isLegacyConfigured,
   inputKey,
   error,
   connecting,
@@ -28,6 +77,10 @@ export function ConnectSalesCards({
   onAddKey,
   onOpenGuide,
 }: ConnectSalesCardsProps) {
+  if (hasRoutes || isLegacyConfigured) {
+    return <ConnectSalesVpsCard onOpenGuide={onOpenGuide} />;
+  }
+
   return (
     <>
       <p className="zs-t-caption text-ink-3">{PROMO_COPY.salesOrientation}</p>
@@ -70,47 +123,7 @@ export function ConnectSalesCards({
       </Card>
       </div>
 
-      <div data-tour="connect-vps">
-        <Card title="Для продвинутых: свой сервер (VPS)">
-        <details className="zs-advanced-details">
-          <summary className="zs-advanced-details__summary">
-            <span>{copy.vpn.title}</span>
-            <span className="zs-t-caption text-ink-3">Каскад и личные серверы</span>
-          </summary>
-          <div className="zs-advanced-details__body">
-            <p className="zs-t-body mb-2 text-ink-2">{copy.vpn.text}</p>
-            <ul className="zs-sale__list">
-              {PROMO_COPY.salesServerBenefits.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-            <Rows>
-              {HOSTINGS.map((h) => (
-                <Row
-                  key={h.id}
-                  icon="globe"
-                  title={h.name}
-                  sub={h.sub}
-                  trail={
-                    <Button size="sm" variant="secondary" onClick={() => openExternal(h.url)}>
-                      {common.goTo}
-                    </Button>
-                  }
-                />
-              ))}
-            </Rows>
-            <Button
-              variant="secondary"
-              block
-              className="mt-3"
-              onClick={() => onOpenGuide("01-personal-vpn-15min")}
-            >
-              {copy.vpn.open}
-            </Button>
-          </div>
-        </details>
-      </Card>
-      </div>
+      <ConnectSalesVpsCard onOpenGuide={onOpenGuide} />
     </>
   );
 }

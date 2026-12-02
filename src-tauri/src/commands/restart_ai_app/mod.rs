@@ -1,5 +1,5 @@
-//! One-click restart of supported AI desktop apps (`ChatGPT`, `Claude`, `Cursor`, `Antigravity`)
-//! from the Startup Proof panel.
+//! One-click restart of supported AI desktop apps (`ChatGPT`, `Claude`, `Cursor`, `Antigravity`,
+//! `VSCode`) from the Startup Proof panel.
 //!
 //! - **macOS**: 3-stage escalation (`NSRunningApplication.terminate` -> `SIGTERM` ->
 //!   `forceTerminate` + `SIGKILL`) tracked strictly against the initial `old_pids` snapshot,
@@ -9,9 +9,12 @@
 //!   via `OpenProcess`/`WaitForSingleObject`, respawn check, and relaunch via `ShellExecuteW`.
 
 mod platform;
+mod targets;
 
 #[cfg(test)]
 mod tests;
+
+pub use targets::*;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -22,86 +25,12 @@ use std::time::{Duration, Instant};
 use crate::proxy::ProxyManager;
 use platform::RealRestartOps;
 
-/// Exact app names surfaced by `get_startup_proof` (`apps[].name`).
-pub const SUPPORTED_AI_APPS: [&str; 4] = ["ChatGPT", "Claude", "Cursor", "Antigravity"];
-
-const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 const QUIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const MACOS_SIGTERM_AFTER: Duration = Duration::from_millis(1200);
 const MACOS_SIGTERM_WAIT: Duration = Duration::from_millis(1500);
 const MACOS_FORCE_WAIT: Duration = Duration::from_millis(1500);
 const WIN_GRACEFUL_TIMEOUT: Duration = Duration::from_millis(1500);
 const WIN_FORCE_TIMEOUT: Duration = Duration::from_millis(1500);
-
-/// Validates `raw` against [`SUPPORTED_AI_APPS`] and returns the canonical `&'static str`.
-pub fn canonical_ai_app_name(raw: &str) -> Option<&'static str> {
-    let trimmed = raw.trim();
-    SUPPORTED_AI_APPS
-        .iter()
-        .copied()
-        .find(|&name| name == trimmed)
-}
-
-/// Extracts `/.../AppName.app` from a macOS executable path inside `<AppName>.app/Contents/`.
-pub fn macos_bundle_root_from_path(path: &str, app_name: &str) -> Option<PathBuf> {
-    let norm = path.trim().replace('\\', "/");
-    let marker = format!("/{app_name}.app/Contents/");
-    let idx = norm.find(&marker)?;
-    let end = idx + 1 + app_name.len() + ".app".len();
-    Some(PathBuf::from(&norm[..end]))
-}
-
-/// Returns `true` when `path` is a live app runtime binary inside `<AppName>.app/Contents/`
-/// (excluding `Contents/Resources/` tools such as `cua_node/bin/node_repl` spawned by other apps).
-pub fn is_macos_bundle_runtime_path(path: &str, app_name: &str) -> bool {
-    let norm = path.trim().replace('\\', "/");
-    let marker = format!("/{app_name}.app/Contents/");
-    let Some(idx) = norm.find(&marker) else {
-        return false;
-    };
-    let rest = &norm[idx + marker.len()..];
-    matches!(
-        rest.split('/').next(),
-        Some("MacOS" | "Frameworks" | "Helpers" | "Library" | "PlugIns" | "XPCServices")
-    )
-}
-
-/// Returns `true` when `path` is the main executable `<AppName>.app/Contents/MacOS/<exe>`.
-pub fn is_macos_main_process_path(path: &str, app_name: &str) -> bool {
-    let norm = path.trim().replace('\\', "/");
-    let parts: Vec<&str> = norm.split('/').filter(|p| !p.is_empty()).collect();
-    if let [.., bundle, "Contents", "MacOS", _exe] = parts.as_slice() {
-        *bundle == format!("{app_name}.app")
-    } else {
-        false
-    }
-}
-
-/// Builds `open` arguments to relaunch `target` (or `app_name` if bundle path was not resolved).
-pub fn macos_open_args(
-    app_name: &str,
-    launch_target: Option<&Path>,
-    gateway: Option<SocketAddr>,
-) -> Vec<String> {
-    let app_arg = launch_target
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| app_name.to_string());
-    let mut args = vec!["-a".to_string(), app_arg];
-    if app_name == "Antigravity"
-        && let Some(gw) = gateway
-    {
-        let url = format!("http://{gw}");
-        args.extend([
-            "--env".to_string(),
-            format!("HTTPS_PROXY={url}"),
-            "--env".to_string(),
-            format!("HTTP_PROXY={url}"),
-            "--env".to_string(),
-            format!("NO_PROXY={NO_PROXY}"),
-        ]);
-    }
-    args
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunningAiApp {
@@ -312,7 +241,8 @@ impl Drop for AppBusyGuard {
     }
 }
 
-/// Gracefully restarts one of the supported AI apps (`ChatGPT`, `Claude`, `Cursor`, `Antigravity`).
+/// Gracefully restarts one of the supported AI apps (`ChatGPT`, `Claude`, `Cursor`, `Antigravity`,
+/// `VSCode` / `"Visual Studio Code"`).
 #[tauri::command]
 pub async fn restart_ai_app(
     app_name: String,

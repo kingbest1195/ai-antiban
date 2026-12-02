@@ -121,6 +121,49 @@ fn record_route_phase(route_id: &str, phase: RoutePhase, entry: &Entry, note: &s
 }
 
 const HEDGED_DIRECT_HEADSTART: Duration = Duration::from_millis(750);
+pub(crate) const WAKE_RETRY_MAX_ATTEMPTS: u32 = 3;
+const WAKE_RETRY_BASE_MS: u64 = 250;
+const WAKE_RETRY_JITTER_MAX_MS: u64 = 150;
+const WAKE_RETRY_MIN_ATTEMPT_BUDGET: Duration = Duration::from_millis(200);
+
+/// Returns `true` when an entry connection failure may be transient right after OS wake or
+/// `NetworkChanged` (e.g. Wi-Fi/tunnel still associating), and `false` for deterministic config/auth errors.
+pub(crate) fn is_transient_entry_error(err: &io::Error) -> bool {
+    !matches!(
+        err.kind(),
+        io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound
+    )
+}
+
+/// Computes the jittered backoff before retry `attempt` (`1` = after first failure) if enough
+/// budget remains within the caller's total timeout; returns `None` when retries must stop.
+pub(crate) fn wake_retry_backoff(
+    attempt: u32,
+    jitter_seed: u64,
+    remaining: Duration,
+) -> Option<Duration> {
+    if attempt == 0 || attempt >= WAKE_RETRY_MAX_ATTEMPTS {
+        return None;
+    }
+    let exp = 1u64.checked_shl(attempt - 1).unwrap_or(4);
+    let base_ms = WAKE_RETRY_BASE_MS.saturating_mul(exp);
+    let jitter_ms = jitter_seed % WAKE_RETRY_JITTER_MAX_MS;
+    let delay = Duration::from_millis(base_ms + jitter_ms);
+    if remaining <= delay + WAKE_RETRY_MIN_ATTEMPT_BUDGET {
+        return None;
+    }
+    Some(delay)
+}
+
+pub(crate) fn next_wake_jitter_seed() -> u64 {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    nanos ^ seq.wrapping_mul(37)
+}
 
 #[allow(clippy::too_many_arguments)]
 async fn connect_chained_attempt(

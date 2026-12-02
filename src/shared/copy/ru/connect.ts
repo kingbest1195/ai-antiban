@@ -45,8 +45,16 @@ export const connect = {
     connecting: "Подключаем…",
     get: "Получить ВПН",
     renew: "Продлить",
+    botRenew: "Остаток / продлить в боте",
     getPermanent: "Оформить постоянный",
     giftBadge: (remaining: string) => `Гостевой ключ · ${remaining}`,
+    trialBadge: (remaining: string) => `Триал · ${remaining}`,
+    tiers: {
+      dedicated_isp: "Личный IP",
+      isp: "Shared ISP",
+      residential: "Residential",
+      trial: "Триал 72ч",
+    },
     refreshSub: "Обновить статус",
     refreshingSub: "Обновляем…",
     graceExtendedBadge: "Активен на сервере",
@@ -107,6 +115,7 @@ export const connect = {
       anthropic: "Claude (Anthropic)",
       openai: "ChatGPT (OpenAI)",
       gemini: "Google Gemini",
+      antigravity: "Antigravity (Google)",
     },
     danglingTitle: "Маршрут недоступен",
     danglingText: "Привязанный к сервису ключ был удалён. Сервис удерживается шлюзом для безопасности.",
@@ -120,6 +129,8 @@ export const connect = {
     switchToDirect: "Переключиться на ваш VPN",
     openConnect: "Открыть подключение",
     bannerTitle: (provider: string) => `Маршрут для ${provider.toUpperCase()} недоступен`,
+    vpnConflictGuidance:
+      "Ключ Заставы конфликтует с включённым сторонним VPN — отключите внешний VPN или переключите режим",
     disableModal: {
       title: (label: string) => `Отключить маршрут «${label}»?`,
       text: (targets: string) =>

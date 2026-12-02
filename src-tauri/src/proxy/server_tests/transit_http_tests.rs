@@ -390,3 +390,35 @@ fn disabled_provider_does_not_trigger_domain_drift_on_connect_or_plain_http() {
     });
     crate::proxy::domain_drift::clear_for_test();
 }
+
+#[tokio::test]
+async fn shared_google_auth_over_plain_http_honors_antigravity_when_gemini_disabled() {
+    let (origin, _seen) = spawn_http_server("ok").await;
+    let env = start(origin, &[PUBLIC_V4], None).await;
+    env.server
+        .state
+        .set_provider_monitoring("gemini", false)
+        .await
+        .unwrap();
+
+    for host in ["accounts.google.com", "oauth2.googleapis.com"] {
+        let req = format!("GET http://{host}/o/oauth2/v2/auth HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        let resp = exchange(env.addr(), req.as_bytes()).await;
+        assert!(resp.starts_with("HTTP/1.1 403 Forbidden"), "{host}: {resp}");
+    }
+    assert_eq!(env.dial_count(), 0);
+
+    // When both gemini and antigravity are disabled, shared Google Auth is no longer treated as AI.
+    env.server
+        .state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
+    let resp = exchange(
+        env.addr(),
+        b"GET http://accounts.google.com/ HTTP/1.1\r\nHost: accounts.google.com\r\n\r\n",
+    )
+    .await;
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    assert_eq!(env.dial_count(), 1);
+}

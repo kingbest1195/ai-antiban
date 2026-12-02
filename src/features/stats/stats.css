@@ -1,0 +1,49 @@
+/* Экран статистики и ленты событий шлюза: только токены ДС. */
+.zs-stats-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.zs-stats-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.zs-stats-chip:hover {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+
+.zs-stats-chip--active {
+  background: var(--bg-3);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.zs-stats-feed {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.zs-stats-empty {
+  margin: 0;
+  padding: var(--space-3) 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-3);
+}

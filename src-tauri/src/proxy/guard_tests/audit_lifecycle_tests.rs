@@ -419,18 +419,24 @@ async fn test_audit_all_forces_only_first_and_isolates_failures() {
         vec![
             ProviderId::Anthropic,
             ProviderId::Openai,
-            ProviderId::Gemini
+            ProviderId::Gemini,
+            ProviderId::Antigravity
         ]
     );
-    assert!(results[0].1.is_ok() && results[1].1.is_err() && results[2].1.is_ok());
+    assert!(
+        results[0].1.is_ok()
+            && results[1].1.is_err()
+            && results[2].1.is_ok()
+            && results[3].1.is_ok()
+    );
     let calls = calls.lock().unwrap();
     assert!(
         calls
             .iter()
             .all(|(p, force)| *force == (*p == ProviderId::Anthropic))
     );
-    // Anthropic (1) + OpenAI (1 + 1 retry) + Gemini (1) = 4
-    assert_eq!(calls.len(), 4);
+    // Anthropic (1) + OpenAI (1 + 1 retry) + Gemini (1) + Antigravity (1) = 5
+    assert_eq!(calls.len(), 5);
 }
 
 #[tokio::test(start_paused = true)]

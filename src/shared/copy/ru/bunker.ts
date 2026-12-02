@@ -1,7 +1,8 @@
 export const bunkerCopy = {
   section: "Бункер данных",
   title: "Бесплатный локальный Бункер",
-  subtitle: "Автоматические локальные копии Claude Code, Claude Desktop (MCP), Cursor IDE и веб-экспортов — бесплатно, без облака.",
+  subtitle:
+    "Автоматические локальные копии Claude Code, Codex, Antigravity, Cursor, VS Code и веб-экспортов — бесплатно, без облака.",
   loading: "Загрузка состояния Бункера...",
   loadError: "Не удалось загрузить состояние Бункера",
   status: {
@@ -77,16 +78,67 @@ export const bunkerCopy = {
     webExportSub: "Перенести переписки из браузера в локальный архив",
   },
   sourcesSummaryTitle: (avail: number, total: number) => `Источники на компьютере: ${avail} из ${total}`,
-  sourcesSummarySub: "Локальные папки Claude Code, Claude Desktop и Cursor",
+  sourcesSummarySub: "Локальные папки Claude Code, Codex, Antigravity, Cursor и VS Code",
   sourceAvailable: "Подключён",
   sourceMissing: "Не найден",
   historyTitle: "История копий",
   historyEmpty: "Копий пока нет — нажмите «Создать копию сейчас».",
+  webExportsHistoryLabel: "Веб-архивы переписок",
+  webExportsHistorySub: (items: number, size: string) => `Сохранённых файлов: ${items} · ${size}`,
   triggerLabels: {
     auto: "Авто",
     manual: "Вручную",
     emergency: "Экстренный",
+    "auto-pre-restore": "До отката",
   } as Record<string, string>,
+  restore: {
+    openBtn: "Восстановить окружение",
+    modalTitle: "Восстановление окружения из копии",
+    loading: "Проверяем состав копии и отличия от локальных файлов…",
+    loadErrTitle: "Не удалось загрузить предпросмотр восстановления",
+    safetyTitle: "Обязательная страховка перед записью",
+    safetyBody:
+      "Перед восстановлением Застава автоматически создаст страховочную копию текущего состояния (auto-pre-restore) и сохранит все локальные ключи входа, куки и токены.",
+    skippedProtected: (count: number) => `Исключено защищённых файлов входа: ${count}`,
+    categoriesTitle: "Выберите категории для восстановления",
+    categoryMeta: (files: number, existing: number, size: string) =>
+      `${files} ф. · ${size}${existing > 0 ? ` · обновит локальных: ${existing}` : " · новые файлы"}`,
+    fileExistsBadge: "Обновит",
+    fileNewBadge: "Новый",
+    fileSecretsBadge: "Ключи сохранятся",
+    emptyCategories: "В этой копии нет файлов доступных категорий для восстановления.",
+    selectAtLeastOne: "Выберите хотя бы одну категорию для восстановления.",
+    cancelBtn: "Отмена",
+    applyBtn: "Восстановить выбранное",
+    applyingBtn: "Восстанавливаем…",
+    resultTitle: "Окружение восстановлено",
+    resultSummary: (restored: number, merged: number, skipped: number) =>
+      `Восстановлено файлов: ${restored}${merged > 0 ? ` · бережно объединено JSON: ${merged}` : ""}${skipped > 0 ? ` · пропущено защищённых: ${skipped}` : ""}`,
+    safetySnapshotLabel: "Страховочная копия до отката:",
+    closeBtn: "Готово",
+    errTitle: "Не удалось восстановить окружение",
+  },
+  webNudge: {
+    title: "Сделай страховку веб-чатов за 1 минуту — при бане экспорт станет недоступен",
+    body: (days: number | null) =>
+      days === null
+        ? "За последние 14 дней зафиксирована активность в веб-чатах, но свежего экспорта пока нет."
+        : `Последний веб-экспорт был ${days} дн. назад — обновите локальный архив переписок.`,
+    openClaudeBtn: "Открыть экспорт Claude.ai",
+    openChatgptBtn: "Открыть экспорт ChatGPT",
+    dismissLabel: "Скрыть напоминание",
+  },
+  downloadsDetect: {
+    title: (count: number) => `В «Загрузках» найден свежий веб-экспорт (${count})`,
+    subtitle: "Моложе 48 часов — сконвертируйте в Markdown и обновите промпт переноса в 1 клик.",
+    ageLabel: (hours: number) => (hours <= 0 ? "меньше часа назад" : `${hours} ч назад`),
+    importBtn: "Импортировать в 1 клик",
+    importingBtn: "Импортируем…",
+    importOkTitle: "Веб-экспорт добавлен в Бункер",
+    importOkText: (convs: number, files: number) =>
+      `Диалогов: ${convs} · файлов переноса: ${files}. Промпт переноса обновлён.`,
+    importErrTitle: "Не удалось импортировать экспорт из Загрузок",
+  },
   toasts: {
     backupOkTitle: "Копия Бункера сохранена",
     backupOkText: (filesCount: number) => `Сохранено файлов: ${filesCount}. Промпт переноса обновлён.`,

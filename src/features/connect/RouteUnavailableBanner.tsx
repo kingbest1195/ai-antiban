@@ -43,6 +43,12 @@ export function RouteUnavailableBanner({
 
   const title = copy.routes.bannerTitle(banner.provider);
   const showDirectSwitch = isRouteDisabledReason(banner.reason);
+  const conflictText = banner.vpn_conflict?.trim()
+    ? banner.vpn_conflict.includes("Ключ Заставы конфликтует")
+      ? banner.vpn_conflict.trim()
+      : `${copy.routes.vpnConflictGuidance} (${banner.vpn_conflict.trim()})`
+    : null;
+  const logMessage = conflictText ? `${conflictText}\n${banner.message}` : banner.message;
 
   const finalizeRefresh = async () => {
     await onRefreshRoutes?.();
@@ -101,14 +107,21 @@ export function RouteUnavailableBanner({
             <Button size="sm" variant={showDirectSwitch ? "secondary" : "primary"} onClick={onOpenConnect}>
               {copy.routes.openConnect}
             </Button>
-            <CopyErrorLogButton title={title} message={banner.message} variant="secondary" />
+            <CopyErrorLogButton title={title} message={logMessage} variant="secondary" />
             <Button size="sm" variant="quiet" onClick={onDismiss}>
               {dismissLabel}
             </Button>
           </div>
         }
       >
-        {banner.message}
+        {conflictText ? (
+          <>
+            <span>{conflictText}</span>
+            {banner.message ? <div className="zs-v3-alert-error">{banner.message}</div> : null}
+          </>
+        ) : (
+          banner.message
+        )}
       </Banner>
 
       <ConfirmModal

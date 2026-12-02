@@ -23,6 +23,8 @@ pub struct SafeLogoutResult {
     pub preserved_device_id: bool,
     pub cooldown_until: i64,
     pub cooldown_secs: u64,
+    #[serde(default)]
+    pub running_browsers: Vec<String>,
 }
 
 const PRESERVED_FILENAMES: &[&str] = &[
@@ -180,19 +182,7 @@ fn close_claude_processes() -> usize {
     if initial.is_empty() {
         return 0;
     }
-    for pid in &initial {
-        let _ = crate::win_native::process::terminate_process_by_pid(*pid, 1);
-    }
-    for _ in 0..8 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        if windows_claude_pids().is_empty() {
-            return initial.len();
-        }
-    }
-    for pid in windows_claude_pids() {
-        let _ = crate::win_native::process::terminate_process_by_pid(pid, 1);
-    }
-    initial.len()
+    crate::win_native::process::graceful_close_or_terminate_pids(&initial, 1200, 1)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -273,9 +263,12 @@ pub async fn safe_logout_claude_with_dirs(
     claude_dir: PathBuf,
     home_dir: Option<PathBuf>,
 ) -> Result<SafeLogoutResult, String> {
-    let (closed_processes, cleared_items, preserved_device_id) =
+    let (closed_processes, cleared_items, preserved_device_id, running_browsers) =
         tokio::task::spawn_blocking(move || {
-            safe_logout_claude_fs_in(&claude_dir, home_dir.as_deref())
+            let (closed, cleared, preserved) =
+                safe_logout_claude_fs_in(&claude_dir, home_dir.as_deref())?;
+            let browsers = super::browsers::detect_running_browsers();
+            Ok::<_, String>((closed, cleared, preserved, browsers))
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -293,6 +286,7 @@ pub async fn safe_logout_claude_with_dirs(
         preserved_device_id,
         cooldown_until,
         cooldown_secs,
+        running_browsers,
     })
 }
 

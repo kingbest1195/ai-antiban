@@ -7,6 +7,9 @@ fn route(id: &str) -> Route {
         country: Some("NL".into()),
         exit_ip: Some("185.10.10.1".into()),
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -196,4 +199,37 @@ fn test_grace_extended_lifts_expired_only_without_sub_url() {
     r.sub_url = Some("https://sub.example.net/1".into());
     assert!(r.is_expired_at(now));
     assert_eq!(compute_status(&r, None, now), RouteStatus::Expired);
+}
+
+#[test]
+fn test_route_view_propagates_tier_quota_and_issued_at_and_roundtrips() {
+    let mut r = route("isp-2gb");
+    r.tier = Some("isp".into());
+    r.quota_gb = Some(2.5);
+    r.issued_at = Some(1_760_000_000);
+    r.expires_at = Some(1_762_592_000);
+
+    let legacy_r = route("legacy");
+
+    let d = AppStateData {
+        routes: vec![r.clone(), legacy_r.clone()],
+        ..Default::default()
+    };
+    let snap = snapshot(&d, &RouteHealthRegistry::default(), 1_760_001_000);
+    assert_eq!(snap.routes[0].tier.as_deref(), Some("isp"));
+    assert_eq!(snap.routes[0].quota_gb, Some(2.5));
+    assert_eq!(snap.routes[0].issued_at, Some(1_760_000_000));
+    assert_eq!(snap.routes[1].tier, None);
+    assert_eq!(snap.routes[1].quota_gb, None);
+    assert_eq!(snap.routes[1].issued_at, None);
+
+    // Roundtrip Route in AppStateData (skip_serializing_if = Option::is_none for legacy)
+    let legacy_json = serde_json::to_string(&legacy_r).unwrap();
+    assert!(!legacy_json.contains("\"tier\""));
+    assert!(!legacy_json.contains("\"quota_gb\""));
+    assert!(!legacy_json.contains("\"issued_at\""));
+
+    let full_json = serde_json::to_string(&r).unwrap();
+    let decoded: Route = serde_json::from_str(&full_json).unwrap();
+    assert_eq!(decoded, r);
 }

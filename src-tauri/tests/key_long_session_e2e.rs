@@ -28,6 +28,9 @@ fn socks_route(id: &str, host: &str, port: u16) -> Route {
         country: Some("NL".to_string()),
         exit_ip: None,
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -51,6 +54,9 @@ fn https_route(id: &str, host: &str, port: u16, expires_at: Option<u64>) -> Rout
         country: Some("NL".to_string()),
         exit_ip: None,
         expires_at,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {

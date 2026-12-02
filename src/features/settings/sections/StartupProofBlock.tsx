@@ -4,7 +4,12 @@ import { settings as copy } from "../../../shared/copy/ru";
 import type { ShowToast } from "../../../shared/hooks";
 import { getStartupProof, isRestartableAiApp, openStartupLog, restartAiApp } from "../../../utils/api/startupProof";
 import type { StartupProof } from "../../../utils/api/startupProof";
-import { describeStartupProof, loadStartupProof, restartAndRefreshStartupProof } from "./startupProofView";
+import {
+  describeStartupProof,
+  loadStartupProof,
+  restartAndRefreshStartupProof,
+  startupAppDisplayName,
+} from "./startupProofView";
 
 const t = copy.startupProof;
 
@@ -76,7 +81,7 @@ export function StartupProofBlockView({
                     key={app.key}
                     icon="shield"
                     tone={app.tone}
-                    title={app.name}
+                    title={app.label}
                     sub={app.text}
                     trail={trail}
                   />
@@ -162,8 +167,9 @@ export function StartupProofBlock({ onToast }: StartupProofBlockProps) {
       });
       if (!mountedRef.current) return;
       setRestartingApp(null);
+      const label = startupAppDisplayName(appName);
       if (!outcome.ok) {
-        onToast?.(t.restartErrTitle(appName), outcome.error, "error");
+        onToast?.(t.restartErrTitle(label), outcome.error, "error");
         return;
       }
       if (outcome.refreshed.ok) {
@@ -172,7 +178,7 @@ export function StartupProofBlock({ onToast }: StartupProofBlockProps) {
       } else {
         setError(true);
       }
-      onToast?.(t.restartOkTitle(appName), t.restartOkText, "success");
+      onToast?.(t.restartOkTitle(label), t.restartOkText, "success");
     },
     [onToast, restartingApp],
   );

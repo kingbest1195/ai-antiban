@@ -219,67 +219,38 @@ fn test_provider_from_host_matching() {
 }
 
 #[test]
-fn test_antigravity_and_cloudcode_endpoints_match_gemini() {
-    assert_eq!(
-        ProviderId::from_host("daily-cloudcode-pa.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("cloudcode-pa.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("daily-cloudcode-pa.sandbox.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("autopush-cloudcode-pa.sandbox.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("preprod-daily-cloudcode-pa.sandbox.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("aicode.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("autopush-aicode.sandbox.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("preprod-aicode.sandbox.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("alkalimakersuiteapplets.pa.googleapis.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("antigravity.google"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("antigravity.google.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("share.gemini.google"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("notebooklm.google"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("notebooklm.google.com"),
-        Some(ProviderId::Gemini)
-    );
-    assert_eq!(
-        ProviderId::from_host("idx.google.com"),
-        Some(ProviderId::Gemini)
-    );
+fn test_antigravity_and_cloudcode_endpoints_match_antigravity() {
+    for host in [
+        "daily-cloudcode-pa.googleapis.com",
+        "cloudcode-pa.googleapis.com",
+        "daily-cloudcode-pa.sandbox.googleapis.com",
+        "autopush-cloudcode-pa.sandbox.googleapis.com",
+        "preprod-daily-cloudcode-pa.sandbox.googleapis.com",
+        "aicode.googleapis.com",
+        "autopush-aicode.sandbox.googleapis.com",
+        "preprod-aicode.sandbox.googleapis.com",
+        "antigravity.google",
+        "antigravity.google.com",
+    ] {
+        assert_eq!(
+            ProviderId::from_host(host),
+            Some(ProviderId::Antigravity),
+            "{host}"
+        );
+    }
+    for host in [
+        "alkalimakersuiteapplets.pa.googleapis.com",
+        "share.gemini.google",
+        "notebooklm.google",
+        "notebooklm.google.com",
+        "idx.google.com",
+    ] {
+        assert_eq!(
+            ProviderId::from_host(host),
+            Some(ProviderId::Gemini),
+            "{host}"
+        );
+    }
 }
 
 #[test]
@@ -516,18 +487,26 @@ fn test_v3_2_1_expanded_ai_and_payment_kyc_domains() {
         "jnn-pa.googleapis.com",
         "signaler-pa.googleapis.com",
         "apis.google.com",
-        "autopush-cloudcode-pa.googleapis.com",
         "geller-pa.googleapis.com",
         "cloudresourcemanager.googleapis.com",
         "serviceusage.googleapis.com",
-        "daily-antigravity.sandbox.googleapis.com",
-        "antigravity-unleash.goog",
         "stitch.withgoogle.com",
         "firebase.studio",
     ] {
         assert_eq!(
             ProviderId::from_host(host),
             Some(ProviderId::Gemini),
+            "{host}"
+        );
+    }
+    for host in [
+        "autopush-cloudcode-pa.googleapis.com",
+        "daily-antigravity.sandbox.googleapis.com",
+        "antigravity-unleash.goog",
+    ] {
+        assert_eq!(
+            ProviderId::from_host(host),
+            Some(ProviderId::Antigravity),
             "{host}"
         );
     }

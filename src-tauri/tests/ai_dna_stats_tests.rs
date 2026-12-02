@@ -372,6 +372,9 @@ async fn alias_proxy_records_ai_dna_hits_on_route_and_direct_and_ignores_canary(
             country: Some("NL".to_string()),
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![Entry {

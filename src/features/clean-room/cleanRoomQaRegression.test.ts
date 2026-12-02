@@ -566,4 +566,74 @@ describe("Clean Room QA Regression (P1 #1, #2, #6 & P2 #1)", () => {
     sandboxMount.unmount();
     m.unmount();
   });
+
+  it("R3: PreFlightAuditCard и SandboxProfilesCard выбирают активный маршрут Заставы по умолчанию, сохраняют ручной выбор Direct и откатываются в Direct при отсутствии активных маршрутов", async () => {
+    const disabledRoute = { ...makeRoute("r-off", "Disabled"), enabled: false, status: "disabled" as const };
+    const expiredRoute = {
+      ...makeRoute("r-exp", "Expired"),
+      status: "expired" as const,
+      expires_at: Math.floor(Date.now() / 1000) - 3600,
+    };
+    const activeRoute = { ...makeRoute("r-ok", "US Active"), is_default: true };
+
+    // 1) Активный профиль без привязанного ключа (bound_route_id=null) + disabled/expired в начале списка -> должен выбрать r-ok, а не __direct__
+    const m = mountComponent(PreFlightAuditCard, {
+      activeProfileId: "p-unbound",
+      activeProfileRouteId: null,
+      routes: [disabledRoute, expiredRoute, activeRoute],
+      defaultRouteId: "r-ok",
+    });
+    await m.settle();
+
+    expect(apiMocks.runCleanRoomAudit).toHaveBeenLastCalledWith("p-unbound", "r-ok");
+    const selectEl = findAllInTree(
+      m.result,
+      (el) => el.type === Select && (el.props as { label?: string }).label === copy.audit.routeField,
+    )[0];
+    expect((selectEl.props as { value: string }).value).toBe("r-ok");
+
+    // 2) Пользователь вручную выбирает «Через ваш VPN (без ключа)» (__direct__) -> выбор сохраняется
+    (selectEl.props as { onChange: (e: { target: { value: string } }) => void }).onChange({
+      target: { value: "__direct__" },
+    });
+    await m.settle();
+    expect(apiMocks.runCleanRoomAudit).toHaveBeenLastCalledWith("p-unbound", null);
+    const selectAfter = findAllInTree(
+      m.result,
+      (el) => el.type === Select && (el.props as { label?: string }).label === copy.audit.routeField,
+    )[0];
+    expect((selectAfter.props as { value: string }).value).toBe("__direct__");
+    m.unmount();
+
+    // 3) Если активных маршрутов нет -> чистый откат в __direct__
+    const mNoActive = mountComponent(PreFlightAuditCard, {
+      activeProfileId: null,
+      routes: [disabledRoute, expiredRoute],
+      defaultRouteId: null,
+    });
+    await mNoActive.settle();
+    expect(apiMocks.runCleanRoomAudit).toHaveBeenLastCalledWith(null, null);
+    mNoActive.unmount();
+
+    // 4) SandboxProfilesCard при создании профиля тоже выбирает активный маршрут (пропуская disabled/expired)
+    const mCreate = mountComponent(SandboxProfilesCard, {
+      profiles: [],
+      activeProfileId: null,
+      routes: [disabledRoute, expiredRoute, activeRoute],
+      defaultRouteId: "r-ok",
+      readyToLaunch: true,
+      initialBrowsers: [
+        { engine: "chrome", display_name: "Chrome", available: true, executable_path: "/Applications/Chrome.app" },
+      ],
+      openCreateTrigger: 1,
+      onSelectProfile: vi.fn(),
+    });
+    await mCreate.settle();
+    const createRouteSelect = findAllInTree(
+      mCreate.result,
+      (el) => el.type === Select && (el.props as { label?: string }).label === copy.sandbox.form.routeField,
+    )[0];
+    expect((createRouteSelect.props as { value: string }).value).toBe("r-ok");
+    mCreate.unmount();
+  });
 });

@@ -1,6 +1,6 @@
 [package]
 name = "zastava"
-version = "3.3.1"
+version = "3.4.0"
 description = "Zastava - AI Network Gateway & Privacy Guardian"
 authors = ["Zastava Team"]
 edition = "2024"
@@ -61,8 +61,6 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
-    "Wdk_Foundation",
-    "Wdk_System_Threading",
 ] }
 
 [features]

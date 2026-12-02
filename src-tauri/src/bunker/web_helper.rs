@@ -12,6 +12,13 @@ use super::WebExportConvertResult;
 use super::sanitize::{ensure_private_dir, write_private_file};
 use super::web_parsers::{build_web_restore_prompt, parse_conversations, render_conversation_md};
 
+pub use super::web_nudge::{
+    CHATGPT_EXPORT_URL, CLAUDE_EXPORT_URL, DOWNLOADS_SCAN_WINDOW_SECS, DetectedWebExport,
+    WEB_EXPORT_FRESH_DAYS, WebExportImportResult, WebExportNudge, check_web_export_nudge_at,
+    check_web_export_nudge_in, check_web_export_nudge_with_summary, record_imported_web_export,
+    scan_downloads_web_exports_in,
+};
+
 pub const MAX_ZIP_ENTRIES: usize = 2000;
 pub const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 100 * 1024 * 1024; // 100 MiB
 const MAX_CONVERSATION_FILES: usize = 250;

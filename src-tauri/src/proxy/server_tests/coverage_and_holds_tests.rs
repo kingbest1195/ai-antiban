@@ -240,8 +240,20 @@ async fn pac_excludes_disabled_providers_and_disables_cache() {
     assert!(resp.contains("anthropic.com"), "{resp}");
     assert!(!resp.contains("\"gemini.google.com\""), "{resp}");
     assert!(!resp.contains("\"www.google.com\""), "{resp}");
-    assert!(!resp.contains("\"accounts.google.com\""), "{resp}");
+    assert!(resp.contains("\"accounts.google.com\""), "{resp}");
     assert!(!resp.contains("\"play.google.com\""), "{resp}");
+
+    // Disabling both gemini and antigravity excludes shared Google Auth domains.
+    server
+        .state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
+    let Some(resp_both) = request(addr, &req).await else {
+        return;
+    };
+    assert!(!resp_both.contains("\"accounts.google.com\""), "{resp_both}");
+    assert!(!resp_both.contains("\"oauth2.googleapis.com\""), "{resp_both}");
 }
 
 #[tokio::test]

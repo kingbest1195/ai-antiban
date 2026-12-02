@@ -336,6 +336,14 @@ impl PolicyStore for RealPolicyStore {
         }
     }
 
+    fn has_machine_policy(&self, domain: &str, key: &str) -> bool {
+        if !os_effects_enabled() {
+            note_dry_run_blocked("browser_policy:read_hklm");
+            return false;
+        }
+        super::win_cleanup::has_windows_machine_policy(domain, key)
+    }
+
     fn read(&self, domain: &str, key: &str) -> PResult<Option<PolicyValue>> {
         if !os_effects_enabled() {
             note_dry_run_blocked("browser_policy:read");

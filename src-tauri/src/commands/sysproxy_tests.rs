@@ -158,6 +158,9 @@ async fn resolve_os_tz_and_sync_tz_fall_back_across_providers_when_anthropic_lac
         country: Some("FR".into()),
         exit_ip: Some("136.244.114.42".into()),
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -260,6 +263,9 @@ fn diagnostic_bundle_serializes_routes_and_checks_without_secrets_or_ips() {
         country: Some("NL".to_string()),
         exit_ip: Some("185.10.20.30".to_string()),
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![routing::Entry {
@@ -446,11 +452,14 @@ fn preview_protection_changes_covers_all_layers_and_marks_all_reversible() {
     }
     assert!(items.iter().any(|i| i.category == "system_proxy"));
     assert!(items.iter().any(|i| {
-        i.category == "browser_policies"
-            && i.target.contains("ProxyMode")
-            && i.target.contains("ProxyPacUrl")
+        let base = i.category == "browser_policies"
             && i.target.contains("QuicAllowed")
-            && i.target.contains("DnsOverHttpsMode")
+            && i.target.contains("DnsOverHttpsMode");
+        if cfg!(target_os = "windows") {
+            base && !i.target.contains("ProxyMode") && !i.target.contains("ProxyPacUrl")
+        } else {
+            base && i.target.contains("ProxyMode") && i.target.contains("ProxyPacUrl")
+        }
     }));
     assert!(items.iter().any(|i| i.category == "shell_rc"));
     assert!(items.iter().any(|i| {

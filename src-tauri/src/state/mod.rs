@@ -2,6 +2,7 @@
 //! exceptions, and settings.
 
 pub mod ai_dna;
+mod antigravity_migration;
 mod exceptions;
 mod migration;
 mod persistence;
@@ -34,12 +35,15 @@ pub use schema::{
     AppStateData, BunkerSettings, CURRENT_SCHEMA_VERSION, CleanProfileStatus, CleanRoomProfile,
     CleanRoomState, CliMode, DEFAULT_BUNKER_INTERVAL_HOURS, DEFAULT_BUNKER_RETENTION_COUNT,
     DEFAULT_IP_CHANGE_COOLDOWN_SECS, InterceptionBehavior, IpHistoryEntry, KNOWN_PROVIDERS,
-    MAX_HISTORY_ENTRIES_PER_PROVIDER, PROVIDER_ANTHROPIC, PROVIDER_GEMINI, PROVIDER_OPENAI,
+    MAX_HISTORY_ENTRIES_PER_PROVIDER, PROVIDER_ANTHROPIC, PROVIDER_ANTIGRAVITY, PROVIDER_GEMINI,
+    PROVIDER_OPENAI,
     PersonaSelfCheck, PopupPosition, PostPaymentQuarantine, STATE_FILE_NAME, STATE_V1_BACKUP_NAME,
     STATE_V2_BACKUP_NAME, StateError, UpstreamProxyConfig,
 };
 pub use schema_v33::{ActivePresetState, SupporterState, V33State};
-pub use stats::{GatewayStatsSnapshot, GatewayStatsTracker, RecentGatewayEvent, TunnelGuard};
+pub use stats::{
+    GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
+};
 
 /// Thread-safe wrapper for persistent application state.
 pub type AppContext = AppState;

@@ -231,7 +231,7 @@ async fn e2e_fast_fail_offline_transition_freezes_gate_and_emits_detecting_witho
     assert_eq!(status.gate, "pending");
     assert_eq!(
         status.pending_providers,
-        vec!["anthropic", "gemini", "openai"]
+        vec!["anthropic", "antigravity", "gemini", "openai"]
     );
 
     let alert = hold_queue.current_alert().expect("detecting alert open");

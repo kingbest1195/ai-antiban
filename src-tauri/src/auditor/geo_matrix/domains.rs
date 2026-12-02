@@ -102,12 +102,43 @@ const OPENAI_DOMAINS: &[&str] = &[
     "prodregistryv2.org",
     "livekit.cloud",
     "exafunction.com",
+    "vscode.dev",
+    "code.visualstudio.com",
+    "update.code.visualstudio.com",
+    "marketplace.visualstudio.com",
+    "gallery.vsassets.io",
+    "vscode-sync.trafficmanager.net",
+    "login.microsoftonline.com",
+    "login.live.com",
+    "dc.services.visualstudio.com",
 ];
 
 pub const AI_STUDIO_DOMAINS: &[&str] = &[
     "aistudio.google.com",
     "generativelanguage.googleapis.com",
     "aiplatform.googleapis.com",
+];
+
+pub const SHARED_GOOGLE_AUTH_DOMAINS: &[&str] =
+    &["accounts.google.com", "oauth2.googleapis.com"];
+
+pub const GITHUB_OAUTH_DOMAINS: &[&str] = &["github.com", "api.github.com"];
+
+const ANTIGRAVITY_DOMAINS: &[&str] = &[
+    "antigravity.google",
+    "antigravity.google.com",
+    "daily-antigravity.sandbox.googleapis.com",
+    "antigravity-unleash.goog",
+    "cloudaicompanion.googleapis.com",
+    "daily-cloudcode-pa.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+    "daily-cloudcode-pa.sandbox.googleapis.com",
+    "autopush-cloudcode-pa.sandbox.googleapis.com",
+    "preprod-daily-cloudcode-pa.sandbox.googleapis.com",
+    "autopush-cloudcode-pa.googleapis.com",
+    "aicode.googleapis.com",
+    "autopush-aicode.sandbox.googleapis.com",
+    "preprod-aicode.sandbox.googleapis.com",
 ];
 
 const GEMINI_DOMAINS: &[&str] = &[
@@ -119,24 +150,13 @@ const GEMINI_DOMAINS: &[&str] = &[
     "generativelanguage.googleapis.com",
     "aisandbox-pa.googleapis.com",
     "aiplatform.googleapis.com",
-    "cloudaicompanion.googleapis.com",
     "alkalimakersuite-pa.clients6.google.com",
     "ai.google.dev",
     "bard.google.com",
     "deepmind.google",
     "jules.google.com",
     "accounts.google.com",
-    "daily-cloudcode-pa.googleapis.com",
-    "cloudcode-pa.googleapis.com",
-    "daily-cloudcode-pa.sandbox.googleapis.com",
-    "autopush-cloudcode-pa.sandbox.googleapis.com",
-    "preprod-daily-cloudcode-pa.sandbox.googleapis.com",
-    "aicode.googleapis.com",
-    "autopush-aicode.sandbox.googleapis.com",
-    "preprod-aicode.sandbox.googleapis.com",
     "alkalimakersuiteapplets.pa.googleapis.com",
-    "antigravity.google",
-    "antigravity.google.com",
     "share.gemini.google",
     "notebooklm.google",
     "notebooklm.google.com",
@@ -148,12 +168,9 @@ const GEMINI_DOMAINS: &[&str] = &[
     "jnn-pa.googleapis.com",
     "signaler-pa.googleapis.com",
     "apis.google.com",
-    "autopush-cloudcode-pa.googleapis.com",
     "geller-pa.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
-    "daily-antigravity.sandbox.googleapis.com",
-    "antigravity-unleash.goog",
     "stitch.withgoogle.com",
     "firebase.studio",
 ];
@@ -211,6 +228,26 @@ pub fn is_ai_studio_host(raw_host: &str) -> bool {
     !host.is_empty() && AI_STUDIO_DOMAINS.iter().any(|d| matches_domain(&host, d))
 }
 
+pub fn is_shared_google_auth_host(raw_host: &str) -> bool {
+    let host = normalize_host(raw_host);
+    !host.is_empty()
+        && SHARED_GOOGLE_AUTH_DOMAINS
+            .iter()
+            .any(|d| matches_domain(&host, d))
+}
+
+pub fn is_github_oauth_host(raw_host: &str) -> bool {
+    let host = normalize_host(raw_host);
+    !host.is_empty()
+        && GITHUB_OAUTH_DOMAINS
+            .iter()
+            .any(|d| matches_domain(&host, d))
+}
+
+fn is_cloudcode_pa_googleapis(host: &str) -> bool {
+    matches_domain(host, "googleapis.com") && host.contains("cloudcode-pa")
+}
+
 pub(super) fn match_provider_host(raw_host: &str) -> Option<ProviderId> {
     let host = normalize_host(raw_host);
     if host.is_empty() {
@@ -219,6 +256,9 @@ pub(super) fn match_provider_host(raw_host: &str) -> Option<ProviderId> {
     if host == "canary-test.anthropic.zastava.local" {
         return Some(ProviderId::Anthropic);
     }
+    if is_cloudcode_pa_googleapis(&host) {
+        return Some(ProviderId::Antigravity);
+    }
     crate::auditor::rules::with_runtime_provider_matrix(|matrix| {
         if let Some(m) = matrix
             && !m.providers.is_empty()
@@ -226,6 +266,7 @@ pub(super) fn match_provider_host(raw_host: &str) -> Option<ProviderId> {
             for (key, pid) in [
                 ("anthropic", ProviderId::Anthropic),
                 ("openai", ProviderId::Openai),
+                ("antigravity", ProviderId::Antigravity),
                 ("gemini", ProviderId::Gemini),
             ] {
                 if let Some(rules) = m.providers.get(key)
@@ -235,7 +276,10 @@ pub(super) fn match_provider_host(raw_host: &str) -> Option<ProviderId> {
                 }
             }
             for (key, rules) in &m.providers {
-                if matches!(key.as_str(), "anthropic" | "openai" | "gemini") {
+                if matches!(
+                    key.as_str(),
+                    "anthropic" | "openai" | "antigravity" | "gemini"
+                ) {
                     continue;
                 }
                 if let Some(pid) = ProviderId::from_id(key)
@@ -251,6 +295,9 @@ pub(super) fn match_provider_host(raw_host: &str) -> Option<ProviderId> {
         }
         if OPENAI_DOMAINS.iter().any(|d| matches_domain(&host, d)) {
             return Some(ProviderId::Openai);
+        }
+        if ANTIGRAVITY_DOMAINS.iter().any(|d| matches_domain(&host, d)) {
+            return Some(ProviderId::Antigravity);
         }
         if GEMINI_DOMAINS.iter().any(|d| matches_domain(&host, d)) {
             return Some(ProviderId::Gemini);

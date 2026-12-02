@@ -5,6 +5,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Maximum number of recent gateway events retained in memory for the UI feed.
+pub const MAX_RECENT_EVENTS: usize = 200;
+
 /// Single live event recorded by the gateway interceptor.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentGatewayEvent {
@@ -69,7 +72,7 @@ impl GatewayStatsTracker {
             direct_bypassed_requests: AtomicU64::new(0),
             active_ai_tunnels: AtomicU64::new(0),
             last_protected_host: std::sync::RwLock::new(None),
-            recent_events: std::sync::RwLock::new(VecDeque::with_capacity(20)),
+            recent_events: std::sync::RwLock::new(VecDeque::with_capacity(MAX_RECENT_EVENTS)),
         }
     }
 
@@ -138,17 +141,17 @@ impl GatewayStatsTracker {
                     return;
                 }
             }
-            if g.len() >= 20 {
-                g.pop_front();
-            }
-            g.push_back(RecentGatewayEvent {
-                timestamp: now,
-                host: host.to_string(),
-                provider: "Non-AI".to_string(),
-                action: "DIRECT".to_string(),
-                kind: Some("direct".to_string()),
-                country: "DIRECT".to_string(),
-            });
+            Self::push_bounded_event(
+                &mut g,
+                RecentGatewayEvent {
+                    timestamp: now,
+                    host: host.to_string(),
+                    provider: "Non-AI".to_string(),
+                    action: "DIRECT".to_string(),
+                    kind: Some("direct".to_string()),
+                    country: "DIRECT".to_string(),
+                },
+            );
         }
     }
 
@@ -163,12 +166,19 @@ impl GatewayStatsTracker {
         }
     }
 
+    fn push_bounded_event(
+        queue: &mut VecDeque<RecentGatewayEvent>,
+        event: RecentGatewayEvent,
+    ) {
+        while queue.len() >= MAX_RECENT_EVENTS {
+            queue.pop_front();
+        }
+        queue.push_back(event);
+    }
+
     fn push_event(&self, event: RecentGatewayEvent) {
         if let Ok(mut g) = self.recent_events.write() {
-            if g.len() >= 20 {
-                g.pop_front();
-            }
-            g.push_back(event);
+            Self::push_bounded_event(&mut g, event);
         }
     }
 

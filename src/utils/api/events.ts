@@ -3,6 +3,7 @@ import type {
   CoworkGuardStatus,
   GuardPauseStatus,
   RiskReport,
+  RouteRecoveredPayload,
   RouteUnavailablePayload,
   ShutdownProgressPayload,
   StartupSnapshot,
@@ -71,6 +72,13 @@ export async function onRouteUnavailable(
 ): Promise<() => void> {
   if (!isTauri()) return () => {};
   return await tauriListen<RouteUnavailablePayload>("route://unavailable", handler);
+}
+
+export async function onRouteRecovered(
+  handler: (payload: RouteRecoveredPayload) => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  return await tauriListen<RouteRecoveredPayload>("route://recovered", handler);
 }
 
 export async function onGuardPauseStatusChanged(

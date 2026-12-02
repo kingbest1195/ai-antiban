@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Banner, Button } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
-import { getRouteExpiryUrgency, isGiftRoute } from "../../shared/lib/zastavaKey";
+import { classifyRouteExpiry, isTrialRoute } from "../connect/routeExpiry";
 import { openZastavaBot } from "../../utils/opener";
 import { RouteUnavailableBanner } from "../connect/RouteUnavailableBanner";
 import { CooldownBanner } from "../overview/CooldownBanner";
@@ -14,6 +14,23 @@ export interface AlertItem {
   id: "admin_auth" | "problem" | "cowork" | "cooldown" | "expiring";
   priority: number;
   render: () => ReactNode;
+}
+
+/** Suppresses the duplicate `stopped` ProblemBanner when RouteUnavailableBanner already explains the same route failure. */
+export function shouldSuppressProblemBannerForRoute(
+  routeUnavailableBanner: AlertStripProps["routeUnavailableBanner"],
+  view: AlertStripProps["view"],
+): boolean {
+  if (!routeUnavailableBanner || view.model.banner !== "stopped") {
+    return false;
+  }
+  const hasNonRouteCritical = view.model.services.some(
+    (s) =>
+      s.status === "critical" &&
+      routeUnavailableBanner.provider !== "all" &&
+      routeUnavailableBanner.provider !== s.id,
+  );
+  return !hasNonRouteCritical;
 }
 
 /** Pure selector for AlertStrip priority order (tested in shellV3.test.ts). */
@@ -36,7 +53,7 @@ export function selectAlertPriorityIds(flags: {
 export function findExpiringAlertRoute(routesSnapshot?: AlertStripProps["routesSnapshot"]) {
   return (routesSnapshot?.routes ?? []).find((r) => {
     if (!r.enabled || !r.expires_at || r.grace_extended) return false;
-    const u = getRouteExpiryUrgency(r.expires_at, undefined, { routeId: r.id });
+    const u = classifyRouteExpiry(r);
     return u === "expired" || u === "critical" || u === "soon";
   });
 }
@@ -66,13 +83,14 @@ export function AlertStrip({
   const osTz = osTzProp ?? sharedOsTz;
 
   const adminAuth = overview.protection?.adminAuthMessage;
-  const hasProblem = Boolean(!view.loading && !view.failed && view.model.banner && view.model.banner !== "update");
+  const suppressRouteStopped = shouldSuppressProblemBannerForRoute(routeUnavailableBanner, view);
+  const hasProblem = Boolean(
+    !view.loading && !view.failed && view.model.banner && view.model.banner !== "update" && !suppressRouteStopped,
+  );
   const hasCooldown = Boolean(ipChangeCooldownUntil && ipChangeCooldownUntil * 1000 > Date.now());
 
   const expiringRoute = findExpiringAlertRoute(routesSnapshot);
-  const expiringUrgency = expiringRoute?.expires_at
-    ? getRouteExpiryUrgency(expiringRoute.expires_at, undefined, { routeId: expiringRoute.id })
-    : "none";
+  const expiringUrgency = expiringRoute ? classifyRouteExpiry(expiringRoute) : "none";
 
   const items: AlertItem[] = [];
 
@@ -228,7 +246,7 @@ export function AlertStrip({
           action={
             <div className="zs-banner__actions">
               <Button size="sm" variant="secondary" onClick={() => openZastavaBot(expiringRoute.id)}>
-                {isGiftRoute(expiringRoute.id) ? copy.banner.expiringKey.getPermanent : copy.banner.expiringKey.renew}
+                {isTrialRoute(expiringRoute) ? copy.banner.expiringKey.getPermanent : copy.banner.expiringKey.renew}
               </Button>
               <Button size="sm" variant="quiet" onClick={() => onPushRoute({ page: "connect" })}>
                 {copy.banner.expiringKey.openConnect}

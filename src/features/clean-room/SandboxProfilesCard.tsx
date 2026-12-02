@@ -14,6 +14,7 @@ import { formatIp } from "../../shared/lib/format";
 import { QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
 import { QuotaProfileSwitcher } from "./QuotaProfileSwitcher";
+import { pickPreferredActiveRouteId } from "./auditRadarModel";
 import {
   DIRECT_VALUE, STATUS_TONE, buildRouteSelectOptions, nextScenarioLabel,
   providerLabel, resolveBoundRouteLabel, resolveSandboxBlockReason,
@@ -25,6 +26,7 @@ export interface SandboxProfilesCardProps {
   profiles: readonly CleanRoomProfile[];
   activeProfileId: string | null;
   routes?: readonly RouteView[];
+  defaultRouteId?: string | null;
   taintedIps?: Record<string, number>;
   hideIpMode?: boolean;
   readyToLaunch: boolean;
@@ -43,22 +45,10 @@ export interface SandboxProfilesCardProps {
 
 /** Карточка «Браузерная песочница (для веба)»: обнаружение Chromium, создание и запуск изолированных профилей. */
 export function SandboxProfilesCard({
-  profiles,
-  activeProfileId,
-  routes = [],
-  taintedIps = {},
-  hideIpMode = false,
-  readyToLaunch,
-  manualKillswitch = false,
-  initialBrowsers,
-  onSelectProfile,
-  onProfilesChanged,
-  onProfileLaunched,
-  openCreateTrigger = 0,
-  quarantineRefreshKey = 0,
-  dismissedHints,
-  onDismissHint,
-  toast,
+  profiles, activeProfileId, routes = [], defaultRouteId = null, taintedIps = {},
+  hideIpMode = false, readyToLaunch, manualKillswitch = false, initialBrowsers,
+  onSelectProfile, onProfilesChanged, onProfileLaunched, openCreateTrigger = 0,
+  quarantineRefreshKey = 0, dismissedHints, onDismissHint, toast,
 }: SandboxProfilesCardProps) {
   const [browsers, setBrowsers] = useState<DetectedBrowser[]>(initialBrowsers ?? []);
   const [browsersLoaded, setBrowsersLoaded] = useState<boolean>(initialBrowsers !== undefined);
@@ -102,7 +92,7 @@ export function SandboxProfilesCard({
     manualRouteChoice === DIRECT_VALUE ||
     (manualRouteChoice !== null && routes.some((r) => r.id === manualRouteChoice))
       ? manualRouteChoice
-      : (routes[0]?.id ?? DIRECT_VALUE);
+      : (pickPreferredActiveRouteId(routes, defaultRouteId) ?? DIRECT_VALUE);
 
   const availableBrowsers = browsers.filter((b) => b.available);
   const noBrowsers = browsersLoaded && availableBrowsers.length === 0;

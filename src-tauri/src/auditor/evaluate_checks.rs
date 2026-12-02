@@ -232,26 +232,32 @@ pub(super) async fn run_reverse_dns_check(
     .await
 }
 
-pub(super) fn evaluate_gemini_exit_from_telemetry(
+pub(super) fn evaluate_google_exit_from_telemetry(
     telemetry: &NetworkTelemetry,
     matrix: &ProviderMatrix,
+    provider: ProviderId,
 ) -> CheckResult {
-    let via_label = "gemini (маршрут ключа)".to_string();
+    let short_name = if provider == ProviderId::Antigravity {
+        "Antigravity"
+    } else {
+        "Gemini"
+    };
+    let via_label = format!("{} (маршрут ключа)", provider.as_str());
     let cc = telemetry.country_code.trim();
     if cc.is_empty() {
         return CheckResult::unknown(
             "PROVIDER_EXIT_NO_DATA",
-            "Реальный выход Gemini не содержит код страны в телеметрии маршрута.",
+            format!("Реальный выход {short_name} не содержит код страны в телеметрии маршрута."),
             UnknownReason::NoData,
         )
         .with_measured_via(via_label);
     }
-    let geo = evaluate_provider_geo(matrix, ProviderId::Gemini, cc);
+    let geo = evaluate_provider_geo(matrix, provider, cc);
     if geo.status == CheckStatus::Critical {
         return CheckResult::critical(
             "PROVIDER_EXIT_BLOCKED_COUNTRY",
             format!(
-                "Реальный выход Gemini определён как {cc} ({}): {}",
+                "Реальный выход {short_name} определён как {cc} ({}): {}",
                 telemetry.ip, geo.message
             ),
             geo.guide_ref,
@@ -262,7 +268,7 @@ pub(super) fn evaluate_gemini_exit_from_telemetry(
         return CheckResult::warning(
             "PROVIDER_EXIT_GEO_WARNING",
             format!(
-                "Реальный выход Gemini ({}, {cc}): {}",
+                "Реальный выход {short_name} ({}, {cc}): {}",
                 telemetry.ip, geo.message
             ),
             geo.guide_ref,
@@ -272,7 +278,7 @@ pub(super) fn evaluate_gemini_exit_from_telemetry(
     CheckResult::ok(
         "PROVIDER_EXIT_VERIFIED",
         format!(
-            "Реальный выход Gemini подтвержден: {} ({cc}).",
+            "Реальный выход {short_name} подтвержден: {} ({cc}).",
             telemetry.ip
         ),
     )

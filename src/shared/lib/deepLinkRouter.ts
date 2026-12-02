@@ -1,6 +1,7 @@
 /**
  * Pure deep-link pre-router for incoming `zastava://` URIs.
- * Classifies links before handing them off to supporter, preset, or legacy route-key handlers.
+ * Normalizes Windows shell/browser quirks (quotes, CRLF, trailing slashes, percent-encoding,
+ * and `import?...` / `k/...` / `k#...` wrappers) before routing to supporter, preset, or route_key.
  */
 
 export type DeepLinkRoute =
@@ -10,12 +11,122 @@ export type DeepLinkRoute =
   | { kind: "invalid"; rawUrl: string; reason: string };
 
 const ZASTAVA_SCHEME_RE = /^zastava:\/\//i;
+const ZASTAVA_ENCODED_SCHEME_RE = /^zastava%3a%2f%2f/i;
 const SUPPORTER_PREFIX_RE = /^supporter(?:\/|$)/i;
 const PRESET_PREFIX_RE = /^preset(?:\/|$)/i;
 const BASE64URL_NO_PAD_RE = /^[A-Za-z0-9_-]+$/;
 
 function invalid(rawUrl: string, reason: string): DeepLinkRoute {
   return { kind: "invalid", rawUrl, reason };
+}
+
+function stripOuterQuotesAndWs(input: string): string {
+  let cur = input;
+  for (;;) {
+    const next = cur.trim().replace(/^["']+|["']+$/g, "").trim();
+    if (next === cur) return next;
+    cur = next;
+  }
+}
+
+/** Decodes `%XX` UTF-8 byte runs without turning `+` into a space (preserves base64 `+`). */
+function percentDecodePreservePlus(input: string): string {
+  return input.replace(/(?:%[0-9A-Fa-f]{2})+/g, (seq) => {
+    try {
+      return decodeURIComponent(seq);
+    } catch {
+      return seq;
+    }
+  });
+}
+
+type NormalizeResult =
+  | { ok: true; url: string }
+  | { ok: false; rawUrl: string; reason: string };
+
+function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth: number): NormalizeResult {
+  let primary: string | null = null;
+  let preset: string | null = null;
+  let supporter: string | null = null;
+
+  for (const pair of query.split("&")) {
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = percentDecodePreservePlus(pair.slice(0, eqIdx)).trim().toLowerCase();
+    const val = stripOuterQuotesAndWs(percentDecodePreservePlus(pair.slice(eqIdx + 1))).replace(/\/+$/, "");
+    if (!val) continue;
+
+    if ((key === "key" || key === "k" || key === "url" || key === "data") && primary === null) {
+      primary = val;
+    } else if (key === "preset" && preset === null) {
+      preset = val;
+    } else if (key === "supporter" && supporter === null) {
+      supporter = val;
+    }
+  }
+
+  if (primary !== null) {
+    const target = ZASTAVA_SCHEME_RE.test(primary) ? primary : `${scheme}${primary}`;
+    return normalizeDeepLinkUrl(target, depth + 1);
+  }
+  if (preset !== null) {
+    return normalizeDeepLinkUrl(`${scheme}preset/${preset}`, depth + 1);
+  }
+  if (supporter !== null) {
+    return normalizeDeepLinkUrl(`${scheme}supporter/${supporter}`, depth + 1);
+  }
+  return { ok: false, rawUrl, reason: "Malformed import deep link: missing key parameter" };
+}
+
+function normalizeDeepLinkUrl(rawUrl: string, depth = 0): NormalizeResult {
+  if (depth > 2) {
+    return { ok: false, rawUrl, reason: "Deep link nesting limit exceeded" };
+  }
+
+  let candidate = stripOuterQuotesAndWs(rawUrl);
+  if (!candidate) {
+    return { ok: false, rawUrl: "", reason: "Empty deep link" };
+  }
+
+  if (ZASTAVA_ENCODED_SCHEME_RE.test(candidate)) {
+    candidate = stripOuterQuotesAndWs(percentDecodePreservePlus(candidate));
+  }
+
+  if (!ZASTAVA_SCHEME_RE.test(candidate)) {
+    return { ok: false, rawUrl: candidate, reason: "Unsupported scheme: expected zastava://" };
+  }
+
+  const scheme = candidate.slice(0, "zastava://".length);
+  const restRaw = candidate.slice("zastava://".length).replace(/\/+$/, "");
+
+  const importMatch = /^import(?:\/\?|\?)(.*)$/i.exec(restRaw);
+  if (importMatch) {
+    return unwrapImportQuery(scheme, importMatch[1] ?? "", candidate, depth);
+  }
+  if (/^import$/i.test(restRaw)) {
+    return { ok: false, rawUrl: candidate, reason: "Malformed import deep link: missing query" };
+  }
+
+  const kMatch = /^k(?:\/|#)(.*)$/i.exec(restRaw);
+  if (kMatch) {
+    const innerRaw = (kMatch[1] ?? "").replace(/^[\/#]+/, "");
+    const inner = stripOuterQuotesAndWs(percentDecodePreservePlus(innerRaw)).replace(/\/+$/, "");
+    if (!inner) {
+      return { ok: false, rawUrl: candidate, reason: "Empty zastava://k payload" };
+    }
+    const target = ZASTAVA_SCHEME_RE.test(inner) ? inner : `${scheme}${inner}`;
+    return normalizeDeepLinkUrl(target, depth + 1);
+  }
+  if (/^k$/i.test(restRaw)) {
+    return { ok: false, rawUrl: candidate, reason: "Empty zastava://k payload" };
+  }
+
+  const cleanRest = stripOuterQuotesAndWs(percentDecodePreservePlus(restRaw)).replace(/\/+$/, "");
+  if (!cleanRest) {
+    return { ok: false, rawUrl: candidate, reason: "Empty zastava:// payload" };
+  }
+
+  return { ok: true, url: `${scheme}${cleanRest}` };
 }
 
 function classifySupporter(rawUrl: string, rest: string): DeepLinkRoute {
@@ -62,31 +173,25 @@ export function classifyDeepLink(rawUrl: string): DeepLinkRoute {
     return invalid("", "Deep link must be a string");
   }
 
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    return invalid("", "Empty deep link");
+  const normalized = normalizeDeepLinkUrl(rawUrl);
+  if (!normalized.ok) {
+    return invalid(normalized.rawUrl, normalized.reason);
   }
 
-  if (!ZASTAVA_SCHEME_RE.test(trimmed)) {
-    return invalid(trimmed, "Unsupported scheme: expected zastava://");
-  }
-
-  const rest = trimmed.slice("zastava://".length);
-  if (!rest) {
-    return invalid(trimmed, "Empty zastava:// payload");
-  }
+  const clean = normalized.url;
+  const rest = clean.slice("zastava://".length);
 
   if (SUPPORTER_PREFIX_RE.test(rest)) {
-    return classifySupporter(trimmed, rest);
+    return classifySupporter(clean, rest);
   }
 
   if (PRESET_PREFIX_RE.test(rest)) {
-    return classifyPreset(trimmed, rest);
+    return classifyPreset(clean, rest);
   }
 
   if (/\s/.test(rest)) {
-    return invalid(trimmed, "Route key payload contains whitespace");
+    return invalid(clean, "Route key payload contains whitespace");
   }
 
-  return { kind: "route_key", rawUrl: trimmed };
+  return { kind: "route_key", rawUrl: clean };
 }

@@ -341,7 +341,7 @@ async fn test_killswitch_mid_alert_really_cancels_the_audit() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
         dropped.load(Ordering::SeqCst),
-        3,
+        4,
         "the audit futures were dropped"
     );
     assert_eq!(h.guard.gate(), Gate::Blocked);

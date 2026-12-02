@@ -52,6 +52,19 @@ const hookRuntime = vi.hoisted(() => {
         pending.push(() => {
           fn();
         });
+      } else {
+        const slot = slots[idx] as { kind: "effect"; deps?: unknown[] };
+        const changed =
+          !deps ||
+          !slot.deps ||
+          deps.length !== slot.deps.length ||
+          deps.some((d, i) => !Object.is(d, slot.deps?.[i]));
+        if (changed) {
+          slot.deps = deps;
+          pending.push(() => {
+            fn();
+          });
+        }
       }
     },
   };
@@ -95,6 +108,25 @@ const mockProfiles: ClaudeProfile[] = [
   },
 ];
 
+const openerMock = vi.hoisted(() => ({
+  openExternal: vi.fn(async () => {}),
+}));
+
+vi.mock("../../utils/opener", () => ({
+  openExternal: openerMock.openExternal,
+}));
+
+const apiMock = vi.hoisted(() => ({
+  safeLogoutClaude: vi.fn(async () => ({
+    closed_processes: 2,
+    cleared_items: ["Cookies"],
+    preserved_device_id: true,
+    cooldown_until: Math.floor(Date.now() / 1000) + 14400,
+    cooldown_secs: 14400,
+    running_browsers: ["Safari", "Google Chrome"],
+  })),
+}));
+
 vi.mock("../../utils/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../utils/api")>();
   return {
@@ -102,6 +134,7 @@ vi.mock("../../utils/api", async (importOriginal) => {
     listClaudeProfiles: vi.fn(async () => ({ profiles: mockProfiles, active_profile_id: "p-v4" })),
     getRoutesSnapshot: vi.fn(async () => ({ routes: [], provider_routes: {}, effective: {}, dangling: [] })),
     bindIpToClaudeProfile: vi.fn(async () => ({ profiles: mockProfiles })),
+    safeLogoutClaude: apiMock.safeLogoutClaude,
   };
 });
 
@@ -120,6 +153,7 @@ function collectText(node: unknown): string {
 
 describe("ProfilesSection mounted — hideIpMode", () => {
   it("маскирует bound_ip (IPv4 и IPv6) в списке профилей при hideIpMode=true", async () => {
+    const emptySnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] } as never;
     let tree: ReactElement | null = null;
     const render = () => {
       hookRuntime.beginRender();
@@ -127,7 +161,7 @@ describe("ProfilesSection mounted — hideIpMode", () => {
         currentIp: "95.165.10.22",
         currentCountry: "NL",
         hideIpMode: true,
-        routesSnapshot: { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] } as never,
+        routesSnapshot: emptySnapshot,
         onProfileSwitched: vi.fn(async () => {}),
         onToast: vi.fn(),
       }) as ReactElement;
@@ -148,6 +182,7 @@ describe("ProfilesSection mounted — hideIpMode", () => {
 
   it("P1 #3: маскирует currentIp в тосте ipBoundText при bindIpToClaudeProfile и hideIpMode=true", async () => {
     const onToast = vi.fn();
+    const emptySnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] } as never;
     let tree: ReactElement | null = null;
     const render = () => {
       hookRuntime.beginRender();
@@ -155,7 +190,7 @@ describe("ProfilesSection mounted — hideIpMode", () => {
         currentIp: "95.165.10.22",
         currentCountry: "NL",
         hideIpMode: true,
-        routesSnapshot: { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] } as never,
+        routesSnapshot: emptySnapshot,
         onProfileSwitched: vi.fn(async () => {}),
         onToast,
       }) as ReactElement;
@@ -198,5 +233,108 @@ describe("ProfilesSection mounted — hideIpMode", () => {
     const toastBody = String(onToast.mock.calls[0][1]);
     expect(toastBody).not.toContain("95.165.10.22");
     expect(toastBody).toContain("•••.•••.•••.22");
+  });
+
+  it("после safeLogoutClaude показывает стойкий инлайн-блок итога с running_browsers и закрывается по кнопке или при навигации", async () => {
+    const onToast = vi.fn();
+    openerMock.openExternal.mockClear();
+    apiMock.safeLogoutClaude.mockClear();
+
+    let currentVisible = true;
+    const emptySnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] } as never;
+    let tree: ReactElement | null = null;
+    const render = () => {
+      hookRuntime.beginRender();
+      tree = ProfilesSection({
+        currentIp: "95.165.10.22",
+        currentCountry: "NL",
+        visible: currentVisible,
+        routesSnapshot: emptySnapshot,
+        onProfileSwitched: vi.fn(async () => {}),
+        onToast,
+      }) as ReactElement;
+    };
+
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const findElement = (
+      node: unknown,
+      predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+    ): ReactElement<Record<string, unknown>> | null => {
+      if (!node || typeof node !== "object") return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findElement(item, predicate);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const el = node as ReactElement<Record<string, unknown>>;
+      if ("type" in el && "props" in el) {
+        if (predicate(el)) return el;
+        for (const val of Object.values(el.props ?? {})) {
+          const hit = findElement(val, predicate);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+
+    // Находим модалку ProfileModals и вызываем подтверждение безопасного выхода
+    const modals = findElement(tree, (el) => typeof el.props.onConfirmSafeLogout === "function");
+    expect(modals).not.toBeNull();
+    await (modals!.props.onConfirmSafeLogout as () => Promise<void>)();
+    await Promise.resolve();
+
+    expect(apiMock.safeLogoutClaude).toHaveBeenCalledTimes(1);
+    expect(onToast).not.toHaveBeenCalled();
+
+    // Находим сам SafeLogoutSummary и проверяем его содержимое
+    const summaryEl = findElement(tree, (el) => Boolean(el.props.result && typeof el.props.onClose === "function"));
+    expect(summaryEl).not.toBeNull();
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const summaryHtml = renderToStaticMarkup(summaryEl!);
+    expect(summaryHtml).toContain(
+      "Вышли из Claude Desktop и Claude Code CLI. В Safari и других браузерах нужно выйти из claude.ai вручную",
+    );
+    expect(summaryHtml).toContain("Safari");
+    expect(summaryHtml).toContain("Google Chrome");
+    expect(summaryHtml).toContain("Открыть claude.ai");
+    expect(summaryHtml).toContain("4:00:00");
+
+    // Проверяем кнопку «Открыть claude.ai»
+    const { SafeLogoutSummary } = await import("./SafeLogoutSummary");
+    const renderedSummary = SafeLogoutSummary({
+      result: summaryEl!.props.result as never,
+      onClose: summaryEl!.props.onClose as () => void,
+    });
+    const openBtn = findElement(
+      renderedSummary,
+      (el) => el.props.children === "Открыть claude.ai" && typeof el.props.onClick === "function",
+    );
+    expect(openBtn).not.toBeNull();
+    (openBtn!.props.onClick as () => void)();
+    expect(openerMock.openExternal).toHaveBeenCalledWith("https://claude.ai");
+
+    // Закрытие вручную пользователем
+    (summaryEl!.props.onClose as () => void)();
+    const afterCloseSummary = findElement(tree, (el) => el.props.result !== undefined);
+    expect(afterCloseSummary?.props.result).toBeNull();
+
+    // Повторно открываем и проверяем закрытие при навигации (visible -> false)
+    await (modals!.props.onConfirmSafeLogout as () => Promise<void>)();
+    await Promise.resolve();
+    const reopenedSummary = findElement(tree, (el) => Boolean(el.props.result));
+    expect(reopenedSummary).not.toBeNull();
+
+    currentVisible = false;
+    render();
+    hookRuntime.flush();
+    const afterNavSummary = findElement(tree, (el) => el.props.result !== undefined);
+    expect(afterNavSummary?.props.result).toBeNull();
   });
 });

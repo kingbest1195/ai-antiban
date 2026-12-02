@@ -301,13 +301,15 @@ async fn test_gateway_stats_tracker() {
     }
     assert_eq!(state.get_gateway_stats().await.active_ai_tunnels, 0);
 
-    // Test ring buffer caps at 20 events
-    for i in 0..25 {
+    // Test ring buffer caps at MAX_RECENT_EVENTS (200) events and evicts oldest FIFO
+    assert_eq!(crate::state::MAX_RECENT_EVENTS, 200);
+    for i in 0..205 {
         tracker.record_protected(&format!("host-{i}.ai"), "gemini", "US");
     }
     let snap3 = state.get_gateway_stats().await;
-    assert_eq!(snap3.recent_events.len(), 20);
-    assert_eq!(snap3.recent_events.last().unwrap().host, "host-24.ai");
+    assert_eq!(snap3.recent_events.len(), crate::state::MAX_RECENT_EVENTS);
+    assert_eq!(snap3.recent_events.first().unwrap().host, "host-5.ai");
+    assert_eq!(snap3.recent_events.last().unwrap().host, "host-204.ai");
 
     // Test direct bypass recording and deduplication
     let prev_direct = snap3.direct_bypassed_requests;

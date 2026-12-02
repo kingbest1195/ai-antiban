@@ -4,13 +4,11 @@ use crate::{auditor, commands, state};
 use tauri::Manager;
 
 pub(super) fn handle_single_instance_launch(app: &tauri::AppHandle, argv: &[String]) {
-    let mut found_deep_link = false;
+    let urls = crate::core::deep_link::extract_deep_links_from_argv(argv);
+    let found_deep_link = !urls.is_empty();
     let minimized = argv.iter().any(|arg| arg == "--minimized");
-    for arg in argv {
-        if arg.starts_with("zastava://") {
-            commands::deeplink::handle_deep_link(app, arg);
-            found_deep_link = true;
-        }
+    for url in &urls {
+        commands::deeplink::handle_deep_link(app, url);
     }
     if !found_deep_link
         && !minimized
@@ -41,10 +39,9 @@ pub(super) fn register_deep_link_handlers(app: &tauri::App) {
 }
 
 pub(super) fn handle_initial_deep_links(app: &tauri::App) {
-    for arg in std::env::args() {
-        if arg.starts_with("zastava://") {
-            commands::deeplink::handle_deep_link(app.handle(), &arg);
-        }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    for url in crate::core::deep_link::extract_deep_links_from_argv(&args) {
+        commands::deeplink::handle_deep_link(app.handle(), &url);
     }
 }
 

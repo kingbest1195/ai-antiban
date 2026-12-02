@@ -44,13 +44,32 @@ pub fn build_protection_changes_preview(
     let mut domains: Vec<&str> = specs.iter().map(|s| s.domain.as_str()).collect();
     domains.sort_unstable();
     domains.dedup();
-    let policy_keys = format!(
-        "{}, {}, {}, {}",
-        sysproxy::browser_policies::KEY_PROXY_MODE,
-        sysproxy::browser_policies::KEY_PROXY_PAC_URL,
-        sysproxy::browser_policies::KEY_QUIC_ALLOWED,
-        sysproxy::browser_policies::KEY_DOH_MODE,
-    );
+    let policy_keys = if cfg!(target_os = "windows") {
+        format!(
+            "{}, {}",
+            sysproxy::browser_policies::KEY_QUIC_ALLOWED,
+            sysproxy::browser_policies::KEY_DOH_MODE,
+        )
+    } else {
+        format!(
+            "{}, {}, {}, {}",
+            sysproxy::browser_policies::KEY_PROXY_MODE,
+            sysproxy::browser_policies::KEY_PROXY_PAC_URL,
+            sysproxy::browser_policies::KEY_QUIC_ALLOWED,
+            sysproxy::browser_policies::KEY_DOH_MODE,
+        )
+    };
+    let policy_desc = if cfg!(target_os = "windows") {
+        format!(
+            "Отключает обходные протоколы QUIC и встроенный DoH в браузерах ({} целей), не перехватывая прокси песочницы. Все прежние политики возвращаются при выходе.",
+            domains.len().max(1)
+        )
+    } else {
+        format!(
+            "Включает маршрут Заставы для ИИ и отключает обходные протоколы QUIC и встроенный DoH в браузерах ({} целей). Все прежние политики возвращаются при выходе.",
+            domains.len().max(1)
+        )
+    };
 
     let (shell_target, shell_title, shell_desc) = if cfg!(target_os = "windows") {
         let title = match cli_mode {
@@ -99,10 +118,7 @@ pub fn build_protection_changes_preview(
             category: "browser_policies".to_string(),
             target: format!("Chromium: {policy_keys}"),
             action: "Защита браузеров от сетевых утечек".to_string(),
-            description: format!(
-                "Включает маршрут Заставы для ИИ и отключает обходные протоколы QUIC и встроенный DoH в браузерах ({} целей). Все прежние политики возвращаются при выходе.",
-                domains.len().max(1)
-            ),
+            description: policy_desc,
             reversible: true,
         },
         ProtectionChangePreviewItem {

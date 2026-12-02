@@ -1,7 +1,7 @@
-import { Banner, Button, Segmented, Stat, Stats } from "../ui";
-import { overview as overviewCopy, shell as copy } from "../shared/copy/ru";
+import { Banner, Button, Segmented } from "../ui";
+import { shell as copy } from "../shared/copy/ru";
 import { formatCountryWithCode } from "../shared/lib/country";
-import { formatIp, formatNumber, maskIpsInText } from "../shared/lib/format";
+import { formatIp, maskIpsInText } from "../shared/lib/format";
 import { isTauri } from "../utils/api/client";
 import { buildPendingChecks, progressOf } from "../features/checks/checksModel";
 import type { OverviewScreenProps } from "../features/overview/OverviewScreen";
@@ -14,6 +14,7 @@ import { ChecksScreen } from "../features/checks";
 import { CleanRoomScreen } from "../features/clean-room";
 import { GuidesScreen } from "../features/guides";
 import { MicroTourOverlay } from "../features/micro-tour";
+import { StatsPage } from "../features/stats";
 import {
   HeaderBar,
   HomeHub,
@@ -440,24 +441,7 @@ export function AppShell() {
         </div>
 
         <div className="zs-stack" hidden={page !== "stats"}>
-          <Stats>
-            <Stat
-              layer={1}
-              value={stats.gatewayStats ? formatNumber(stats.gatewayStats.protected_ai_requests) : "—"}
-              label={overviewCopy.stats.requests}
-            />
-            <Stat
-              layer={1}
-              tone={(stats.gatewayStats?.intercepted_leaks ?? 0) > 0 ? "danger" : "neutral"}
-              value={stats.gatewayStats ? formatNumber(stats.gatewayStats.intercepted_leaks) : "—"}
-              label={overviewCopy.stats.leaks}
-            />
-            <Stat
-              layer={1}
-              value={stats.gatewayStats ? formatNumber(stats.gatewayStats.direct_bypassed_requests) : "—"}
-              label={overviewCopy.stats.direct}
-            />
-          </Stats>
+          <StatsPage gatewayStats={stats.gatewayStats} hideIpMode={hideIpMode} />
         </div>
       </div>
 

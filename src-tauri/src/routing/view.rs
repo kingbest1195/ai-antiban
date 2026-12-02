@@ -48,11 +48,16 @@ impl RouteHealthRegistry {
         }
     }
 
-    pub fn mark_reachable(&self, id: &str) {
+    /// Marks `id` as reachable and returns `true` when transitioning from `Some(false)`
+    /// (unreachable) back to `Some(true)`.
+    pub fn mark_reachable(&self, id: &str) -> bool {
+        let mut recovered = false;
         self.update(id, |h| {
+            recovered = h.reachable == Some(false);
             h.reachable = Some(true);
             h.last_error = None;
         });
+        recovered
     }
 
     pub fn mark_unreachable(&self, id: &str, error: &str) {
@@ -139,13 +144,19 @@ pub struct EntryView {
     pub sni: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RouteView {
     pub id: String,
     pub label: String,
     pub country: Option<String>,
     pub exit_ip: Option<String>,
     pub expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_gb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued_at: Option<u64>,
     #[serde(default)]
     pub has_sub_url: bool,
     #[serde(default)]
@@ -173,7 +184,7 @@ pub struct DanglingBinding {
     pub route_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RoutesSnapshot {
     pub routes: Vec<RouteView>,
     pub provider_routes: HashMap<String, String>,
@@ -246,6 +257,9 @@ pub fn route_view(
         country: route.country.clone(),
         exit_ip: route.exit_ip.clone(),
         expires_at: route.expires_at,
+        tier: route.tier.clone(),
+        quota_gb: route.quota_gb,
+        issued_at: route.issued_at,
         has_sub_url: route.sub_url.is_some(),
         grace_extended: route.grace_extended,
         enabled: route.enabled,

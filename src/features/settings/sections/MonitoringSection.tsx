@@ -14,8 +14,11 @@ interface MonitoringSectionProps {
   customDomains: string[];
   newDomainInput: string;
   domainBusy: boolean;
+  proxyGithubOauth: boolean;
+  proxyGithubOauthBusy: boolean;
   providerLabel: (provider: string) => string;
   onToggleProviderMonitoring: (id: ProviderId, next: boolean) => Promise<void>;
+  onToggleProxyGithubOauth: (next: boolean) => Promise<void>;
   onRemoveTrustedException: (provider: string, ip: string) => Promise<void>;
   onClearTrustedExceptions: () => Promise<void>;
   onNewDomainInputChange: (val: string) => void;
@@ -32,8 +35,11 @@ export function MonitoringSection({
   customDomains,
   newDomainInput,
   domainBusy,
+  proxyGithubOauth,
+  proxyGithubOauthBusy,
   providerLabel,
   onToggleProviderMonitoring,
+  onToggleProxyGithubOauth,
   onRemoveTrustedException,
   onClearTrustedExceptions,
   onNewDomainInputChange,
@@ -126,6 +132,23 @@ export function MonitoringSection({
             <li key={name}>{name}</li>
           ))}
         </ul>
+
+        <Rows className="zs-settings__rows">
+          <Row
+            icon="globe"
+            tone={proxyGithubOauth ? "ok" : "neutral"}
+            title={copy.domains.githubOauthTitle}
+            sub={copy.domains.githubOauthSub}
+            trail={
+              <Switch
+                checked={proxyGithubOauth}
+                disabled={proxyGithubOauthBusy}
+                onChange={(next) => void onToggleProxyGithubOauth(next)}
+                aria-label={copy.domains.githubOauthTitle}
+              />
+            }
+          />
+        </Rows>
 
         <p className="zs-settings__sub">
           {copy.domains.ownTitle} <Badge>{copy.domains.ownCount(customDomains.length)}</Badge>

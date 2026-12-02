@@ -7,9 +7,7 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::{Gate, shutdown_aborted};
 use crate::proxy::route_watch::RouteWatch;
 use crate::proxy::upstream::handshakes::configure_tcp_stream;
-use crate::proxy::upstream::{
-    ChainedError, UpstreamStream, connect_via_chained_proxy, connect_via_route_with_chained,
-};
+use crate::proxy::upstream::UpstreamStream;
 use crate::routing::{Route, RouteDownReason, RouteSelection};
 
 use super::responses::{
@@ -94,7 +92,7 @@ impl ProxyServer {
         allow_direct_fallback: bool,
     ) -> Result<UpstreamStream, std::io::Error> {
         if let Some(cp) = self.transit.chained_proxy(gateway_port) {
-            match connect_via_chained_proxy(
+            match crate::proxy::upstream::connect_via_chained_proxy(
                 &cp,
                 host,
                 port,
@@ -104,13 +102,13 @@ impl ProxyServer {
             .await
             {
                 Ok(s) => return Ok(s),
-                Err(ChainedError::Refused { status }) => {
+                Err(crate::proxy::upstream::ChainedError::Refused { status }) => {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::ConnectionRefused,
                         format!("the upstream proxy refused the tunnel (status {status})"),
                     ));
                 }
-                Err(ChainedError::Unreachable(err)) => {
+                Err(crate::proxy::upstream::ChainedError::Unreachable(err)) => {
                     if !allow_direct_fallback {
                         return Err(std::io::Error::new(
                             err.kind(),
@@ -234,43 +232,16 @@ impl ProxyServer {
 
         if let Some(r) = route {
             let chained = self.transit.chained_proxy(self.bound_addr.port());
-            let target_res = {
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(tls) = &self.route_tls_override {
-                    crate::proxy::upstream::connect_via_route_with_tls(
-                        r,
-                        host,
-                        port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                        tls,
-                        self.bound_addr.port(),
-                        chained.as_deref(),
-                    )
-                    .await
-                } else {
-                    connect_via_route_with_chained(
-                        r,
-                        host,
-                        port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                        self.bound_addr.port(),
-                        chained.as_deref(),
-                    )
-                    .await
-                }
-                #[cfg(not(any(test, feature = "test-support")))]
-                {
-                    connect_via_route_with_chained(
-                        r,
-                        host,
-                        port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                        self.bound_addr.port(),
-                        chained.as_deref(),
-                    )
-                    .await
-                }
-            };
+            let target_res = self
+                .connect_route_with_wake_retry(
+                    r,
+                    host,
+                    port,
+                    Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                    self.bound_addr.port(),
+                    chained.as_deref(),
+                )
+                .await;
             let mut target = match target_res {
                 Ok(s) => s,
                 Err(e) => {
@@ -291,7 +262,7 @@ impl ProxyServer {
                         .await;
                 }
             };
-            self.state.route_health().mark_reachable(&r.id);
+            self.mark_route_reachable(&r.id);
             // The kill-switch may have been engaged while we were connecting.
             if self.guard.is_manual_killswitch() {
                 return send_forbidden(client, "Network kill-switch is engaged in Zastava.").await;

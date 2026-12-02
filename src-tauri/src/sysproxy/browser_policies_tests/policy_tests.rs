@@ -221,6 +221,12 @@ fn policy_specs_with_pac_covers_all_chromium_browsers_macos_and_windows() {
     }
 
     let win_with_pac = policy_specs_for_windows(Some(pac));
+    assert!(
+        win_with_pac
+            .iter()
+            .all(|s| s.key != KEY_PROXY_MODE && s.key != KEY_PROXY_PAC_URL),
+        "Windows must NOT write Chromium ProxyMode or ProxyPacUrl policies"
+    );
     for subkey in [
         r"Software\Policies\Google\Chrome",
         r"Software\Policies\Microsoft\Edge",
@@ -238,22 +244,6 @@ fn policy_specs_with_pac_covers_all_chromium_browsers_macos_and_windows() {
         assert!(WINDOWS_CHROMIUM_DOMAIN_NAMES.contains(&subkey));
         assert!(
             win_with_pac.iter().any(|s| {
-                s.domain == subkey
-                    && s.key == KEY_PROXY_MODE
-                    && s.value == PolicyValue::Sz("pac_script".to_string())
-            }),
-            "missing ProxyMode for {subkey}"
-        );
-        assert!(
-            win_with_pac.iter().any(|s| {
-                s.domain == subkey
-                    && s.key == KEY_PROXY_PAC_URL
-                    && s.value == PolicyValue::Sz(pac.to_string())
-            }),
-            "missing ProxyPacUrl for {subkey}"
-        );
-        assert!(
-            win_with_pac.iter().any(|s| {
                 s.domain == subkey && s.key == KEY_QUIC_ALLOWED && s.value == PolicyValue::Dword(0)
             }),
             "missing QuicAllowed for {subkey}"
@@ -267,6 +257,11 @@ fn policy_specs_with_pac_covers_all_chromium_browsers_macos_and_windows() {
             "missing DnsOverHttpsMode for {subkey}"
         );
     }
+    assert!(win_with_pac.iter().any(|s| {
+        s.domain == r"Software\Policies\Mozilla\Firefox\DNSOverHTTPS"
+            && s.key == "Enabled"
+            && s.value == PolicyValue::Dword(0)
+    }));
 }
 
 #[test]
@@ -526,4 +521,50 @@ fn macos_app_bundle_mappings_cover_all_supported_browsers() {
             "missing bundle {app} for {domain}"
         );
     }
+}
+
+#[test]
+fn hklm_machine_doh_policy_skips_conflicting_hkcu_write_and_restores_journaled_override() {
+    let fs = Arc::new(FakeFs::new());
+    let plat = FakePlatform::new();
+    let store = FakePolicyStore::new();
+    let chrome = r"Software\Policies\Google\Chrome";
+    let edge = r"Software\Policies\Microsoft\Edge";
+
+    for d in WINDOWS_CHROMIUM_DOMAIN_NAMES {
+        store.set_domain_applicable(d, d == chrome || d == edge);
+    }
+    store.set_domain_applicable(r"Software\Policies\Mozilla\Firefox\DNSOverHTTPS", false);
+
+    // Chrome has an HKLM machine DoH policy; Edge does not.
+    store.preset_machine(chrome, KEY_DOH_MODE, PolicyValue::Sz("secure".to_string()));
+
+    let mut j = Journal::open(fs.clone(), Path::new(DIR))
+        .unwrap()
+        .with_policy_store(store.clone());
+
+    let specs = policy_specs_for_windows(Some("http://127.0.0.1:8899/proxy.pac"));
+    let rep = apply_policy_specs(&mut j, &plat, &specs);
+    assert_eq!(rep.failed, 0);
+    // Chrome HKCU DnsOverHttpsMode is skipped, QuicAllowed is still applied.
+    assert_eq!(store.get(chrome, KEY_DOH_MODE), None);
+    assert_eq!(
+        store.get(chrome, KEY_QUIC_ALLOWED),
+        Some(PolicyValue::Dword(0))
+    );
+    // Edge has no HKLM policy, so both QuicAllowed and DnsOverHttpsMode are applied.
+    assert_eq!(
+        store.get(edge, KEY_DOH_MODE),
+        Some(PolicyValue::Sz("off".to_string()))
+    );
+    assert_eq!(
+        store.get(edge, KEY_QUIC_ALLOWED),
+        Some(PolicyValue::Dword(0))
+    );
+
+    // If HKLM policy later appears on Edge too, re-applying restores/removes Zastava's HKCU override.
+    store.preset_machine(edge, KEY_DOH_MODE, PolicyValue::Sz("automatic".to_string()));
+    let rep2 = apply_policy_specs(&mut j, &plat, &specs);
+    assert_eq!(rep2.failed, 0);
+    assert_eq!(store.get(edge, KEY_DOH_MODE), None);
 }

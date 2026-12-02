@@ -213,6 +213,7 @@ pub async fn set_default_route(
 #[tauri::command]
 pub async fn test_route(
     id: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     auditor: tauri::State<'_, auditor::Auditor>,
     guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
@@ -266,7 +267,15 @@ pub async fn test_route(
         });
     }
     drop(tunnel);
-    state.route_health().mark_reachable(&id);
+    if state.route_health().mark_reachable(&id) {
+        use tauri::Emitter;
+        let _ = app.emit(
+            "route://recovered",
+            &proxy::server::RouteRecoveredPayload {
+                route_id: id.clone(),
+            },
+        );
+    }
     state.route_health().record_latency(&id, latency_ms);
 
     let now = current_timestamp();

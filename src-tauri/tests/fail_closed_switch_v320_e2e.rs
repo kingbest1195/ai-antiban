@@ -415,6 +415,9 @@ async fn e2e_unavailable_route_never_falls_back_to_direct_and_records_route_down
             country: Some("NL".to_string()),
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![Entry {

@@ -215,4 +215,46 @@ describe("ProfilesSection: привязка ключей и маршрутов �
     expect(html).toContain("••••:••••:…:1");
     expect(html).toContain("••••:••••:…:7334");
   });
+
+  it("ProfileModals в окне безопасного выхода заранее предупреждает, что очищаются только Claude Desktop и Claude Code CLI", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProfileModals, {
+        routes: [],
+        ipKnown: true,
+        currentIp: "185.10.10.10",
+        createOpen: false,
+        creating: false,
+        newName: "",
+        bindCurrentOnCreate: true,
+        createKeyChoice: KEY_OPTION_NONE,
+        createKeyInput: "",
+        onCloseCreate: vi.fn(),
+        onNewNameChange: vi.fn(),
+        onBindCurrentOnCreateChange: vi.fn(),
+        onCreateKeyChoiceChange: vi.fn(),
+        onCreateKeyInputChange: vi.fn(),
+        onCreate: vi.fn(),
+        bindingTarget: null,
+        savingBind: false,
+        bindChoice: KEY_OPTION_NONE,
+        bindKeyInput: "",
+        onCloseBind: vi.fn(),
+        onBindChoiceChange: vi.fn(),
+        onBindKeyInputChange: vi.fn(),
+        onSaveBindKey: vi.fn(),
+        removing: null,
+        removeBusy: false,
+        onConfirmRemove: vi.fn(),
+        onCancelRemove: vi.fn(),
+        safeLogoutOpen: true,
+        safeLogoutBusy: false,
+        onConfirmSafeLogout: vi.fn(),
+        onCancelSafeLogout: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("Claude Desktop и Claude Code CLI");
+    expect(html).toContain("Safari");
+    expect(html).toContain("claude.ai");
+  });
 });

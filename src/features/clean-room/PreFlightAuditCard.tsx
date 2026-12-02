@@ -15,7 +15,7 @@ import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
 import { formatCountryWithCode, formatRouteOptionLabel } from "../../shared/lib/country";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
 import { CleanRoomRadarAnim } from "../mascot";
-import { buildRadarLayers, isCleanRoomReadyToLaunch, sortFindingsBySeverity } from "./auditRadarModel";
+import { buildRadarLayers, isCleanRoomReadyToLaunch, resolveCleanRoomAuditRouteId, sortFindingsBySeverity } from "./auditRadarModel";
 
 export { buildRadarLayers, isCleanRoomReadyToLaunch, sortFindingsBySeverity };
 
@@ -95,13 +95,17 @@ export function PreFlightAuditCard({
 
   const audit = externalAudit !== undefined ? externalAudit : localAudit;
 
-  const autoRouteId = useMemo(() => {
-    if (activeProfileId && activeProfileRouteId) return activeProfileRouteId;
-    if (activeProfileId && activeProfileRouteId === null) return DIRECT_VALUE;
-    if (defaultRouteId && routes.some((r) => r.id === defaultRouteId && r.enabled)) return defaultRouteId;
-    const firstEnabled = routes.find((r) => r.enabled);
-    return firstEnabled?.id ?? DIRECT_VALUE;
-  }, [activeProfileId, activeProfileRouteId, defaultRouteId, routes]);
+  const autoRouteId = useMemo(
+    () =>
+      resolveCleanRoomAuditRouteId({
+        activeProfileId,
+        activeProfileRouteId,
+        routes,
+        defaultRouteId,
+        directValue: DIRECT_VALUE,
+      }),
+    [activeProfileId, activeProfileRouteId, defaultRouteId, routes],
+  );
 
   const effectiveRouteChoice = useMemo(() => {
     if (manualRouteChoice === DIRECT_VALUE) return DIRECT_VALUE;

@@ -23,7 +23,7 @@ async fn test_red_claude_never_blocks_healthy_chatgpt_ask_popup() {
                     "203.0.113.10",
                     "GB",
                 )),
-                ProviderId::Gemini => Ok(test_report(
+                ProviderId::Gemini | ProviderId::Antigravity => Ok(test_report(
                     provider,
                     OverallStatus::Green,
                     "136.244.114.42",
@@ -102,7 +102,7 @@ async fn test_red_claude_never_blocks_healthy_chatgpt_silent_and_auto_allow() {
                         "203.0.113.10",
                         "GB",
                     )),
-                    ProviderId::Gemini => Ok(test_report(
+                    ProviderId::Gemini | ProviderId::Antigravity => Ok(test_report(
                         provider,
                         OverallStatus::Green,
                         "136.244.114.42",
@@ -415,7 +415,7 @@ async fn guard_audit_all_with_unbound_routes_never_probes_provider_domains() {
     });
 
     let results = audit_all(&audit).await;
-    assert_eq!(results.len(), 3);
+    assert_eq!(results.len(), 4);
     let seen = probe.urls.lock().unwrap();
     assert!(!seen.is_empty());
     for url in seen.iter() {

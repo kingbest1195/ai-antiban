@@ -1,6 +1,7 @@
 use super::payment_passport::{
-    PassportChannel, PaymentPassport, RenewalCheckInput, load_payment_passport_in,
-    save_payment_passport_in, validate_and_normalize_passport, verify_renewal_against_passport,
+    PassportChannel, PaymentPassport, RenewalCheckInput, classify_datacenter_or_vps_asn,
+    load_payment_passport_in, save_payment_passport_in, validate_and_normalize_passport,
+    verify_renewal_against_passport,
 };
 
 #[test]
@@ -149,4 +150,60 @@ fn payment_passport_errors_are_calm_russian_without_technical_jargon() {
             );
         }
     }
+}
+
+#[test]
+fn payment_passport_flags_datacenter_and_vps_asns_in_warnings() {
+    assert!(
+        classify_datacenter_or_vps_asn(24940)
+            .is_some_and(|w| w.contains("датацентровому / VPS-пулу"))
+    );
+    assert!(
+        classify_datacenter_or_vps_asn(9009)
+            .is_some_and(|w| w.contains("массовому VPN / VPS-пулу"))
+    );
+    assert!(classify_datacenter_or_vps_asn(7922).is_none());
+
+    let passport = validate_and_normalize_passport(PaymentPassport {
+        profile_id: "cr-dc".to_string(),
+        bin_prefix: "44661412".to_string(),
+        card_country: "DE".to_string(),
+        channel: PassportChannel::DirectCard,
+        billing_country: "DE".to_string(),
+        exit_ip: "88.99.10.20".to_string(),
+        exit_asn: Some(24940),
+        paid_at: 1_760_000_000,
+    })
+    .unwrap();
+
+    let res = verify_renewal_against_passport(
+        &passport,
+        &RenewalCheckInput {
+            bin_prefix: Some("44661412".to_string()),
+            card_country: Some("DE".to_string()),
+            channel: Some(PassportChannel::DirectCard),
+            billing_country: Some("DE".to_string()),
+            exit_ip: Some("88.99.10.20".to_string()),
+            exit_asn: Some(24940),
+        },
+    );
+    assert!(res.matched);
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("AS24940") && w.contains("датацентровому / VPS-пулу"))
+    );
+
+    let res_clean = verify_renewal_against_passport(
+        &passport,
+        &RenewalCheckInput {
+            bin_prefix: Some("44661412".to_string()),
+            card_country: Some("DE".to_string()),
+            channel: Some(PassportChannel::DirectCard),
+            billing_country: Some("DE".to_string()),
+            exit_ip: Some("88.99.10.20".to_string()),
+            exit_asn: None,
+        },
+    );
+    assert!(res_clean.warnings.is_empty());
 }

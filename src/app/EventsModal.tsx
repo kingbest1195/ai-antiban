@@ -1,8 +1,8 @@
 import type { GatewayStatsSnapshot } from "../types";
 import { Badge, Button, Modal, Mono, Row, Rows } from "../ui";
-import { overview as copy, status as words } from "../shared/copy/ru";
-import { formatCountryWithCode, isBlockedGeoCode } from "../shared/lib/country";
+import { overview as copy } from "../shared/copy/ru";
 import { formatClock } from "../shared/lib/format";
+import { classifyGatewayEvent, visibleGatewayEvents } from "../shared/lib/gatewayEvents";
 
 interface EventsModalProps {
   open: boolean;
@@ -12,10 +12,7 @@ interface EventsModalProps {
 
 /** Лента событий шлюза: хосты, время и что с ними сделала Застава. */
 export function EventsModal({ open, onClose, stats }: EventsModalProps) {
-  const events = (stats?.recent_events ?? [])
-    .filter((ev) => ev.host?.trim().toLowerCase() !== "all")
-    .slice()
-    .reverse();
+  const events = visibleGatewayEvents(stats?.recent_events);
   return (
     <Modal
       open={open}
@@ -37,37 +34,26 @@ export function EventsModal({ open, onClose, stats }: EventsModalProps) {
       ) : (
         <Rows>
           {events.map((ev, idx) => {
-            const action = ev.action?.trim().toUpperCase() ?? "";
-            const isDirect =
-              action === "DIRECT" ||
-              ev.kind === "direct" ||
-              ev.provider?.toLowerCase() === "non-ai" ||
-              ev.country === "DIRECT";
-            const isManualAllow =
-              action === "MANUAL_ALLOW" || (action === "PROTECTED" && isBlockedGeoCode(ev.country));
-            const isProtected = action === "PROTECTED" && !isManualAllow;
-            const countryLabel = ev.country ? formatCountryWithCode(ev.country) || ev.country : "";
+            const { category, statusLabel } = classifyGatewayEvent(ev);
             return (
               <Row
-                key={idx}
+                key={`${ev.timestamp}-${ev.host}-${idx}`}
                 title={<Mono>{ev.host}</Mono>}
                 sub={formatClock(ev.timestamp)}
                 trail={
-                  isDirect ? (
-                    <Badge>{words.direct}</Badge>
-                  ) : isManualAllow ? (
+                  category === "direct" ? (
+                    <Badge>{statusLabel}</Badge>
+                  ) : category === "manualAllow" ? (
                     <Badge tone="warn" icon="alert">
-                      {words.manualAllow}
-                      {countryLabel ? ` · ${countryLabel}` : ""}
+                      {statusLabel}
                     </Badge>
-                  ) : isProtected ? (
+                  ) : category === "protected" ? (
                     <Badge tone="ok" icon="check">
-                      {words.protected}
-                      {countryLabel ? ` · ${countryLabel}` : ""}
+                      {statusLabel}
                     </Badge>
                   ) : (
                     <Badge tone="danger" icon="alert">
-                      {words.blocked}
+                      {statusLabel}
                     </Badge>
                   )
                 }

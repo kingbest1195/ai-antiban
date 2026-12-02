@@ -285,9 +285,7 @@ impl AppState {
                 next.id = existing.id.clone();
                 next.added_at = existing.added_at;
                 next.enabled = existing.enabled;
-                if next.sub_url.is_none() {
-                    next.sub_url = existing.sub_url.clone();
-                }
+                next.preserve_missing_metadata_from(existing);
                 if next.expires_at.is_none() {
                     next.expires_at = new_expires_at;
                 }

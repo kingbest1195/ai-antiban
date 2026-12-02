@@ -595,8 +595,20 @@ fn enable_with_applies_browser_pac_policies_and_restore_cleans_them() {
         );
     } else if cfg!(target_os = "windows") {
         assert_eq!(
+            store.get(r"Software\Policies\Google\Chrome", KEY_PROXY_MODE),
+            None
+        );
+        assert_eq!(
             store.get(r"Software\Policies\Google\Chrome", KEY_PROXY_PAC_URL),
-            Some(PolicyValue::Sz(PAC.to_string()))
+            None
+        );
+        assert_eq!(
+            store.get(r"Software\Policies\Google\Chrome", "QuicAllowed"),
+            Some(PolicyValue::Dword(0))
+        );
+        assert_eq!(
+            store.get(r"Software\Policies\Google\Chrome", "DnsOverHttpsMode"),
+            Some(PolicyValue::Sz("off".to_string()))
         );
     }
 

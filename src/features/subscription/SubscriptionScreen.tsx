@@ -17,6 +17,7 @@ export interface SubscriptionScreenProps {
   onStartWarmup?: () => Promise<unknown> | void;
   onStateChange?: () => void;
   onNavigateToPaymentGuide?: () => void;
+  onNavigateToBunker?: () => void;
   onToast?: ShowToast;
 }
 
@@ -33,6 +34,7 @@ export function SubscriptionScreen({
   onStartWarmup,
   onStateChange,
   onNavigateToPaymentGuide,
+  onNavigateToBunker,
   onToast,
 }: SubscriptionScreenProps) {
   const [tab, setTab] = useState<SubTab>(initialTab);
@@ -84,6 +86,7 @@ export function SubscriptionScreen({
           warmupStartedAt={effectiveWarmupStartedAt}
           binRadarOptIn={state?.bin_radar_opt_in}
           onNavigateToPaymentGuide={onNavigateToPaymentGuide}
+          onNavigateToBunker={onNavigateToBunker}
           onStateUpdated={onStateChange}
           onToast={onToast}
         />

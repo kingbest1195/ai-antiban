@@ -5,10 +5,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::auditor::network::current_timestamp;
+use crate::auditor::rules::{DangerousAsns, NetworkKind};
 use crate::bin_checker::validate_strict_bin_prefix;
 use crate::bunker::sanitize::{ensure_private_dir, write_private_file};
 use crate::clean_room::CleanProfileId;
@@ -162,6 +164,29 @@ fn passport_channel_label_ru(ch: PassportChannel) -> &'static str {
     }
 }
 
+fn bundled_dangerous_asns() -> Option<&'static DangerousAsns> {
+    static CACHE: OnceLock<Option<DangerousAsns>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| DangerousAsns::load_bundled().ok())
+        .as_ref()
+}
+
+/// Checks whether `asn` belongs to a known datacenter / VPS or mass-VPN pool in `dangerous_asns.json`.
+pub fn classify_datacenter_or_vps_asn(asn: u32) -> Option<String> {
+    let entry = bundled_dangerous_asns()?.asn_entry(asn)?;
+    match entry.kind {
+        NetworkKind::Hosting => Some(format!(
+            "Текущий выходной узел AS{asn} ({}) относится к датацентровому / VPS-пулу — при апгрейде или повторной оплате это повышает риск проверки.",
+            entry.name
+        )),
+        NetworkKind::Vpn => Some(format!(
+            "Текущий выходной узел AS{asn} ({}) относится к массовому VPN / VPS-пулу — высокий риск проверки при апгрейде или повторной оплате.",
+            entry.name
+        )),
+        NetworkKind::Residential => None,
+    }
+}
+
 /// Compares a renewal attempt against the stored `PaymentPassport` to prevent accidental
 /// payment from a different country, card prefix, channel, or exit network.
 pub fn verify_renewal_against_passport(
@@ -250,6 +275,12 @@ pub fn verify_renewal_against_passport(
         mismatches.push(format!(
             "Сеть провайдера маршрута изменилась ({curr_asn} вместо {saved_asn}) — высокий риск проверки при продлении."
         ));
+    }
+
+    if let Some(curr_asn) = current.exit_asn
+        && let Some(dc_warning) = classify_datacenter_or_vps_asn(curr_asn)
+    {
+        warnings.push(dc_warning);
     }
 
     PassportVerificationResult {

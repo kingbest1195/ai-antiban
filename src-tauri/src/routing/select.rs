@@ -33,7 +33,8 @@ pub fn select_route_id(data: &AppStateData, provider: &str) -> Option<String> {
 }
 
 /// Effective routing decision for a provider.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum RouteSelection {
     Direct,
     Route(Route),

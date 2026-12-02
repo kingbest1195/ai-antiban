@@ -27,17 +27,10 @@ pub fn handle_deep_link(app_handle: &tauri::AppHandle, raw_url: &str) {
     }
 }
 
-/// Cleans and validates that a raw URL starts with `zastava://` (case-insensitive).
+/// Cleans and normalizes an incoming `zastava://` deep-link URL (case-insensitive scheme,
+/// Windows registry quotes, trailing slashes, percent-encoded characters, and wrapper paths).
 pub fn clean_deep_link_url(raw_url: &str) -> String {
-    let trimmed = raw_url.trim().trim_matches('"').trim_matches('\'').trim();
-    if trimmed
-        .get(..10)
-        .is_some_and(|p| p.eq_ignore_ascii_case("zastava://"))
-    {
-        trimmed.to_string()
-    } else {
-        String::new()
-    }
+    crate::core::deep_link::normalize_deep_link_url(raw_url).unwrap_or_default()
 }
 
 /// Retrieves and clears the pending deep link URL, if one was captured during startup.

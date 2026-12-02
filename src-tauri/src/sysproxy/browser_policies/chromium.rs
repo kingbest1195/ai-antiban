@@ -147,7 +147,7 @@ pub const CHROMIUM_BROWSERS: [ChromiumBrowserDef; 15] = [
 ];
 
 /// Chromium-family preference domains on macOS.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 pub const MACOS_CHROMIUM_DOMAIN_NAMES: [&str; 15] = [
     "com.google.Chrome",
     "com.google.Chrome.beta",
@@ -167,7 +167,6 @@ pub const MACOS_CHROMIUM_DOMAIN_NAMES: [&str; 15] = [
 ];
 
 /// Chromium-family HKCU policy subkeys on Windows.
-#[cfg(any(target_os = "windows", test))]
 pub const WINDOWS_CHROMIUM_DOMAIN_NAMES: [&str; 12] = [
     r"Software\Policies\Google\Chrome",
     r"Software\Policies\Microsoft\Edge",
@@ -213,9 +212,12 @@ pub(super) fn same_pac_url(a: &str, b: &str) -> bool {
 }
 
 /// Builds Chromium-family (plus Firefox DoH on Windows) policy specs for Windows.
-#[cfg(any(target_os = "windows", test))]
-pub fn policy_specs_for_windows(pac_url: Option<&str>) -> Vec<PolicySpec> {
-    let pac = clean_pac_url(pac_url);
+///
+/// Intentionally omits `ProxyMode` and `ProxyPacUrl` on Windows: regular browsers already route
+/// via WinINet `AutoConfigURL`, whereas writing Chromium proxy policies would override Clean Room
+/// `--proxy-server` isolation (`DNS_PROBE_FINISHED_NXDOMAIN`) and trigger Defender heuristics.
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
+pub fn policy_specs_for_windows(_pac_url: Option<&str>) -> Vec<PolicySpec> {
     let mut specs = Vec::new();
     for subkey in WINDOWS_CHROMIUM_DOMAIN_NAMES {
         specs.push(PolicySpec::new(
@@ -228,18 +230,6 @@ pub fn policy_specs_for_windows(pac_url: Option<&str>) -> Vec<PolicySpec> {
             KEY_DOH_MODE,
             PolicyValue::Sz("off".to_string()),
         ));
-        if let Some(url) = pac {
-            specs.push(PolicySpec::new(
-                subkey,
-                KEY_PROXY_MODE,
-                PolicyValue::Sz(PROXY_MODE_PAC_SCRIPT.to_string()),
-            ));
-            specs.push(PolicySpec::new(
-                subkey,
-                KEY_PROXY_PAC_URL,
-                PolicyValue::Sz(url.to_string()),
-            ));
-        }
     }
     specs.push(PolicySpec::new(
         r"Software\Policies\Mozilla\Firefox\DNSOverHTTPS",
@@ -250,7 +240,7 @@ pub fn policy_specs_for_windows(pac_url: Option<&str>) -> Vec<PolicySpec> {
 }
 
 /// Builds Chromium-family policy specs for macOS.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 pub fn policy_specs_for_macos(pac_url: Option<&str>) -> Vec<PolicySpec> {
     let pac = clean_pac_url(pac_url);
     let mut specs = Vec::new();
@@ -281,19 +271,39 @@ pub fn policy_specs_for_macos(pac_url: Option<&str>) -> Vec<PolicySpec> {
     specs
 }
 
+/// Returns the platform-appropriate policy specs for an explicit `os`.
+pub(super) fn policy_specs_for_os(
+    os: crate::sysproxy::Os,
+    pac_url: Option<&str>,
+) -> Vec<PolicySpec> {
+    match os {
+        crate::sysproxy::Os::Windows => {
+            #[cfg(any(target_os = "windows", test, feature = "test-support"))]
+            {
+                policy_specs_for_windows(pac_url)
+            }
+            #[cfg(not(any(target_os = "windows", test, feature = "test-support")))]
+            {
+                let _ = pac_url;
+                Vec::new()
+            }
+        }
+        crate::sysproxy::Os::Macos => {
+            #[cfg(any(target_os = "macos", test, feature = "test-support"))]
+            {
+                policy_specs_for_macos(pac_url)
+            }
+            #[cfg(not(any(target_os = "macos", test, feature = "test-support")))]
+            {
+                let _ = pac_url;
+                Vec::new()
+            }
+        }
+        crate::sysproxy::Os::Linux => Vec::new(),
+    }
+}
+
 /// Returns the platform-appropriate Chromium/Firefox QUIC, DoH, and optional PAC policy specs.
 pub fn policy_specs_with_pac(pac_url: Option<&str>) -> Vec<PolicySpec> {
-    #[cfg(target_os = "windows")]
-    {
-        policy_specs_for_windows(pac_url)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        policy_specs_for_macos(pac_url)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        let _ = pac_url;
-        Vec::new()
-    }
+    policy_specs_for_os(crate::sysproxy::Os::current(), pac_url)
 }

@@ -264,6 +264,9 @@ async fn active_payment_route_selection_prefers_enabled_routed_provider_over_dir
             country: Some("US".to_string()),
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![crate::routing::Entry {
@@ -327,6 +330,9 @@ async fn active_payment_route_selection_prefers_enabled_routed_provider_over_dir
             country: Some("US".to_string()),
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![crate::routing::Entry {
@@ -364,6 +370,9 @@ async fn handle_payment_connect_attributes_routed_provider_instead_of_anthropic(
             country: Some("NL".to_string()),
             exit_ip: None,
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![crate::routing::Entry {

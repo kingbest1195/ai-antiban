@@ -203,6 +203,7 @@ const SAMPLE_SUPPORTER: SupporterState = {
 describe("SupporterModal & Goal #1 progress", () => {
   afterEach(() => {
     hookRuntime.unmount();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     tauriMocks.isTauri.mockReturnValue(false);
@@ -254,24 +255,41 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(GIFT_72H_BOT_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
   });
 
-  it("не делает сетевых запросов при открытии и сбрасывает input/error при закрытии", async () => {
-    const fetchSpy = vi.fn();
+  it("делает ровно 1 ленивый запрос goal1.json при открытии, обновляет прогресс и сбрасывает input/error при закрытии", async () => {
+    const fetchSpy = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        goal_id: "goal1_apple_dev",
+        target_rub: 10000,
+        raised_rub: 1500,
+        guardians_count: 3,
+        percent: 15,
+        updated_at_utc: "2026-12-01T12:00:00Z",
+      }),
+    }));
     vi.stubGlobal("fetch", fetchSpy);
 
+    const onNotify = vi.fn();
     let isOpen = true;
     let tree: ReactNode = null as ReactNode;
     const render = () => {
       hookRuntime.beginRender();
-      tree = SupporterModal({ open: isOpen, onClose: vi.fn(), supporter: null });
+      tree = SupporterModal({ open: isOpen, onClose: vi.fn(), supporter: null, onNotify });
     };
     hookRuntime.reset(render);
     render();
     hookRuntime.flushEffects();
     await tick();
 
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://zastava.site/status/goal1.json",
+      expect.objectContaining({ cache: "no-store" }),
+    );
     const openHtml = renderToStaticMarkup(tree as ReactElement);
-    expect(openHtml).not.toContain('role="progressbar"');
+    expect(openHtml).toContain('role="progressbar"');
+    expect(openHtml).toContain("15%");
+    expect(openHtml).toContain("Стражей: 3");
     expect(openHtml).not.toContain("Офлайн-режим");
 
     // Вводим некорректный ключ и получаем transient error
@@ -301,7 +319,77 @@ describe("SupporterModal & Goal #1 progress", () => {
     const reopenedHtml = renderToStaticMarkup(tree as ReactElement);
     expect(reopenedHtml).not.toContain("bad-key");
     expect(reopenedHtml).not.toContain("Не удалось активировать ключ");
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it("тихо откатывается к fallback-тексту без ошибок и тостов при сбое сети/таймауте goal1.json", async () => {
+    vi.useFakeTimers();
+    const onNotify = vi.fn();
+    let capturedSignal: AbortSignal | undefined;
+    const fetchSpy = vi.fn((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        capturedSignal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    let tree: ReactNode = null as ReactNode;
+    const render = () => {
+      hookRuntime.beginRender();
+      tree = SupporterModal({ open: true, onClose: vi.fn(), supporter: null, onNotify });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flushEffects();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(capturedSignal?.aborted).toBe(true);
+    const html = renderToStaticMarkup(tree as ReactElement);
+    expect(html).toContain("Живой прогресс-бар сбора — в Telegram-боте");
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain("zs-banner--danger");
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it("скрывает счётчик «Стражей» при guardians_count === 0 и корректно показывает 34% прогресс", async () => {
+    const fetchSpy = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        goal_id: "goal1_apple_dev",
+        target_rub: 10000,
+        raised_rub: 3400,
+        guardians_count: 0,
+        percent: 34,
+        updated_at_utc: "2026-12-02T08:45:00Z",
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    let tree: ReactNode = null as ReactNode;
+    const render = () => {
+      hookRuntime.beginRender();
+      tree = SupporterModal({ open: true, onClose: vi.fn(), supporter: null });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flushEffects();
+    await tick();
+
+    const html = renderToStaticMarkup(tree as ReactElement);
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain("(34%)");
+    expect(html).toMatch(/3[\s\u00a0]400\s*₽/);
+    expect(html).not.toContain("Стражей:");
   });
 });
 

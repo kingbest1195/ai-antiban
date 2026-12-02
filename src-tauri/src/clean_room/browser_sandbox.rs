@@ -196,6 +196,15 @@ pub fn launch_hardened_sandbox_with_country(
     // 3. THIRD: write fail-closed Preferences after exiting browser can no longer overwrite them.
     write_fail_closed_preferences_with_country(&profile_dir, alias_port, exit_country)?;
 
+    // 4. FOURTH (Windows): remove any stale v3.3.1 HKCU ProxyMode/ProxyPacUrl leftovers so
+    //    `--proxy-server=http://127.0.0.1:<alias_port>` is never overridden by Chromium policy.
+    #[cfg(target_os = "windows")]
+    if crate::sysproxy::os_effects_enabled() {
+        let _ = crate::sysproxy::browser_policies::cleanup_stale_windows_proxy_policies(
+            &crate::sysproxy::browser_policies::RealPolicyStore,
+        );
+    }
+
     let args = build_hardened_chromium_args_for_engine(
         &profile_dir,
         alias_port,
@@ -263,6 +272,37 @@ fn build_browser_command(
         cmd.env("TZ", tz);
     }
     cmd
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_policy_bridge {
+    pub use crate::sysproxy::browser_policies::{
+        FakePolicyStore, KEY_DOH_MODE, KEY_PROXY_MODE, KEY_PROXY_PAC_URL, KEY_QUIC_ALLOWED,
+        PolicyApplyReport, PolicyValue, WINDOWS_CHROMIUM_DOMAIN_NAMES,
+        cleanup_stale_windows_proxy_policies, policy_specs_for_macos, policy_specs_for_windows,
+    };
+
+    struct EmptyProbe;
+    impl crate::sysproxy::SystemProbe for EmptyProbe {
+        fn run(&self, _: &str, _: &[&str]) -> Option<String> {
+            Some(String::new())
+        }
+    }
+
+    pub fn apply_windows_policies(
+        j: &mut crate::sysproxy::journal::Journal,
+        p: &dyn crate::sysproxy::platform::Platform,
+        pac_url: Option<&str>,
+    ) -> PolicyApplyReport {
+        crate::sysproxy::browser_policies::apply_browser_policies_with_pac_in(
+            j,
+            p,
+            pac_url,
+            None,
+            crate::sysproxy::Os::Windows,
+            &EmptyProbe,
+        )
+    }
 }
 
 #[cfg(test)]

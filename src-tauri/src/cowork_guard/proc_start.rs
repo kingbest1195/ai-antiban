@@ -1,21 +1,34 @@
 //! Native start times of the *main* process of AI desktop apps (ChatGPT / Claude / Cursor /
-//! Antigravity) for "Startup Proof": did the app start after Zastava enabled protection?
+//! Antigravity / VSCode) for "Startup Proof": did the app start after Zastava enabled protection?
 //!
 //! - macOS: `libproc` (`proc_listallpids` + `proc_pidpath` + `proc_pidinfo(PROC_PIDTBSDINFO)`),
-//!   no `ps`/shell spawn. Only `<App>.app/Contents/MacOS/<App>` counts; Electron helpers
+//!   no `ps`/shell spawn. Only `<App>.app/Contents/MacOS/<Exe>` counts (e.g.
+//!   `Visual Studio Code.app/Contents/MacOS/Electron` for VS Code); Electron helpers
 //!   (`Helper`, `Renderer`, `GPU`, `ShipIt`) live in nested bundles/other binaries and are ignored.
-//! - Windows (Zero-LOLBin, Rule 11): `CreateToolhelp32Snapshot` + `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`
-//!   + `GetProcessTimes`; no powershell/wmic/tasklist. Electron children share the exe name, so the
-//!     EARLIEST creation time per app is the main process.
+//! - Windows (Zero-LOLBin, Rule 11): `CreateToolhelp32Snapshot`, `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`,
+//!   `GetProcessTimes`, `QueryFullProcessImageNameW`, and Parent-PID tree classification via
+//!   `PROCESSENTRY32W.th32ParentProcessID` (no `NtQueryInformationProcess`, no `GetProcAddress`,
+//!   no powershell/wmic/tasklist). Electron child/worker/extension-host processes whose
+//!   `parent_pid` belongs to another running process of the same AI app exe are filtered out,
+//!   and the EARLIEST creation time per app wins as the main process.
 //!
 //! All values are epoch milliseconds, directly comparable with `diagnostics::StartupTimeline`.
 
-/// `(short name, mac main executable, windows exe)`; also the canonical output order.
-const AI_APPS: [(&str, &str, &str); 4] = [
-    ("ChatGPT", "ChatGPT", "chatgpt.exe"),
-    ("Claude", "Claude", "claude.exe"),
-    ("Cursor", "Cursor", "cursor.exe"),
-    ("Antigravity", "Antigravity", "antigravity.exe"),
+/// Descriptor of one supported AI desktop app for process start probing.
+struct AiAppSpec {
+    name: &'static str,
+    mac_bundle: &'static str,
+    mac_exe: &'static str,
+    win_exe: &'static str,
+}
+
+/// Supported AI desktop apps in canonical output order.
+const AI_APPS: [AiAppSpec; 5] = [
+    AiAppSpec { name: "ChatGPT", mac_bundle: "ChatGPT.app", mac_exe: "ChatGPT", win_exe: "chatgpt.exe" },
+    AiAppSpec { name: "Claude", mac_bundle: "Claude.app", mac_exe: "Claude", win_exe: "claude.exe" },
+    AiAppSpec { name: "Cursor", mac_bundle: "Cursor.app", mac_exe: "Cursor", win_exe: "cursor.exe" },
+    AiAppSpec { name: "Antigravity", mac_bundle: "Antigravity.app", mac_exe: "Antigravity", win_exe: "antigravity.exe" },
+    AiAppSpec { name: "VSCode", mac_bundle: "Visual Studio Code.app", mac_exe: "Electron", win_exe: "code.exe" },
 ];
 
 /// Windows directories where a same-named binary is a CLI, not the desktop app (e.g. Claude Code).
@@ -52,21 +65,113 @@ pub fn classify_ai_main_image(image: &str) -> Option<&'static str> {
     let parts: Vec<&str> = norm.split('/').filter(|p| !p.is_empty()).collect();
     let file = *parts.last()?;
 
-    // macOS: `<X>.app/Contents/MacOS/<X>`.
+    // macOS: `<Bundle>.app/Contents/MacOS/<Exe>`.
     if let [.., bundle, "Contents", "MacOS", exe] = parts.as_slice() {
         return AI_APPS
             .iter()
-            .find(|(_, mac_exe, _)| exe == mac_exe && *bundle == format!("{mac_exe}.app"))
-            .map(|(name, _, _)| *name);
+            .find(|app| *bundle == app.mac_bundle && *exe == app.mac_exe)
+            .map(|app| app.name);
     }
 
     // Windows: `<exe>` (any directory), except known CLI install locations.
     let lower = file.to_ascii_lowercase();
-    let (name, _, _) = AI_APPS.iter().find(|(_, _, win_exe)| lower == *win_exe)?;
+    let app = AI_APPS.iter().find(|app| lower == app.win_exe)?;
     let in_cli_dir = parts[..parts.len() - 1]
         .iter()
         .any(|d| WINDOWS_CLI_DIRS.iter().any(|c| d.eq_ignore_ascii_case(c)));
-    (!in_cli_dir).then_some(*name)
+    (!in_cli_dir).then_some(app.name)
+}
+
+/// Classification result for a Windows AI app process via Parent-PID tree inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsAiProcMatch {
+    pub app_name: &'static str,
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub image: String,
+    pub is_main: bool,
+}
+
+/// Classifies Windows `(pid, parent_pid, image_or_exe)` entries using Parent-PID tree inspection:
+/// an AI app process is a child/helper iff its `parent_pid` belongs to another running process
+/// of the same AI app (`parent_pid != pid`), otherwise it is a main process.
+pub fn classify_windows_process_tree<I>(entries: I) -> Vec<WindowsAiProcMatch>
+where
+    I: IntoIterator<Item = (u32, u32, String)>,
+{
+    use std::collections::{HashMap, HashSet};
+
+    let mut candidates: Vec<(&'static str, u32, u32, String)> = Vec::new();
+    let mut pids_by_app: HashMap<&'static str, HashSet<u32>> = HashMap::new();
+    for (pid, parent_pid, image) in entries {
+        if pid == 0 {
+            continue;
+        }
+        let Some(app_name) = classify_ai_main_image(&image) else {
+            continue;
+        };
+        pids_by_app.entry(app_name).or_default().insert(pid);
+        candidates.push((app_name, pid, parent_pid, image));
+    }
+    candidates
+        .into_iter()
+        .map(|(app_name, pid, parent_pid, image)| {
+            let has_same_app_parent = parent_pid != 0
+                && parent_pid != pid
+                && pids_by_app
+                    .get(app_name)
+                    .is_some_and(|pids| pids.contains(&parent_pid));
+            WindowsAiProcMatch {
+                app_name,
+                pid,
+                parent_pid,
+                image,
+                is_main: !has_same_app_parent,
+            }
+        })
+        .collect()
+}
+
+/// Collapses Windows `(pid, parent_pid, image, start_ms)` samples into one earliest start per
+/// main AI app process using Parent-PID tree classification.
+pub fn earliest_windows_tree_per_app<I>(samples: I) -> Vec<AiAppStart>
+where
+    I: IntoIterator<Item = (u32, u32, String, u64)>,
+{
+    use std::collections::HashMap;
+
+    let items: Vec<_> = samples.into_iter().collect();
+    let mut starts_by_pid: HashMap<u32, u64> = HashMap::with_capacity(items.len());
+    let tree = classify_windows_process_tree(items.into_iter().map(|(pid, ppid, img, ms)| {
+        starts_by_pid.insert(pid, ms);
+        (pid, ppid, img)
+    }));
+    earliest_per_app(tree.into_iter().filter_map(|m| {
+        m.is_main
+            .then(|| starts_by_pid.get(&m.pid).copied().map(|ms| (m.image, ms)))
+            .flatten()
+    }))
+}
+
+/// Returns `true` when a Windows Electron command line belongs to a child/worker/extension-host
+/// process (`--type=renderer`, `--type=gpu-process`, `--type=utility`, `--type=extensionHost`,
+/// `--ms-enable-electron-run-as-node`, etc.) rather than the main desktop window process.
+pub fn is_electron_child_cmdline(cmdline: &str) -> bool {
+    cmdline.split_whitespace().any(|token| {
+        let arg = token.trim_matches('"');
+        arg.starts_with("--type=")
+            || arg.eq_ignore_ascii_case("--ms-enable-electron-run-as-node")
+    })
+}
+
+/// Classifies a Windows process candidate from its image path and optional command line,
+/// rejecting Electron child/worker/extension-host processes.
+pub fn classify_windows_main_process(image: &str, cmdline: Option<&str>) -> Option<&'static str> {
+    let name = classify_ai_main_image(image)?;
+    if cmdline.is_some_and(is_electron_child_cmdline) {
+        return None;
+    }
+    Some(name)
 }
 
 /// Collapses raw `(image, start_ms)` samples into one earliest start per AI app (canonical order).
@@ -79,20 +184,30 @@ where
         let Some(name) = classify_ai_main_image(&image) else {
             continue;
         };
-        if let Some(idx) = AI_APPS.iter().position(|(n, _, _)| *n == name) {
+        if let Some(idx) = AI_APPS.iter().position(|app| app.name == name) {
             best[idx] = Some(best[idx].map_or(started, |cur| cur.min(started)));
         }
     }
     AI_APPS
         .iter()
         .zip(best)
-        .filter_map(|((name, _, _), ms)| {
+        .filter_map(|(app, ms)| {
             ms.map(|started_at_ms| AiAppStart {
-                name,
+                name: app.name,
                 started_at_ms,
             })
         })
         .collect()
+}
+
+/// Collapses Windows `(image, cmdline, start_ms)` samples into one earliest start per main process.
+pub fn earliest_windows_per_app<I>(samples: I) -> Vec<AiAppStart>
+where
+    I: IntoIterator<Item = (String, Option<String>, u64)>,
+{
+    earliest_per_app(samples.into_iter().filter_map(|(image, cmdline, ms)| {
+        classify_windows_main_process(&image, cmdline.as_deref()).map(|_| (image, ms))
+    }))
 }
 
 /// Short app name (`"Claude"`) for a [`super::DetectedAiProcess`] label (`"Claude Desktop"`).
@@ -102,6 +217,7 @@ pub fn short_name_for_label(label: &str) -> Option<&'static str> {
         "ChatGPT Desktop" => Some("ChatGPT"),
         "Cursor IDE" => Some("Cursor"),
         "Antigravity" => Some("Antigravity"),
+        "VSCode" | "VS Code" | "Visual Studio Code" => Some("VSCode"),
         _ => None,
     }
 }
@@ -230,7 +346,7 @@ mod mac {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use super::{classify_ai_main_image, filetime_to_epoch_ms};
+    use super::{classify_ai_main_image, classify_windows_process_tree, filetime_to_epoch_ms};
     use crate::win_native::process::{list_processes, query_process_image_path};
     use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows::Win32::System::Threading::{
@@ -267,15 +383,18 @@ mod win {
         let Ok(procs) = list_processes() else {
             return Vec::new();
         };
-        procs
+        let candidates = procs
             .into_iter()
-            .filter(|p| classify_ai_main_image(&p.exe_name).is_some())
-            .filter_map(|p| {
+            .filter(|p| p.pid != 0 && classify_ai_main_image(&p.exe_name).is_some())
+            .map(|p| {
                 // Prefer the full image path (CLI-dir exclusion); fall back to the exe name.
                 let image = query_process_image_path(p.pid).unwrap_or(p.exe_name);
-                classify_ai_main_image(&image)?;
-                Some((image, pid_start_ms(p.pid)?))
-            })
+                (p.pid, p.parent_pid, image)
+            });
+        classify_windows_process_tree(candidates)
+            .into_iter()
+            .filter(|m| m.is_main)
+            .filter_map(|m| Some((m.image, pid_start_ms(m.pid)?)))
             .collect()
     }
 }

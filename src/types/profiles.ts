@@ -71,4 +71,5 @@ export interface SafeLogoutResult {
   preserved_device_id: boolean;
   cooldown_until: number;
   cooldown_secs: number;
+  running_browsers: string[];
 }

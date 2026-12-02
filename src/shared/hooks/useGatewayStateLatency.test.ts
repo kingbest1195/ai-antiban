@@ -271,17 +271,19 @@ describe("useGatewayState — gateway_latency_ms (4252 мс regression)", () => 
         });
 
       const reauditPromise = result!.runFullAudit(false, true);
-      expect(started).toEqual(["anthropic", "openai", "gemini"]);
+      expect(started).toEqual(["anthropic", "openai", "gemini", "antigravity"]);
       // Во время фонового обновления ни activeReport, ни отчёты провайдеров не зануляются.
       expect(result!.refreshing).toBe(true);
       expect(result!.activeReport).not.toBeNull();
       expect(result!.reports.anthropic).toBeDefined();
       expect(result!.reports.openai).toBeDefined();
       expect(result!.reports.gemini).toBeDefined();
+      expect(result!.reports.antigravity).toBeDefined();
 
       pendingResolvers.anthropic!(makeReport("anthropic", 35));
       pendingResolvers.openai!(makeReport("openai", 35));
       pendingResolvers.gemini!(makeReport("gemini", 35));
+      pendingResolvers.antigravity!(makeReport("antigravity", 35));
       await reauditPromise;
 
       expect(result!.refreshing).toBe(false);

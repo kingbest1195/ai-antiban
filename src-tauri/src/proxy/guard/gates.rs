@@ -21,6 +21,7 @@ impl NetworkGuard {
             ProviderId::Anthropic,
             ProviderId::Openai,
             ProviderId::Gemini,
+            ProviderId::Antigravity,
         ]
         .into_iter()
         .map(|p| (p, watch::channel(Gate::Open).0))

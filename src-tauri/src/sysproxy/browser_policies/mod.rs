@@ -18,6 +18,7 @@ mod process;
 mod reconcile;
 mod relaunch;
 mod store;
+mod win_cleanup;
 
 use crate::sysproxy::platform::PResult;
 use serde::{Deserialize, Serialize};
@@ -25,14 +26,20 @@ use std::fmt;
 
 #[allow(unused_imports)]
 pub use chromium::{
-    CHROMIUM_BROWSERS, ChromiumBrowserDef, WINDOWS_CHROMIUM_POLICY_BROWSERS, policy_specs_with_pac,
+    CHROMIUM_BROWSERS, ChromiumBrowserDef, WINDOWS_CHROMIUM_DOMAIN_NAMES,
+    WINDOWS_CHROMIUM_POLICY_BROWSERS, policy_specs_with_pac,
 };
 #[allow(unused_imports)]
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 pub use chromium::{MACOS_CHROMIUM_DOMAIN_NAMES, policy_specs_for_macos};
 #[allow(unused_imports)]
-#[cfg(any(target_os = "windows", test))]
-pub use chromium::{WINDOWS_CHROMIUM_DOMAIN_NAMES, policy_specs_for_windows};
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
+pub use chromium::policy_specs_for_windows;
+#[allow(unused_imports)]
+pub use win_cleanup::{
+    cleanup_stale_windows_proxy_policies, cleanup_stale_windows_proxy_policies_with_journal,
+    is_zastava_loopback_pac_url,
+};
 #[allow(unused_imports)]
 pub use policy_apply::{
     apply_browser_policies_with_pac, apply_browser_policies_with_pac_in, apply_policy_specs,
@@ -106,6 +113,12 @@ pub trait PolicyStore: Send + Sync {
     /// Whether this domain exists on the host (e.g. installed macOS app / existing plist).
     /// Restores bypass this check so any previously journaled entry is always cleaned up.
     fn is_domain_applicable(&self, domain: &str) -> bool;
+    /// Returns `true` when a machine-level policy (`HKLM\SOFTWARE\Policies\...` on Windows)
+    /// already defines `key` for `domain`, so Zastava skips writing a conflicting `HKCU` override.
+    fn has_machine_policy(&self, domain: &str, key: &str) -> bool {
+        let _ = (domain, key);
+        false
+    }
     fn read(&self, domain: &str, key: &str) -> PResult<Option<PolicyValue>>;
     fn write(&self, domain: &str, key: &str, value: &PolicyValue) -> PResult<()>;
     fn delete(&self, domain: &str, key: &str) -> PResult<()>;

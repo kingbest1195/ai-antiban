@@ -7,7 +7,7 @@ import type {
 } from "../../../types";
 
 export const DIRECT_ROUTE_ID = "__direct__";
-export const PROVIDERS_FOR_MOCK: ProviderId[] = ["anthropic", "openai", "gemini"];
+export const PROVIDERS_FOR_MOCK: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 export type MockScenario = "clean" | "turkey" | "ru";
 
@@ -32,6 +32,7 @@ export const mockState: AppStateData = {
   interception_behavior: "ask_popup",
   popup_position: "top_right",
   custom_ai_domains: [],
+  proxy_github_oauth: false,
   // Как в шлюзе: подмена включена по умолчанию, применяется только при известной зоне.
   sync_ai_tz_enabled: true,
   keep_system_tz_on_exit: false,
@@ -90,6 +91,7 @@ export const mockRoutesSnapshot: RoutesSnapshot = {
     anthropic: null,
     openai: null,
     gemini: null,
+    antigravity: null,
   },
   profile_route_error: null,
   dangling: [],

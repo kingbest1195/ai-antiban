@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ShutdownProgressPayload } from "../types";
+import type { RouteRecoveredPayload, RouteUnavailablePayload, ShutdownProgressPayload } from "../types";
 
 const hookRuntime = vi.hoisted(() => {
   type HookSlot =
@@ -128,6 +128,8 @@ const hookRuntime = vi.hoisted(() => {
 
 const listeners = vi.hoisted(() => ({
   shutdownHandler: null as ((payload: ShutdownProgressPayload) => void) | null,
+  routeUnavailableHandler: null as ((payload: RouteUnavailablePayload) => void) | null,
+  routeRecoveredHandler: null as ((payload: RouteRecoveredPayload) => void) | null,
 }));
 
 vi.mock("react", async () => {
@@ -292,7 +294,18 @@ vi.mock("../utils/api", async (importOriginal) => {
     markWhatsNewV3Seen: vi.fn(),
     onDeepLink: vi.fn(async () => () => {}),
     onOpenPaymentCheck: vi.fn(async () => () => {}),
-    onRouteUnavailable: vi.fn(async () => () => {}),
+    onRouteUnavailable: vi.fn(async (handler: (payload: RouteUnavailablePayload) => void) => {
+      listeners.routeUnavailableHandler = handler;
+      return () => {
+        listeners.routeUnavailableHandler = null;
+      };
+    }),
+    onRouteRecovered: vi.fn(async (handler: (payload: RouteRecoveredPayload) => void) => {
+      listeners.routeRecoveredHandler = handler;
+      return () => {
+        listeners.routeRecoveredHandler = null;
+      };
+    }),
     onShutdownProgress: vi.fn(async (handler: (payload: ShutdownProgressPayload) => void) => {
       listeners.shutdownHandler = handler;
       return () => {
@@ -327,6 +340,8 @@ function findInTree(node: ReactNode, predicate: (el: ReactElement) => boolean): 
 describe("AppShell: обработка app://shutdown-progress с gateway_bound_apps", () => {
   beforeEach(() => {
     listeners.shutdownHandler = null;
+    listeners.routeUnavailableHandler = null;
+    listeners.routeRecoveredHandler = null;
   });
 
   it("передаёт gateway_bound_apps из события в ShutdownOverlay и скрывает подсказку при пустом списке", async () => {
@@ -373,6 +388,52 @@ describe("AppShell: обработка app://shutdown-progress с gateway_bound_
     const htmlWithApps = renderToStaticMarkup(ShutdownOverlay({ progress: ctrlWithApps.shutdownProgress }));
     expect(htmlWithApps).toContain(copy.boundAppsTitle);
     expect(htmlWithApps).toContain("Antigravity, Cursor");
+
+    hookRuntime.unmount();
+  });
+
+  it("route://recovered автоматически очищает routeUnavailableBanner при совпадении route_id", async () => {
+    let tree: ReactNode = null;
+    const render = () => {
+      hookRuntime.beginRender();
+      tree = AppShell();
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flushEffects();
+    await Promise.resolve();
+
+    expect(listeners.routeUnavailableHandler).not.toBeNull();
+    expect(listeners.routeRecoveredHandler).not.toBeNull();
+
+    listeners.routeUnavailableHandler!({
+      route_id: "route-1",
+      provider: "anthropic",
+      reason: "unreachable",
+      message: "timed out",
+    });
+    await Promise.resolve();
+    const withBanner = findInTree(tree, (el) => el.type === AppShellDialogs);
+    const ctrlWithBanner = (withBanner!.props as { ctrl: { routeUnavailableBanner: RouteUnavailablePayload | null } }).ctrl;
+    expect(ctrlWithBanner.routeUnavailableBanner?.route_id).toBe("route-1");
+
+    // Non-matching route_id must keep banner visible
+    listeners.routeRecoveredHandler!({ route_id: "other-route" });
+    await Promise.resolve();
+    const stillActive = findInTree(tree, (el) => el.type === AppShellDialogs);
+    expect(
+      (stillActive!.props as { ctrl: { routeUnavailableBanner: RouteUnavailablePayload | null } }).ctrl
+        .routeUnavailableBanner?.route_id,
+    ).toBe("route-1");
+
+    // Matching route_id clears the banner automatically
+    listeners.routeRecoveredHandler!({ route_id: "route-1" });
+    await Promise.resolve();
+    const cleared = findInTree(tree, (el) => el.type === AppShellDialogs);
+    expect(
+      (cleared!.props as { ctrl: { routeUnavailableBanner: RouteUnavailablePayload | null } }).ctrl
+        .routeUnavailableBanner,
+    ).toBeNull();
 
     hookRuntime.unmount();
   });

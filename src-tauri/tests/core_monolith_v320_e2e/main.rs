@@ -560,10 +560,9 @@ async fn e2e_multi_provider_isolation_manual_allow_anthropic_then_gemini_without
     })
     .unwrap();
     let state = AppState::new_in_memory();
-    state
-        .set_provider_monitoring("openai", false)
-        .await
-        .unwrap();
+    for p in ["openai", "antigravity"] {
+        state.set_provider_monitoring(p, false).await.unwrap();
+    }
     state.block_provider("anthropic").await.unwrap();
     state.block_provider("gemini").await.unwrap();
 

@@ -8,11 +8,12 @@ import {
   removeCustomAiDomain,
   removeTrustedException,
   setProviderMonitoring,
+  setProxyGithubOauth,
 } from "../../utils/api";
 import { providers as providerCopy, settings as copy } from "../../shared/copy/ru";
 import { formatIp } from "../../shared/lib/format";
 
-export const MONITORED_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini"];
+export const MONITORED_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -41,6 +42,8 @@ export function useSettingsExceptions({
   const [exceptionsBusy, setExceptionsBusy] = useState(false);
   const [newDomainInput, setNewDomainInput] = useState("");
   const [domainBusy, setDomainBusy] = useState(false);
+  const [proxyGithubOauth, setProxyGithubOauthState] = useState(false);
+  const [proxyGithubOauthBusy, setProxyGithubOauthBusy] = useState(false);
 
   const disabledSet = useMemo(() => new Set(disabledProviders.map((p) => p.toLowerCase())), [disabledProviders]);
 
@@ -152,6 +155,22 @@ export function useSettingsExceptions({
     }
   };
 
+  const handleToggleProxyGithubOauth = async (enabled: boolean) => {
+    if (proxyGithubOauthBusy) return;
+    setProxyGithubOauthBusy(true);
+    try {
+      const saved = await setProxyGithubOauth(enabled);
+      setProxyGithubOauthState(saved);
+      await onStateUpdated?.();
+      if (saved) onToast?.(copy.domains.githubOauthToastOn, copy.domains.githubOauthToastTextOn, "success");
+      else onToast?.(copy.domains.githubOauthToastOff, copy.domains.githubOauthToastTextOff, "info");
+    } catch (err) {
+      onToast?.(copy.domains.githubOauthError, errText(err), "warning");
+    } finally {
+      setProxyGithubOauthBusy(false);
+    }
+  };
+
   return {
     customDomains,
     disabledSet,
@@ -161,10 +180,14 @@ export function useSettingsExceptions({
     newDomainInput,
     setNewDomainInput,
     domainBusy,
+    proxyGithubOauth,
+    setProxyGithubOauthState,
+    proxyGithubOauthBusy,
     providerLabel,
     handleAddDomain,
     handleRemoveDomain,
     handleToggleProviderMonitoring,
+    handleToggleProxyGithubOauth,
     handleRemoveTrustedException,
     handleClearTrustedExceptions,
   };

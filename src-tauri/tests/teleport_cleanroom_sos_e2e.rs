@@ -255,7 +255,10 @@ async fn e2e_unified_clean_room_gemini_quota_profiles_and_v3_state_compat() {
     let parsed: AppStateData = serde_json::from_str(&fs::read_to_string(&state_path).unwrap())
         .expect("v3.1.1 state loads");
     assert_eq!(parsed.schema_version, CURRENT_SCHEMA_VERSION);
-    assert_eq!(KNOWN_PROVIDERS, ["anthropic", "openai", "gemini"]);
+    assert_eq!(
+        KNOWN_PROVIDERS,
+        ["anthropic", "openai", "gemini", "antigravity"]
+    );
     assert_eq!(parsed.routes.len(), 1);
     assert_eq!(
         parsed.pinned_ips.get("anthropic").map(String::as_str),

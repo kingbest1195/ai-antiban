@@ -34,6 +34,7 @@ pub(super) async fn audit_enabled(audit: &AuditFn, disabled: &HashSet<String>) -
         ProviderId::Anthropic,
         ProviderId::Openai,
         ProviderId::Gemini,
+        ProviderId::Antigravity,
     ]
     .into_iter()
     .filter(|p| {
@@ -56,7 +57,7 @@ pub(super) async fn audit_enabled(audit: &AuditFn, disabled: &HashSet<String>) -
             );
             vec![(*a, ra), (*b, rb)]
         }
-        [a, b, c, ..] => {
+        [a, b, c] => {
             let (ra, rb, rc) = tokio::join!(
                 audit_one_with_retry(audit, *a, true),
                 audit_one_with_retry(audit, *b, false),
@@ -64,10 +65,19 @@ pub(super) async fn audit_enabled(audit: &AuditFn, disabled: &HashSet<String>) -
             );
             vec![(*a, ra), (*b, rb), (*c, rc)]
         }
+        [a, b, c, d, ..] => {
+            let (ra, rb, rc, rd) = tokio::join!(
+                audit_one_with_retry(audit, *a, true),
+                audit_one_with_retry(audit, *b, false),
+                audit_one_with_retry(audit, *c, false),
+                audit_one_with_retry(audit, *d, false),
+            );
+            vec![(*a, ra), (*b, rb), (*c, rc), (*d, rd)]
+        }
     }
 }
 
-/// Audits anthropic, openai and gemini concurrently (all enabled).
+/// Audits anthropic, openai, gemini and antigravity concurrently (all enabled).
 #[cfg(test)]
 pub(super) async fn audit_all(audit: &AuditFn) -> AuditResults {
     audit_enabled(audit, &HashSet::new()).await

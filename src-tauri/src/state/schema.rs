@@ -13,7 +13,13 @@ use thiserror::Error;
 pub const PROVIDER_ANTHROPIC: &str = "anthropic";
 pub const PROVIDER_OPENAI: &str = "openai";
 pub const PROVIDER_GEMINI: &str = "gemini";
-pub const KNOWN_PROVIDERS: [&str; 3] = [PROVIDER_ANTHROPIC, PROVIDER_OPENAI, PROVIDER_GEMINI];
+pub const PROVIDER_ANTIGRAVITY: &str = "antigravity";
+pub const KNOWN_PROVIDERS: [&str; 4] = [
+    PROVIDER_ANTHROPIC,
+    PROVIDER_OPENAI,
+    PROVIDER_GEMINI,
+    PROVIDER_ANTIGRAVITY,
+];
 pub const MAX_HISTORY_ENTRIES_PER_PROVIDER: usize = 10;
 pub const DEFAULT_IP_CHANGE_COOLDOWN_SECS: u64 = 4 * 3600;
 pub const STATE_FILE_NAME: &str = "state.json";
@@ -193,7 +199,7 @@ impl std::fmt::Debug for UpstreamProxyConfig {
 }
 
 /// Persistent state data structure serialized to `state.json`.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppStateData {
     #[serde(default)]
     pub schema_version: u32,
@@ -251,6 +257,12 @@ pub struct AppStateData {
     pub popup_position: PopupPosition,
     #[serde(default)]
     pub custom_ai_domains: Vec<String>,
+    /// Route GitHub OAuth hosts (`github.com`, `api.github.com`) through PAC for VS Code / Copilot.
+    #[serde(default)]
+    pub proxy_github_oauth: bool,
+    /// One-time migration flag for v3.4.0 `antigravity` inheritance from `gemini`.
+    #[serde(default)]
+    pub antigravity_migrated: bool,
     /// Imported keys.
     #[serde(default)]
     pub routes: Vec<crate::routing::Route>,
@@ -333,6 +345,8 @@ impl std::fmt::Debug for AppStateData {
             .field("interception_behavior", &self.interception_behavior)
             .field("popup_position", &self.popup_position)
             .field("custom_ai_domains", &self.custom_ai_domains)
+            .field("proxy_github_oauth", &self.proxy_github_oauth)
+            .field("antigravity_migrated", &self.antigravity_migrated)
             .field("routes", &self.routes)
             .field("provider_routes", &self.provider_routes)
             .field("default_route_id", &self.default_route_id)
@@ -423,6 +437,8 @@ impl Default for AppStateData {
             interception_behavior: InterceptionBehavior::AskPopup,
             popup_position: PopupPosition::TopRight,
             custom_ai_domains: Vec::new(),
+            proxy_github_oauth: false,
+            antigravity_migrated: true,
             routes: Vec::new(),
             provider_routes: HashMap::new(),
             default_route_id: None,

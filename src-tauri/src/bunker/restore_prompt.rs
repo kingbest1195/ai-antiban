@@ -7,8 +7,11 @@ use crate::auditor::claude_exporter::{
     extract_last_user_query_from_jsonl, get_claude_desktop_config_path, scan_claude_dir,
 };
 
+use super::antigravity_export::scan_antigravity_data;
+use super::codex_export::scan_codex_data;
 use super::cursor_export::scan_cursor_data;
 use super::sanitize::extract_mcp_server_names;
+use super::vscode_export::scan_vscode_data;
 
 /// Builds `RESTORE_PROMPT.md` including Claude Code projects + last session context,
 /// Claude Desktop MCP servers, Cursor IDE settings + MCP servers, and `.cursorrules`.
@@ -19,6 +22,9 @@ pub fn build_restore_prompt_md(
 ) -> String {
     let claude_scan = scan_claude_dir(claude_dir, home_dir);
     let cursor_scan = scan_cursor_data(home_dir, claude_dir);
+    let codex_scan = scan_codex_data(home_dir);
+    let ag_scan = scan_antigravity_data(home_dir);
+    let vscode_scan = scan_vscode_data(home_dir, claude_dir);
     let desktop_mcps = get_claude_desktop_config_path(home_dir)
         .map(|p| extract_mcp_server_names(&p))
         .unwrap_or_default();
@@ -84,6 +90,30 @@ pub fn build_restore_prompt_md(
             .map(|(n, _)| n.as_str())
             .collect();
         md.push_str(&format!("- Правила `.cursorrules`: {}\n", names.join(", ")));
+    }
+    if !cursor_scan.mdc_rules.is_empty() {
+        md.push_str(&format!(
+            "- Cursor `.cursor/rules/**/*.mdc`: {} файл(ов)\n",
+            cursor_scan.mdc_rules.len()
+        ));
+    }
+    if codex_scan.available {
+        md.push_str(&format!(
+            "- Codex CLI (`~/.codex`): {} файл(ов)\n",
+            codex_scan.items_count
+        ));
+    }
+    if ag_scan.available {
+        md.push_str(&format!(
+            "- Antigravity / Gemini CLI: {} файл(ов)\n",
+            ag_scan.items_count
+        ));
+    }
+    if vscode_scan.available {
+        md.push_str(&format!(
+            "- VS Code / Copilot: {} файл(ов)\n",
+            vscode_scan.items_count
+        ));
     }
     md.push_str("\nПродолжи работу с последнего зафиксированного контекста сессии.\n");
     md

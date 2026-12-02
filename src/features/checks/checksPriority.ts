@@ -3,7 +3,7 @@ import type { CheckId } from "../../shared/copy/ru";
 import type { CheckClass, CheckItem } from "./checksModel";
 
 /** Порядок сервисов при равной тяжести отчётов. */
-export const PROVIDER_ORDER: ProviderId[] = ["anthropic", "openai", "gemini"];
+export const PROVIDER_ORDER: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 /** Тяжесть отчёта: 2 — красный, 1 — жёлтый или неполный, 0 — зелёный. */
 function reportRank(report: RiskReport): number {
@@ -68,6 +68,12 @@ export const PROVIDER_CHECK_MATRIX: Record<ProviderId, ProviderPrioritySpec> = {
     tier3Advisory: true,
   },
   gemini: {
+    tier1: ["geo_matrix", "ipv6", "udp_stun", "dns", "dns_country", "asn", "wifi_geo"],
+    tier2: ["claude_exit", "timezone", "pinning", "travel", "dnsbl"],
+    tier3: ["locale_hygiene", "reverse_dns"],
+    tier3Advisory: true,
+  },
+  antigravity: {
     tier1: ["geo_matrix", "ipv6", "udp_stun", "dns", "dns_country", "asn", "wifi_geo"],
     tier2: ["claude_exit", "timezone", "pinning", "travel", "dnsbl"],
     tier3: ["locale_hygiene", "reverse_dns"],

@@ -12,6 +12,9 @@ import { Badge, Banner, Card, Icon, Segmented, Select } from "../../ui";
 import type { BadgeTone, BannerTone } from "../../ui";
 import { subscription } from "../../shared/copy/ru";
 import { buildCountryOptions, COMMON_COUNTRY_CODES, countryName } from "../../shared/lib/country";
+import { AntiKycWarningCard } from "./AntiKycWarningCard";
+import { PreUpgradeShieldCard } from "./PreUpgradeShieldCard";
+import { toPassportChannel } from "./preUpgradeShield";
 import { warmupProgress } from "./Warmup";
 
 const copy = subscription.readiness;
@@ -22,6 +25,8 @@ export type AccountAgeChoice = "under4d" | "over4d";
 export interface PaymentReadinessCardProps {
   binReport?: BinReport | null;
   exitCountry?: string;
+  exitIp?: string | null;
+  exitAsn?: number | null;
   inCleanRoom?: boolean;
   profileId?: string | null;
   channel?: PaymentChannel;
@@ -35,6 +40,8 @@ export interface PaymentReadinessCardProps {
   appleIdCountry?: string;
   onAppleIdCountryChange?: (country: string) => void;
   warmupStartedAt?: number | null;
+  passportRefreshTrigger?: number;
+  onNavigateToBunker?: () => void;
   /** Внутри сценария «Картой на сайте» скрывает вариант App Store (он в верхнем переключателе). */
   hideChannelAppleIap?: boolean;
   /** Предзагруженный отчёт (для тестов и SSR). */
@@ -67,6 +74,8 @@ function bannerToneForTier(tier: ReadinessTier): BannerTone {
 export function PaymentReadinessCard({
   binReport,
   exitCountry,
+  exitIp,
+  exitAsn,
   inCleanRoom = false,
   profileId,
   channel: controlledChannel,
@@ -80,6 +89,8 @@ export function PaymentReadinessCard({
   appleIdCountry: controlledAppleId,
   onAppleIdCountryChange,
   warmupStartedAt,
+  passportRefreshTrigger = 0,
+  onNavigateToBunker,
   hideChannelAppleIap = false,
   initialReport,
 }: PaymentReadinessCardProps) {
@@ -163,49 +174,20 @@ export function PaymentReadinessCard({
     }
     let cancelled = false;
     setLoading(true);
-    const providerForService =
-      targetService === "gemini"
-        ? "gemini"
-        : targetService === "chatgpt"
-          ? "openai"
-          : "anthropic";
+    const providerForService = targetService === "gemini" ? "gemini" : targetService === "chatgpt" ? "openai" : "anthropic";
     evaluatePaymentReadiness({
-      bin: binReport?.binPrefix ?? null,
-      billingCountry: billingCountry || null,
-      googleProfileCountry: googleProfileCountry || null,
-      appleIdCountry: appleIdCountry || null,
-      channel,
-      inCleanRoom,
-      plan,
-      profileId: profileId ?? null,
-      provider: providerForService,
-      targetService,
-      accountAgeConfirmed96h: warmupDone ? true : accountAge === "over4d",
+      bin: binReport?.binPrefix ?? null, billingCountry: billingCountry || null,
+      googleProfileCountry: googleProfileCountry || null, appleIdCountry: appleIdCountry || null,
+      channel, inCleanRoom, plan, profileId: profileId ?? null, provider: providerForService,
+      targetService, accountAgeConfirmed96h: warmupDone ? true : accountAge === "over4d",
     })
-      .then((res) => {
-        if (!cancelled) setReport(res);
-      })
+      .then((res) => { if (!cancelled) setReport(res); })
       .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [
-    binReport?.binPrefix,
-    billingCountry,
-    googleProfileCountry,
-    appleIdCountry,
-    channel,
-    inCleanRoom,
-    plan,
-    targetService,
-    profileId,
-    normalizedExit,
-    accountAge,
-    warmupDone,
-    initialReport,
+    binReport?.binPrefix, billingCountry, googleProfileCountry, appleIdCountry,
+    channel, inCleanRoom, plan, targetService, profileId, normalizedExit, accountAge, warmupDone, initialReport,
   ]);
 
   const showWalletTrap = isWebWalletTrapChannel(channel);
@@ -271,6 +253,8 @@ export function PaymentReadinessCard({
 
   const effectiveAction =
     report?.recommendedAction || (report?.tier === "green" ? copy.greenDefaultAction : null);
+  const resolvedBillingForPassport =
+    channel === "appleIAP" ? appleIdCountry || null : channel === "googlePlayIap" ? gpCc : billingCountry || cardCc || null;
 
   return (
     <Card
@@ -458,6 +442,22 @@ export function PaymentReadinessCard({
       ) : (
         <p className="zs-t-caption subs-lead">{copy.evaluating}</p>
       )}
+
+      <PreUpgradeShieldCard
+        embedded
+        profileId={profileId}
+        currentBin={binReport?.binPrefix ?? null}
+        currentCardCountry={cardCc}
+        currentBillingCountry={resolvedBillingForPassport}
+        currentChannel={toPassportChannel(channel)}
+        currentExitIp={exitIp}
+        currentExitAsn={exitAsn}
+        currentExitCountry={exitCc}
+        plan={plan}
+        targetService={targetService}
+        refreshTrigger={passportRefreshTrigger}
+      />
+      <AntiKycWarningCard embedded onNavigateToBunker={onNavigateToBunker} />
     </Card>
   );
 }

@@ -29,8 +29,44 @@ use std::time::Instant;
 const MAX_ENTRIES: usize = 120;
 const MAX_LINE_LEN: usize = 420;
 
+struct RingBuffer {
+    entries: VecDeque<String>,
+    max_entries: usize,
+}
+
+impl RingBuffer {
+    const fn new(max_entries: usize) -> Self {
+        Self {
+            entries: VecDeque::new(),
+            max_entries,
+        }
+    }
+
+    fn push(&mut self, component: &str, message: &str, secs: u64) -> Option<String> {
+        let clean = sanitize_single_line(message);
+        if clean.is_empty() {
+            return None;
+        }
+        let line = format!("[+{secs}s] [{component}] {clean}");
+        if self.entries.len() >= self.max_entries {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(line.clone());
+        Some(line)
+    }
+
+    fn dump(&self) -> Vec<String> {
+        self.entries.iter().cloned().collect()
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
 static STARTED_AT: OnceLock<Instant> = OnceLock::new();
-static RING: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static RING: Mutex<RingBuffer> = Mutex::new(RingBuffer::new(MAX_ENTRIES));
 
 fn uptime_secs() -> u64 {
     STARTED_AT.get_or_init(Instant::now).elapsed().as_secs()
@@ -60,24 +96,20 @@ fn sanitize_single_line(raw: &str) -> String {
 
 /// Appends one sanitized entry to the ring buffer and mirrors it to `stderr`.
 pub fn record(component: &str, message: &str) {
-    let clean = sanitize_single_line(message);
-    if clean.is_empty() {
-        return;
-    }
     let secs = uptime_secs();
-    let line = format!("[+{secs}s] [{component}] {clean}");
-    eprintln!("Застава diag {line}");
-    let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
-    if ring.len() >= MAX_ENTRIES {
-        ring.pop_front();
+    let pushed = {
+        let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        ring.push(component, message, secs)
+    };
+    if let Some(line) = pushed {
+        eprintln!("Застава diag {line}");
     }
-    ring.push_back(line);
 }
 
 /// Returns a chronological snapshot of recent diagnostic lines.
 pub fn dump() -> Vec<String> {
     let ring = RING.lock().unwrap_or_else(|e| e.into_inner());
-    ring.iter().cloned().collect()
+    ring.dump()
 }
 
 #[cfg(test)]
@@ -92,11 +124,11 @@ mod tests {
 
     #[test]
     fn record_sanitizes_multiline_and_caps_buffer() {
-        clear_for_test();
+        let mut ring = RingBuffer::new(MAX_ENTRIES);
         for i in 0..(MAX_ENTRIES + 15) {
-            record("test", &format!("line\n\t#{i}\r"));
+            ring.push("test", &format!("line\n\t#{i}\r"), 0);
         }
-        let entries = dump();
+        let entries = ring.dump();
         assert_eq!(entries.len(), MAX_ENTRIES);
         assert!(entries.first().unwrap().contains("line #15"));
         assert!(

@@ -250,6 +250,9 @@ async fn sec10_ptr_masking_bundle_sanitization_and_distinct_key_dns_codes() {
         country: Some("NL".into()),
         exit_ip: Some(exit_ip.into()),
         expires_at: None,
+        tier: None,
+        quota_gb: None,
+        issued_at: None,
         sub_url: None,
         grace_extended: false,
         entries: vec![Entry {
@@ -406,7 +409,7 @@ async fn sec11_expanded_domain_matrix_pac_and_cli_node_codex_lifecycle() {
         ("jnn-pa.googleapis.com", ProviderId::Gemini),
         ("signaler-pa.googleapis.com", ProviderId::Gemini),
         ("apis.google.com", ProviderId::Gemini),
-        ("autopush-cloudcode-pa.googleapis.com", ProviderId::Gemini),
+        ("autopush-cloudcode-pa.googleapis.com", ProviderId::Antigravity),
         ("geller-pa.googleapis.com", ProviderId::Gemini),
         ("clau.de", ProviderId::Anthropic),
         ("ingest.sentry.io", ProviderId::Anthropic),
@@ -533,9 +536,9 @@ async fn sec12_signed_matrix_hot_update_anti_downgrade_and_fallback() {
 
     let mut next = ProviderMatrix::load_bundled().unwrap();
     next.schema_version = 1;
-    next.version = "1.2.0".into();
-    next.updated_at = "2026-11-25".into();
-    next.generated_at_utc = "2026-11-25T19:00:00Z".into();
+    next.version = "1.3.0".into();
+    next.updated_at = "2026-12-05".into();
+    next.generated_at_utc = "2026-12-05T19:00:00Z".into();
     next.providers
         .get_mut("gemini")
         .unwrap()
@@ -549,7 +552,7 @@ async fn sec12_signed_matrix_hot_update_anti_downgrade_and_fallback() {
         apply_signed_matrix_update_with_key(Some(dir.path()), &rules, &signed_json, &pub_key)
             .await
             .expect("valid signed matrix update must succeed");
-    assert_eq!(applied.version, "1.2.0");
+    assert_eq!(applied.version, "1.3.0");
     assert_eq!(
         ProviderId::from_host("api.hot-slice2-ai.example"),
         Some(ProviderId::Gemini)
@@ -580,14 +583,14 @@ async fn sec12_signed_matrix_hot_update_anti_downgrade_and_fallback() {
     );
 
     let mut downgrade = next;
-    downgrade.version = "1.0.5".into();
+    downgrade.version = "1.2.5".into();
     let (_d_mat, downgrade_json) = sign_matrix(downgrade, &pair);
     assert!(
         apply_signed_matrix_update_with_key(Some(dir.path()), &rules, &downgrade_json, &pub_key)
             .await
             .is_err()
     );
-    assert_eq!(rules.provider_matrix.read().await.version, "1.2.0");
+    assert_eq!(rules.provider_matrix.read().await.version, "1.3.0");
 
     let rdir = rules_data_dir(dir.path());
     std::fs::write(rdir.join(MATRIX_FILE_NAME), &tampered).unwrap();

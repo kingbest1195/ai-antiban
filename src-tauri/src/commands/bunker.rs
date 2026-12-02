@@ -7,9 +7,18 @@ use tauri::Manager;
 
 use super::AppContext;
 use crate::auditor::claude_exporter::get_home_dir;
+use crate::auditor::network::current_timestamp;
+use crate::bunker::restore::{
+    BunkerRestorePreview, BunkerRestoreResult, execute_bunker_restore_in,
+    preview_bunker_restore_in,
+};
 use crate::bunker::retention::{list_snapshots, prune_old_web_exports};
 use crate::bunker::teleport::run_context_teleport_in;
-use crate::bunker::web_helper::convert_web_export_to;
+use crate::bunker::web_helper::{
+    DetectedWebExport, WEB_EXPORT_FRESH_DAYS, WebExportImportResult, WebExportNudge,
+    check_web_export_nudge_with_summary, convert_web_export_to, record_imported_web_export,
+    scan_downloads_web_exports_in,
+};
 use crate::bunker::{
     BunkerBackupResult, BunkerSettingsPatch, BunkerSnapshotMeta, BunkerStatus,
     WebExportConvertResult, allocate_timestamped_dir, bunker_snapshots_dir, bunker_web_exports_dir,
@@ -17,7 +26,7 @@ use crate::bunker::{
     run_bunker_backup_in,
 };
 use crate::core::context_teleport::{ContextTeleportResult, TeleportTarget};
-use crate::state::BunkerSettings;
+use crate::state::{AiDnaStore, BunkerSettings};
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path()
@@ -192,6 +201,7 @@ pub fn convert_web_export_in_with_quota(
     if res.is_err() {
         let _ = std::fs::remove_dir_all(&target_dir);
     } else {
+        let _ = record_imported_web_export(app_data_dir, source_path, current_timestamp());
         let _ = prune_old_web_exports(&exports_root, retention_count, max_total_bytes);
     }
     res
@@ -337,4 +347,99 @@ pub async fn run_context_teleport(
     })
     .await
     .map_err(|e| format!("Context teleport task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn preview_bunker_restore(
+    snapshot_id: String,
+    app: tauri::AppHandle,
+) -> Result<BunkerRestorePreview, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    let home_dir = resolve_home_dir()?;
+    tokio::task::spawn_blocking(move || preview_bunker_restore_in(&data_dir, &home_dir, &snapshot_id))
+        .await
+        .map_err(|e| format!("Preview restore task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn execute_bunker_restore(
+    snapshot_id: String,
+    categories: Vec<String>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppContext>,
+) -> Result<BunkerRestoreResult, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    let home_dir = resolve_home_dir()?;
+    let settings = state.get_data().await.bunker;
+    tokio::task::spawn_blocking(move || {
+        execute_bunker_restore_in(&data_dir, &home_dir, &settings, &snapshot_id, &categories)
+    })
+    .await
+    .map_err(|e| format!("Execute restore task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn check_web_export_nudge(
+    app: tauri::AppHandle,
+    ai_dna: tauri::State<'_, AiDnaStore>,
+) -> Result<WebExportNudge, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    let summary = ai_dna.build_summary(WEB_EXPORT_FRESH_DAYS as u32);
+    let now_secs = current_timestamp();
+    tokio::task::spawn_blocking(move || {
+        check_web_export_nudge_with_summary(&data_dir, &summary, now_secs)
+    })
+    .await
+    .map_err(|e| format!("Check web export nudge task failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn detect_downloads_web_exports(
+    app: tauri::AppHandle,
+) -> Result<Vec<DetectedWebExport>, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    let downloads_dir = app
+        .path()
+        .download_dir()
+        .ok()
+        .or_else(|| resolve_home_dir().ok().map(|h| h.join("Downloads")))
+        .ok_or_else(|| "Папка Загрузки не найдена.".to_string())?;
+    let now_secs = current_timestamp();
+    tokio::task::spawn_blocking(move || {
+        scan_downloads_web_exports_in(&data_dir, &downloads_dir, now_secs)
+    })
+    .await
+    .map_err(|e| format!("Detect Downloads web exports task failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn import_detected_web_export(
+    source_path: String,
+    teleport_target: Option<TeleportTarget>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppContext>,
+) -> Result<WebExportImportResult, String> {
+    let clean_source = source_path.trim().to_string();
+    if clean_source.is_empty() {
+        return Err("Укажите путь к файлу экспорта из Загрузок.".to_string());
+    }
+    let data_dir = resolve_data_dir(&app)?;
+    let home_dir = resolve_home_dir()?;
+    let cfg = state.get_data().await.bunker;
+    let max_bytes = cfg.max_total_mb.saturating_mul(1024 * 1024);
+    let target = teleport_target.unwrap_or(TeleportTarget::Universal);
+
+    tokio::task::spawn_blocking(move || {
+        let convert = convert_web_export_in_with_quota(
+            &data_dir,
+            Path::new(&clean_source),
+            None,
+            cfg.retention_count,
+            max_bytes,
+        )?;
+        let teleport = run_context_teleport_in(&data_dir, &home_dir, target, None, Some(false))?;
+        Ok(WebExportImportResult { convert, teleport })
+    })
+    .await
+    .map_err(|e| format!("Import detected web export task failed: {e}"))?
 }

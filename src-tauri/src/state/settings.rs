@@ -290,6 +290,18 @@ impl AppState {
         Ok(updated)
     }
 
+    pub async fn is_proxy_github_oauth(&self) -> bool {
+        self.inner.read().await.proxy_github_oauth
+    }
+
+    pub async fn set_proxy_github_oauth(&self, enabled: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.proxy_github_oauth = enabled;
+        }
+        self.save_async().await
+    }
+
     // --- Post-Logout IP-Change Cooldown ---
 
     /// Starts the IP-change cooldown for `secs` seconds (defaults to 4h / 14400s if `0`).

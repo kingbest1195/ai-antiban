@@ -74,6 +74,15 @@ pub fn read_snapshot_meta(snapshot_dir: &Path) -> Option<BunkerSnapshotMeta> {
     if snapshot_dir.join("cursor").is_dir() {
         sources.push("cursor".to_string());
     }
+    if snapshot_dir.join("codex").is_dir() {
+        sources.push("codex".to_string());
+    }
+    if snapshot_dir.join("antigravity").is_dir() {
+        sources.push("antigravity".to_string());
+    }
+    if snapshot_dir.join("vscode").is_dir() {
+        sources.push("vscode".to_string());
+    }
     let has_restore_prompt = snapshot_dir.join("RESTORE_PROMPT.md").is_file();
     Some(BunkerSnapshotMeta {
         id,

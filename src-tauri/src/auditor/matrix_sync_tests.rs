@@ -41,14 +41,14 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
 
     // Tier 3 fallback when nothing exists on disk
     let initial = load_provider_matrix_with_key(Some(app_dir), &pub_key);
-    assert_eq!(initial.version, "1.1.0");
+    assert_eq!(initial.version, "1.2.0");
 
-    // Prepare valid signed update v1.2.0
+    // Prepare valid signed update v1.3.0
     let mut updated = initial.clone();
     updated.schema_version = 1;
-    updated.version = "1.2.0".to_string();
-    updated.updated_at = "2026-11-25".to_string();
-    updated.generated_at_utc = "2026-11-25T18:00:00Z".to_string();
+    updated.version = "1.3.0".to_string();
+    updated.updated_at = "2026-12-05".to_string();
+    updated.generated_at_utc = "2026-12-05T18:00:00Z".to_string();
     updated.ttl_seconds = 21_600;
     updated
         .providers
@@ -60,7 +60,7 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
 
     let saved = save_verified_provider_matrix_with_key(app_dir, &signed_v120_json, None, &pub_key)
         .expect("valid signed matrix should save");
-    assert_eq!(saved.version, "1.2.0");
+    assert_eq!(saved.version, "1.3.0");
     assert_eq!(
         load_provider_matrix_with_key(Some(app_dir), &pub_key),
         signed_v120
@@ -81,7 +81,7 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
 
     // Unsigned payload -> rejected
     let mut unsigned = updated.clone();
-    unsigned.version = "1.3.0".to_string();
+    unsigned.version = "1.4.0".to_string();
     unsigned.signature_ed25519_b64.clear();
     let unsigned_json = serde_json::to_string(&unsigned).unwrap();
     assert!(
@@ -94,9 +94,9 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
         .is_err()
     );
 
-    // Signed version downgrade (1.1.5 < 1.2.0) -> rejected before writing
+    // Signed version downgrade (1.2.5 < 1.3.0) -> rejected before writing
     let mut downgrade = updated.clone();
-    downgrade.version = "1.1.5".to_string();
+    downgrade.version = "1.2.5".to_string();
     let (_d_mat, downgrade_json) = sign_matrix(downgrade, &pair);
     assert!(
         save_verified_provider_matrix_with_key(
@@ -108,9 +108,9 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
         .is_err()
     );
 
-    // Signed timestamp downgrade on same version (1.2.0, 17:00 < 18:00) -> rejected
+    // Signed timestamp downgrade on same version (1.3.0, 17:00 < 18:00) -> rejected
     let mut older_ts = updated.clone();
-    older_ts.generated_at_utc = "2026-11-25T17:00:00Z".to_string();
+    older_ts.generated_at_utc = "2026-12-05T17:00:00Z".to_string();
     let (_o_mat, older_ts_json) = sign_matrix(older_ts, &pair);
     assert!(
         save_verified_provider_matrix_with_key(
@@ -133,7 +133,7 @@ fn signed_matrix_verifies_loads_3tier_and_rejects_tampered_or_downgraded() {
     // Tier 2 cache also corrupted -> falls back to Tier 3 embedded bundled matrix
     fs::write(rdir.join(MATRIX_CACHE_FILE_NAME), "{corrupt").unwrap();
     let fallback = load_provider_matrix_with_key(Some(app_dir), &pub_key);
-    assert_eq!(fallback.version, "1.1.0");
+    assert_eq!(fallback.version, "1.2.0");
 }
 
 #[tokio::test]
@@ -147,8 +147,8 @@ async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot()
 
     let mut next = ProviderMatrix::load_bundled().unwrap();
     next.schema_version = 1;
-    next.version = "1.2.0".to_string();
-    next.generated_at_utc = "2026-11-25T19:00:00Z".to_string();
+    next.version = "1.3.0".to_string();
+    next.generated_at_utc = "2026-12-05T19:00:00Z".to_string();
     next.providers
         .get_mut("openai")
         .unwrap()
@@ -162,7 +162,7 @@ async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot()
         apply_signed_matrix_update_with_key(Some(dir.path()), &rules, &signed_json, &pub_key)
             .await
             .expect("signed update should apply");
-    assert_eq!(applied.version, "1.2.0");
+    assert_eq!(applied.version, "1.3.0");
 
     assert_eq!(
         crate::auditor::geo_matrix::ProviderId::from_host("hot-openai-new.example"),
@@ -172,7 +172,7 @@ async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot()
         "sub.hot-checkout-new.example"
     ));
 
-    // Tampered second update fails and preserves the live v1.2.0 snapshot
+    // Tampered second update fails and preserves the live v1.3.0 snapshot
     let bad_json = signed_json.replacen("hot-openai-new.example", "tampered.example", 1);
     assert!(
         apply_signed_matrix_update_with_key(Some(dir.path()), &rules, &bad_json, &pub_key)
@@ -183,7 +183,7 @@ async fn apply_signed_matrix_update_hot_refreshes_ruleset_and_runtime_snapshot()
         crate::auditor::geo_matrix::ProviderId::from_host("hot-openai-new.example"),
         Some(crate::auditor::geo_matrix::ProviderId::Openai)
     );
-    assert_eq!(rules.provider_matrix.read().await.version, "1.2.0");
+    assert_eq!(rules.provider_matrix.read().await.version, "1.3.0");
 }
 
 #[test]
@@ -230,4 +230,86 @@ fn signed_matrix_with_empty_required_domains_or_payment_kyc_is_rejected() {
     let loaded = load_provider_matrix_with_key(Some(app_dir), &pub_key);
     assert_eq!(loaded.version, bundled.version);
     assert!(!loaded.payment_kyc_domains.is_empty());
+}
+
+#[tokio::test]
+async fn unsigned_remote_le_embedded_is_noop_without_log_spam_while_upgrades_stay_fail_closed() {
+    let _lock = RUNTIME_MATRIX_TEST_LOCK.lock().await;
+    let _restore = SnapshotRestoreGuard;
+
+    let (_pair, pub_key) = test_keypair();
+    let dir = tempfile::tempdir().unwrap();
+    let rules = RuleSet::load_bundled().unwrap();
+    let bundled = ProviderMatrix::load_bundled().unwrap();
+
+    // 1. Unsigned remote payload with version <= embedded_version (even with altered domain)
+    //    must be treated cleanly as already up to date: no disk write, no rule mutation, and
+    //    no `Отсутствует подпись Ed25519` diagnostic log noise.
+    let mut unsigned_same = bundled.clone();
+    unsigned_same.signature_ed25519_b64.clear();
+    unsigned_same
+        .providers
+        .get_mut("anthropic")
+        .unwrap()
+        .domains
+        .push("unsigned-should-not-apply.example".to_string());
+    let unsigned_same_json = serde_json::to_string(&unsigned_same).unwrap();
+
+    let before_len = crate::diagnostics::dump().len();
+    let res = apply_signed_matrix_update_with_key(
+        Some(dir.path()),
+        &rules,
+        &unsigned_same_json,
+        &pub_key,
+    )
+    .await
+    .expect("unsigned remote with version <= embedded must be treated as up to date");
+    assert_eq!(res.version, bundled.version);
+    assert_eq!(
+        crate::auditor::geo_matrix::ProviderId::from_host("unsigned-should-not-apply.example"),
+        None,
+        "unsigned payload must never alter active rules"
+    );
+    assert!(
+        !rules_data_dir(dir.path()).join(MATRIX_FILE_NAME).exists(),
+        "unsigned payload must not be written to disk"
+    );
+    let new_diag = &crate::diagnostics::dump()[before_len..];
+    assert!(
+        !new_diag
+            .iter()
+            .any(|line| line.contains("Отсутствует подпись Ed25519")),
+        "unexpected Ed25519 log spam for already-up-to-date unsigned matrix: {new_diag:?}"
+    );
+
+    // 2. Unsigned remote attempting an upgrade (version > embedded) MUST fail closed!
+    let mut unsigned_upgrade = bundled.clone();
+    unsigned_upgrade.version = "9.9.9".to_string();
+    unsigned_upgrade.signature_ed25519_b64.clear();
+    let unsigned_upgrade_json = serde_json::to_string(&unsigned_upgrade).unwrap();
+    let err = apply_signed_matrix_update_with_key(
+        Some(dir.path()),
+        &rules,
+        &unsigned_upgrade_json,
+        &pub_key,
+    )
+    .await
+    .expect_err("unsigned upgrade must still fail closed");
+    assert!(err.contains("Отсутствует подпись Ed25519"), "{err}");
+
+    // 3. Corrupted signature even on version <= embedded MUST fail closed!
+    let mut bad_sig_same = bundled;
+    bad_sig_same.signature_ed25519_b64 = "AAAA".to_string();
+    let bad_sig_same_json = serde_json::to_string(&bad_sig_same).unwrap();
+    assert!(
+        apply_signed_matrix_update_with_key(
+            Some(dir.path()),
+            &rules,
+            &bad_sig_same_json,
+            &pub_key,
+        )
+        .await
+        .is_err(),
+        "corrupted signature must always fail closed even if version <= embedded"
+    );
 }

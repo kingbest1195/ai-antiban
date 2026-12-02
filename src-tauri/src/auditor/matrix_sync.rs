@@ -131,6 +131,13 @@ fn validate_matrix_structure(matrix: &ProviderMatrix) -> Result<(), String> {
             ));
         }
     }
+    if let Some(ag_rules) = matrix.providers.get("antigravity")
+        && ag_rules.domains.is_empty()
+    {
+        return Err(
+            "Матрица провайдеров содержит пустой список доменов для 'antigravity'.".to_string(),
+        );
+    }
     if matrix.payment_kyc_domains.is_empty() {
         return Err("Матрица провайдеров не содержит payment_kyc_domains.".to_string());
     }
@@ -264,6 +271,28 @@ pub fn save_verified_provider_matrix(
     )
 }
 
+fn is_unsigned_already_up_to_date(raw_json: &str) -> bool {
+    let Ok(candidate) = serde_json::from_str::<ProviderMatrix>(raw_json) else {
+        return false;
+    };
+    if !candidate.signature_ed25519_b64.trim().is_empty() {
+        return false;
+    }
+    let Ok(bundled) = ProviderMatrix::load_bundled() else {
+        return false;
+    };
+    if candidate.schema_version > bundled.schema_version {
+        return false;
+    }
+    match (
+        parse_semver(&candidate.version),
+        parse_semver(&bundled.version),
+    ) {
+        (Some(cv), Some(bv)) => cv <= bv,
+        _ => false,
+    }
+}
+
 /// Verifies, saves (if `app_data_dir` is given), and hot-applies a signed matrix JSON update
 /// into `RuleSet` and the runtime snapshot.
 pub async fn apply_signed_matrix_update_with_key(
@@ -273,6 +302,9 @@ pub async fn apply_signed_matrix_update_with_key(
     public_key: &[u8],
 ) -> Result<ProviderMatrix, String> {
     let current = rules.provider_matrix.read().await.clone();
+    if is_unsigned_already_up_to_date(raw_json) {
+        return Ok(current);
+    }
     let updated = if let Some(dir) = app_data_dir {
         save_verified_provider_matrix_with_key(dir, raw_json, Some(&current), public_key)?
     } else {

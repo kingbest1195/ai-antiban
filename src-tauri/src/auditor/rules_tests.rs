@@ -4,12 +4,13 @@ use super::*;
 fn test_load_bundled_rules() {
     let rules = RuleSet::load_bundled().expect("bundled rules should parse successfully");
     let matrix = rules.provider_matrix.blocking_read();
-    assert_eq!(matrix.version, "1.1.0");
+    assert_eq!(matrix.version, "1.2.0");
     assert!(matrix.global_blocked_countries.contains(&"RU".to_string()));
     assert!(matrix.global_blocked_countries.contains(&"HK".to_string()));
     assert!(matrix.providers.contains_key("anthropic"));
     assert!(matrix.providers.contains_key("openai"));
     assert!(matrix.providers.contains_key("gemini"));
+    assert!(matrix.providers.contains_key("antigravity"));
 
     let asns = rules.dangerous_asns.blocking_read();
     assert_eq!(asns.version, "1.3.0");

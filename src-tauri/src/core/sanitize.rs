@@ -1,12 +1,14 @@
 //! Secret sanitization and private file/directory permission helpers (Layer 0).
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 
 const SECRET_EXACT_FILENAMES: &[&str] = &[
     ".credentials.json",
     "credentials.json",
+    "auth.json",
+    "oauth_creds.json",
     "cookies",
     "cookies-journal",
     "ant-device-registry.json",
@@ -124,7 +126,8 @@ pub fn is_excluded_secret_name(name: &str) -> bool {
     )
 }
 
-fn is_sensitive_json_key(key: &str) -> bool {
+/// Returns `true` if `key` matches a sensitive OAuth/API/token/password JSON key pattern.
+pub fn is_sensitive_json_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     SECRET_JSON_KEY_SUBSTRINGS
         .iter()
@@ -187,11 +190,17 @@ pub fn redact_secrets_in_text(input: &str) -> String {
     let mut i = 0usize;
 
     while i < bytes.len() {
-        // 1. Env assignments: ANTHROPIC_API_KEY=... / OPENAI_API_KEY=...
+        // 1. Env assignments: ANTHROPIC_API_KEY=... / OPENAI_API_KEY=... / GEMINI_API_KEY=...
         if is_word_boundary_before(bytes, i) {
-            let env_prefix = ["ANTHROPIC_API_KEY=", "OPENAI_API_KEY="]
-                .iter()
-                .find(|p| bytes[i..].starts_with(p.as_bytes()));
+            let env_prefix = [
+                "ANTHROPIC_API_KEY=",
+                "OPENAI_API_KEY=",
+                "GEMINI_API_KEY=",
+                "GOOGLE_API_KEY=",
+                "CODEX_API_KEY=",
+            ]
+            .iter()
+            .find(|p| bytes[i..].starts_with(p.as_bytes()));
             if let Some(prefix) = env_prefix {
                 let val_start = i + prefix.len();
                 let val_end = scan_env_value_end(bytes, val_start);
@@ -296,38 +305,94 @@ pub fn sanitize_json_value(value: &mut serde_json::Value) {
     }
 }
 
-/// Copies a JSON config file while redacting secret fields, falling back to redacted private copy if non-JSON.
+const SANITIZED_TEXT_EXTENSIONS: &[&str] = &[
+    ".jsonl", ".md", ".markdown", ".txt", ".toml", ".yaml", ".yml", ".mdc", ".rules", ".sh",
+    ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".ini", ".cfg", ".conf", ".xml", ".ts", ".tsx",
+    ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".log", ".cursorrules",
+];
+
+fn is_sanitized_json_ext(lower_name: &str) -> bool {
+    lower_name.ends_with(".json") || lower_name.ends_with(".code-snippets")
+}
+
+fn is_sanitized_text_ext(lower_name: &str) -> bool {
+    SANITIZED_TEXT_EXTENSIONS
+        .iter()
+        .any(|ext| lower_name.ends_with(ext))
+}
+
+/// Reads up to `max_bytes` from `src` as lossy UTF-8 so oversized or non-UTF-8 text files never
+/// fall back to raw copying without redaction. Returns `(text, was_truncated)`.
+fn sanitize_text_or_reject(src: &Path, max_bytes: u64) -> Result<(String, bool), String> {
+    let size = fs::metadata(src)
+        .map_err(|e| format!("Failed to stat {}: {e}", src.display()))?
+        .len();
+    let file = File::open(src).map_err(|e| format!("Failed to read {}: {e}", src.display()))?;
+    let cap = size.min(max_bytes) as usize;
+    let mut buf = Vec::with_capacity(cap);
+    file.take(max_bytes)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed to read {}: {e}", src.display()))?;
+    let was_truncated = size > max_bytes;
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    if was_truncated {
+        if let Some(last_nl) = text.rfind('\n') {
+            text.truncate(last_nl + 1);
+        } else if let Some(last_ws) = text.rfind(|c: char| c.is_ascii_whitespace()) {
+            text.truncate(last_ws + 1);
+        }
+    }
+    Ok((text, was_truncated))
+}
+
+fn append_truncation_marker(out: &mut String, was_truncated: bool) {
+    if was_truncated {
+        if !out.ends_with('\n') && !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("[TRUNCATED BY SANITIZER]\n");
+    }
+}
+
+/// Copies a JSON or `.code-snippets` config file while redacting secret fields, falling back to
+/// redacted private copy if non-JSON or oversized.
 pub fn copy_sanitized_json_file(src: &Path, dst: &Path) -> Result<u64, String> {
-    let raw =
-        fs::read_to_string(src).map_err(|e| format!("Failed to read {}: {e}", src.display()))?;
-    if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+    copy_sanitized_json_file_with_limit(src, dst, MAX_SANITIZED_TEXT_BYTES)
+}
+
+fn copy_sanitized_json_file_with_limit(
+    src: &Path,
+    dst: &Path,
+    max_bytes: u64,
+) -> Result<u64, String> {
+    let (raw, was_truncated) = sanitize_text_or_reject(src, max_bytes)?;
+    if !was_truncated && let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
         sanitize_json_value(&mut parsed);
         let serialized = serde_json::to_vec_pretty(&parsed)
             .map_err(|e| format!("Failed to serialize sanitized JSON {}: {e}", dst.display()))?;
         write_private_file(dst, &serialized)?;
         return Ok(serialized.len() as u64);
     }
-    let redacted = redact_secrets_in_text(&raw);
+    let mut redacted = redact_secrets_in_text(&raw);
+    append_truncation_marker(&mut redacted, was_truncated);
     write_private_file(dst, redacted.as_bytes())?;
     Ok(redacted.len() as u64)
 }
 
-fn is_sanitized_text_ext(lower_name: &str) -> bool {
-    [".jsonl", ".md", ".txt", ".toml", ".yaml", ".yml"]
-        .iter()
-        .any(|ext| lower_name.ends_with(ext))
+/// Copies a text/JSONL file while redacting secret keys/tokens; oversized files are safely
+/// truncated and redacted instead of copying raw bytes.
+pub fn copy_sanitized_text_file(src: &Path, dst: &Path, is_jsonl: bool) -> Result<u64, String> {
+    copy_sanitized_text_file_with_limit(src, dst, is_jsonl, MAX_SANITIZED_TEXT_BYTES)
 }
 
-/// Copies a text/JSONL file while redacting secret keys/tokens; skips sanitization for huge/binary files.
-pub fn copy_sanitized_text_file(src: &Path, dst: &Path, is_jsonl: bool) -> Result<u64, String> {
-    let size = fs::metadata(src).map(|m| m.len()).unwrap_or(0);
-    if size > MAX_SANITIZED_TEXT_BYTES {
-        return copy_private_file(src, dst);
-    }
-    let Ok(raw) = fs::read_to_string(src) else {
-        return copy_private_file(src, dst);
-    };
-    let sanitized = if is_jsonl {
+fn copy_sanitized_text_file_with_limit(
+    src: &Path,
+    dst: &Path,
+    is_jsonl: bool,
+    max_bytes: u64,
+) -> Result<u64, String> {
+    let (raw, was_truncated) = sanitize_text_or_reject(src, max_bytes)?;
+    let mut sanitized = if is_jsonl {
         let mut out = String::with_capacity(raw.len());
         for (idx, line) in raw.lines().enumerate() {
             if idx > 0 {
@@ -349,6 +414,7 @@ pub fn copy_sanitized_text_file(src: &Path, dst: &Path, is_jsonl: bool) -> Resul
     } else {
         redact_secrets_in_text(&raw)
     };
+    append_truncation_marker(&mut sanitized, was_truncated);
     write_private_file(dst, sanitized.as_bytes())?;
     Ok(sanitized.len() as u64)
 }
@@ -381,7 +447,7 @@ pub fn copy_private_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64),
             total_bytes += sub_bytes;
         } else if ft.is_file() {
             let lower_name = name.to_ascii_lowercase();
-            let bytes = if lower_name.ends_with(".json") {
+            let bytes = if is_sanitized_json_ext(&lower_name) {
                 copy_sanitized_json_file(&from, &to)?
             } else if is_sanitized_text_ext(&lower_name) {
                 copy_sanitized_text_file(&from, &to, lower_name.ends_with(".jsonl"))?

@@ -6,6 +6,7 @@ pub mod catalog_manifest;
 pub mod context_teleport;
 mod context_teleport_redact;
 pub mod country;
+pub mod deep_link;
 pub mod net_safety;
 pub mod payment_advisor;
 mod payment_advisor_scenarios;

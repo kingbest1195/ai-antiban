@@ -14,6 +14,7 @@ const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: "anthropic", name: copy.routes.services.anthropic },
   { id: "openai", name: copy.routes.services.openai },
   { id: "gemini", name: copy.routes.services.gemini },
+  { id: "antigravity", name: copy.routes.services.antigravity },
 ];
 
 interface ProviderRoutesSectionProps {

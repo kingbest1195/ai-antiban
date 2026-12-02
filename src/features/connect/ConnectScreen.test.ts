@@ -98,7 +98,7 @@ describe("resolveProviderExitCountry и ConnectScreen", () => {
         ...snapshot,
         provider_routes: { anthropic: "direct", openai: "hk-r" },
       }),
-    ).toEqual(["gemini"]);
+    ).toEqual(["gemini", "antigravity"]);
     expect(getAffectedProvidersForRoute("unused-r", snapshot)).toEqual([]);
     expect(
       getAffectedProvidersForRoute("default-r", {
@@ -199,7 +199,7 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     };
 
     expect(getAffectedProvidersForRoute("profile-r", snap)).toEqual(["anthropic"]);
-    expect(getAffectedProvidersForRoute("default-r", snap)).toEqual(["openai", "gemini"]);
+    expect(getAffectedProvidersForRoute("default-r", snap)).toEqual(["openai", "gemini", "antigravity"]);
     expect(getAffectedProvidersForRoute("unused-r", snap)).toEqual([]);
   });
 
@@ -495,7 +495,7 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     expect(html).not.toMatch(/zs-row__trail[^>]*>[^<]*<button[^>]*>Подарить/);
   });
 
-  it("zst_gift_* (>24ч) не показывает «Истекает», показывает «Гостевой ключ» и CTA «Оформить постоянный»; при <24ч показывает «Истекает»", () => {
+  it("zst_gift_* (>=12ч) не показывает «Истекает», показывает «Гостевой ключ» и CTA «Оформить постоянный»; при <12ч показывает «Истекает»", () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const freshGift: RouteView = {
       ...makeRoute("zst_gift_abc72", "NL", "185.10.10.5", "Гостевой VPN"),
@@ -517,14 +517,14 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     expect(freshHtml).toContain("Оформить постоянный");
     expect(freshHtml).not.toContain(">Продлить<");
 
-    const criticalGift: RouteView = {
-      ...makeRoute("zst_gift_abc12", "NL", "185.10.10.5", "Гостевой VPN"),
-      expires_at: nowSec + 12 * 3600,
+    const soonGift: RouteView = {
+      ...makeRoute("zst_gift_abc11", "NL", "185.10.10.5", "Гостевой VPN"),
+      expires_at: nowSec + 11 * 3600,
     };
     const critHtml = renderToStaticMarkup(
       createElement(ConnectScreen, {
         state: null,
-        routesSnapshot: { routes: [criticalGift], default_route_id: criticalGift.id, provider_routes: {}, effective: {}, dangling: [] },
+        routesSnapshot: { routes: [soonGift], default_route_id: soonGift.id, provider_routes: {}, effective: {}, dangling: [] },
         currentIp: "185.10.10.5",
         currentCountry: "NL",
         onRefreshState: vi.fn(async () => {}),
@@ -534,5 +534,57 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     );
     expect(critHtml).toContain("Истекает");
     expect(critHtml).toContain("Оформить постоянный");
+  });
+
+  it("R3: layout='sales' при наличии маршрутов НЕ дублирует карточку «ВПН Заставы», инпут ключа и CTA «Получить ВПН», сохраняя 1 primary CTA", () => {
+    const salesRoutes: RouteView[] = [
+      makeRoute("default-r", "FR", "136.244.114.42", "Париж"),
+      makeRoute("hk-r", "HK", "45.64.10.22", "Гонконг"),
+    ];
+    const salesSnapshot: RoutesSnapshot = {
+      routes: salesRoutes,
+      default_route_id: "default-r",
+      provider_routes: { openai: "hk-r", gemini: "default-r" },
+      effective: {},
+      dangling: [],
+    };
+    const htmlWithRoutes = renderToStaticMarkup(
+      createElement(ConnectScreen, {
+        state: null,
+        routesSnapshot: salesSnapshot,
+        currentIp: "95.165.10.22",
+        currentCountry: "DE",
+        layout: "sales",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+
+    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.title}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes.match(new RegExp(copy.key.fieldLabel, "g")) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.get}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes.match(/zs-btn--primary/g) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes).toContain("Париж");
+    expect(htmlWithRoutes).toContain("Гонконг");
+    expect(htmlWithRoutes).toContain('data-tour="connect-key"');
+    expect(htmlWithRoutes).toContain('data-tour="connect-vps"');
+    expect(htmlWithRoutes).toContain("Для продвинутых: свой сервер (VPS)");
+
+    const htmlEmptySales = renderToStaticMarkup(
+      createElement(ConnectScreen, {
+        state: null,
+        routesSnapshot: { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] },
+        currentIp: "95.165.10.22",
+        currentCountry: "RU",
+        layout: "sales",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(htmlEmptySales.match(new RegExp(`>${copy.key.title}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlEmptySales.match(new RegExp(`>${copy.key.get}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlEmptySales.match(/zs-btn--primary/g) ?? []).toHaveLength(1);
   });
 });

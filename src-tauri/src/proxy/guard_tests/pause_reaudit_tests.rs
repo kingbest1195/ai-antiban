@@ -26,6 +26,10 @@ async fn test_per_provider_pinned_ips_untraps_pause_and_recovers_after_transient
         .await
         .unwrap();
     h.state
+        .set_provider_monitoring("antigravity", false)
+        .await
+        .unwrap();
+    h.state
         .set_pinned_ip_for("anthropic", Some("1.1.1.1".into()))
         .await
         .unwrap();

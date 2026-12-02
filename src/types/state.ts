@@ -76,6 +76,8 @@ export interface AppStateData {
   interception_behavior?: InterceptionBehavior;
   popup_position?: PopupPosition;
   custom_ai_domains?: string[];
+  /** Проксировать GitHub OAuth (github.com / api.github.com) для VS Code / Copilot. */
+  proxy_github_oauth?: boolean;
   /** Независимый тумблер «Подменять часовой пояс и локаль для ИИ в терминале/IDE». */
   sync_ai_tz_enabled?: boolean;
   /** Сохранять системный часовой пояс ОС при выходе, обновлении и отключении защиты. */

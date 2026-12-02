@@ -25,22 +25,10 @@ async fn e2e_video_1_disconnect_reconnect_pinned_auto_unlocks_claude() {
         .await
         .unwrap();
     state.set_strict_pinning_enabled(true).await.unwrap();
-    state
-        .add_trusted_exception("openai", "95.165.1.10")
-        .await
-        .unwrap();
-    state
-        .add_trusted_exception("gemini", "95.165.1.10")
-        .await
-        .unwrap();
-    state
-        .add_trusted_exception("openai", "145.241.193.245")
-        .await
-        .unwrap();
-    state
-        .add_trusted_exception("gemini", "145.241.193.245")
-        .await
-        .unwrap();
+    for p in ["openai", "gemini", "antigravity"] {
+        state.add_trusted_exception(p, "95.165.1.10").await.unwrap();
+        state.add_trusted_exception(p, "145.241.193.245").await.unwrap();
+    }
     state
         .set_interception_behavior(zastava_lib::state::InterceptionBehavior::AskPopup)
         .await
@@ -492,21 +480,13 @@ async fn e2e_video1942_dynamic_ip_rotation_while_paused_silent_then_auto_unlocks
     .unwrap();
 
     let state = AppState::new_in_memory();
-    state
-        .set_pinned_ip_for("anthropic", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
-    state
-        .set_pinned_ip_for("openai", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
-    state
-        .set_pinned_ip_for("gemini", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
-    state.block_provider("anthropic").await.unwrap();
-    state.block_provider("openai").await.unwrap();
-    state.block_provider("gemini").await.unwrap();
+    for p in ["anthropic", "openai", "gemini", "antigravity"] {
+        state
+            .set_pinned_ip_for(p, Some("145.241.193.245".to_string()))
+            .await
+            .unwrap();
+        state.block_provider(p).await.unwrap();
+    }
 
     let hold_queue = Arc::new(HoldQueue::new());
     let guard = Arc::new(zastava_lib::proxy::NetworkGuard::new());

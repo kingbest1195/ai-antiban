@@ -25,8 +25,7 @@ impl ProxyServer {
 
         let is_canary = host == "canary-test.anthropic.zastava.local";
         let st_snapshot = self.state.get_data().await;
-        let provider_opt = ProviderId::from_host_with_custom(&host, &st_snapshot.custom_ai_domains)
-            .filter(|p| !st_snapshot.is_provider_disabled(p.as_str()));
+        let provider_opt = super::http_handler::resolve_connect_provider(&host, &st_snapshot);
 
         if self.is_alias {
             if !is_canary && provider_opt.is_some() {

@@ -131,6 +131,7 @@ export const BLOCKED_COUNTRIES_BY_PROVIDER: Record<ProviderId, readonly string[]
   anthropic: [...GLOBAL_BLOCKED_COUNTRIES, "VE", "AF", "MM", "SD", "YE"],
   openai: [...GLOBAL_BLOCKED_COUNTRIES, "VE"],
   gemini: [...GLOBAL_BLOCKED_COUNTRIES],
+  antigravity: [...GLOBAL_BLOCKED_COUNTRIES],
 };
 
 /** Проверяет, блокирует ли выбранный провайдер выходную страну маршрута или VPN. */

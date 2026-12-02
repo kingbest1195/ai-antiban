@@ -34,18 +34,12 @@ async fn e2e_video1942_pinned_fast_path_cache_survives_vpn_switch_and_unlocks_fa
     );
 
     let state = AppState::new_in_memory();
-    state
-        .set_pinned_ip_for("anthropic", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
-    state
-        .set_pinned_ip_for("openai", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
-    state
-        .set_pinned_ip_for("gemini", Some("145.241.193.245".to_string()))
-        .await
-        .unwrap();
+    for p in ["anthropic", "openai", "gemini", "antigravity"] {
+        state
+            .set_pinned_ip_for(p, Some("145.241.193.245".to_string()))
+            .await
+            .unwrap();
+    }
     state.block_provider("anthropic").await.unwrap();
 
     let hold_queue = Arc::new(HoldQueue::new());

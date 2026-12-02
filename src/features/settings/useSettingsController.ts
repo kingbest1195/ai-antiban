@@ -146,6 +146,7 @@ export function useSettingsController({
         strictPinning.syncFromAppState(st);
         setDisabledProviders(st.disabled_providers ?? []);
         setTrustedExceptions(st.trusted_exceptions ?? {});
+        exceptions.setProxyGithubOauthState(Boolean(st.proxy_github_oauth));
       })
       .catch(() => {});
     getInterceptionBehavior().then(setBehavior).catch(() => {});

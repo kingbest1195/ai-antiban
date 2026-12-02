@@ -351,6 +351,9 @@ mod pin_tests {
             country: Some("FR".to_string()),
             exit_ip: Some("136.244.114.42".to_string()),
             expires_at: None,
+            tier: None,
+            quota_gb: None,
+            issued_at: None,
             sub_url: None,
             grace_extended: false,
             entries: vec![Entry {
@@ -557,11 +560,26 @@ fn secondary_provider_never_hijacks_tray_while_primary_enabled_provider_is_activ
     );
     assert!(should_sync_tray_for_audit(&st, auditor::ProviderId::Gemini));
 
-    // When all providers are disabled, no provider audit syncs the tray.
+    // When Anthropic, OpenAI, and Gemini are disabled, Antigravity becomes the canonical tray provider.
     st.disabled_providers.insert("gemini".to_string());
+    assert_eq!(
+        primary_tray_provider(&st),
+        Some(auditor::ProviderId::Antigravity)
+    );
+    assert!(should_sync_tray_for_audit(
+        &st,
+        auditor::ProviderId::Antigravity
+    ));
+
+    // When all providers are disabled, no provider audit syncs the tray.
+    st.disabled_providers.insert("antigravity".to_string());
     assert_eq!(primary_tray_provider(&st), None);
     assert!(!should_sync_tray_for_audit(
         &st,
         auditor::ProviderId::Gemini
+    ));
+    assert!(!should_sync_tray_for_audit(
+        &st,
+        auditor::ProviderId::Antigravity
     ));
 }

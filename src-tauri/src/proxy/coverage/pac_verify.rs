@@ -290,7 +290,7 @@ pub(super) fn same_pac(a: &str, b: &str) -> bool {
 
 /// Names of enabled connected VPN services on macOS plus whether temporary VPN DNS is active
 /// (e.g. an `utun` daemon such as AmneziaVPN not listed by `scutil --nc list`). Read-only.
-fn detect_macos_vpn_state(platform: &dyn Platform) -> (Vec<String>, bool) {
+pub(crate) fn detect_macos_vpn_state(platform: &dyn Platform) -> (Vec<String>, bool) {
     let temp_dns = matches!(platform.temp_dns_overrides(), Ok(true));
     let mut names: Vec<String> = match platform.list_services() {
         Ok(services) => {

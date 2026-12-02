@@ -5,8 +5,14 @@
 
 export const ZASTAVA_BOT_URL = "https://t.me/zastava_app_bot";
 
+export function sanitizeRouteIdForBot(routeId?: string | null): string {
+  const clean = routeId?.trim() ?? "";
+  if (!clean) return "";
+  return clean.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 58);
+}
+
 export function getBotRenewUrl(routeId?: string | null): string {
-  const clean = routeId?.trim();
+  const clean = sanitizeRouteIdForBot(routeId);
   if (!clean) return ZASTAVA_BOT_URL;
   return `${ZASTAVA_BOT_URL}?start=renew_${encodeURIComponent(clean)}`;
 }
@@ -18,17 +24,46 @@ export interface ZastavaKeyPreview {
   country?: string;
   exit_ip?: string;
   expires_at?: number | null;
+  tier?: string;
+  quota_gb?: number;
+  issued_at?: number;
   entrySummary?: string;
 }
 
 export type ExpiryUrgency = "none" | "soon" | "critical" | "expired";
 
 const DAY_SECONDS = 86_400;
-const EXPIRING_SOON_SECONDS = 3 * DAY_SECONDS;
+export const EXPIRING_SOON_SECONDS = 3 * DAY_SECONDS;
+export const TRIAL_DURATION_CAP_SECONDS = 72 * 3600;
+export const TRIAL_EXPIRING_SOON_SECONDS = 12 * 3600;
 
 export function isGiftRoute(routeId?: string | null): boolean {
   const id = routeId?.trim().toLowerCase();
   return Boolean(id && (id.startsWith("zst_gift_") || id.startsWith("gift_")));
+}
+
+export function isTrialKeyMeta(meta?: {
+  routeId?: string | null;
+  tier?: string | null;
+  expiresAt?: number | null;
+  issuedAt?: number | null;
+}): boolean {
+  if (meta?.tier?.trim().toLowerCase() === "trial") return true;
+  if (isGiftRoute(meta?.routeId)) return true;
+  const issuedAt = meta?.issuedAt;
+  const expiresAt = meta?.expiresAt;
+  if (
+    issuedAt != null &&
+    Number.isFinite(issuedAt) &&
+    issuedAt > 0 &&
+    expiresAt != null &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > issuedAt &&
+    expiresAt - issuedAt <= TRIAL_DURATION_CAP_SECONDS
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function decodeBase64Flexible(input: string): string | null {
@@ -108,6 +143,13 @@ export function decodeZastavaKeyPreview(raw: string): ZastavaKeyPreview | null {
         }
       }
 
+      const tier = str(obj.tier)?.toLowerCase();
+      const quotaGb =
+        typeof obj.quota_gb === "number" && Number.isFinite(obj.quota_gb) && obj.quota_gb > 0
+          ? obj.quota_gb
+          : undefined;
+      const issuedAt = num(obj.issued_at);
+
       return {
         kind: "zastava",
         id: str(obj.id),
@@ -115,6 +157,9 @@ export function decodeZastavaKeyPreview(raw: string): ZastavaKeyPreview | null {
         country: str(obj.country)?.toUpperCase(),
         exit_ip: str(obj.exit_ip),
         expires_at: num(obj.expires_at) ?? null,
+        ...(tier ? { tier } : {}),
+        ...(quotaGb !== undefined ? { quota_gb: quotaGb } : {}),
+        ...(issuedAt !== undefined ? { issued_at: issuedAt } : {}),
         entrySummary,
       };
     } catch {
@@ -128,15 +173,30 @@ export function decodeZastavaKeyPreview(raw: string): ZastavaKeyPreview | null {
 export function getRouteExpiryUrgency(
   expiresAt?: number | null,
   nowSec = Math.floor(Date.now() / 1000),
-  options?: { routeId?: string | null },
+  options?: { routeId?: string | null; tier?: string | null; issuedAt?: number | null },
 ): ExpiryUrgency {
   if (!expiresAt || !Number.isFinite(expiresAt)) return "none";
   const left = expiresAt - nowSec;
   if (left <= 0) return "expired";
-  if (left < DAY_SECONDS) return "critical";
-  if (isGiftRoute(options?.routeId)) return "none";
-  if (left < EXPIRING_SOON_SECONDS) return "soon";
-  return "none";
+  if (
+    isTrialKeyMeta({
+      routeId: options?.routeId,
+      tier: options?.tier,
+      expiresAt,
+      issuedAt: options?.issuedAt,
+    })
+  ) {
+    return left < TRIAL_EXPIRING_SOON_SECONDS ? "soon" : "none";
+  }
+  const issuedAt = options?.issuedAt;
+  const soonThreshold =
+    issuedAt != null && Number.isFinite(issuedAt) && issuedAt > 0 && expiresAt > issuedAt
+      ? Math.min(EXPIRING_SOON_SECONDS, Math.floor((expiresAt - issuedAt) * 0.2))
+      : EXPIRING_SOON_SECONDS;
+  if (left >= soonThreshold) return "none";
+  const criticalThreshold = Math.min(DAY_SECONDS, Math.floor(soonThreshold / 3));
+  if (left < criticalThreshold) return "critical";
+  return "soon";
 }
 
 export function formatRemainingTimeRu(

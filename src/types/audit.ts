@@ -1,4 +1,4 @@
-export type ProviderId = "anthropic" | "openai" | "gemini";
+export type ProviderId = "anthropic" | "openai" | "gemini" | "antigravity";
 
 export type OverallStatus = "green" | "yellow" | "red";
 

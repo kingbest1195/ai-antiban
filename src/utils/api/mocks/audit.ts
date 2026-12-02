@@ -404,14 +404,17 @@ export function buildMockReport(provider: ProviderId): RiskReport {
         guide_ref: null,
         measured_via: "stun:cloudflare+google",
       },
-      provider === "gemini"
+      provider === "gemini" || provider === "antigravity"
         ? {
             status: "unknown",
             code: "PROVIDER_EXIT_NOT_APPLICABLE",
-            message: "Выход не проверен напрямую: Google Gemini не отдает /cdn-cgi/trace на прямом маршруте.",
+            message:
+              provider === "antigravity"
+                ? "Выход не проверен напрямую: Antigravity (Google) не отдает /cdn-cgi/trace на прямом маршруте."
+                : "Выход не проверен напрямую: Google Gemini не отдает /cdn-cgi/trace на прямом маршруте.",
             reason: "not_applicable",
             guide_ref: null,
-            measured_via: "gemini (без отдельного маршрута)",
+            measured_via: provider === "antigravity" ? "antigravity (без отдельного маршрута)" : "gemini (без отдельного маршрута)",
           }
         : isRu
         ? {

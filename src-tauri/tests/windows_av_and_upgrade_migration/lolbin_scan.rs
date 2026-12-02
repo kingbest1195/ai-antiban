@@ -250,6 +250,28 @@ fn extract_include_str_paths(src: &str) -> Vec<String> {
     paths
 }
 
+fn extract_prod_folded(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    // Stop at the first `#[cfg(test)] mod ...` boundary (matching check-architecture.mjs).
+    let prod_end = (0..lines.len())
+        .find(|&i| {
+            let t = lines[i].trim();
+            t.starts_with("#[cfg(test)]")
+                && (t.contains("mod ")
+                    || lines[i + 1..lines.len().min(i + 5)].iter().any(|n| {
+                        let nt = n.trim();
+                        !nt.is_empty()
+                            && !nt.starts_with("//")
+                            && !nt.starts_with("#[")
+                            && nt.contains("mod ")
+                    }))
+        })
+        .unwrap_or(lines.len());
+    let prod_raw = lines[..prod_end].join("\n");
+    let prod_no_comments = strip_rust_comments(&prod_raw);
+    fold_literal_concats(&prod_no_comments)
+}
+
 #[test]
 fn all_windows_prod_sources_and_nsis_hooks_have_zero_lolbin_regressions() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -296,25 +318,7 @@ fn all_windows_prod_sources_and_nsis_hooks_have_zero_lolbin_regressions() {
             continue;
         }
         let text = fs::read_to_string(&path).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        // Stop at the first `#[cfg(test)] mod ...` boundary (matching check-architecture.mjs).
-        let prod_end = (0..lines.len())
-            .find(|&i| {
-                let t = lines[i].trim();
-                t.starts_with("#[cfg(test)]")
-                    && (t.contains("mod ")
-                        || lines[i + 1..lines.len().min(i + 5)].iter().any(|n| {
-                            let nt = n.trim();
-                            !nt.is_empty()
-                                && !nt.starts_with("//")
-                                && !nt.starts_with("#[")
-                                && nt.contains("mod ")
-                        }))
-            })
-            .unwrap_or(lines.len());
-        let prod_raw = lines[..prod_end].join("\n");
-        let prod_no_comments = strip_rust_comments(&prod_raw);
-        let prod_folded = fold_literal_concats(&prod_no_comments);
+        let prod_folded = extract_prod_folded(&text);
 
         for (idx, raw) in prod_folded.lines().enumerate() {
             let t = raw.trim();
@@ -479,4 +483,52 @@ fn lolbin_scanner_catches_multiline_concat_and_preserves_char_literals() {
     let collapsed = collapse_rust_tokens(&folded);
     assert!(collapsed.contains("command::new(\"powershell\""));
     assert!(collapsed.contains("silent_command(\"netsh\""));
+}
+
+#[test]
+fn windows_prod_sources_and_cargo_avoid_defender_api_triggers() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src_root = manifest_dir.join("src");
+    let mut rs_files = Vec::new();
+    collect_rs_files_sorted(&src_root, &mut rs_files);
+
+    let mut violations = Vec::new();
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(&src_root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_test_only_rust_file(&rel) {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        let prod_folded = extract_prod_folded(&text);
+        let lower = prod_folded.to_ascii_lowercase();
+        for forbidden in ["ntqueryinformationprocess", "getprocaddress"] {
+            if lower.contains(forbidden) {
+                violations.push(format!("src/{rel}: forbidden Defender API trigger `{forbidden}`"));
+            }
+        }
+        if lower.contains("sw_hide") && lower.contains("runas") {
+            violations.push(format!("src/{rel}: `SW_HIDE` must never be paired with `runas`"));
+        }
+    }
+
+    let cargo_toml = fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap();
+    for (idx, line) in cargo_toml.lines().enumerate() {
+        let code = line.split('#').next().unwrap_or("").trim();
+        let lower = code.to_ascii_lowercase();
+        for forbidden in ["wdk_system_threading", "wdk_foundation"] {
+            if lower.contains(forbidden) {
+                violations.push(format!("Cargo.toml:{}: forbidden WDK feature `{forbidden}`", idx + 1));
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Defender API / WDK hardening check failed:\n{}",
+        violations.join("\n")
+    );
 }

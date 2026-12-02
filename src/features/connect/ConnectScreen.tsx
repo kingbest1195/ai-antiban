@@ -4,7 +4,7 @@ import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { openExternal } from "../../utils/opener";
 import { ZASTAVA_GIFT_72H_URL } from "../supporter";
-import { ConnectDefaultVpnCard, ConnectSalesCards } from "./ConnectSalesCards";
+import { ConnectDefaultVpnCard, ConnectSalesCards, ConnectSalesVpsCard } from "./ConnectSalesCards";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { RouteDisableModals } from "./RouteDisableModals";
 import { RouteListSection } from "./RouteListSection";
@@ -103,7 +103,7 @@ export function ConnectScreen({
         </Banner>
       )}
 
-      {layout === "sales" ? (
+      {layout === "sales" && !hasRoutes && !isLegacyConfigured ? (
         <ConnectSalesCards
           routes={c.routes}
           hasRoutes={hasRoutes}
@@ -120,7 +120,7 @@ export function ConnectScreen({
           onAddKey={c.handleAddKey}
           onOpenGuide={onOpenGuide}
         />
-      ) : (
+      ) : layout !== "sales" ? (
         <div data-tour="connect-vps">
           <ConnectDefaultVpnCard
             hasRoutes={hasRoutes}
@@ -128,38 +128,40 @@ export function ConnectScreen({
             onOpenGuide={onOpenGuide}
           />
         </div>
-      )}
+      ) : null}
 
       {(layout !== "sales" || hasRoutes || isLegacyConfigured) && (
-        <RouteListSection
-          routes={c.routes}
-          upstream={c.upstream}
-          currentIp={currentIp}
-          currentCountry={currentCountry}
-          hideIpMode={hideIpMode}
-          addScope={c.addScope}
-          setAddScope={c.setAddScope}
-          inputKey={c.inputKey}
-          onInputKeyChange={(val) => {
-            c.setInputKey(val);
-            if (c.error) c.setError(null);
-          }}
-          error={c.error}
-          connecting={c.connecting}
-          testingId={c.testingId}
-          refreshingId={c.refreshingId}
-          togglingId={c.togglingId}
-          deletingId={c.deletingId}
-          onAddKey={c.handleAddKey}
-          onToggleRoute={c.handleToggleRoute}
-          onTestRoute={c.handleTestRoute}
-          onRefreshSubscription={c.handleRefreshSubscription}
-          onSetDefaultRoute={c.handleSetDefaultRoute}
-          onRemoveRoute={c.handleRemoveRoute}
-          onLegacyToggle={c.handleLegacyToggle}
-          onLegacyDisconnect={c.handleLegacyDisconnect}
-          suppressPrimaryCta={layout === "sales"}
-        />
+        <div data-tour="connect-key">
+          <RouteListSection
+            routes={c.routes}
+            upstream={c.upstream}
+            currentIp={currentIp}
+            currentCountry={currentCountry}
+            hideIpMode={hideIpMode}
+            addScope={c.addScope}
+            setAddScope={c.setAddScope}
+            inputKey={c.inputKey}
+            onInputKeyChange={(val) => {
+              c.setInputKey(val);
+              if (c.error) c.setError(null);
+            }}
+            error={c.error}
+            connecting={c.connecting}
+            testingId={c.testingId}
+            refreshingId={c.refreshingId}
+            togglingId={c.togglingId}
+            deletingId={c.deletingId}
+            onAddKey={c.handleAddKey}
+            onToggleRoute={c.handleToggleRoute}
+            onTestRoute={c.handleTestRoute}
+            onRefreshSubscription={c.handleRefreshSubscription}
+            onSetDefaultRoute={c.handleSetDefaultRoute}
+            onRemoveRoute={c.handleRemoveRoute}
+            onLegacyToggle={c.handleLegacyToggle}
+            onLegacyDisconnect={c.handleLegacyDisconnect}
+            suppressPrimaryCta={false}
+          />
+        </div>
       )}
 
       {hasRoutes && (
@@ -170,6 +172,10 @@ export function ConnectScreen({
           hideIpMode={hideIpMode}
           onBindProvider={c.handleBindProvider}
         />
+      )}
+
+      {layout === "sales" && (hasRoutes || isLegacyConfigured) && (
+        <ConnectSalesVpsCard onOpenGuide={onOpenGuide} />
       )}
 
       <Card>

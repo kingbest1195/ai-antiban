@@ -24,10 +24,12 @@ import type { OverviewScreenProps } from "../overview/OverviewScreen";
 import { AlertStrip } from "./AlertStrip";
 import { HomeHub } from "./HomeHub";
 import { NotificationStack } from "./NotificationStack";
+import { StopNetwork } from "./StopNetwork";
 import type { OverviewView } from "./types";
 
 const shellV3Raw = readFileSync(new URL("./shellV3.css", import.meta.url), "utf8");
 const shellV3ExtrasRaw = readFileSync(new URL("./shellV3Extras.css", import.meta.url), "utf8");
+const stopNetworkCssRaw = readFileSync(new URL("./stopNetwork.css", import.meta.url), "utf8");
 const tauriConfRaw = readFileSync(new URL("../../../src-tauri/tauri.conf.json", import.meta.url), "utf8");
 
 function makeOverview(overrides: Partial<OverviewScreenProps> = {}): OverviewScreenProps {
@@ -254,7 +256,7 @@ describe("Shell v3 v3.3.1 layout, admin auth & gift key resilience", () => {
     expect(onDismiss).toHaveBeenCalledWith("t-auth");
   });
 
-  it("AlertStrip не показывает баннер истечения для свежего zst_gift_* (72ч) и показывает «Оформить постоянный» при <24ч", () => {
+  it("AlertStrip не показывает баннер истечения для свежего zst_gift_* (72ч) и показывает «Оформить постоянный» при <12ч", () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const giftSnap = (expiresInSec: number): RoutesSnapshot => ({
       routes: [
@@ -298,11 +300,11 @@ describe("Shell v3 v3.3.1 layout, admin auth & gift key resilience", () => {
     const criticalHtml = renderToStaticMarkup(
       createElement(AlertStrip, {
         view: makeView(),
-        overview: makeOverview({ routesSnapshot: giftSnap(12 * 3600) }),
+        overview: makeOverview({ routesSnapshot: giftSnap(11 * 3600) }),
         coworkGuard: baseCowork,
         ipChangeCooldownUntil: null,
         routeUnavailableBanner: null,
-        routesSnapshot: giftSnap(12 * 3600),
+        routesSnapshot: giftSnap(11 * 3600),
         onPushRoute: vi.fn(),
         onDismissRouteUnavailable: vi.fn(),
         onRefreshRoutes: vi.fn(async () => {}),
@@ -341,5 +343,87 @@ describe("Shell v3 v3.3.1 layout, admin auth & gift key resilience", () => {
     const conf = JSON.parse(tauriConfRaw) as { app: { windows: Array<{ label: string; height: number }> } };
     const mainWin = conf.app.windows.find((w) => w.label === "main");
     expect(mainWin?.height).toBe(700);
+  });
+
+  it("HomeHub при routeBroken скрывает «0 из 100» и зелёный «Риск: Низкий», а при vpn_conflict показывает guidance в AlertStrip", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeHub, {
+        overview: makeOverview({ trustScore: 98 }),
+        view: makeView({
+          model: {
+            ...makeView().model,
+            verdict: "Маршрут недоступен",
+            tone: "danger",
+            banner: "stopped",
+            services: [
+              { id: "anthropic", status: "critical" },
+              { id: "openai", status: "ok" },
+              { id: "gemini", status: "ok" },
+            ],
+          },
+        }),
+        togglingSysproxy: false,
+        coworkGuard: baseCowork,
+        personaRisk: {
+          score: 5,
+          level: "low",
+          factors: [],
+          self_check: {
+            bought_or_grey_account: false,
+            virtual_sms_used: false,
+            reseller_payment_used: false,
+            multi_account_same_browser: false,
+          },
+          recommended_actions: [],
+          evaluated_at: 1,
+        },
+        gatewayStats: null,
+        state: null,
+        routeUnavailableBanner: {
+          route_id: "key-1",
+          provider: "anthropic",
+          reason: "unreachable",
+          message: "all entry nodes failed",
+          vpn_conflict: "AmneziaVPN",
+        },
+        onPushRoute: vi.fn(),
+        onDismissRouteUnavailable: vi.fn(),
+        onRefreshRoutes: vi.fn(async () => {}),
+        onRefreshState: vi.fn(async () => {}),
+        onAuditRefresh: vi.fn(),
+        version: "3.4.0",
+      }),
+    );
+
+    expect(html).not.toContain("0 из 100");
+    expect(html).not.toContain("zs-v3-persona-pill--ok");
+    expect(html).not.toContain("Запросы к ИИ удерживаются");
+    expect(html).toContain("Конфликт с внешним VPN");
+    expect(html).toContain(
+      "Ключ Заставы конфликтует с включённым сторонним VPN — отключите внешний VPN или переключите режим",
+    );
+    expect(html).toContain("AmneziaVPN");
+  });
+
+  it("R3 StopNetwork: спокойный контурный стиль при выключенном kill-switch и сплошная красная заливка только при активном", () => {
+    const calmHtml = renderToStaticMarkup(
+      createElement(StopNetwork, { p: makeOverview({ killswitchFrozen: false }) }),
+    );
+    expect(calmHtml).toContain("Остановить сеть");
+    expect(calmHtml).toContain("zs-v3-stop__btn--calm");
+    expect(calmHtml).not.toContain("zs-btn--danger-solid");
+    expect(calmHtml).not.toContain("zs-btn--primary");
+
+    const frozenHtml = renderToStaticMarkup(
+      createElement(StopNetwork, { p: makeOverview({ killswitchFrozen: true }) }),
+    );
+    expect(frozenHtml).toContain("Возобновить сеть");
+    expect(frozenHtml).toContain("zs-btn--danger-solid");
+    expect(frozenHtml).toContain("zs-v3-stop__btn--active");
+    expect(frozenHtml).not.toContain("zs-v3-stop__btn--calm");
+
+    expect(stopNetworkCssRaw).toContain("background: transparent;");
+    expect(stopNetworkCssRaw).toContain("box-sizing: border-box;");
+    expect(stopNetworkCssRaw).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
   });
 });

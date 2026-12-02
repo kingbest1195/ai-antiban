@@ -1,5 +1,6 @@
 //! Isolated Claude Desktop & Claude Code CLI profile switcher and session store.
 
+mod browsers;
 mod device_registry;
 mod profiles_store;
 mod route_sync;

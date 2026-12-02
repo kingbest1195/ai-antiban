@@ -298,25 +298,25 @@ describe("startup/visibility self-heal для всех включённых пр
     };
 
     const reports = { anthropic: anthropicOk, openai: openaiOk };
-    expect(findMissingEnabledProviders(reports)).toEqual(["gemini"]);
+    expect(findMissingEnabledProviders(reports)).toEqual(["gemini", "antigravity"]);
 
     const plan = needsStartupSelfHeal(anthropicOk, reports, []);
     expect(plan).toEqual({
       needed: true,
       missingIpOrProvider: false,
-      missingProviders: ["gemini"],
+      missingProviders: ["gemini", "antigravity"],
     });
 
     // Отключённый пользователем провайдер не триггерит self-heal.
-    expect(findMissingEnabledProviders(reports, ["gemini"])).toEqual([]);
-    expect(needsStartupSelfHeal(anthropicOk, reports, ["gemini"])).toEqual({
+    expect(findMissingEnabledProviders(reports, ["gemini", "antigravity"])).toEqual([]);
+    expect(needsStartupSelfHeal(anthropicOk, reports, ["gemini", "antigravity"])).toEqual({
       needed: false,
       missingIpOrProvider: false,
       missingProviders: [],
     });
 
-    // При наличии всех трёх отчётов self-heal не требуется.
-    const full = { ...reports, gemini: openaiOk };
+    // При наличии всех четырёх отчётов self-heal не требуется.
+    const full = { ...reports, gemini: openaiOk, antigravity: openaiOk };
     expect(needsStartupSelfHeal(anthropicOk, full, [])).toEqual({
       needed: false,
       missingIpOrProvider: false,
@@ -352,15 +352,17 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
 
     const pending = runConcurrentFullAudit(false, auditFn, beginRun, 0);
 
-    // Все три провайдера стартуют немедленно в одной волне без ожидания anthropic.
-    expect(started).toEqual(["anthropic", "openai", "gemini"]);
-    expect(beginRun).toHaveBeenCalledTimes(3);
+    // Все четыре провайдера стартуют немедленно в одной волне без ожидания anthropic.
+    expect(started).toEqual(["anthropic", "openai", "gemini", "antigravity"]);
+    expect(beginRun).toHaveBeenCalledTimes(4);
 
     const claudeNew = makeReport("anthropic", "green", "103.139.51.30");
     const gptNew = makeReport("openai", "green", "103.139.51.30");
+    const agNew = makeReport("antigravity", "green", "103.139.51.30");
     deferred.anthropic.resolve(claudeNew);
     deferred.openai.resolve(gptNew);
     deferred.gemini.reject(new Error("transient timeout"));
+    deferred.antigravity.resolve(agNew);
 
     const res = await pending;
     expect(res.error).toBeNull();
@@ -407,6 +409,11 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
       telemetry: { ip: "103.139.51.30", country_code: "SE", isp: "TestNet", resolved_at: 1 },
       travel_result: travelCrit,
       checks: travelChecks,
+    };
+    const antigravityReport: RiskReport = {
+      ...makeReport("antigravity", "green", "103.139.51.30"),
+      telemetry: { ip: "103.139.51.30", country_code: "SE", isp: "TestNet", resolved_at: 1 },
+      checks: fullChecks,
     };
 
     const appState: AppStateData = {
@@ -546,6 +553,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
       anthropic: anthropicReport,
       openai: openaiReport,
       gemini: geminiReport,
+      antigravity: antigravityReport,
     };
 
     // Запускаем конкурентный аудит (in-flight -> refreshing === true).
@@ -581,10 +589,11 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
     expect(midFlight.geminiRowHtml).toContain("Что исправить");
     expect(midFlight.geminiRowHtml).not.toContain("Запросы удерживаются шлюзом");
 
-    // Завершаем все 3 провайдера конкурентно.
+    // Завершаем все 4 провайдера конкурентно.
     resolvers.anthropic!(anthropicReport);
     resolvers.openai!(openaiReport);
     resolvers.gemini!(geminiReport);
+    resolvers.antigravity!(antigravityReport);
     const completed = await auditPromise;
     reports = mergeBatchReports(reports, completed.updates);
 
@@ -613,7 +622,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
     stale = true;
     const res = await promise;
     expect(anthropicCalls).toBe(1);
-    expect(beginRun).toHaveBeenCalledTimes(3);
+    expect(beginRun).toHaveBeenCalledTimes(4);
     expect(res.stale).toBe(true);
     expect(res.updates).toEqual({});
   });
@@ -664,8 +673,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
       expect(gw.partialAudit?.telemetry?.ip).toBe("2.2.2.2");
 
       const old1 = (p: ProviderId): RiskReport => ({ ...makeReport(p, "red", "1.1.1.1"), gateway_latency_ms: 999 });
-      deferred1.openai!.resolve(old1("openai"));
-      deferred1.gemini!.resolve(old1("gemini"));
+      (["openai", "gemini", "antigravity"] as const).forEach((p) => deferred1[p]!.resolve(old1(p)));
       await audit1;
       // Retry для wave=1 anthropic не вызывался, partials wave=2 сохранились, старые отчёты не записались.
       expect(calls.filter((c) => c.wave === 1 && c.p === "anthropic")).toHaveLength(1);
@@ -673,13 +681,10 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
       expect(gw.reports.openai).toBeUndefined();
 
       const fresh2 = (p: ProviderId): RiskReport => ({ ...makeReport(p, "green", "2.2.2.2"), gateway_latency_ms: 24 });
-      deferred2.anthropic!(fresh2("anthropic"));
-      deferred2.openai!(fresh2("openai"));
-      deferred2.gemini!(fresh2("gemini"));
+      const allProviders = ["anthropic", "openai", "gemini", "antigravity"] as const;
+      allProviders.forEach((p) => deferred2[p]!(fresh2(p)));
       await audit2;
-      expect(gw.reports.anthropic?.telemetry.ip).toBe("2.2.2.2");
-      expect(gw.reports.openai?.telemetry.ip).toBe("2.2.2.2");
-      expect(gw.reports.gemini?.telemetry.ip).toBe("2.2.2.2");
+      allProviders.forEach((p) => expect(gw.reports[p]?.telemetry.ip).toBe("2.2.2.2"));
       expect(gw.scanLatencyMs).toBe(24);
     } finally {
       hookRt.unmount();

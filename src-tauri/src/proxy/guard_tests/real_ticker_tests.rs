@@ -116,6 +116,7 @@ async fn test_real_ticker_vpn_drop_no_1s_starvation_and_clean_return_auto_recove
         ProviderId::Anthropic,
         ProviderId::Openai,
         ProviderId::Gemini,
+        ProviderId::Antigravity,
     ] {
         assert_eq!(
             guard.gate_for(p),
@@ -128,8 +129,8 @@ async fn test_real_ticker_vpn_drop_no_1s_starvation_and_clean_return_auto_recove
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(
         ru_audit_calls.load(Ordering::SeqCst),
-        3,
-        "1s regular probe must NOT abort and restart in-flight audit (only 1 round of 3 providers)"
+        4,
+        "1s regular probe must NOT abort and restart in-flight audit (only 1 round of 4 providers)"
     );
     assert_eq!(io.count("interceptor://enriched"), 0);
     assert_eq!(guard.gate(), Gate::Pending);
@@ -143,7 +144,7 @@ async fn test_real_ticker_vpn_drop_no_1s_starvation_and_clean_return_auto_recove
     assert!(enriched_at.duration_since(detected_at) >= Duration::from_millis(1400));
     assert_eq!(
         ru_audit_calls.load(Ordering::SeqCst),
-        3,
+        4,
         "still only 1 audit round executed"
     );
     assert_eq!(io.shows.load(Ordering::SeqCst), 1);
@@ -189,6 +190,7 @@ async fn test_real_ticker_vpn_drop_no_1s_starvation_and_clean_return_auto_recove
         ProviderId::Anthropic,
         ProviderId::Openai,
         ProviderId::Gemini,
+        ProviderId::Antigravity,
     ] {
         assert_eq!(guard.gate_for(p), Gate::Open);
     }
@@ -307,7 +309,7 @@ async fn test_real_ticker_auto_lock_silent_no_1s_starvation_and_recovery() {
     assert_eq!(io.shows.load(Ordering::SeqCst), 0);
 
     tokio::time::sleep(Duration::from_millis(1200)).await;
-    assert_eq!(ru_audit_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(ru_audit_calls.load(Ordering::SeqCst), 4);
 
     for _ in 0..80 {
         if guard.pause_mode() == PauseMode::UntilNetworkChange && guard.gate() == Gate::Blocked {
@@ -315,7 +317,7 @@ async fn test_real_ticker_auto_lock_silent_no_1s_starvation_and_recovery() {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert_eq!(ru_audit_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(ru_audit_calls.load(Ordering::SeqCst), 4);
     assert_eq!(io.shows.load(Ordering::SeqCst), 0);
     assert_eq!(guard.pause_mode(), PauseMode::UntilNetworkChange);
     for p in KNOWN_PROVIDERS {

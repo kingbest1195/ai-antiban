@@ -15,7 +15,8 @@ import type { BadgeTone, RowTone, SegmentedOption } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
-import { formatRemainingTimeRu, getRouteExpiryUrgency, isGiftRoute } from "../../shared/lib/zastavaKey";
+import { formatRemainingTimeRu, isGiftRoute } from "../../shared/lib/zastavaKey";
+import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
 export type AddKeyScope = "all" | "save_only";
 
@@ -153,9 +154,20 @@ export function RouteListSection({
               const isDeleting = deletingId === r.id;
               const isGraceExtended = Boolean(r.grace_extended);
               const isGift = isGiftRoute(r.id);
-              const expiryUrgency = getRouteExpiryUrgency(r.expires_at, undefined, { routeId: r.id });
+              const isTrial = isTrialRoute(r);
+              const expiryUrgency = classifyRouteExpiry(r);
               const isExpired = !isGraceExtended && (r.status === "expired" || expiryUrgency === "expired");
-              const showRenew = !isGift && (expiryUrgency !== "none" || isExpired || isGraceExtended);
+              const tierLabel = getRouteTierLabel(r.tier);
+              const quotaLabel = formatQuotaGb(r.quota_gb);
+              const showBotRenew =
+                !isGift &&
+                (Boolean(r.tier) ||
+                  quotaLabel !== null ||
+                  expiryUrgency !== "none" ||
+                  isExpired ||
+                  isGraceExtended ||
+                  Boolean(r.expires_at) ||
+                  Boolean(r.has_sub_url));
 
               const statusTone: BadgeTone =
                 r.status === "active"
@@ -191,12 +203,22 @@ export function RouteListSection({
                         <span>{r.label || copy.key.defaultLabel}</span>
                         {r.is_default && <Badge tone="info">{copy.key.defaultBadge}</Badge>}
                         {r.is_profile_route && <Badge tone="neutral">{copy.key.profileBadge}</Badge>}
+                        {tierLabel && (
+                          <Badge tone={r.tier?.trim().toLowerCase() === "dedicated_isp" ? "info" : "neutral"}>
+                            {tierLabel}
+                          </Badge>
+                        )}
+                        {quotaLabel && <Badge tone="neutral">{quotaLabel}</Badge>}
                         <Badge tone={statusTone}>{statusText}</Badge>
                         {isGraceExtended && r.status === "active" && (
                           <Badge tone="info">{copy.key.graceExtendedBadge}</Badge>
                         )}
-                        {isGift && !isExpired && expiryUrgency === "none" && r.expires_at && (
-                          <Badge tone="info">{copy.key.giftBadge(formatRemainingTimeRu(r.expires_at))}</Badge>
+                        {isTrial && !isExpired && expiryUrgency === "none" && r.expires_at && (
+                          <Badge tone={isGift && !r.tier ? "info" : "neutral"}>
+                            {isGift && !r.tier
+                              ? copy.key.giftBadge(formatRemainingTimeRu(r.expires_at))
+                              : copy.key.trialBadge(formatRemainingTimeRu(r.expires_at))}
+                          </Badge>
                         )}
                         {!isGraceExtended && (expiryUrgency === "soon" || expiryUrgency === "critical") && r.expires_at && (
                           <Badge tone={expiryUrgency === "critical" ? "danger" : "warn"}>
@@ -246,13 +268,14 @@ export function RouteListSection({
                         {copy.key.getPermanent}
                       </Button>
                     )}
-                    {showRenew && (
+                    {showBotRenew && (
                       <Button
                         size="sm"
-                        variant="secondary"
+                        variant="quiet"
+                        className="zs-route-bot-cta"
                         onClick={() => openZastavaBot(r.id)}
                       >
-                        {copy.key.renew}
+                        {copy.key.botRenew}
                       </Button>
                     )}
                     {!r.is_default && (

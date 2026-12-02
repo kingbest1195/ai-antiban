@@ -69,3 +69,111 @@ fn copy_private_dir_filtered_excludes_env_and_redacts_jsonl_and_uppercase_json()
     assert!(!cfg.contains("sk-proj-abc"), "{cfg}");
     assert!(cfg.contains("[REDACTED]"), "{cfg}");
 }
+
+#[test]
+fn copy_private_dir_filtered_sanitizes_code_config_rules_and_snippets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(&src).unwrap();
+
+    let text_exts = [
+        "rule.mdc",
+        "project.rules",
+        "setup.sh",
+        "init.bash",
+        "env.zsh",
+        "deploy.ps1",
+        "build.bat",
+        "run.cmd",
+        "app.ini",
+        "app.cfg",
+        "nginx.conf",
+        "config.xml",
+        "client.ts",
+        "client.js",
+        "agent.py",
+        "main.rs",
+    ];
+    for name in text_exts {
+        fs::write(
+            src.join(name),
+            format!("header\nOPENAI_API_KEY=sk-proj-secret-{name}-123456\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        src.join("valid.code-snippets"),
+        r#"{"API":{"prefix":"api","body":"Bearer eyJhbGciOiJIUzI1NiJ9.secret"},"apiKey":"sk-ant-api03-1234567890"}"#,
+    )
+    .unwrap();
+    fs::write(
+        src.join("jsonc.code-snippets"),
+        "// comment\n{\"body\":\"OPENAI_API_KEY=sk-proj-jsonc12345678\"}\n",
+    )
+    .unwrap();
+
+    copy_private_dir_filtered(&src, &dst).unwrap();
+
+    for name in text_exts {
+        let out = fs::read_to_string(dst.join(name)).unwrap();
+        assert!(!out.contains("sk-proj-secret"), "{name}: {out}");
+        assert!(out.contains("[REDACTED]"), "{name}: {out}");
+    }
+
+    let valid_snip = fs::read_to_string(dst.join("valid.code-snippets")).unwrap();
+    assert!(!valid_snip.contains("eyJhbGci"), "{valid_snip}");
+    assert!(!valid_snip.contains("sk-ant-api03"), "{valid_snip}");
+    assert!(valid_snip.contains("[REDACTED]"), "{valid_snip}");
+
+    let jsonc_snip = fs::read_to_string(dst.join("jsonc.code-snippets")).unwrap();
+    assert!(!jsonc_snip.contains("sk-proj-jsonc"), "{jsonc_snip}");
+    assert!(jsonc_snip.contains("[REDACTED]"), "{jsonc_snip}");
+}
+
+#[test]
+fn oversized_and_non_utf8_text_files_never_copy_raw_unsanitized_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("big.sh");
+    let dst = tmp.path().join("big_out.sh");
+
+    // 1) Small limit test via copy_sanitized_text_file_with_limit
+    fs::write(
+        &src,
+        "export OPENAI_API_KEY=sk-proj-first12345678\nexport TAIL=sk-ant-api03-second1234567890\n",
+    )
+    .unwrap();
+    copy_sanitized_text_file_with_limit(&src, &dst, false, 48).unwrap();
+    let out = fs::read_to_string(&dst).unwrap();
+    assert!(!out.contains("sk-proj-first"), "{out}");
+    assert!(!out.contains("sk-ant-api03"), "{out}");
+    assert!(out.contains("[REDACTED]"), "{out}");
+    assert!(out.contains("[TRUNCATED BY SANITIZER]"), "{out}");
+
+    // 2) Full MAX_SANITIZED_TEXT_BYTES threshold via copy_sanitized_text_file (>16 MiB)
+    let big_src = tmp.path().join("huge.txt");
+    let big_dst = tmp.path().join("huge_out.txt");
+    let mut payload = String::from("OPENAI_API_KEY=sk-proj-hugehead123456\n");
+    let pad_line = "safe padding line without secrets 0123456789abcdef\n";
+    while payload.len() <= MAX_SANITIZED_TEXT_BYTES as usize + 1024 {
+        payload.push_str(pad_line);
+    }
+    payload.push_str("ANTHROPIC_API_KEY=sk-ant-api03-hugetail12345678\n");
+    fs::write(&big_src, payload.as_bytes()).unwrap();
+    copy_sanitized_text_file(&big_src, &big_dst, false).unwrap();
+    let big_out = fs::read_to_string(&big_dst).unwrap();
+    assert!(!big_out.contains("sk-proj-hugehead"), "head secret leaked");
+    assert!(!big_out.contains("sk-ant-api03-hugetail"), "tail secret leaked");
+    assert!(big_out.contains("[TRUNCATED BY SANITIZER]"));
+
+    // 3) Invalid UTF-8 bytes in a text file must still redact secrets
+    let bad_utf8_src = tmp.path().join("mixed.txt");
+    let bad_utf8_dst = tmp.path().join("mixed_out.txt");
+    let mut raw_bytes = vec![0xff, 0xfe, b'\n'];
+    raw_bytes.extend_from_slice(b"OPENAI_API_KEY=sk-proj-utf8fallback1234\n");
+    fs::write(&bad_utf8_src, &raw_bytes).unwrap();
+    copy_sanitized_text_file(&bad_utf8_src, &bad_utf8_dst, false).unwrap();
+    let bad_out = fs::read_to_string(&bad_utf8_dst).unwrap();
+    assert!(!bad_out.contains("sk-proj-utf8fallback"), "{bad_out}");
+    assert!(bad_out.contains("[REDACTED]"), "{bad_out}");
+}

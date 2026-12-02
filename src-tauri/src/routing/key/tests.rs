@@ -339,3 +339,33 @@ fn test_v2_sub_url_validation_and_backwards_compat() {
         assert!(parse_route_key(&k, 10).is_err(), "must reject {bad_sub}");
     }
 }
+
+#[test]
+fn test_v2_tier_quota_issued_at_and_legacy_backwards_compat() {
+    // 1. Legacy v3.2.1-v3.3.1 KeyV2 without tier/quota_gb/issued_at (and with unknown future field)
+    let legacy = zkey(
+        r#"{"v":2,"id":"legacy-v331","label":"NL Legacy","country":"NL","expires_at":1800000000,"future_field":"ignored","entry":[{"proto":"https","host":"entry.example.net","port":443}]}"#,
+    );
+    let r_legacy = parse_route_key(&legacy, 100).expect("legacy v2 must parse");
+    assert_eq!(r_legacy.tier, None);
+    assert_eq!(r_legacy.quota_gb, None);
+    assert_eq!(r_legacy.issued_at, None);
+
+    // 2. New v3.4.0 KeyV2 with tier, quota_gb, issued_at
+    let full = zkey(
+        r#"{"v":2,"id":"p_dedicated_1","label":"Личный IP US","country":"us","exit_ip":"185.10.10.5","issued_at":1760000000,"expires_at":1762592000,"tier":"DEDICATED_ISP","quota_gb":5,"entry":[{"proto":"https","host":"entry.example.net","port":443}]}"#,
+    );
+    let r_full = parse_route_key(&full, 100).expect("v3.4 KeyV2 must parse");
+    assert_eq!(r_full.tier.as_deref(), Some("dedicated_isp"));
+    assert_eq!(r_full.quota_gb, Some(5.0));
+    assert_eq!(r_full.issued_at, Some(1760000000));
+
+    // 3. Trial KeyV2 and invalid/non-positive quota/issued_at sanitization
+    let trial = zkey(
+        r#"{"v":2,"id":"zst_gift_72h","tier":"trial","quota_gb":0,"issued_at":0,"expires_at":1760259200,"entry":[{"proto":"socks5","host":"185.10.10.2","port":1080}]}"#,
+    );
+    let r_trial = parse_route_key(&trial, 100).expect("trial v2 must parse");
+    assert_eq!(r_trial.tier.as_deref(), Some("trial"));
+    assert_eq!(r_trial.quota_gb, None);
+    assert_eq!(r_trial.issued_at, None);
+}

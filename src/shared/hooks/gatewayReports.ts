@@ -9,7 +9,7 @@ import type {
 
 export type ReportsMap = Partial<Record<ProviderId, RiskReport>>;
 
-const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini"];
+const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
 /** Порог устаревания отчёта без ошибок: 15 минут. */
 export const STALE_REPORT_MS = 15 * 60_000;
@@ -163,7 +163,7 @@ export function pickActiveReport(
   for (const id of PROVIDER_IDS) {
     if (!disabled.has(id) && reports[id]) return reports[id]!;
   }
-  return reports.anthropic ?? reports.openai ?? reports.gemini ?? null;
+  return reports.anthropic ?? reports.openai ?? reports.gemini ?? reports.antigravity ?? null;
 }
 
 /** Возвращает включённых провайдеров, чей отчёт отсутствует (например, упал при холодном старте). */
@@ -339,10 +339,11 @@ export async function runConcurrentFullAudit(
     }
   };
 
-  const [anthropicRes, openaiRes, geminiRes] = await Promise.allSettled([
+  const [anthropicRes, openaiRes, geminiRes, antigravityRes] = await Promise.allSettled([
     runAnthropic(),
     auditFn("openai", force, startProvider("openai")),
     auditFn("gemini", force, startProvider("gemini")),
+    auditFn("antigravity", force, startProvider("antigravity")),
   ]);
 
   if (isStale?.()) {
@@ -353,8 +354,9 @@ export async function runConcurrentFullAudit(
   if (anthropicRes.status === "fulfilled") updates.anthropic = anthropicRes.value;
   if (openaiRes.status === "fulfilled") updates.openai = openaiRes.value;
   if (geminiRes.status === "fulfilled") updates.gemini = geminiRes.value;
+  if (antigravityRes.status === "fulfilled") updates.antigravity = antigravityRes.value;
 
-  const primary = updates.anthropic ?? updates.openai ?? updates.gemini ?? null;
+  const primary = updates.anthropic ?? updates.openai ?? updates.gemini ?? updates.antigravity ?? null;
   if (!primary) {
     const reason =
       anthropicRes.status === "rejected"
@@ -363,7 +365,9 @@ export async function runConcurrentFullAudit(
           ? openaiRes.reason
           : geminiRes.status === "rejected"
             ? geminiRes.reason
-            : new Error("Audit failed");
+            : antigravityRes.status === "rejected"
+              ? antigravityRes.reason
+              : new Error("Audit failed");
     return { updates, primaryLatencyMs: null, error: reason, runIds, stale: false };
   }
 

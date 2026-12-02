@@ -5,9 +5,19 @@ const t = copy.startupProof;
 
 export type StartupSummaryTone = "ok" | "warn" | "info";
 
+const APP_DISPLAY_LABELS: Record<string, string> = {
+  VSCode: "VS Code",
+};
+
+/** Читаемое название ИИ-приложения в UI блока «Порядок запуска». */
+export function startupAppDisplayName(name: string): string {
+  return APP_DISPLAY_LABELS[name] ?? name;
+}
+
 export interface StartupAppView {
   key: string;
   name: string;
+  label: string;
   verdict: StartupVerdict;
   text: string;
   badge: string;
@@ -30,13 +40,14 @@ export function formatDelaySeconds(ms: number): string {
 }
 
 function describeApp(name: string, verdict: StartupVerdict, index: number): StartupAppView {
+  const label = startupAppDisplayName(name);
   if (verdict === "after_protection") {
-    return { key: `${name}:${index}`, name, verdict, text: t.appAfter(), badge: t.badgeAfter, tone: "ok" };
+    return { key: `${name}:${index}`, name, label, verdict, text: t.appAfter(), badge: t.badgeAfter, tone: "ok" };
   }
   if (verdict === "before_protection") {
-    return { key: `${name}:${index}`, name, verdict, text: t.appBefore(), badge: t.badgeBefore, tone: "warn" };
+    return { key: `${name}:${index}`, name, label, verdict, text: t.appBefore(), badge: t.badgeBefore, tone: "warn" };
   }
-  return { key: `${name}:${index}`, name, verdict: "unknown", text: t.appUnknown(), badge: t.badgeUnknown, tone: "neutral" };
+  return { key: `${name}:${index}`, name, label, verdict: "unknown", text: t.appUnknown(), badge: t.badgeUnknown, tone: "neutral" };
 }
 
 /** Переводит ответ `get_startup_proof` в человеческие формулировки без жаргона и красных тонов. */

@@ -546,9 +546,12 @@ describe("HomeHub & HeaderBar & NotificationStack", () => {
     );
 
     expect(htmlBroken).toContain("Маршрут недоступен");
-    expect(htmlBroken).toContain("0 из 100");
+    expect(htmlBroken).toContain("Проверка адреса недоступна");
     expect(htmlBroken).toContain("zs-v3-trust__num--danger");
+    expect(htmlBroken).not.toContain("0 из 100");
     expect(htmlBroken).not.toContain("100 из 100");
+    expect(htmlBroken).not.toContain("zs-v3-persona-pill--ok");
+    expect(htmlBroken).not.toContain("Запросы к ИИ удерживаются");
     expect(htmlBroken).toContain("Заблокированы: Claude");
     expect(htmlBroken).not.toContain("❤️ Поддержать");
     expect(htmlBroken).not.toContain("★ GitHub");

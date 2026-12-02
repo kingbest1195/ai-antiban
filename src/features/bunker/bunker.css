@@ -30,3 +30,18 @@
 .zs-bunker__factor-title { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink); }
 .zs-bunker__factor-detail { margin: 2px 0 0; font-size: 12px; line-height: 17px; color: var(--ink-2); }
 .zs-bunker__factor-action { padding-left: calc(32px + var(--space-3)); display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.zs-bunker__history-trail { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.zs-bunker__nudge-stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.zs-bunker__detect-box { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--info-soft); border: 1px solid var(--line); }
+.zs-bunker__restore-cats { display: flex; flex-direction: column; gap: var(--space-2); }
+.zs-bunker__restore-cat { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-2); border: 1px solid var(--line); }
+.zs-bunker__restore-check { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; }
+.zs-bunker__restore-check input[type="checkbox"] { margin-top: 3px; accent-color: var(--brand); }
+.zs-bunker__restore-cat-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.zs-bunker__restore-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.zs-bunker__restore-file { display: flex; flex-direction: column; gap: 3px; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--bg-1); border: 1px solid var(--line); }
+.zs-bunker__restore-file-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.zs-bunker__restore-path { font-size: 12px; line-height: 16px; word-break: break-all; }
+.zs-bunker__restore-badges { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.zs-bunker__restore-diff { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-2); word-break: break-word; }
+.zs-bunker__safety-id { margin: var(--space-2) 0 0; color: var(--ink-2); }
