@@ -7,7 +7,10 @@ use std::sync::Mutex;
 
 use super::CleanProfileId;
 use super::LaunchCleanBrowserResult;
-use super::cdp_tz::{CdpTzSyncHandle, DEVTOOLS_ACTIVE_PORT_FILE, spawn_cdp_tz_sync};
+use super::cdp_tz::{
+    CdpNavigateFallback, CdpTzSyncHandle, DEVTOOLS_ACTIVE_PORT_FILE,
+    spawn_cdp_tz_sync_with_fallback,
+};
 pub use super::sandbox_prefs::{
     SANDBOX_META_FILENAME, SandboxMeta, accept_languages_for_country,
     cleanup_stale_singleton_files, ensure_private_dir, read_sandbox_meta,
@@ -188,8 +191,18 @@ pub fn build_hardened_chromium_args_for_engine(
     )
 }
 
+/// Returns `true` when Windows CDP timezone sync should be enabled (only when Windows OS TZ
+/// does not already match the exit timezone and a valid target IANA TZ is available).
+pub fn should_enable_cdp_tz(
+    is_windows: bool,
+    tz_for_spawn: Option<&str>,
+    os_tz_matches_exit: bool,
+) -> bool {
+    is_windows && !os_tz_matches_exit && tz_for_spawn.is_some()
+}
+
 /// Builds hardened Chromium launch flags, optionally enabling `--remote-debugging-port=0`
-/// for loopback CDP timezone synchronization on Windows.
+/// and starting on `about:blank` for loopback CDP timezone synchronization on Windows.
 pub fn build_hardened_chromium_args_with_cdp(
     profile_dir: &Path,
     alias_port: u16,
@@ -233,7 +246,11 @@ pub fn build_hardened_chromium_args_with_cdp(
     if let Some(url) = target_url.map(str::trim).filter(|u| !u.is_empty())
         && (url.starts_with("https://") || url.starts_with("http://"))
     {
-        args.push(url.to_string());
+        args.push(if enable_cdp_tz {
+            "about:blank".to_string()
+        } else {
+            url.to_string()
+        });
     }
     args
 }
@@ -277,6 +294,33 @@ pub fn launch_hardened_sandbox_with_country(
     tz_for_spawn: Option<&str>,
     exit_country: Option<&str>,
 ) -> Result<LaunchCleanBrowserResult, String> {
+    launch_hardened_sandbox_with_options(
+        registry,
+        app_data_dir,
+        profile_id,
+        browser_engine,
+        executable_path,
+        alias_port,
+        target_url,
+        tz_for_spawn,
+        exit_country,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn launch_hardened_sandbox_with_options(
+    registry: &SandboxProcessRegistry,
+    app_data_dir: &Path,
+    profile_id: &CleanProfileId,
+    browser_engine: &str,
+    executable_path: &str,
+    alias_port: u16,
+    target_url: Option<&str>,
+    tz_for_spawn: Option<&str>,
+    exit_country: Option<&str>,
+    os_tz_matches_exit: bool,
+) -> Result<LaunchCleanBrowserResult, String> {
     let profile_dir = clean_profile_dir(app_data_dir, profile_id);
     // 1. FIRST: find & terminate ALL live sandbox browser processes for this profile_dir
     //    (registry + .zastava-sandbox.json + live OS cmdline scan) and wait up to 1500ms.
@@ -297,7 +341,11 @@ pub fn launch_hardened_sandbox_with_country(
         );
     }
 
-    let enable_cdp_tz = cfg!(target_os = "windows") && tz_for_spawn.is_some();
+    let enable_cdp_tz = should_enable_cdp_tz(
+        cfg!(target_os = "windows"),
+        tz_for_spawn,
+        os_tz_matches_exit,
+    );
     let args = build_hardened_chromium_args_with_cdp(
         &profile_dir,
         alias_port,
@@ -317,7 +365,25 @@ pub fn launch_hardened_sandbox_with_country(
         })?;
         let child_pid = child.id();
         let cdp_handle = if enable_cdp_tz {
-            tz_for_spawn.and_then(|tz| spawn_cdp_tz_sync(profile_dir.clone(), tz.to_string()))
+            tz_for_spawn.and_then(|tz| {
+                let fb_dir = profile_dir.clone();
+                let fb_exe = executable_path.to_string();
+                let fb_tz = Some(tz.to_string());
+                let fallback: CdpNavigateFallback = Box::new(move |url| {
+                    if crate::sysproxy::os_effects_enabled()
+                        && !find_sandbox_pids_for_profile(&fb_dir).is_empty()
+                    {
+                        let fb_args = [format!("--user-data-dir={}", fb_dir.display()), url];
+                        let _ = build_browser_command(&fb_exe, &fb_args, fb_tz.as_deref()).spawn();
+                    }
+                });
+                spawn_cdp_tz_sync_with_fallback(
+                    profile_dir.clone(),
+                    tz.to_string(),
+                    clean_url.clone(),
+                    Some(fallback),
+                )
+            })
         } else {
             None
         };

@@ -211,7 +211,7 @@ export function HomeHub({
                   {routeBroken ? (
                     <>
                       <b className="zs-v3-trust__num zs-v3-trust__num--danger">
-                        {routeUnavailableBanner?.vpn_conflict
+                        {routeUnavailableBanner?.vpn_conflict && !routeUnavailableBanner.route_id.startsWith("r-")
                           ? "Конфликт с внешним VPN"
                           : "Проверка адреса недоступна"}
                       </b>

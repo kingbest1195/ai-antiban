@@ -6,8 +6,10 @@ use std::time::Duration;
 use super::cascade_models::FreeIpApiResponse;
 #[cfg(test)]
 pub(super) use super::cascade_models::parse_as_org;
+#[cfg(test)]
+pub(super) use super::cascade_models::pick_freeipapi_timezone;
 pub(super) use super::cascade_models::{IpInfoResponse, IpWhoIsResponse};
-use super::exit_probe::parse_cloudflare_trace;
+use super::exit_probe::{format_probe_reqwest_error, parse_cloudflare_trace};
 use super::resolver::NetworkResolver;
 use super::{
     NEUTRAL_USER_AGENT, NetworkTelemetry, REQUEST_TIMEOUT_MS, ROUTE_REQUEST_TIMEOUT_MS,
@@ -28,9 +30,12 @@ pub fn build_upstream_client(cfg: &UpstreamProxyConfig) -> Result<reqwest::Clien
         .parse()
         .map_err(|_| "The legacy upstream client needs an IP address".to_string())?;
     let builder = entry_client_builder(entry, SocketAddr::new(ip, entry.port))?;
-    builder
-        .build()
-        .map_err(|e| format!("Failed to build proxy reqwest client: {e}"))
+    builder.build().map_err(|e| {
+        format!(
+            "Failed to build proxy reqwest client: {}",
+            format_probe_reqwest_error(&e)
+        )
+    })
 }
 
 fn url_host(host: &str) -> String {
@@ -138,12 +143,22 @@ pub async fn build_entry_client(
             ip_literal_https,
         )?
         .build()
-        .map_err(|e| format!("Failed to build chained audit client: {e}"));
+        .map_err(|e| {
+            format!(
+                "Failed to build chained audit client: {}",
+                format_probe_reqwest_error(&e)
+            )
+        });
     }
     let addr = checked_entry_addr(entry, allow_local, gateway_port).await?;
     entry_client_builder_with(entry, addr, ROUTE_REQUEST_TIMEOUT_MS, 4, false)?
         .build()
-        .map_err(|e| format!("Failed to build audit client: {e}"))
+        .map_err(|e| {
+            format!(
+                "Failed to build audit client: {}",
+                format_probe_reqwest_error(&e)
+            )
+        })
 }
 
 pub(super) fn format_checked_entry_error(endpoint: &str, err: &std::io::Error) -> String {
@@ -332,9 +347,12 @@ impl NetworkResolver {
             .get("https://ipwho.is/")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
-        let parsed: IpWhoIsResponse = resp.json().await.map_err(|e| e.to_string())?;
+        let parsed: IpWhoIsResponse = resp
+            .json()
+            .await
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
         let ip = parsed.ip.ok_or("ipwho.is missing 'ip'")?;
         let country_code = parsed
@@ -366,9 +384,12 @@ impl NetworkResolver {
             .get("https://ipinfo.io/json")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
-        let parsed: IpInfoResponse = resp.json().await.map_err(|e| e.to_string())?;
+        let parsed: IpInfoResponse = resp
+            .json()
+            .await
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
         let ip = parsed.ip.ok_or("ipinfo.io missing 'ip'")?;
         let country_code = parsed
@@ -399,9 +420,12 @@ impl NetworkResolver {
             .get("https://freeipapi.com/api/json")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
-        let parsed: FreeIpApiResponse = resp.json().await.map_err(|e| e.to_string())?;
+        let parsed: FreeIpApiResponse = resp
+            .json()
+            .await
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
         let ip = parsed
             .ip_address
@@ -415,13 +439,7 @@ impl NetworkResolver {
             .asn
             .and_then(|s| super::cascade_models::parse_as_org(&s).0);
         let org = parsed.asn_organization;
-        let timezone = parsed.time_zones.and_then(|mut v| {
-            if v.is_empty() {
-                None
-            } else {
-                Some(v.remove(0))
-            }
-        });
+        let timezone = super::cascade_models::pick_freeipapi_timezone(parsed.time_zones);
 
         Ok(NetworkTelemetry {
             ip,
@@ -443,9 +461,12 @@ impl NetworkResolver {
             .get("https://1.1.1.1/cdn-cgi/trace")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_probe_reqwest_error(&e))?;
 
-        let text = resp.text().await.map_err(|e| e.to_string())?;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format_probe_reqwest_error(&e))?;
         let trace = parse_cloudflare_trace(&text)
             .ok_or_else(|| "1.1.1.1/cdn-cgi/trace missing 'ip'".to_string())?;
         let country_code = trace

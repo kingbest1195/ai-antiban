@@ -20,11 +20,28 @@ use super::responses::{
     KILLSWITCH_MESSAGE, is_peer_gone, killswitch_engaged, killswitch_stopped, send_bad_gateway,
     send_canary_intercepted, send_forbidden, send_routing_changed, send_status,
 };
+use super::route_guard::is_single_entry_custom_socks5;
 use super::tunnel_relay::pump;
 use super::{
     PLAIN_HTTP_IDLE_TIMEOUT_SECS, ProxyServer, ROUTE_ENTRY_TIMEOUT_SECS, TunnelPolicy,
     UPSTREAM_CONNECT_TIMEOUT_SECS, wait_optional_stop,
 };
+
+const ALIAS_CUSTOM_SOCKS5_TIMEOUT_SECS: u64 = 15;
+
+fn alias_route_connect_timeout(route: &Route) -> Duration {
+    if is_single_entry_custom_socks5(route) {
+        Duration::from_secs(ALIAS_CUSTOM_SOCKS5_TIMEOUT_SECS)
+    } else {
+        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS)
+    }
+}
+
+fn is_target_level_socks5_rejection(err: &std::io::Error) -> bool {
+    let msg = err.to_string();
+    msg.contains("SOCKS5 connect failed:")
+        && (msg.contains("(code: 0x04)") || msg.contains("(code: 0x05)"))
+}
 
 impl ProxyServer {
     pub(super) async fn resolve_alias_selection(
@@ -68,16 +85,16 @@ impl ProxyServer {
             return Ok(());
         }
 
-        let provider = provider_opt
-            .or(self.alias_provider)
-            .unwrap_or(ProviderId::Anthropic);
+        let provider = provider_opt.or(self.alias_provider);
         let mut routing_rx = self.state.subscribe_routing();
         let mut stop_rx = self.alias_stop_rx.clone();
         let selection = match self.resolve_alias_selection().await {
             Ok(sel) => sel,
             Err((reason, route_id)) => {
                 return self
-                    .refuse_route_down(client, host, provider, &route_id, reason, None, is_canary)
+                    .refuse_route_down_scoped(
+                        client, host, provider, &route_id, reason, None, is_canary,
+                    )
                     .await;
             }
         };
@@ -91,7 +108,7 @@ impl ProxyServer {
                         &r,
                         host,
                         port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        alias_route_connect_timeout(&r),
                         gw_port,
                         chained.as_deref(),
                     )
@@ -99,9 +116,27 @@ impl ProxyServer {
                 {
                     Ok(s) => s,
                     Err(e) => {
+                        if is_target_level_socks5_rejection(&e) {
+                            let sanitized =
+                                crate::diagnostics::sanitize_diagnostic_text(&e.to_string());
+                            crate::proxy::upstream::record_route_diag_throttled(
+                                &format!("alias-target-reject:{}:{host}:{port}", r.id),
+                                &format!(
+                                    "alias target_socks5_reject route={} host={host} port={port} detail={sanitized}",
+                                    r.id
+                                ),
+                            );
+                            if is_canary {
+                                return send_canary_intercepted(client).await;
+                            }
+                            let msg = format!(
+                                "Target {host}:{port} rejected by upstream SOCKS5 proxy (target unreachable/refused)."
+                            );
+                            return send_bad_gateway(client, &msg).await;
+                        }
                         let detail = e.to_string();
                         return self
-                            .refuse_route_down(
+                            .refuse_route_down_scoped(
                                 client,
                                 host,
                                 provider,
@@ -147,7 +182,11 @@ impl ProxyServer {
             }
             RouteSelection::Direct => {
                 self.guard.ensure_fresh().await;
-                if self.guard.gate_for(provider) != Gate::Open {
+                let gate_open = match provider {
+                    Some(p) => self.guard.gate_for(p) == Gate::Open,
+                    None => self.guard.gate() == Gate::Open,
+                };
+                if !gate_open {
                     return send_forbidden(
                         client,
                         "Alias direct gate is closed by Zastava Network Guard.",
@@ -184,7 +223,7 @@ impl ProxyServer {
                 }
             }
             RouteSelection::Missing(id) => {
-                self.refuse_route_down(
+                self.refuse_route_down_scoped(
                     client,
                     host,
                     provider,
@@ -196,7 +235,7 @@ impl ProxyServer {
                 .await
             }
             RouteSelection::Invalid(why) => {
-                self.refuse_route_down(
+                self.refuse_route_down_scoped(
                     client,
                     host,
                     provider,
@@ -247,7 +286,7 @@ impl ProxyServer {
                         &r,
                         &req.host,
                         req.port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        alias_route_connect_timeout(&r),
                         gw_port,
                         chained.as_deref(),
                     )
@@ -272,8 +311,11 @@ impl ProxyServer {
             }
             RouteSelection::Direct => {
                 self.guard.ensure_fresh().await;
-                let direct_provider = self.alias_provider.unwrap_or(ProviderId::Anthropic);
-                if self.guard.gate_for(direct_provider) != Gate::Open {
+                let gate_open = match self.alias_provider {
+                    Some(p) => self.guard.gate_for(p) == Gate::Open,
+                    None => self.guard.gate() == Gate::Open,
+                };
+                if !gate_open {
                     return send_forbidden(
                         client,
                         "Alias direct gate is closed by Zastava Network Guard.",

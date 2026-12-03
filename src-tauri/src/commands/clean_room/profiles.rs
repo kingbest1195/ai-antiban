@@ -11,7 +11,7 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::auditor::network::current_timestamp;
 use crate::clean_room::browser_discovery::resolve_browser_executable;
 use crate::clean_room::browser_sandbox::{
-    SandboxProcessRegistry, clean_profile_dir, launch_hardened_sandbox_with_country,
+    SandboxProcessRegistry, clean_profile_dir, launch_hardened_sandbox_with_options,
     read_sandbox_meta, terminate_sandbox_for_profile,
 };
 use crate::clean_room::detector::{DetectorEnv, RealDetectorEnv};
@@ -319,7 +319,7 @@ pub async fn launch_clean_browser(
         audit.exit_timezone.as_deref(),
     );
 
-    let result = launch_hardened_sandbox_with_country(
+    let result = launch_hardened_sandbox_with_options(
         &sandbox_registry,
         &data_dir,
         &id,
@@ -329,6 +329,7 @@ pub async fn launch_clean_browser(
         target_url.as_deref(),
         tz_for_spawn.as_deref(),
         audit.exit_country.as_deref(),
+        audit.os_tz_matches_exit,
     )?;
 
     let now = current_timestamp();

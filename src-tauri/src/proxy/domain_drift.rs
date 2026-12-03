@@ -74,7 +74,14 @@ const COMPANION_SUFFIXES: &[&str] = &[
     "x.ai",
 ];
 
-const BENIGN_NOISE_SUBSTRINGS: &[&str] = &["diaspora", "pinstripe", "broadstripe"];
+const BENIGN_NOISE_DOMAINS: &[&str] = &["gemini-api-docs-mcp.dev"];
+
+const BENIGN_NOISE_SUBSTRINGS: &[&str] = &[
+    "diaspora",
+    "pinstripe",
+    "broadstripe",
+    "antigravity-cli-auto-updater-",
+];
 
 static DRIFT_HOSTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -114,6 +121,12 @@ fn is_benign_noise(host: &str) -> bool {
         return true;
     }
     if BENIGN_PA_GOOGLEAPIS.contains(&host) {
+        return true;
+    }
+    if BENIGN_NOISE_DOMAINS
+        .iter()
+        .any(|d| matches_suffix_domain(host, d))
+    {
         return true;
     }
     if BENIGN_NOISE_SUBSTRINGS.iter().any(|n| host.contains(n)) {

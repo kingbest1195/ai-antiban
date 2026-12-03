@@ -57,3 +57,20 @@ pub(crate) fn parse_as_org(org_str: &str) -> (Option<u32>, Option<String>) {
     let org_name = (!trimmed.is_empty()).then(|| trimmed.to_string());
     (None, org_name)
 }
+
+/// Returns `freeipapi.com` timezone only when unambiguous (`len == 1`).
+/// Multi-timezone countries (e.g. US returning `["America/Adak", ..., "America/New_York"]`)
+/// are ignored so alphabetically-first `"America/Adak"` does not poison exit telemetry.
+pub(super) fn pick_freeipapi_timezone(time_zones: Option<Vec<String>>) -> Option<String> {
+    let mut zones = time_zones?;
+    if zones.len() != 1 {
+        return None;
+    }
+    let tz = zones.remove(0);
+    let trimmed = tz.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}

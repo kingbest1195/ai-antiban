@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   AutostartStatus,
   CliMode,
@@ -118,6 +118,8 @@ export function useSettingsController({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const previewItemsRef = useRef(previewItems);
+  previewItemsRef.current = previewItems;
   const [confirmRollbackVersion, setConfirmRollbackVersion] = useState<string | null>(null);
   const [hintsResetBusy, setHintsResetBusy] = useState(false);
 
@@ -140,6 +142,10 @@ export function useSettingsController({
     if (propCustomDomains) setCustomDomains(propCustomDomains);
     if (propDisabledProviders) setDisabledProviders(propDisabledProviders);
     if (propTrustedExceptions) setTrustedExceptions(propTrustedExceptions);
+  }, [open, propBehavior, propPosition, propCustomDomains, propDisabledProviders, propTrustedExceptions]);
+
+  useEffect(() => {
+    if (!open) return;
 
     fetchAppState()
       .then((st) => {
@@ -165,7 +171,9 @@ export function useSettingsController({
     getAutostartStatus().then(setAutostartStatus).catch(() => {});
     getCoworkGuardStatus().then(setCoworkStatus).catch(() => {});
 
-    setPreviewLoading(true);
+    if (previewItemsRef.current.length === 0) {
+      setPreviewLoading(true);
+    }
     setPreviewError(null);
     previewProtectionChanges()
       .then((items) => setPreviewItems(items))
@@ -198,7 +206,8 @@ export function useSettingsController({
       active = false;
       unlisten?.();
     };
-  }, [open, propBehavior, propPosition, propCustomDomains, propDisabledProviders, propTrustedExceptions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const handleExportDiagnostics = async () => {
     if (exportBusy) return;

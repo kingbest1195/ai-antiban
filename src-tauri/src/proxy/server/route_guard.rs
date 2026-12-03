@@ -15,6 +15,14 @@ use super::{
     RouteRecoveredPayload, RouteUnavailablePayload, VERDICT_ROUTE_DOWN,
 };
 
+/// Returns `true` for a user-supplied single-entry SOCKS5 route whose Attempt #1 budget
+/// is relaxed from 5s to 8s to accommodate slower residential SOCKS5 handshakes.
+pub(super) fn is_single_entry_custom_socks5(route: &Route) -> bool {
+    route.allows_local_entries()
+        && route.entries.len() == 1
+        && route.entries[0].proto == crate::routing::EntryProto::Socks5
+}
+
 impl ProxyServer {
     pub(super) fn try_silent_recovery_on_startup<'a>(
         &'a self,
@@ -108,6 +116,32 @@ impl ProxyServer {
         })
     }
 
+    async fn connect_via_route_once(
+        &self,
+        route: &Route,
+        host: &str,
+        port: u16,
+        timeout: Duration,
+        gateway_port: u16,
+        chained_proxy: Option<&str>,
+    ) -> std::io::Result<UpstreamStream> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(tls) = &self.route_tls_override {
+            return crate::proxy::upstream::connect_via_route_with_tls(
+                route,
+                host,
+                port,
+                timeout,
+                tls,
+                gateway_port,
+                chained_proxy,
+            )
+            .await;
+        }
+        connect_via_route_with_chained(route, host, port, timeout, gateway_port, chained_proxy)
+            .await
+    }
+
     /// Connects through `route`, performing up to `WAKE_RETRY_MAX_ATTEMPTS` jittered retries
     /// during wake/`NetworkChanged` windows and up to 2 bounded attempts on transient entry
     /// failures outside those windows.
@@ -126,52 +160,30 @@ impl ProxyServer {
         } else {
             2
         };
+        let first_attempt_cap = if is_single_entry_custom_socks5(route) {
+            Duration::from_secs(8)
+        } else {
+            Duration::from_secs(5)
+        };
         let started = tokio::time::Instant::now();
         let mut attempt = 1u32;
         loop {
             let remaining = total_timeout.saturating_sub(started.elapsed());
             let attempt_timeout = if max_attempts > 1 && attempt < max_attempts {
-                remaining.min(Duration::from_secs(5))
+                remaining.min(first_attempt_cap)
             } else {
                 remaining
             };
-            let res = {
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(tls) = &self.route_tls_override {
-                    crate::proxy::upstream::connect_via_route_with_tls(
-                        route,
-                        host,
-                        port,
-                        attempt_timeout,
-                        tls,
-                        gateway_port,
-                        chained_proxy,
-                    )
-                    .await
-                } else {
-                    connect_via_route_with_chained(
-                        route,
-                        host,
-                        port,
-                        attempt_timeout,
-                        gateway_port,
-                        chained_proxy,
-                    )
-                    .await
-                }
-                #[cfg(not(any(test, feature = "test-support")))]
-                {
-                    connect_via_route_with_chained(
-                        route,
-                        host,
-                        port,
-                        attempt_timeout,
-                        gateway_port,
-                        chained_proxy,
-                    )
-                    .await
-                }
-            };
+            let res = self
+                .connect_via_route_once(
+                    route,
+                    host,
+                    port,
+                    attempt_timeout,
+                    gateway_port,
+                    chained_proxy,
+                )
+                .await;
             match res {
                 Ok(stream) => return Ok(stream),
                 Err(err) => {
@@ -210,11 +222,10 @@ impl ProxyServer {
 
     /// Marks `route_id` as reachable and emits `route://recovered` when recovering from
     /// an unreachable state.
+    /// Does NOT erase the 30s `route_alerts` throttle window so intermittent flapping
+    /// cannot re-trigger `route://unavailable` toast spam.
     pub(super) fn mark_route_reachable(&self, route_id: &str) {
         if self.state.route_health().mark_reachable(route_id) {
-            if let Ok(mut alerts) = self.route_alerts.lock() {
-                alerts.remove(route_id);
-            }
             #[cfg(any(test, feature = "test-support"))]
             if let Some(hook) = &self.route_recovered_hook {
                 hook(route_id);
@@ -241,22 +252,48 @@ impl ProxyServer {
         detail: Option<&str>,
         is_canary: bool,
     ) -> Result<(), std::io::Error> {
+        self.refuse_route_down_scoped(
+            client,
+            host,
+            Some(provider),
+            route_id,
+            reason,
+            detail,
+            is_canary,
+        )
+        .await
+    }
+
+    /// Scoped variant used by Clean Room aliases where non-AI hosts without an alias provider
+    /// must not falsely accuse `ProviderId::Anthropic`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn refuse_route_down_scoped(
+        &self,
+        client: &mut TcpStream,
+        host: &str,
+        provider: Option<ProviderId>,
+        route_id: &str,
+        reason: RouteDownReason,
+        detail: Option<&str>,
+        is_canary: bool,
+    ) -> Result<(), std::io::Error> {
+        let provider_label = provider
+            .as_ref()
+            .map(ProviderId::as_str)
+            .unwrap_or("clean_room");
         self.state
             .stats()
-            .record_intercepted(host, provider.as_str(), VERDICT_ROUTE_DOWN, "??");
-        self.ai_dna.record_intercepted_leak(host);
+            .record_intercepted(host, provider_label, VERDICT_ROUTE_DOWN, "??");
+        if provider.is_some() {
+            self.ai_dna.record_intercepted_leak(host);
+        }
         let sanitized_detail = detail
             .map(crate::diagnostics::sanitize_diagnostic_text)
             .unwrap_or_else(|| reason.message().to_string());
         crate::proxy::upstream::record_route_diag_throttled(
+            &format!("refuse:{route_id}:{provider_label}:{}", reason.as_str()),
             &format!(
-                "refuse:{route_id}:{}:{}",
-                provider.as_str(),
-                reason.as_str()
-            ),
-            &format!(
-                "refuse_route_down route={route_id} provider={} reason={} detail={sanitized_detail}",
-                provider.as_str(),
+                "refuse_route_down route={route_id} provider={provider_label} reason={} detail={sanitized_detail}",
                 reason.as_str()
             ),
         );
@@ -265,16 +302,14 @@ impl ProxyServer {
                 .route_health()
                 .mark_unreachable(route_id, detail.unwrap_or(reason.message()));
         }
-        self.emit_route_unavailable(route_id, provider, reason, detail)
+        let _ = self
+            .emit_route_unavailable(route_id, provider_label, reason, detail)
             .await;
         if is_canary {
             return send_canary_intercepted(client).await;
         }
-        // The client of the gateway only gets a generic reason: no entry node addresses, no key
-        // details (those stay in the UI event and the route health).
         let msg = format!(
-            "Zastava route for {} is unavailable: {}. The connection was NOT sent directly (fail-closed).",
-            provider.as_str(),
+            "Zastava route for {provider_label} is unavailable: {}. The connection was NOT sent directly (fail-closed).",
             reason.message()
         );
         if reason == RouteDownReason::Unreachable {
@@ -284,39 +319,76 @@ impl ProxyServer {
         }
     }
 
-    async fn emit_route_unavailable(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn build_route_unavailable_payload_for_test(
         &self,
         route_id: &str,
-        provider: ProviderId,
+        provider_label: &str,
         reason: RouteDownReason,
         detail: Option<&str>,
+        simulated_vpn: Option<String>,
+    ) -> RouteUnavailablePayload {
+        self.build_route_unavailable_payload_with(
+            route_id,
+            provider_label,
+            reason,
+            detail,
+            move || simulated_vpn,
+        )
+        .await
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn connect_route_with_wake_retry_for_test(
+        &self,
+        route: &Route,
+        host: &str,
+        port: u16,
+        total_timeout: Duration,
+    ) -> std::io::Result<()> {
+        self.connect_route_with_wake_retry(route, host, port, total_timeout, 0, None)
+            .await
+            .map(|_| ())
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn seed_route_report_for_test(
+        &self,
+        provider: ProviderId,
+        route_id: &str,
+        report: crate::auditor::RiskReport,
     ) {
-        let now = Instant::now();
-        {
-            let Ok(mut alerts) = self.route_alerts.lock() else {
-                return;
+        self.route_reports
+            .seed_for_test(provider, route_id, report)
+            .await;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn route_report_count_for_test(&self) -> usize {
+        self.route_reports.len_for_test().await
+    }
+
+    pub(super) async fn build_route_unavailable_payload_with<F>(
+        &self,
+        route_id: &str,
+        provider_label: &str,
+        reason: RouteDownReason,
+        detail: Option<&str>,
+        detect_vpn: F,
+    ) -> RouteUnavailablePayload
+    where
+        F: FnOnce() -> Option<String> + Send + 'static,
+    {
+        let route = self.state.get_route(route_id).await;
+        let vpn_conflict =
+            if super::vpn_conflict::should_check_vpn_conflict(route.as_ref(), reason, detail) {
+                tokio::task::spawn_blocking(detect_vpn).await.ok().flatten()
+            } else {
+                None
             };
-            if let Some(last) = alerts.get(route_id)
-                && now.duration_since(*last) < Duration::from_secs(ROUTE_ALERT_THROTTLE_SECS)
-            {
-                return;
-            }
-            alerts.insert(route_id.to_string(), now);
-        }
-        let Some(app) = &self.app_handle else {
-            return;
-        };
-        let vpn_conflict = if reason == RouteDownReason::Unreachable {
-            tokio::task::spawn_blocking(super::vpn_conflict::detect_active_third_party_vpn)
-                .await
-                .ok()
-                .flatten()
-        } else {
-            None
-        };
-        let payload = RouteUnavailablePayload {
+        RouteUnavailablePayload {
             route_id: route_id.to_string(),
-            provider: provider.as_str().to_string(),
+            provider: provider_label.to_string(),
             reason: reason.as_str().to_string(),
             message: detail
                 .unwrap_or(reason.message_ru())
@@ -324,8 +396,42 @@ impl ProxyServer {
                 .take(300)
                 .collect(),
             vpn_conflict,
+        }
+    }
+
+    pub(super) async fn emit_route_unavailable(
+        &self,
+        route_id: &str,
+        provider_label: &str,
+        reason: RouteDownReason,
+        detail: Option<&str>,
+    ) -> bool {
+        let now = Instant::now();
+        {
+            let Ok(mut alerts) = self.route_alerts.lock() else {
+                return false;
+            };
+            if alerts.get(route_id).is_some_and(|last| {
+                now.duration_since(*last) < Duration::from_secs(ROUTE_ALERT_THROTTLE_SECS)
+            }) {
+                return false;
+            }
+            alerts.insert(route_id.to_string(), now);
+        }
+        let Some(app) = &self.app_handle else {
+            return true;
         };
+        let payload = self
+            .build_route_unavailable_payload_with(
+                route_id,
+                provider_label,
+                reason,
+                detail,
+                super::vpn_conflict::detect_active_third_party_vpn,
+            )
+            .await;
         let _ = app.emit("route://unavailable", &payload);
+        true
     }
 
     async fn probe_canary_route(
@@ -333,25 +439,11 @@ impl ProxyServer {
         route: &Route,
         chained: Option<&str>,
     ) -> std::io::Result<UpstreamStream> {
-        let timeout = Duration::from_millis(CANARY_PROBE_TIMEOUT_MS);
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(tls) = &self.route_tls_override {
-            return crate::proxy::upstream::connect_via_route_with_tls(
-                route,
-                CANARY_PROBE_HOST,
-                443,
-                timeout,
-                tls,
-                self.bound_addr.port(),
-                chained,
-            )
-            .await;
-        }
-        connect_via_route_with_chained(
+        self.connect_via_route_once(
             route,
             CANARY_PROBE_HOST,
             443,
-            timeout,
+            Duration::from_millis(CANARY_PROBE_TIMEOUT_MS),
             self.bound_addr.port(),
             chained,
         )

@@ -43,12 +43,15 @@ export function RouteUnavailableBanner({
 
   const title = copy.routes.bannerTitle(banner.provider);
   const showDirectSwitch = isRouteDisabledReason(banner.reason);
-  const conflictText = banner.vpn_conflict?.trim()
-    ? banner.vpn_conflict.includes("Ключ Заставы конфликтует")
-      ? banner.vpn_conflict.trim()
-      : `${copy.routes.vpnConflictGuidance} (${banner.vpn_conflict.trim()})`
+  const isCustomRoute = banner.route_id.startsWith("r-");
+  const conflictLabel = !isCustomRoute ? banner.vpn_conflict?.trim() : "";
+  const conflictText = conflictLabel
+    ? conflictLabel.includes("Ключ Заставы конфликтует")
+      ? conflictLabel
+      : `${copy.routes.vpnConflictGuidance} (${conflictLabel})`
     : null;
-  const logMessage = conflictText ? `${conflictText}\n${banner.message}` : banner.message;
+  const displayMessage = banner.message || copy.routes.unavailableFallback;
+  const logMessage = conflictText ? `${conflictText}\n${displayMessage}` : displayMessage;
 
   const finalizeRefresh = async () => {
     await onRefreshRoutes?.();
@@ -120,7 +123,7 @@ export function RouteUnavailableBanner({
             {banner.message ? <div className="zs-v3-alert-error">{banner.message}</div> : null}
           </>
         ) : (
-          banner.message
+          displayMessage
         )}
       </Banner>
 

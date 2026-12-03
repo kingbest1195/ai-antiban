@@ -1,7 +1,60 @@
 //! Fast read-only detection of active 3rd-party system VPNs when a Zastava route is unreachable.
 
+use crate::routing::{Route, RouteDownReason};
+
 #[cfg(any(target_os = "windows", test))]
 use crate::win_native::network::AdapterInfo;
+
+const POST_AUTH_CONNECT_MARKERS: &[&str] = &[
+    "SOCKS5 connect failed:",
+    "SOCKS5 authentication failed",
+    "SOCKS5: No acceptable authentication methods",
+    "Unsupported SOCKS5 auth method",
+    "SOCKS5 username or password exceeds",
+    "Target domain exceeds 255 bytes",
+    "Invalid SOCKS version:",
+    "Invalid SOCKS response version:",
+    "Unsupported address type in SOCKS response:",
+    "proxy authentication required (407)",
+    "proxy refused the tunnel (403)",
+    "HTTP CONNECT proxy returned status",
+    "HTTP proxy response headers too large",
+    "HTTP proxy closed connection prematurely",
+    "socks5 direct entry handshake timed out",
+    "http direct entry handshake timed out",
+    "route has no entry nodes",
+];
+
+fn is_entry_connect_phase_failure(detail: Option<&str>) -> bool {
+    let Some(raw) = detail.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let is_post_auth = |s: &str| POST_AUTH_CONNECT_MARKERS.iter().any(|m| s.contains(m));
+    if let Some(inner) = raw
+        .strip_prefix("all entry nodes failed (")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let mut parts = inner
+            .split("; ")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .peekable();
+        return parts.peek().is_none() || !parts.all(is_post_auth);
+    }
+    !is_post_auth(raw)
+}
+
+/// Only Zastava Keys (`!route.allows_local_entries()`) failing while connecting to the entry
+/// node itself (`Dns` / `TcpDirect` / `Tls`) may trigger a third-party VPN conflict warning.
+pub(super) fn should_check_vpn_conflict(
+    route: Option<&Route>,
+    reason: RouteDownReason,
+    detail: Option<&str>,
+) -> bool {
+    reason == RouteDownReason::Unreachable
+        && route.is_some_and(|r| !r.allows_local_entries())
+        && is_entry_connect_phase_failure(detail)
+}
 
 #[cfg(any(target_os = "windows", test))]
 pub(crate) const IF_TYPE_TUNNEL: u32 = 131;

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -11,9 +12,12 @@ use tokio::sync::Mutex;
 
 use super::browser_sandbox::{
     RunningSandboxProcess, SandboxProcessRegistry, build_hardened_chromium_args_with_cdp,
-    write_local_state,
+    should_enable_cdp_tz, write_local_state,
 };
-use super::cdp_tz::{DEVTOOLS_ACTIVE_PORT_FILE, spawn_cdp_tz_sync};
+use super::cdp_tz::{
+    DEVTOOLS_ACTIVE_PORT_FILE, run_cdp_tz_sync_with_url, spawn_cdp_tz_sync,
+    spawn_cdp_tz_sync_with_fallback,
+};
 use super::detector::{DetectorInput, run_clean_room_audit_with};
 use super::tests::{FakeDetectorEnv, sample_report};
 use super::tz_guard::{evaluate_tz_guard, resolve_target_tz_for_spawn};
@@ -64,7 +68,39 @@ async fn read_masked_ws(s: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
     Some((hdr[0] & 0x0f, payload))
 }
 
-async fn spawn_mock_cdp_server() -> (u16, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<Vec<u8>>>>) {
+async fn accept_ws_handshake(listener: &TcpListener) -> Option<TcpStream> {
+    let Ok((mut s, _)) = listener.accept().await else {
+        return None;
+    };
+    let (mut req, mut tmp) = (Vec::new(), [0u8; 1024]);
+    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = s.read(&mut tmp).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        req.extend_from_slice(&tmp[..n]);
+    }
+    let key = String::from_utf8_lossy(&req)
+        .lines()
+        .find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.trim().eq_ignore_ascii_case("sec-websocket-key"))
+                .map(|(_, v)| v.trim().to_string())
+        })
+        .unwrap();
+    let mut ctx = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
+    ctx.update(key.as_bytes());
+    ctx.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    let accept = STANDARD.encode(ctx.finish().as_ref());
+    let mut resp = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").into_bytes();
+    resp.extend_from_slice(&encode_ws(true, 0x9, b"hb-ping"));
+    let _ = s.write_all(&resp).await;
+    Some(s)
+}
+
+async fn spawn_mock_cdp_server(
+    preexisting_only: bool,
+) -> (u16, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<Vec<u8>>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (cmds, pongs) = (
@@ -74,36 +110,9 @@ async fn spawn_mock_cdp_server() -> (u16, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<
     let (cmds_c, pongs_c) = (Arc::clone(&cmds), Arc::clone(&pongs));
 
     tokio::spawn(async move {
-        let Ok((mut s, _)) = listener.accept().await else {
+        let Some(mut s) = accept_ws_handshake(&listener).await else {
             return;
         };
-        let (mut req, mut tmp) = (Vec::new(), [0u8; 1024]);
-        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-            let Ok(n) = s.read(&mut tmp).await else {
-                return;
-            };
-            if n == 0 {
-                return;
-            }
-            req.extend_from_slice(&tmp[..n]);
-        }
-        let key = String::from_utf8_lossy(&req)
-            .lines()
-            .find_map(|l| {
-                l.split_once(':')
-                    .filter(|(k, _)| k.trim().eq_ignore_ascii_case("sec-websocket-key"))
-                    .map(|(_, v)| v.trim().to_string())
-            })
-            .unwrap();
-        let mut ctx = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
-        ctx.update(key.as_bytes());
-        ctx.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-        let accept = STANDARD.encode(ctx.finish().as_ref());
-
-        let mut resp = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").into_bytes();
-        resp.extend_from_slice(&encode_ws(true, 0x9, b"hb-ping"));
-        let _ = s.write_all(&resp).await;
-
         while let Some((op, payload)) = read_masked_ws(&mut s).await {
             if op == 0x8 {
                 let _ = s.write_all(&encode_ws(true, 0x8, &[])).await;
@@ -117,31 +126,87 @@ async fn spawn_mock_cdp_server() -> (u16, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<
                 continue;
             }
             let msg: Value = serde_json::from_slice(&payload).unwrap();
-            let (method, id) = (
+            let (method, id, sid) = (
                 msg["method"].as_str().unwrap_or(""),
                 msg["id"].as_u64().unwrap_or(0),
+                msg["sessionId"].as_str(),
             );
             cmds_c.lock().await.push(msg.clone());
             let send_v = |v: Value| encode_ws(true, 0x1, v.to_string().as_bytes());
-            if method == "Target.setAutoAttach" {
-                let _ = s
-                    .write_all(&send_v(json!({ "id": id, "result": {} })))
-                    .await;
-                let ev1 = json!({ "method": "Target.attachedToTarget", "params": { "sessionId": "sess-page-1", "targetInfo": { "targetId": "tgt-page-1", "type": "page" }, "waitingForDebugger": true } }).to_string();
-                let mid = ev1.len() / 2;
-                let _ = s
-                    .write_all(&encode_ws(false, 0x1, &ev1.as_bytes()[..mid]))
-                    .await;
-                let _ = s
-                    .write_all(&encode_ws(true, 0x0, &ev1.as_bytes()[mid..]))
-                    .await;
-                let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "params": { "sessionId": "sess-worker-1", "targetInfo": { "targetId": "tgt-worker-1", "type": "worker" }, "waitingForDebugger": false } }))).await;
-            } else if method == "Target.getTargets" {
-                let _ = s.write_all(&send_v(json!({ "id": id, "result": { "targetInfos": [{ "targetId": "tgt-page-1", "type": "page", "attached": true }, { "targetId": "tgt-popup-2", "type": "page", "attached": false }] } }))).await;
-            } else if method == "Target.attachToTarget"
-                && msg["params"]["targetId"].as_str() == Some("tgt-popup-2")
-            {
-                let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "params": { "sessionId": "sess-popup-2", "targetInfo": { "targetId": "tgt-popup-2", "type": "page" }, "waitingForDebugger": true } }))).await;
+
+            match (method, sid) {
+                ("Target.setAutoAttach", None) => {
+                    let _ = s
+                        .write_all(&send_v(json!({ "id": id, "result": {} })))
+                        .await;
+                    if !preexisting_only {
+                        let ev1 = json!({ "method": "Target.attachedToTarget", "params": { "sessionId": "sess-page-1", "targetInfo": { "targetId": "tgt-page-1", "type": "page" }, "waitingForDebugger": true } }).to_string();
+                        let mid = ev1.len() / 2;
+                        let _ = s
+                            .write_all(&encode_ws(false, 0x1, &ev1.as_bytes()[..mid]))
+                            .await;
+                        let _ = s
+                            .write_all(&encode_ws(true, 0x0, &ev1.as_bytes()[mid..]))
+                            .await;
+                    }
+                }
+                ("Target.setAutoAttach", Some("sess-page-1")) => {
+                    let _ = s
+                        .write_all(&send_v(json!({ "id": id, "result": {} })))
+                        .await;
+                    if !preexisting_only {
+                        let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "sessionId": "sess-page-1", "params": { "sessionId": "sess-iframe-1", "targetInfo": { "targetId": "tgt-iframe-1", "type": "iframe", "url": "https://challenges.cloudflare.com" }, "waitingForDebugger": true } }))).await;
+                    }
+                }
+                ("Target.setAutoAttach", Some("sess-iframe-1")) => {
+                    let _ = s
+                        .write_all(&send_v(json!({ "id": id, "result": {} })))
+                        .await;
+                    let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "sessionId": "sess-iframe-1", "params": { "sessionId": "sess-worker-1", "targetInfo": { "targetId": "tgt-worker-1", "type": "worker" }, "waitingForDebugger": true } }))).await;
+                    let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "sessionId": "sess-iframe-1", "params": { "sessionId": "sess-sw-1", "targetInfo": { "targetId": "tgt-sw-1", "type": "service_worker" }, "waitingForDebugger": false } }))).await;
+                }
+                ("Target.setAutoAttach", Some(_)) => {
+                    let _ = s
+                        .write_all(&send_v(json!({ "id": id, "result": {} })))
+                        .await;
+                }
+                ("Target.getTargets", None) => {
+                    let infos = if preexisting_only {
+                        json!([{ "targetId": "tgt-page-1", "type": "page", "attached": false }])
+                    } else {
+                        json!([{ "targetId": "tgt-page-1", "type": "page", "attached": true }, { "targetId": "tgt-popup-2", "type": "page", "attached": false }])
+                    };
+                    let _ = s
+                        .write_all(&send_v(
+                            json!({ "id": id, "result": { "targetInfos": infos } }),
+                        ))
+                        .await;
+                }
+                ("Target.attachToTarget", None) => {
+                    let tid = msg["params"]["targetId"].as_str().unwrap_or("");
+                    let (out_sid, wfd) = if tid == "tgt-page-1" {
+                        ("sess-page-1", false)
+                    } else {
+                        ("sess-popup-2", true)
+                    };
+                    let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "params": { "sessionId": out_sid, "targetInfo": { "targetId": tid, "type": "page" }, "waitingForDebugger": wfd } }))).await;
+                    let _ = s
+                        .write_all(&send_v(
+                            json!({ "id": id, "result": { "sessionId": out_sid } }),
+                        ))
+                        .await;
+                }
+                ("Emulation.setTimezoneOverride", Some("sess-popup-2")) => {
+                    let _ = s.write_all(&send_v(json!({ "id": id, "error": { "code": -32601, "message": "TZ unsupported on secondary" } }))).await;
+                }
+                ("Emulation.setTimezoneOverride", _)
+                | ("Page.navigate", _)
+                | ("Runtime.runIfWaitingForDebugger", _) => {
+                    let _ = s
+                        .write_all(&send_v(json!({ "id": id, "result": {} })))
+                        .await;
+                }
+                _ => {}
             }
         }
     });
@@ -149,13 +214,19 @@ async fn spawn_mock_cdp_server() -> (u16, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<
 }
 
 #[tokio::test]
-async fn cdp_tz_e2e_polls_port_syncs_targets_and_resumes_debugger() {
+async fn cdp_tz_e2e_recursive_oopif_workers_navigate_and_error_handling() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (port, cmds, pongs) = spawn_mock_cdp_server().await;
-    let handle = spawn_cdp_tz_sync(dir.clone(), "America/New_York".into()).unwrap();
+    let (port, cmds, pongs) = spawn_mock_cdp_server(false).await;
+    let handle = spawn_cdp_tz_sync_with_fallback(
+        dir.clone(),
+        "America/New_York".into(),
+        Some("https://claude.ai".into()),
+        None,
+    )
+    .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
     std::fs::write(
         dir.join(DEVTOOLS_ACTIVE_PORT_FILE),
         format!("{port}\n/devtools/browser/mock\n"),
@@ -163,23 +234,40 @@ async fn cdp_tz_e2e_polls_port_syncs_targets_and_resumes_debugger() {
     .unwrap();
 
     tokio::time::timeout(Duration::from_secs(3), async {
-        while cmds
-            .lock()
-            .await
-            .iter()
-            .filter(|c| c["method"].as_str() == Some("Runtime.runIfWaitingForDebugger"))
-            .count()
-            < 2
-        {
+        loop {
+            let guard = cmds.lock().await;
+            let resumed = guard
+                .iter()
+                .filter(|c| c["method"].as_str() == Some("Runtime.runIfWaitingForDebugger"))
+                .count();
+            let navigated = guard
+                .iter()
+                .any(|c| c["method"].as_str() == Some("Page.navigate"));
+            if resumed >= 4 && navigated {
+                break;
+            }
+            drop(guard);
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("CDP sync must attach, override TZ, and resume waiting targets");
+    .expect("CDP sync must recursively override page, OOPIF iframe, workers, and navigate");
 
     assert_eq!(pongs.lock().await.as_slice(), &[b"hb-ping".to_vec()]);
     let recorded = cmds.lock().await.clone();
-    for sid in ["sess-page-1", "sess-worker-1", "sess-popup-2"] {
+
+    // Must NOT emit invalid browser-level Emulation.setTimezoneOverride on sid = None.
+    assert!(!recorded.iter().any(|c| c["method"].as_str()
+        == Some("Emulation.setTimezoneOverride")
+        && c["sessionId"].is_null()));
+
+    for sid in [
+        "sess-page-1",
+        "sess-iframe-1",
+        "sess-worker-1",
+        "sess-sw-1",
+        "sess-popup-2",
+    ] {
         assert!(
             recorded.iter().any(
                 |c| c["method"].as_str() == Some("Emulation.setTimezoneOverride")
@@ -189,25 +277,145 @@ async fn cdp_tz_e2e_polls_port_syncs_targets_and_resumes_debugger() {
             "missing TZ override for {sid}"
         );
     }
-    let pos = |m: &str, sid: &str| {
+
+    let pos = |m: &str, sid: Option<&str>| {
         recorded
             .iter()
-            .position(|c| c["method"].as_str() == Some(m) && c["sessionId"].as_str() == Some(sid))
+            .position(|c| c["method"].as_str() == Some(m) && c["sessionId"].as_str() == sid)
     };
+
+    // Page & OOPIF iframe: both Emulation.setTimezoneOverride and recursive Target.setAutoAttach precede Runtime.runIfWaitingForDebugger.
+    for sid in ["sess-page-1", "sess-iframe-1", "sess-popup-2"] {
+        let resume_idx = pos("Runtime.runIfWaitingForDebugger", Some(sid)).unwrap();
+        assert!(
+            pos("Emulation.setTimezoneOverride", Some(sid)).unwrap() < resume_idx,
+            "{sid}: TZ before resume"
+        );
+        assert!(
+            pos("Target.setAutoAttach", Some(sid)).unwrap() < resume_idx,
+            "{sid}: recursive setAutoAttach before resume"
+        );
+    }
+
+    // Worker: Emulation.setTimezoneOverride precedes Runtime.runIfWaitingForDebugger; service_worker was not waiting.
     assert!(
-        pos("Emulation.setTimezoneOverride", "sess-page-1")
-            < pos("Runtime.runIfWaitingForDebugger", "sess-page-1")
+        pos("Emulation.setTimezoneOverride", Some("sess-worker-1"))
+            < pos("Runtime.runIfWaitingForDebugger", Some("sess-worker-1"))
     );
+    assert!(pos("Runtime.runIfWaitingForDebugger", Some("sess-sw-1")).is_none());
+
+    // Page.navigate fires ONLY once on initial sess-page-1 AFTER TZ override and recursive Target.setAutoAttach.
+    let nav_cmds: Vec<_> = recorded
+        .iter()
+        .filter(|c| c["method"].as_str() == Some("Page.navigate"))
+        .collect();
+    assert_eq!(nav_cmds.len(), 1);
+    assert_eq!(nav_cmds[0]["sessionId"].as_str(), Some("sess-page-1"));
+    assert_eq!(
+        nav_cmds[0]["params"]["url"].as_str(),
+        Some("https://claude.ai")
+    );
+    let nav_idx = pos("Page.navigate", Some("sess-page-1")).unwrap();
+    assert!(pos("Emulation.setTimezoneOverride", Some("sess-page-1")).unwrap() < nav_idx);
+    assert!(pos("Target.setAutoAttach", Some("sess-page-1")).unwrap() < nav_idx);
+
+    // JSON-RPC error on sess-popup-2 logged to diagnostics without hanging.
+    let diag = crate::diagnostics::dump();
     assert!(
-        pos("Emulation.setTimezoneOverride", "sess-popup-2")
-            < pos("Runtime.runIfWaitingForDebugger", "sess-popup-2")
+        diag.iter()
+            .any(|l| l.contains("clean_room:cdp_tz") && l.contains("TZ unsupported on secondary"))
     );
-    assert!(pos("Runtime.runIfWaitingForDebugger", "sess-worker-1").is_none());
 
     handle.cancel();
     tokio::time::timeout(Duration::from_secs(2), handle.join())
         .await
         .expect("clean cancel");
+}
+
+#[tokio::test]
+async fn cdp_tz_attaches_preexisting_target_and_triggers_fallback_on_timeout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let (port, cmds, _) = spawn_mock_cdp_server(true).await;
+    std::fs::write(
+        dir.join(DEVTOOLS_ACTIVE_PORT_FILE),
+        format!("{port}\n/devtools/browser/mock\n"),
+    )
+    .unwrap();
+
+    let (tx, mut rx) = tokio::sync::watch::channel(false);
+    let cmds_c = Arc::clone(&cmds);
+    let dir_c = dir.clone();
+    let runner = tokio::spawn(async move {
+        run_cdp_tz_sync_with_url(
+            &dir_c,
+            "Europe/Berlin",
+            Some("https://claude.ai"),
+            Duration::from_secs(2),
+            &mut rx,
+        )
+        .await
+    });
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !cmds_c
+            .lock()
+            .await
+            .iter()
+            .any(|c| c["method"].as_str() == Some("Page.navigate"))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("must attach pre-existing page via Target.getTargets and issue Page.navigate");
+    let _ = tx.send(true);
+    let res = runner.await.unwrap();
+    assert_eq!(res, Ok(true));
+
+    // Fallback test when DevToolsActivePort never appears.
+    let empty_dir = tmp.path().join("missing-port");
+    std::fs::create_dir_all(&empty_dir).unwrap();
+    let (tx2, mut rx2) = tokio::sync::watch::channel(false);
+    let err_res = run_cdp_tz_sync_with_url(
+        &empty_dir,
+        "Europe/Berlin",
+        Some("https://claude.ai"),
+        Duration::from_millis(80),
+        &mut rx2,
+    )
+    .await;
+    assert!(err_res.is_err());
+    drop(tx2);
+
+    // Verify spawn_cdp_tz_sync_with_fallback invokes callback when WS fails to connect (port 1).
+    let bad_dir = tmp.path().join("bad-port");
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    std::fs::write(
+        bad_dir.join(DEVTOOLS_ACTIVE_PORT_FILE),
+        "1\n/devtools/browser/bad\n",
+    )
+    .unwrap();
+    let called = Arc::new(AtomicBool::new(false));
+    let called_c = Arc::clone(&called);
+    let h = spawn_cdp_tz_sync_with_fallback(
+        bad_dir,
+        "Europe/Berlin".into(),
+        Some("https://claude.ai".into()),
+        Some(Box::new(move |url| {
+            if url == "https://claude.ai" {
+                called_c.store(true, Ordering::SeqCst);
+            }
+        })),
+    )
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), h.join())
+        .await
+        .expect("fallback completes");
+    assert!(
+        called.load(Ordering::SeqCst),
+        "fallback must trigger if CDP fails"
+    );
 }
 
 #[tokio::test]
@@ -261,12 +469,62 @@ fn local_state_and_cdp_args_preserve_existing_keys() {
     );
     assert!(
         args.iter().position(|a| a == "--remote-debugging-port=0")
-            < args.iter().position(|a| a == "https://chatgpt.com")
+            < args.iter().position(|a| a == "about:blank")
     );
+    assert!(!args.iter().any(|a| a == "https://chatgpt.com"));
     assert!(
         args.iter()
             .any(|a| a == "--disable-features=DnsOverHttps,AsyncDns")
     );
+}
+
+#[test]
+fn sandbox_cdp_args_and_os_tz_match_gating() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("cr-gating");
+
+    // Windows + OS TZ differs from exit TZ -> enable CDP + about:blank + --remote-debugging-port=0.
+    let enable_mismatch = should_enable_cdp_tz(true, Some("America/New_York"), false);
+    assert!(enable_mismatch);
+    let args_mismatch = build_hardened_chromium_args_with_cdp(
+        &dir,
+        46666,
+        Some("https://claude.ai"),
+        "chrome",
+        enable_mismatch,
+    );
+    assert!(
+        args_mismatch
+            .iter()
+            .any(|a| a == "--remote-debugging-port=0")
+    );
+    assert!(args_mismatch.iter().any(|a| a == "about:blank"));
+    assert!(!args_mismatch.iter().any(|a| a == "https://claude.ai"));
+
+    // Windows + OS TZ already matches exit TZ -> NO --remote-debugging-port=0, direct target_url.
+    let enable_matched = should_enable_cdp_tz(true, Some("Europe/Berlin"), true);
+    assert!(!enable_matched);
+    let args_matched = build_hardened_chromium_args_with_cdp(
+        &dir,
+        46666,
+        Some("https://claude.ai"),
+        "chrome",
+        enable_matched,
+    );
+    assert!(
+        !args_matched
+            .iter()
+            .any(|a| a.starts_with("--remote-debugging-port"))
+    );
+    assert!(!args_matched.iter().any(|a| a == "about:blank"));
+    assert!(args_matched.iter().any(|a| a == "https://claude.ai"));
+
+    // macOS -> never enables CDP even when OS TZ differs.
+    assert!(!should_enable_cdp_tz(
+        false,
+        Some("America/New_York"),
+        false
+    ));
 }
 
 #[test]

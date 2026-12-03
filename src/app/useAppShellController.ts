@@ -44,6 +44,7 @@ import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
+import { processRouteUnavailableEvent } from "./routeUnavailableToast";
 
 /** Clears `routeUnavailableBanner` when `route://recovered` matches its `route_id` (or no specific id). */
 export function applyRouteRecovered(
@@ -75,6 +76,7 @@ export function useAppShellController() {
   const [personaRisk, setPersonaRisk] = useState<PersonaRiskReport | null>(null);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
+  const routeToastAtRef = useRef<Map<string, number>>(new Map());
   const coworkGuard = useCoworkGuardWatcher();
   const stats = useGatewayStats(nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
   const gw = useGatewayState({ showToast, refreshGatewayStats: stats.refreshGatewayStats });
@@ -214,14 +216,9 @@ export function useAppShellController() {
     let unlistenRecovered: (() => void) | undefined;
     onRouteUnavailable((info) => {
       if (!active) return;
-      setRouteUnavailableBanner(info);
-      showToast(
-        `Маршрут недоступен (${info.provider.toUpperCase()})`,
-        info.vpn_conflict
-          ? "Ключ Заставы конфликтует с включённым сторонним VPN — отключите внешний VPN или переключите режим"
-          : info.message || "Подключение через выбранный ключ остановлено для защиты IP.",
-        "error",
-      );
+      const { scopedInfo, toast } = processRouteUnavailableEvent(info, routeToastAtRef.current);
+      setRouteUnavailableBanner(scopedInfo);
+      if (toast) showToast(toast.title, toast.text, "error");
       gw.refreshRoutes().catch(() => {});
     })
       .then((fn) => {

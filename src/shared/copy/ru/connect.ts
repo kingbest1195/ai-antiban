@@ -128,7 +128,11 @@ export const connect = {
     resetToDirect: "Сбросить на текущий VPN",
     switchToDirect: "Переключиться на ваш VPN",
     openConnect: "Открыть подключение",
-    bannerTitle: (provider: string) => `Маршрут для ${provider.toUpperCase()} недоступен`,
+    bannerTitle: (provider: string) =>
+      provider === "clean_room"
+        ? "Маршрут Чистой комнаты недоступен"
+        : `Маршрут для ${provider.toUpperCase()} недоступен`,
+    unavailableFallback: "Подключение через выбранный маршрут остановлено для защиты IP.",
     vpnConflictGuidance:
       "Ключ Заставы конфликтует с включённым сторонним VPN — отключите внешний VPN или переключите режим",
     disableModal: {

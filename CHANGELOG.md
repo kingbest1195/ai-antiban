@@ -7,6 +7,38 @@
 
 ---
 
+## [3.4.2] - 2026-12-03
+
+Патч-релиз **Застава v3.4.2**: исправление цикла Cloudflare Turnstile в «Чистой комнате» на Windows, изоляция ошибок сторонних SOCKS5-прокси, устранение автоскролла в Настройках «Под капотом», дедупликация уведомлений `route://unavailable`, явная цепочка ошибок сетевых проб и синхронизация тарифов.
+
+### Изменено
+* **Ограничение `vpn_conflict` и таймауты сторонних SOCKS5 (`src-tauri/src/proxy/server/{route_guard.rs, vpn_conflict.rs}`, `src/features/connect/RouteUnavailableBanner.tsx`, `src/features/shell-v3/HomeHub.tsx`):**
+  * Предупреждение о конфликте внешнего VPN (`vpn_conflict`) ограничено строго маршрутами ключей Заставы (`!route.allows_local_entries()`) и ошибками фазы подключения к входу (`Dns` / `TcpDirect` / `Tls`); сторонние маршруты (`r-*`) не помечаются конфликтом с внешним VPN.
+  * Для одиночных пользовательских `EntryProto::Socks5` таймаут первой попытки увеличен с `5s` до `8s` (общий лимит `15s`) с сохранением быстрого `5s` retry для ключей Заставы.
+* **Синхронизация текстов по резидентским прокси (`src/features/guides/providers.ts`, `src/shared/copy/ru/connect.ts`):**
+  * Обновлены описания пакетов домашнего резидентского маршрута (`1 / 3 / 10 / 50 ГБ`) и уточнено, что в «Чистой комнате» через пакет идёт весь веб-трафик браузера; улучшен заголовок и fallback-сообщение баннера недоступности маршрута для `clean_room`.
+
+### Исправлено
+* **Цикл Cloudflare Turnstile в «Чистой комнате» на Windows (`src-tauri/src/clean_room/{cdp_tz.rs, browser_sandbox.rs}`, `src-tauri/src/commands/clean_room/profiles.rs`):**
+  * Включён рекурсивный `Target.setAutoAttach` (покрывающий OOPIF `challenges.cloudflare.com` и Web Workers) с применением `Emulation.setTimezoneOverride` до `Runtime.runIfWaitingForDebugger`.
+  * Браузер запускается на `about:blank`, а `Page.navigate` выполняется только после первичного применения `Emulation.setTimezoneOverride` (устранена стартовая гонка инициализации); удалён невалидный вызов `Emulation.setTimezoneOverride` с `sid = None` и добавлено логирование ошибок CDP JSON-RPC.
+  * Пропускается запуск с `--remote-debugging-port=0`, когда часовой пояс ОС уже совпадает с выходом (`os_tz_matches_exit == true`, например, при работе поверх Happ или системного VPN).
+* **Изоляция ошибок цели в сторонних SOCKS5 («Чистая комната») (`src-tauri/src/proxy/server/{alias.rs, route_guard.rs}`):**
+  * Отказы целевого хоста (`SOCKS5 REP=0x04/0x05`) изолируются с возвратом HTTP `502` без вызова `refuse_route_down`, без сброса кэша аудита и без ложной атрибуции сбоя на `Anthropic` для не-ИИ хостов.
+* **Автоскролл окна Настроек «Под капотом» (`src/features/settings/useSettingsController.ts`, `src/styles/ui-extra.css`):**
+  * Синхронизация пропсов отделена от первичного IPC `useEffect` (запуск только по `[open]`), убраны повторное выставление `setPreviewLoading(true)` при уже загруженном списке и сброс `proxyResult` при фоновых обновлениях `gw.state`, а для `.zs-modal__body` добавлено `overflow-anchor: none`.
+* **Дедупликация тостов `route://unavailable` (`src-tauri/src/proxy/server/{mod.rs, route_guard.rs}`, `src/app/{useAppShellController.ts, routeUnavailableToast.ts}`):**
+  * Карта троттлинга `route_alerts` (`30s`) теперь разделяется между основным `ProxyServer` и Clean Room alias (`bind_alias_on`), а `mark_route_reachable` не сбрасывает окно троттлинга после одиночного успешного запроса.
+  * На стороне UI добавлен 30-секундный фильтр повторов по ключу `${route_id}:${provider}:${reason}` до показа тоста.
+* **Диагностика сетевых проб, `freeipapi` и бюджет хвостовых URL (`src-tauri/src/auditor/network/{cascade.rs, cascade_models.rs, exit_probe.rs, exit_probe_helpers.rs}`):**
+  * Добавлен форматер цепочки `std::error::Error::source()` для явного вывода TLS MITM / self-signed сертификатов, ошибок SOCKS5, отказов соединения и таймаутов.
+  * Ответы `freeipapi.com` с `time_zones.len() > 1` больше не подставляют случайную зону (исключён выбор `America/Adak` для США и других многозонных стран).
+  * В `split_timeout_budget` устранено голодание хвостовых URL до `800ms` на медленных резидентских прокси при сохранении мгновенного short-circuit при `ProxyConnectFailed` и запаса `3200ms` для Windows loopback.
+* **Фильтрация диагностического шума (`src-tauri/src/proxy/domain_drift.rs`):**
+  * Исключён шум `gemini-api-docs-mcp.dev` и `antigravity-cli-auto-updater-` из журнала дрифта доменов.
+
+---
+
 ## [3.4.1] - 2026-12-02
 
 Патч-релиз **Застава v3.4.1**: полная изоляция «Чистой комнаты» на macOS, автоматическая синхронизация часового пояса в песочнице на Windows без изменения системных часов (Zero-LOLBin), расширенная матрица ИИ-доменов с опциональным тумблером X OAuth, повышенная стабильность ключей Заставы на длинных сессиях и расширенное покрытие CLI/IDE.

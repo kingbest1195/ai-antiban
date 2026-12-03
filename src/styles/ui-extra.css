@@ -81,7 +81,7 @@
 .zs-modal:focus{outline:none}
 .zs-modal__head{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-5) var(--space-5) var(--space-3)}
 .zs-modal__title{margin:0;flex:1;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
-.zs-modal__body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:var(--space-1) var(--space-5)}
+.zs-modal__body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-anchor:none;padding:var(--space-1) var(--space-5)}
 .zs-modal__foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2);min-width:0;padding:var(--space-4) var(--space-5) var(--space-5)}
 
 /* Segmented */

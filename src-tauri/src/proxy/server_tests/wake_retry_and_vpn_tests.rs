@@ -405,3 +405,110 @@ fn macos_vpn_conflict_classifier_handles_names_and_temp_dns() {
         Some("AmneziaVPN, WireGuard")
     );
 }
+
+#[tokio::test]
+async fn f5_route_alerts_shared_with_alias_and_preserved_across_intermittent_recovery() {
+    let recovered_ids = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let hook_ids = Arc::clone(&recovered_ids);
+    let server = ProxyServer::bind_ephemeral(
+        offline_test_auditor(),
+        AppState::new_in_memory(),
+        Arc::new(HoldQueue::new()),
+        None,
+    )
+    .await
+    .unwrap()
+    .with_route_recovered_hook(Arc::new(move |rid| {
+        hook_ids.lock().unwrap().push(rid.to_string());
+    }));
+
+    let alias = server
+        .bind_alias_on(
+            Some("r-shared".to_string()),
+            Some(ProviderId::Anthropic),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(&server.route_alerts, &alias.route_alerts),
+        "Clean Room alias must share route_alerts Arc with main ProxyServer"
+    );
+
+    // Main server alert suppresses alias alert for the same route within 30s.
+    assert!(
+        server
+            .emit_route_unavailable(
+                "r-shared",
+                "anthropic",
+                RouteDownReason::Unreachable,
+                Some("timeout 1"),
+            )
+            .await
+    );
+    assert!(
+        !alias
+            .emit_route_unavailable(
+                "r-shared",
+                "anthropic",
+                RouteDownReason::Unreachable,
+                Some("timeout 2"),
+            )
+            .await,
+        "alias must respect 30s throttle started by main server"
+    );
+
+    // Alias alert on a different route suppresses main server alert within 30s.
+    assert!(
+        alias
+            .emit_route_unavailable(
+                "r-alias-only",
+                "gemini",
+                RouteDownReason::Unreachable,
+                Some("timeout 3"),
+            )
+            .await
+    );
+    assert!(
+        !server
+            .emit_route_unavailable(
+                "r-alias-only",
+                "gemini",
+                RouteDownReason::Unreachable,
+                Some("timeout 4"),
+            )
+            .await,
+        "main server must respect 30s throttle started by alias"
+    );
+
+    // Intermittent success (`mark_route_reachable`) recovers health state,
+    // but must NOT wipe the 30s `route_alerts` throttle window.
+    server
+        .state
+        .route_health()
+        .mark_unreachable("r-shared", "transient fail");
+    server.mark_route_reachable("r-shared");
+    assert_eq!(recovered_ids.lock().unwrap().as_slice(), &["r-shared"]);
+    assert!(
+        !server
+            .emit_route_unavailable(
+                "r-shared",
+                "anthropic",
+                RouteDownReason::Unreachable,
+                Some("timeout after intermittent ok"),
+            )
+            .await,
+        "intermittent recovery must not reset 30s route_alerts throttle window"
+    );
+    assert!(
+        !alias
+            .emit_route_unavailable(
+                "r-shared",
+                "anthropic",
+                RouteDownReason::Unreachable,
+                Some("alias timeout after intermittent ok"),
+            )
+            .await
+    );
+}

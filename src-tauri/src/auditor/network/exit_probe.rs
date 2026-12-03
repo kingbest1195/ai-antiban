@@ -20,32 +20,19 @@ use crate::auditor::rules::ProviderMatrix;
 use crate::auditor::seams::{HttpProbeOutcome, IpProbe};
 use crate::routing::Route;
 
-pub(super) use helpers::build_chained_probe_client;
-#[cfg(test)]
-pub(super) use helpers::default_exit_probe_url;
 pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 use helpers::{
     NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls, is_provider_domain_url,
-    looks_like_html, parse_exit_probe_body, probe_url_inner, via_host_for_url,
+    looks_like_html, parse_exit_probe_body, probe_url_inner,
+    split_url_timeout_budget as alloc_url_budget, via_host_for_url,
 };
-
-/// Splits `remaining` across `items_left` while keeping enough connect headroom for
-/// Windows loopback/SYN-retry `WSAECONNREFUSED` (~2.0-2.2s) when the total budget allows.
-pub(super) fn split_timeout_budget(remaining: Duration, items_left: u32) -> Duration {
-    if items_left <= 1 {
-        return remaining;
-    }
-    let fair = (remaining / items_left).max(Duration::from_millis(1));
-    const CONNECT_FLOOR: Duration = Duration::from_millis(3200);
-    const MIN_TAIL_PER_ITEM: Duration = Duration::from_millis(800);
-    let reserve = MIN_TAIL_PER_ITEM.saturating_mul(items_left - 1);
-    if remaining > reserve + CONNECT_FLOOR / 2 && fair < CONNECT_FLOOR {
-        let max_with_reserve = remaining.saturating_sub(reserve);
-        fair.max(CONNECT_FLOOR.min(max_with_reserve))
-    } else {
-        fair
-    }
-}
+pub(super) use helpers::{
+    build_chained_probe_client, format_reqwest_error as format_probe_reqwest_error,
+};
+#[cfg(test)]
+pub(super) use helpers::{
+    default_exit_probe_url, format_error_chain, split_timeout_budget, split_url_timeout_budget,
+};
 
 impl NetworkResolver {
     /// Probes the actual exit observed by the active AI provider (via its bound route if any,
@@ -229,7 +216,7 @@ impl NetworkResolver {
                 break;
             }
             let urls_left = (probe_urls.len() - idx) as u32;
-            let per_url_cap = split_timeout_budget(remaining, urls_left);
+            let per_url_cap = alloc_url_budget(remaining, urls_left, idx);
             let url_timeout = remaining.min(per_url_cap);
             // Never send unbound (route: None) probes to provider domains (claude.ai / chatgpt.com)
             // from the user's real IP; use neutral IP/geo endpoints (or chained proxy if configured).
@@ -378,7 +365,7 @@ impl NetworkResolver {
                     break;
                 }
                 let entries_left = (r.entries.len() - idx) as u32;
-                let entry_cap = split_timeout_budget(entry_rem, entries_left);
+                let entry_cap = alloc_url_budget(entry_rem, entries_left, idx);
                 let err = match build_entry_client(entry, allow_local, gateway_port).await {
                     Ok(c) => {
                         let req_rem =

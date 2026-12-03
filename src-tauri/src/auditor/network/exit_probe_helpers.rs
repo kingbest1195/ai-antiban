@@ -220,6 +220,84 @@ pub(super) enum ProbeFetchError {
     Unreachable(String),
 }
 
+/// Splits `remaining` across `items_left` while keeping enough connect headroom for
+/// Windows loopback/SYN-retry `WSAECONNREFUSED` (~2.0-2.2s) when the total budget allows.
+pub(crate) fn split_timeout_budget(remaining: Duration, items_left: u32) -> Duration {
+    if items_left <= 1 {
+        return remaining;
+    }
+    let fair = (remaining / items_left).max(Duration::from_millis(1));
+    const CONNECT_FLOOR: Duration = Duration::from_millis(3200);
+    const MIN_TAIL_PER_ITEM: Duration = Duration::from_millis(800);
+    let reserve = MIN_TAIL_PER_ITEM.saturating_mul(items_left - 1);
+    if remaining > reserve + CONNECT_FLOOR / 2 && fair < CONNECT_FLOOR {
+        let max_with_reserve = remaining.saturating_sub(reserve);
+        fair.max(CONNECT_FLOOR.min(max_with_reserve))
+    } else {
+        fair
+    }
+}
+
+/// Allocates per-URL budget across multi-URL exit probes: the first URL (`url_idx == 0`)
+/// preserves [`split_timeout_budget`] for Windows loopback `WSAECONNREFUSED` headroom and
+/// fast `ProxyConnectFailed` short-circuiting, while trailing URLs (`url_idx > 0`) divide
+/// `remaining` fairly so URL #1 cannot consume a second 3200ms floor and starve tail URLs to 800ms.
+pub(crate) fn split_url_timeout_budget(
+    remaining: Duration,
+    urls_left: u32,
+    url_idx: usize,
+) -> Duration {
+    if urls_left <= 1 {
+        return remaining;
+    }
+    if url_idx == 0 {
+        split_timeout_budget(remaining, urls_left)
+    } else {
+        (remaining / urls_left).max(Duration::from_millis(1))
+    }
+}
+
+/// Walks `err` and its `std::error::Error::source()` chain into a concise diagnostic string,
+/// stripping the opaque `error sending request for url (...)` wrapper when deeper causes exist.
+pub(crate) fn format_error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur: Option<&dyn std::error::Error> = Some(err);
+    let mut depth = 0usize;
+    while let Some(e) = cur {
+        if depth >= 8 {
+            break;
+        }
+        let msg = e.to_string();
+        let trimmed = msg.trim();
+        if !trimmed.is_empty() && !parts.iter().any(|p| p == trimmed || p.contains(trimmed)) {
+            parts.push(trimmed.to_string());
+        }
+        cur = e.source();
+        depth += 1;
+    }
+    if parts.len() > 1 && parts[0].starts_with("error sending request for url (") {
+        parts.remove(0);
+    }
+    if parts.is_empty() {
+        err.to_string()
+    } else {
+        parts.join(": ")
+    }
+}
+
+/// Formats a `reqwest::Error` with its underlying TLS/SOCKS/connect/timeout cause chain.
+pub(crate) fn format_reqwest_error(err: &reqwest::Error) -> String {
+    let chain = format_error_chain(err);
+    let lower = chain.to_ascii_lowercase();
+    if err.is_timeout() && !lower.contains("timed out") && !lower.contains("timeout") {
+        if chain.starts_with("error sending request for url (") {
+            return "request timed out".to_string();
+        }
+        return format!("{chain}: request timed out");
+    }
+    chain
+}
+
 fn is_tcp_connect_unreachable(err: &reqwest::Error) -> bool {
     use std::error::Error as _;
     use std::io::ErrorKind;
@@ -278,9 +356,9 @@ pub(super) async fn probe_url_inner(
         if e.is_timeout() {
             ProbeFetchError::Timeout
         } else if is_route_proxy && is_tcp_connect_unreachable(&e) {
-            ProbeFetchError::ProxyConnectFailed(e.to_string())
+            ProbeFetchError::ProxyConnectFailed(format_reqwest_error(&e))
         } else {
-            ProbeFetchError::Unreachable(e.to_string())
+            ProbeFetchError::Unreachable(format_reqwest_error(&e))
         }
     })?;
     let status = resp.status().as_u16();
@@ -288,7 +366,7 @@ pub(super) async fn probe_url_inner(
         if e.is_timeout() {
             ProbeFetchError::Timeout
         } else {
-            ProbeFetchError::Unreachable(e.to_string())
+            ProbeFetchError::Unreachable(format_reqwest_error(&e))
         }
     })?;
     Ok((status, body))
