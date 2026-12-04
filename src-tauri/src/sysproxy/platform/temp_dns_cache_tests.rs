@@ -193,6 +193,9 @@ fn abort_flight_on_panic_wakes_followers_without_deadlock() {
 
 #[test]
 fn invalidate_hook_is_exported_and_safe_in_dry_run_tests() {
+    let _guard = GLOBAL_CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     crate::sysproxy::platform::invalidate_temp_dns_cache();
     super::super::real::invalidate_temp_dns_cache();
 }
@@ -221,8 +224,13 @@ fn fake_platform_is_never_cached_on_temp_dns_or_list_services() {
     assert_eq!(p.list_services().unwrap().len(), 2);
 }
 
+static GLOBAL_CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn global_cache_invalidation_clears_temp_dns_services_and_vpn_connections() {
+    let _guard = GLOBAL_CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     // Exercise the static global caches directly (independent of dry-run OS gates).
     invalidate_temp_dns_cache();
     let dns_calls = AtomicUsize::new(0);
@@ -265,20 +273,56 @@ fn global_cache_invalidation_clears_temp_dns_services_and_vpn_connections() {
 
 #[test]
 fn real_platform_dry_run_isolation_and_cache_invalidation_api() {
+    let _guard = GLOBAL_CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     use crate::sysproxy::platform::{PlatformError, RealPlatform};
     use crate::sysproxy::{dry_run_blocked_calls, force_os_dry_run};
 
     force_os_dry_run();
     let before = dry_run_blocked_calls();
-    assert_eq!(
-        RealPlatform.temp_dns_overrides(),
-        Err(PlatformError::DryRun)
-    );
-    assert_eq!(RealPlatform.list_services(), Err(PlatformError::DryRun));
-    assert_eq!(RealPlatform.vpn_connections(), Err(PlatformError::DryRun));
     let svc = ServiceId::new("en0", "Wi-Fi", "Wi-Fi");
-    assert_eq!(RealPlatform.get_chain(&svc), Err(PlatformError::DryRun));
-    assert!(dry_run_blocked_calls() >= before + 4);
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            RealPlatform.temp_dns_overrides(),
+            Err(PlatformError::DryRun)
+        );
+        assert_eq!(RealPlatform.list_services(), Err(PlatformError::DryRun));
+        assert_eq!(RealPlatform.vpn_connections(), Err(PlatformError::DryRun));
+        assert_eq!(RealPlatform.get_chain(&svc), Err(PlatformError::DryRun));
+        assert!(dry_run_blocked_calls() >= before + 4);
+    } else if cfg!(target_os = "windows") {
+        assert_eq!(
+            RealPlatform.temp_dns_overrides(),
+            Err(PlatformError::Unsupported("temp_dns_overrides"))
+        );
+        assert_eq!(
+            RealPlatform.list_services(),
+            Err(PlatformError::Unsupported("list_services"))
+        );
+        assert_eq!(
+            RealPlatform.vpn_connections(),
+            Err(PlatformError::Unsupported("vpn_connections"))
+        );
+        assert_eq!(
+            RealPlatform.get_chain(&svc),
+            Err(PlatformError::Unsupported("get_chain"))
+        );
+        assert_eq!(
+            RealPlatform.get_inet("ProxyEnable"),
+            Err(PlatformError::DryRun)
+        );
+        assert_eq!(
+            RealPlatform.list_user_env_names(),
+            Err(PlatformError::DryRun)
+        );
+        assert_eq!(
+            RealPlatform.get_user_env("HTTP_PROXY"),
+            Err(PlatformError::DryRun)
+        );
+        assert_eq!(RealPlatform.delete_inet("ProxyEnable"), Ok(()));
+        assert!(dry_run_blocked_calls() >= before + 4);
+    }
 
     invalidate_temp_dns_cache();
 }

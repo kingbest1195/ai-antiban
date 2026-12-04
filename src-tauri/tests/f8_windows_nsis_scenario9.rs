@@ -67,8 +67,12 @@ impl OsTzPlatform for RecordingTzPlatform {
 fn nsis_template_and_hooks_decouple_process_tree_and_cover_fast_with_files_and_upgrade() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let tauri_conf = fs::read_to_string(manifest_dir.join("tauri.conf.json")).unwrap();
-    let hooks = fs::read_to_string(manifest_dir.join("windows/hooks.nsh")).unwrap();
-    let installer = fs::read_to_string(manifest_dir.join("windows/installer.nsi")).unwrap();
+    let hooks = fs::read_to_string(manifest_dir.join("windows/hooks.nsh"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let installer = fs::read_to_string(manifest_dir.join("windows/installer.nsi"))
+        .unwrap()
+        .replace("\r\n", "\n");
 
     // 1. tauri.conf.json wires both hooks.nsh and custom template installer.nsi.
     assert!(tauri_conf.contains("\"installerHooks\": \"./windows/hooks.nsh\""));
