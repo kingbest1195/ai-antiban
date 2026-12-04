@@ -30,6 +30,8 @@ import { CheckoutAlertView } from "./CheckoutAlertView";
 import type { CheckoutResolutionAction } from "./CheckoutAlertView";
 import "./alert.css";
 
+type GuardPauseStatusPayload = GuardPauseStatus & { has_active_risk_alert?: boolean };
+
 export type AlertResolutionAction = InterceptionAction | CheckoutResolutionAction;
 
 export interface AlertWindowProps {
@@ -94,27 +96,54 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         else unlistenFns.push(unlisten);
       });
 
+    const applyRiskDetected = (snapshot: RiskInterceptPayload) => {
+      if (!snapshot.is_simulation) {
+        guardPausedRef.current = false;
+      }
+      if (guardPausedRef.current && !snapshot.is_simulation) {
+        return;
+      }
+      dispatchAlert({ type: "detected", payload: snapshot });
+    };
+
     const syncPendingAlert = () => {
       takePendingAlert()
         .then((snapshot) => {
           if (cancelled || !snapshot) return;
-          if (snapshot.phase === "detecting" && !snapshot.is_simulation) {
-            guardPausedRef.current = false;
-          }
-          if (guardPausedRef.current && !snapshot.is_simulation) {
-            return;
-          }
-          dispatchAlert({ type: "detected", payload: snapshot });
+          applyRiskDetected(snapshot);
         })
         .catch((err) => console.error("Failed to take pending alert:", err));
     };
 
+    const syncPauseAndPendingAlert = () => {
+      if (!isTauri()) {
+        syncPendingAlert();
+        return;
+      }
+      getGuardPauseStatus()
+        .then((status) => {
+          if (cancelled) return;
+          guardPausedRef.current = Boolean(status?.paused);
+          if (guardPausedRef.current) {
+            dispatchAlert({ type: "cleared" });
+            return;
+          }
+          syncPendingAlert();
+        })
+        .catch(() => {
+          syncPendingAlert();
+        });
+    };
+
     if (isTauri()) {
       track(
-        listen<GuardPauseStatus>("guard://pause-status-changed", (event) => {
+        listen<GuardPauseStatusPayload>("guard://pause-status-changed", (event) => {
           const paused = Boolean(event.payload?.paused);
           guardPausedRef.current = paused;
           if (paused) dispatchAlert({ type: "cleared" });
+          if (event.payload?.has_active_risk_alert) {
+            syncPauseAndPendingAlert();
+          }
         }),
       );
       getGuardPauseStatus()
@@ -126,13 +155,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         .catch(() => {});
       track(
         listen<RiskInterceptPayload>("interceptor://risk-detected", (event) => {
-          if (event.payload.phase === "detecting" && !event.payload.is_simulation) {
-            guardPausedRef.current = false;
-          }
-          if (guardPausedRef.current && !event.payload.is_simulation) {
-            return;
-          }
-          dispatchAlert({ type: "detected", payload: event.payload });
+          applyRiskDetected(event.payload);
         }),
       );
       track(
@@ -155,26 +178,6 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         }),
       );
     }
-
-    const syncPauseAndPendingAlert = () => {
-      if (!isTauri()) {
-        syncPendingAlert();
-        return;
-      }
-      getGuardPauseStatus()
-        .then((status) => {
-          if (cancelled) return;
-          guardPausedRef.current = Boolean(status?.paused);
-          if (guardPausedRef.current) {
-            dispatchAlert({ type: "cleared" });
-            return;
-          }
-          syncPendingAlert();
-        })
-        .catch(() => {
-          syncPendingAlert();
-        });
-    };
 
     // Холодный старт окна и пробуждение скрытого WebView при показе: берём актуальный снимок у бэкенда.
     syncPendingAlert();

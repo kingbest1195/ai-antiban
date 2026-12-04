@@ -1,19 +1,18 @@
 //! Process discovery and clean lifecycle termination for Clean Room sandbox browsers.
 
-use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "windows"))]
 use std::process::{Command, Stdio};
+#[cfg(not(target_os = "windows"))]
 use std::time::{Duration, Instant};
 
 use super::browser_sandbox::SandboxProcessRegistry;
 use super::sandbox_prefs::read_sandbox_meta;
-use crate::win_native::process::ProcessEntry;
+pub(crate) use crate::win_native::process::is_chromium_exe_name;
+use crate::win_native::process::{ProcessEntry, collect_descendant_pids_matching};
 
 const TERMINATE_WAIT_TIMEOUT_MS: u64 = 1500;
 const EXIT_TERMINATE_WAIT_TIMEOUT_MS: u64 = 250;
-#[cfg(target_os = "windows")]
-const TERMINATE_POLL_INTERVAL_MS: u64 = 200;
 #[cfg(not(target_os = "windows"))]
 const TERMINATE_POLL_INTERVAL_MS: u64 = 50;
 
@@ -111,14 +110,6 @@ pub fn parse_ps_pids_for_profile(ps_output: &str, profile_dir: &Path) -> Vec<u32
     pids
 }
 
-/// Returns `true` when `exe_name` belongs to a supported Chromium-family sandbox browser.
-pub(crate) fn is_chromium_exe_name(exe_name: &str) -> bool {
-    let lower = exe_name.trim().to_ascii_lowercase();
-    ["chrome", "chromium", "msedge", "brave"]
-        .iter()
-        .any(|b| lower.contains(b))
-}
-
 /// Traverses `entries` from verified Chromium `root_pids`, collecting the root PIDs and all
 /// Chromium-family descendant PIDs via `parent_pid` without reading process command lines.
 pub fn collect_sandbox_descendants(
@@ -126,39 +117,7 @@ pub fn collect_sandbox_descendants(
     root_pids: &[u32],
     self_pid: u32,
 ) -> Vec<u32> {
-    let mut visited = HashSet::new();
-    let mut ordered = Vec::new();
-    let mut queue = VecDeque::new();
-
-    for &root_pid in root_pids {
-        if root_pid == 0 || root_pid == self_pid || visited.contains(&root_pid) {
-            continue;
-        }
-        if entries
-            .iter()
-            .any(|e| e.pid == root_pid && is_chromium_exe_name(&e.exe_name))
-        {
-            visited.insert(root_pid);
-            ordered.push(root_pid);
-            queue.push_back(root_pid);
-        }
-    }
-
-    while let Some(parent_pid) = queue.pop_front() {
-        for entry in entries {
-            if entry.parent_pid == parent_pid
-                && entry.pid != 0
-                && entry.pid != self_pid
-                && is_chromium_exe_name(&entry.exe_name)
-                && visited.insert(entry.pid)
-            {
-                ordered.push(entry.pid);
-                queue.push_back(entry.pid);
-            }
-        }
-    }
-
-    ordered
+    collect_descendant_pids_matching(entries, root_pids, self_pid, is_chromium_exe_name)
 }
 
 /// Scans live OS processes for any sandbox browser running with `profile_dir`.
@@ -168,16 +127,10 @@ pub fn find_sandbox_pids_for_profile(profile_dir: &Path) -> Vec<u32> {
     }
     #[cfg(target_os = "windows")]
     {
-        let Some(meta) = read_sandbox_meta(profile_dir) else {
+        let Some(meta) = read_sandbox_meta(profile_dir).filter(|m| m.pid != 0) else {
             return Vec::new();
         };
-        if meta.pid == 0 {
-            return Vec::new();
-        }
-        let Ok(entries) = crate::win_native::process::list_processes() else {
-            return Vec::new();
-        };
-        collect_sandbox_descendants(&entries, &[meta.pid], std::process::id())
+        crate::win_native::process::find_chromium_descendants(&[meta.pid])
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -217,25 +170,10 @@ fn is_pid_alive_for_profile(pid: u32, profile_dir: &Path) -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        let Ok(entries) = crate::win_native::process::list_processes() else {
-            return false;
-        };
-        let Some(entry) = entries.iter().find(|e| e.pid == pid) else {
-            return false;
-        };
-        if !is_chromium_exe_name(&entry.exe_name) {
-            return false;
-        }
-        if let Some(meta) = read_sandbox_meta(profile_dir)
-            && meta.pid != 0
-            && entries
-                .iter()
-                .any(|e| e.pid == meta.pid && is_chromium_exe_name(&e.exe_name))
-        {
-            return collect_sandbox_descendants(&entries, &[meta.pid], std::process::id())
-                .contains(&pid);
-        }
-        true
+        let root_pid = read_sandbox_meta(profile_dir)
+            .map(|m| m.pid)
+            .filter(|&p| p != 0);
+        crate::win_native::process::is_pid_chromium_descendant(pid, root_pid)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -244,26 +182,16 @@ fn is_pid_alive_for_profile(pid: u32, profile_dir: &Path) -> bool {
     }
 }
 
-/// Fast liveness check for a PID whose command line was already verified against `profile_dir`.
+#[cfg(not(target_os = "windows"))]
 fn is_pid_alive_fast(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        crate::win_native::process::list_processes()
-            .is_ok_and(|entries| entries.iter().any(|p| p.pid == pid))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Command::new("kill")
+    pid != 0
+        && Command::new("kill")
             .args(["-0", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
-    }
 }
 
 fn send_term_to_pid(pid: u32) {
@@ -281,48 +209,27 @@ fn send_term_to_pid(pid: u32) {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn expand_windows_descendants(pids: &mut Vec<u32>) {
-    if pids.is_empty() {
-        return;
-    }
-    let Ok(entries) = crate::win_native::process::list_processes() else {
-        return;
-    };
-    for desc in collect_sandbox_descendants(&entries, pids, std::process::id()) {
-        if !pids.contains(&desc) {
-            pids.push(desc);
-        }
-    }
-}
-
-fn send_force_kill_to_pid(pid: u32) {
-    #[cfg(target_os = "windows")]
-    {
-        let _ = crate::win_native::process::terminate_process_by_pid(pid, 1);
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
 /// Terminates a previously launched sandbox browser PID if OS effects are enabled AND
 /// the live process command line still matches `profile_dir` (preventing reused-PID kills).
 pub fn terminate_sandbox_pid(pid: u32, profile_dir: &Path) {
-    if pid == 0 || !crate::sysproxy::os_effects_enabled() {
-        return;
-    }
-    if !is_pid_alive_for_profile(pid, profile_dir) {
+    if pid == 0
+        || !crate::sysproxy::os_effects_enabled()
+        || !is_pid_alive_for_profile(pid, profile_dir)
+    {
         return;
     }
     send_term_to_pid(pid);
 }
 
+#[cfg(target_os = "windows")]
+fn wait_and_force_kill_live(live: Vec<u32>, timeout_ms: u64) {
+    if live.is_empty() {
+        return;
+    }
+    let _ = crate::win_native::process::graceful_close_or_terminate_pids(&live, timeout_ms, 1);
+}
+
+#[cfg(not(target_os = "windows"))]
 fn wait_and_force_kill_live(mut live: Vec<u32>, timeout_ms: u64) {
     if live.is_empty() {
         return;
@@ -345,23 +252,15 @@ fn wait_and_force_kill_live(mut live: Vec<u32>, timeout_ms: u64) {
         }
     }
     for &pid in &live {
-        send_force_kill_to_pid(pid);
+        let _ = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
     if timeout_ms >= 500 {
         std::thread::sleep(Duration::from_millis(TERMINATE_POLL_INTERVAL_MS));
     }
-}
-
-fn terminate_pids_and_wait(pids: &[u32], profile_dir: &Path, timeout_ms: u64) {
-    if pids.is_empty() || !crate::sysproxy::os_effects_enabled() {
-        return;
-    }
-    let live: Vec<u32> = pids
-        .iter()
-        .copied()
-        .filter(|&pid| is_pid_alive_for_profile(pid, profile_dir))
-        .collect();
-    wait_and_force_kill_live(live, timeout_ms);
 }
 
 fn collect_profile_pids(profile_dir: &Path, tracked_pid: Option<u32>) -> Vec<u32> {
@@ -381,25 +280,83 @@ fn collect_profile_pids(profile_dir: &Path, tracked_pid: Option<u32>) -> Vec<u32
         }
     }
     #[cfg(target_os = "windows")]
-    expand_windows_descendants(&mut pids);
+    if !pids.is_empty() {
+        for desc in crate::win_native::process::find_chromium_descendants(&pids) {
+            if !pids.contains(&desc) {
+                pids.push(desc);
+            }
+        }
+    }
     pids
 }
 
-fn persisted_sandbox_targets(app_data_dir: Option<&Path>) -> Vec<(u32, PathBuf)> {
-    let Some(data_dir) = app_data_dir else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(data_dir.join("clean-profiles")) else {
+fn terminate_pids_and_wait(pids: &[u32], profile_dir: &Path, timeout_ms: u64) -> usize {
+    if pids.is_empty() || !crate::sysproxy::os_effects_enabled() {
+        return 0;
+    }
+    let live: Vec<u32> = pids
+        .iter()
+        .copied()
+        .filter(|&pid| is_pid_alive_for_profile(pid, profile_dir))
+        .collect();
+    let count = live.len();
+    wait_and_force_kill_live(live, timeout_ms);
+    count
+}
+
+fn discover_sandbox_profile_dirs(app_data_dir: &Path) -> Vec<(PathBuf, Option<u32>)> {
+    let Ok(entries) = std::fs::read_dir(app_data_dir.join("clean-profiles")) else {
         return Vec::new();
     };
     entries
         .flatten()
         .filter_map(|entry| {
             let p = entry.path();
-            let meta = p.is_dir().then(|| read_sandbox_meta(&p)).flatten()?;
-            (meta.pid != 0).then_some((meta.pid, p))
+            if !p.is_dir() {
+                return None;
+            }
+            let pid = read_sandbox_meta(&p).map(|m| m.pid).filter(|&id| id != 0);
+            Some((p, pid))
         })
         .collect()
+}
+
+fn persisted_sandbox_targets(app_data_dir: Option<&Path>) -> Vec<(u32, PathBuf)> {
+    let Some(data_dir) = app_data_dir else {
+        return Vec::new();
+    };
+    discover_sandbox_profile_dirs(data_dir)
+        .into_iter()
+        .filter_map(|(p, pid)| pid.map(|id| (id, p)))
+        .collect()
+}
+
+/// Injectable seam for enumerating `<app_data_dir>/clean-profiles/*` and terminating each
+/// sandbox profile during `--cleanup` / uninstall.
+pub fn terminate_orphaned_sandboxes_with<F>(app_data_dir: &Path, mut terminate_profile: F) -> usize
+where
+    F: FnMut(&Path, Option<u32>) -> usize,
+{
+    let mut total = 0usize;
+    for (profile_dir, tracked_pid) in discover_sandbox_profile_dirs(app_data_dir) {
+        total += terminate_profile(&profile_dir, tracked_pid);
+    }
+    total
+}
+
+/// Terminates any orphaned Clean Room sandbox browser processes under
+/// `<app_data_dir>/clean-profiles/*` (used by `--cleanup` during uninstall).
+pub fn terminate_orphaned_sandboxes_in(app_data_dir: &Path) -> usize {
+    if !crate::sysproxy::os_effects_enabled() {
+        return 0;
+    }
+    terminate_orphaned_sandboxes_with(app_data_dir, |profile_dir, tracked_pid| {
+        if cfg!(target_os = "windows") && tracked_pid.is_none() {
+            return 0;
+        }
+        let pids = collect_profile_pids(profile_dir, tracked_pid);
+        terminate_pids_and_wait(&pids, profile_dir, TERMINATE_WAIT_TIMEOUT_MS)
+    })
 }
 
 /// Terminates ALL live sandbox browser processes for `profile_id` / `profile_dir`
@@ -412,7 +369,7 @@ pub fn terminate_sandbox_for_profile(
 ) {
     let tracked = registry.remove(profile_id).map(|p| p.pid);
     let pids = collect_profile_pids(profile_dir, tracked);
-    terminate_pids_and_wait(&pids, profile_dir, TERMINATE_WAIT_TIMEOUT_MS);
+    let _ = terminate_pids_and_wait(&pids, profile_dir, TERMINATE_WAIT_TIMEOUT_MS);
 }
 
 /// Terminates all tracked sandbox browser processes across `registry` (and any persisted
@@ -428,12 +385,11 @@ pub fn terminate_all_sandboxes(registry: &SandboxProcessRegistry, app_data_dir: 
             .unwrap_or_default();
         if !profile_dir.as_os_str().is_empty() {
             let pids = collect_profile_pids(&profile_dir, Some(proc_info.pid));
-            terminate_pids_and_wait(&pids, &profile_dir, TERMINATE_WAIT_TIMEOUT_MS);
+            let _ = terminate_pids_and_wait(&pids, &profile_dir, TERMINATE_WAIT_TIMEOUT_MS);
         }
     }
-    for (pid, p) in persisted_sandbox_targets(app_data_dir) {
-        let pids = collect_profile_pids(&p, Some(pid));
-        terminate_pids_and_wait(&pids, &p, TERMINATE_WAIT_TIMEOUT_MS);
+    if let Some(dir) = app_data_dir {
+        let _ = terminate_orphaned_sandboxes_in(dir);
     }
 }
 
@@ -465,7 +421,6 @@ pub fn terminate_all_sandboxes_on_exit(
             targets.push((pid, p));
         }
     }
-
     if targets.is_empty() {
         return;
     }

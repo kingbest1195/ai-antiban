@@ -60,8 +60,9 @@ fn compute_state_sig(route: &Route, provider: ProviderId, st: &AppStateData) -> 
     let mut h = std::collections::hash_map::DefaultHasher::new();
     route.country.hash(&mut h);
     route.exit_ip.hash(&mut h);
-    st.pinned_ip_for_provider(provider.as_str(), true)
-        .hash(&mut h);
+    let mut pins = st.pinned_ips_for_provider(provider.as_str(), true);
+    pins.sort();
+    pins.hash(&mut h);
     st.strict_pinning_enabled.hash(&mut h);
     let mut trusted: Vec<String> = st
         .trusted_exceptions

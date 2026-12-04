@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::audit_outcome::AuditOutcomeMode;
+use super::audit_reconfirm::ip_changed_since_baseline_or_pause;
 use super::policy::is_provider_pinned_or_excepted;
 use super::types::{Baseline, Env, Inner, NetworkGuard, PauseMode};
 
@@ -88,6 +89,12 @@ impl NetworkGuard {
                 let _ = env.state.block_provider(p).await;
             }
         }
+        let ip_changed =
+            ip_changed_since_baseline_or_pause(old_baseline, inner.paused_ip.as_deref(), &new_ip);
+        let ask_popup_unpause = st.interception_behavior
+            == crate::state::InterceptionBehavior::AskPopup
+            && !self.is_manual_killswitch()
+            && ip_changed;
         if unpinned_newly_failed.is_empty() {
             if let Some(p) = inner.invalidate_alert() {
                 env.hold_queue.remove(&p.id).await;
@@ -107,8 +114,11 @@ impl NetworkGuard {
             self.sync_gates_with_state_and_pending(&st_after, None);
             self.hide_popup(env);
         } else if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
-            && self.pause_mode() != PauseMode::UntilNetworkChange
+            && (self.pause_mode() != PauseMode::UntilNetworkChange || ask_popup_unpause)
         {
+            if !self.is_manual_killswitch() {
+                self.clear_until_network_change_locked(inner);
+            }
             if existing_alert_emitted && let Some(ref alert_id) = existing_id {
                 self.enrich_failed_alert_locked(
                     env,

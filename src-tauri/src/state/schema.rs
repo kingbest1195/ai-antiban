@@ -209,6 +209,10 @@ pub struct AppStateData {
     /// the Direct/VPN path). Keeps `pinned_ip` synchronized with `"default"` for backwards compat.
     #[serde(default)]
     pub pinned_ips: HashMap<String, String>,
+    /// Multi-IP pinned exit IPs per scope (`"default"` or provider ID) for 2-relay / dual-stack
+    /// setups. Keeps `pinned_ip` and `pinned_ips` synchronized with the primary entry.
+    #[serde(default)]
+    pub pinned_ips_multi: HashMap<String, Vec<String>>,
     #[serde(default)]
     pub strict_pinning_enabled: bool,
     #[serde(default)]
@@ -328,6 +332,7 @@ impl std::fmt::Debug for AppStateData {
             .field("schema_version", &self.schema_version)
             .field("pinned_ip", &self.pinned_ip)
             .field("pinned_ips", &self.pinned_ips)
+            .field("pinned_ips_multi", &self.pinned_ips_multi)
             .field("strict_pinning_enabled", &self.strict_pinning_enabled)
             .field("onboarding_v2_2_done", &self.onboarding_v2_2_done)
             .field("hide_ip_mode", &self.hide_ip_mode)
@@ -421,6 +426,7 @@ impl Default for AppStateData {
             schema_version: CURRENT_SCHEMA_VERSION,
             pinned_ip: None,
             pinned_ips: HashMap::new(),
+            pinned_ips_multi: HashMap::new(),
             strict_pinning_enabled: false,
             onboarding_v2_2_done: false,
             hide_ip_mode: false,

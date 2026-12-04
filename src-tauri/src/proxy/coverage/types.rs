@@ -51,6 +51,8 @@ pub mod steps {
     /// Turn the system proxy on with the switch on the overview (text only, no button: it does
     /// not cover the whole app by itself).
     pub const ENABLE_SYSTEM_PROXY: &str = "enable_system_proxy";
+    /// Codex Desktop (MSIX) ignores WinINet PAC: recommend a system-wide TUN VPN or Codex CLI / IDE.
+    pub const CODEX_MSIX_SYSTEM_VPN: &str = "codex_msix_system_vpn";
 }
 
 /// Protection status of an application.
@@ -84,7 +86,7 @@ pub struct AppCoverageItem {
     pub manual_steps: Vec<String>,
     pub detail: String,
     /// The app is running but nothing of it reached the gateway: its requests probably go
-    /// around Zastava (only Antigravity 2.x is checked this way).
+    /// around Zastava (Antigravity 2.x and Codex Desktop MSIX).
     #[serde(default)]
     pub bypass_suspected: bool,
 }
@@ -162,10 +164,11 @@ pub(super) fn system_clock() -> Clock {
     })
 }
 
-pub(super) const KNOWN_IDS: [&str; 14] = [
+pub const KNOWN_IDS: [&str; 16] = [
     "browsers",
     "claude-desktop",
     "chatgpt-desktop",
+    "codex-desktop",
     "antigravity",
     "cursor",
     "vscode",
@@ -173,6 +176,7 @@ pub(super) const KNOWN_IDS: [&str; 14] = [
     "jetbrains",
     "claude-code",
     "gemini-cli",
+    "codex-cli",
     "opencode",
     "node-cli",
     "python-cli",
@@ -251,3 +255,6 @@ pub(super) fn steps_of(keys: &[&str]) -> Vec<String> {
 
 /// Text when Antigravity runs but nothing of it reached the gateway.
 pub const ANTIGRAVITY_BYPASS_DETAIL: &str = "Запросы Antigravity, похоже, идут мимо Заставы";
+
+/// Text when Codex Desktop (MSIX) is installed and cannot be covered by WinINet PAC alone.
+pub const CODEX_MSIX_BYPASS_DETAIL: &str = "Codex Desktop (MSIX) игнорирует системный PAC: используйте системный TUN VPN либо Codex CLI, VS Code или Cursor";

@@ -58,6 +58,7 @@ pub struct DnsCache {
     positive_ttl: Duration,
     negative_ttl: Duration,
     capacity: usize,
+    epoch_source: &'static AtomicU64,
 }
 
 impl DnsCache {
@@ -78,17 +79,52 @@ impl DnsCache {
         negative_ttl: Duration,
         capacity: usize,
     ) -> Self {
+        Self::with_limits_and_epoch(
+            resolver,
+            clock,
+            positive_ttl,
+            negative_ttl,
+            capacity,
+            &GLOBAL_DNS_EPOCH,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_with_epoch(
+        resolver: ResolveFn,
+        clock: ClockFn,
+        epoch_source: &'static AtomicU64,
+    ) -> Self {
+        Self::with_limits_and_epoch(
+            resolver,
+            clock,
+            DNS_POSITIVE_TTL,
+            DNS_NEGATIVE_TTL,
+            DNS_CACHE_CAPACITY,
+            epoch_source,
+        )
+    }
+
+    fn with_limits_and_epoch(
+        resolver: ResolveFn,
+        clock: ClockFn,
+        positive_ttl: Duration,
+        negative_ttl: Duration,
+        capacity: usize,
+        epoch_source: &'static AtomicU64,
+    ) -> Self {
         Self {
             inner: Mutex::new(CacheInner {
                 map: HashMap::new(),
                 tick: 0,
-                epoch: GLOBAL_DNS_EPOCH.load(Ordering::Acquire),
+                epoch: epoch_source.load(Ordering::Acquire),
             }),
             clock,
             resolver,
             positive_ttl,
             negative_ttl,
             capacity: capacity.max(1),
+            epoch_source,
         }
     }
 
@@ -103,7 +139,7 @@ impl DnsCache {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, CacheInner> {
         let mut g = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        let cur = GLOBAL_DNS_EPOCH.load(Ordering::Acquire);
+        let cur = self.epoch_source.load(Ordering::Acquire);
         if g.epoch != cur {
             g.map.clear();
             g.epoch = cur;

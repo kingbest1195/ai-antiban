@@ -11,7 +11,15 @@ export const WAIT_TIMEOUT_MS = 60_000;
 export type CoverageView = AppCoverageStatus | "waiting" | "waiting_timeout" | "direct";
 
 /** ИИ-клиенты терминала: их режим «Только ИИ-клиенты и IDE» отслеживает как ИИ-приложения. */
-const AI_CLI_IDS = new Set(["claude-code", "gemini-cli", "opencode"]);
+const AI_CLI_IDS = new Set(["claude-code", "gemini-cli", "codex-cli", "opencode"]);
+
+/** Ключ шага для приложений (например, Codex Desktop MSIX), которым нужен системный TUN VPN. */
+export const CODEX_MSIX_SYSTEM_VPN_STEP = "codex_msix_system_vpn";
+
+/** Приложение не покрывается системным PAC и требует системного TUN VPN (рекомендация, не поломка защиты). */
+export function isSystemVpnAdvisoryApp(app: Pick<AppCoverageItem, "status" | "manual_steps">): boolean {
+  return app.status === "off" && (app.manual_steps as readonly string[]).includes(CODEX_MSIX_SYSTEM_VPN_STEP);
+}
 
 /** Обычные терминальные программы (node, python, curl…) в режиме «Только ИИ-клиенты и IDE» идут напрямую намеренно: это не «не настроено». */
 export function isDirectByMode(app: AppCoverageItem, cliMode: CliMode | undefined): boolean {
@@ -24,7 +32,13 @@ export type WaitingMap = Record<string, number>;
 /** Интервал опроса в мс: 0 при скрытом окне, 5 с пока есть неподтверждённые установленные приложения, иначе 30 с. */
 export function pollInterval(visible: boolean, apps: AppCoverageItem[] | undefined, cliMode?: CliMode): number {
   if (!visible) return 0;
-  const pending = (apps ?? []).some((a) => a.status !== "confirmed" && a.status !== "not_installed" && !isDirectByMode(a, cliMode));
+  const pending = (apps ?? []).some(
+    (a) =>
+      a.status !== "confirmed" &&
+      a.status !== "not_installed" &&
+      !isDirectByMode(a, cliMode) &&
+      !isSystemVpnAdvisoryApp(a),
+  );
   return pending ? POLL_FAST_MS : POLL_SLOW_MS;
 }
 
@@ -81,6 +95,7 @@ export function uncoveredAiApps(snapshot: Pick<CoverageSnapshot, "apps" | "cli_m
   return snapshot.apps.filter((app) => {
     if (!app.installed || app.status !== "off") return false;
     if (isDirectByMode(app, snapshot.cli_mode)) return false;
+    if (isSystemVpnAdvisoryApp(app)) return false;
     if (app.category === "desktop" || app.category === "ide") return true;
     return app.category === "cli" && AI_CLI_IDS.has(app.id);
   });

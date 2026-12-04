@@ -269,8 +269,14 @@ pub async fn prepare_clean_browser_launch_with_env<E: DetectorEnv>(
         ));
     }
 
-    let audit =
-        run_clean_room_audit_with_env(env, data_dir, state, auditor, Some(id.as_str())).await?;
+    let audit = Box::pin(run_clean_room_audit_with_env(
+        env,
+        data_dir,
+        state,
+        auditor,
+        Some(id.as_str()),
+    ))
+    .await?;
     if !audit.ready_to_launch {
         return Err(format!(
             "Запуск песочницы заблокирован проверкой безопасности (критических замечаний: {}).",
@@ -304,14 +310,14 @@ pub async fn launch_clean_browser(
     sandbox_registry: tauri::State<'_, SandboxProcessRegistry>,
 ) -> Result<LaunchCleanBrowserResult, String> {
     let data_dir = resolve_data_dir(&app)?;
-    let (id, profile, audit, alias_port) = prepare_clean_browser_launch_with_env(
+    let (id, profile, audit, alias_port) = Box::pin(prepare_clean_browser_launch_with_env(
         &RealDetectorEnv,
         &data_dir,
         &profile_id,
         &state,
         &auditor,
         &proxy_mgr,
-    )
+    ))
     .await?;
     let (engine, exe_path) = resolve_browser_executable(&profile.browser_engine)?;
     let tz_for_spawn = resolve_target_tz_for_spawn(

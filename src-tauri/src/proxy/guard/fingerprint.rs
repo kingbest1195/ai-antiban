@@ -3,10 +3,10 @@
 #[cfg(any(unix, target_os = "windows", test, feature = "test-support"))]
 use std::net::IpAddr;
 
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
-pub use super::fingerprint_os::format_windows_interfaces_signature;
 use super::fingerprint_os::{cached_interfaces_and_dns, format_stable_ip_for_fp};
 pub(super) use super::fingerprint_os::{default_udp_route_changed, is_default_udp_route_dropped};
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
+pub use super::fingerprint_win::format_windows_interfaces_signature;
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn seed_os_caches_for_test() {
@@ -83,6 +83,8 @@ impl PeriodicSysproxySync {
     pub(super) const DEFERRED_RETRY_INTERVAL: std::time::Duration =
         std::time::Duration::from_secs(5);
     pub(super) const SELF_HEAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
+    pub(super) const ROUTE_CHANGE_REFRESH_COOLDOWN: std::time::Duration =
+        std::time::Duration::from_secs(3);
 
     pub(super) fn should_refresh(
         &mut self,
@@ -111,17 +113,20 @@ impl PeriodicSysproxySync {
             self.last_refresh_at = None;
             return false;
         }
-        let route_or_active_changed =
-            !self.last_active || self.last_route_fp.as_deref() != Some(route_fp);
+        let activated = !self.last_active;
+        let route_changed = self.last_route_fp.as_deref() != Some(route_fp);
+        let since_last = self
+            .last_refresh_at
+            .map(|t| now.saturating_duration_since(t));
+        let route_cooldown_elapsed =
+            since_last.is_none_or(|d| d >= Self::ROUTE_CHANGE_REFRESH_COOLDOWN);
         let interval = if os_pac_deferred {
             Self::DEFERRED_RETRY_INTERVAL
         } else {
             Self::SELF_HEAL_INTERVAL
         };
-        let timer_due = self
-            .last_refresh_at
-            .is_none_or(|t| now.saturating_duration_since(t) >= interval);
-        let refresh = route_or_active_changed || timer_due;
+        let timer_due = since_last.is_none_or(|d| d >= interval);
+        let refresh = activated || (route_changed && route_cooldown_elapsed) || timer_due;
         if refresh {
             self.last_active = true;
             self.last_route_fp = Some(route_fp.to_string());

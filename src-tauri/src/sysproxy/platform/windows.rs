@@ -275,6 +275,7 @@ pub(super) mod ffi {
         }
         const INTERNET_OPTION_SETTINGS_CHANGED: u32 = 39;
         const INTERNET_OPTION_REFRESH: u32 = 37;
+        super::super::win_per_conn::note_wininet_self_write();
         unsafe {
             let _ = InternetSetOptionW(
                 core::ptr::null_mut(),
@@ -289,6 +290,7 @@ pub(super) mod ffi {
                 0,
             );
         }
+        super::super::win_per_conn::note_wininet_self_write();
     }
 
     pub fn env_broadcast() {

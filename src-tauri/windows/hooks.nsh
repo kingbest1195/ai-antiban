@@ -16,14 +16,15 @@
   ; The cleanup restores only what Zastava itself changed (from the ownership journal; legacy
   ; leftovers by the Zastava gateway signature), so a user's own settings survive. The exe is
   ; still in $INSTDIR here and the call returns before the template deletes it. Exit codes:
-  ; 0 ok, 1 something could not be restored yet, 2 journal busy or unusable (nothing was changed).
-  ; Anything but 0 is repeated for about ten seconds (a journal lock held by the app that is
-  ; still shutting down), then reported.
+  ; 0 ok, 1 something could not be restored yet, 2 journal busy or unusable (nothing was changed),
+  ; 3 app.lock is still held by an exiting instance (--wait).
+  ; Anything but 0 is repeated for about ten seconds (app.lock / journal lock held by the app
+  ; that is still shutting down), then reported.
   Push $0
   Push $1
   StrCpy $1 0
   ${Do}
-    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --cleanup' $0
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --cleanup --wait' $0
     ${If} $0 == "error"
       ${ExitDo}
     ${EndIf}
@@ -38,6 +39,8 @@
   ${Loop}
   ${If} $0 == "error"
     DetailPrint "Zastava cleanup could not be started"
+  ${ElseIf} $0 = 3
+    DetailPrint "Zastava cleanup timed out waiting for app.lock (code 3, attempts $1)"
   ${ElseIf} $0 <> 0
     DetailPrint "Zastava cleanup did not finish (code $0, attempts $1)"
   ${EndIf}
@@ -48,7 +51,20 @@
   ; uninstall (preserve them during /UPDATE upgrades and rollbacks).
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Zastava"
-    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-cowork-guard'
+    Push $0
+    Push $1
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-cowork-guard' $0
+    ${If} $0 != "error"
+    ${AndIf} $0 <> 0
+      ClearErrors
+      ReadRegStr $1 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Zastava\CoworkVMServiceManualGuard" "Id"
+      ${If} $1 != ""
+        DetailPrint "Removing elevated CoworkVMServiceManualGuard task..."
+        ExecShellWait "runas" "$INSTDIR\${MAINBINARYNAME}.exe" "--uninstall-cowork-guard" SW_SHOWNORMAL
+      ${EndIf}
+    ${EndIf}
+    Pop $1
+    Pop $0
   ${EndIf}
 !macroend
 

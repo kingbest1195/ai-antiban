@@ -11,8 +11,8 @@ pub(super) const PARTIAL_RESTORE_TEXT: &str = "Часть системных н�
 
 /// Returned when turning protection off stopped all Zastava routing and the only un-restored
 /// OS items are physical PAC/chain entries deferred solely because an active VPN holds temp DNS.
-pub(super) const TEMP_DNS_DEFERRED_TEXT: &str = "TEMP_DNS_DEFERRED:Системный прокси вернётся к прежним \
-настройкам после отключения VPN, чтобы не сбросить его DNS. Защита Заставы отключена.";
+pub(super) const TEMP_DNS_DEFERRED_TEXT: &str = "TEMP_DNS_DEFERRED:Системный прокси (OS PAC) остаётся \
+активным, пока VPN удерживает временный DNS. Он отключится после отключения VPN или при следующем запуске Заставы.";
 
 /// Detects a safe (non-sanctioned, non-RU/BY) IANA timezone across providers, falling back from
 /// `Anthropic` to `Openai` and `Gemini` when earlier providers have no telemetry or timezone yet.
@@ -123,6 +123,23 @@ pub(super) async fn enable_sysproxy_with(
     Ok(true)
 }
 
+/// Post-enable hook for `toggle_sysproxy_shared(true)` and `toggle_sysproxy_privileged`:
+/// records sysproxy active and, unless `PauseMode::Manual` (manual Kill-Switch) is engaged,
+/// clears stale `PauseMode::UntilNetworkChange` / `paused_ip` / `handled_ip` and re-audits.
+pub(super) async fn activate_protection_after_enable(
+    state: &state::AppState,
+    proxy_manager: &proxy::ProxyManager,
+    app: &tauri::AppHandle,
+) {
+    super::restore_feedback::note_sysproxy_enabled(app);
+    if !proxy_manager.guard.is_manual_killswitch()
+        && proxy_manager.guard.pause_mode() != proxy::PauseMode::Manual
+    {
+        crate::tray::update_tray_checking(app);
+        proxy_manager.guard.clear_stop_and_reaudit(state).await;
+    }
+}
+
 pub(super) async fn read_cli_settings(state: &state::AppState) -> Result<CliSettings, String> {
     let data = state.get_data().await;
     let enabled = tokio::task::spawn_blocking(sysproxy::is_cli_protection_enabled)
@@ -167,6 +184,93 @@ pub(super) async fn resolve_os_tz_target(
     }
 
     Err("Не удалось определить часовой пояс выходного IP. Проверьте подключение или обновите аудит.".to_string())
+}
+
+use std::future::Future;
+
+pub(super) async fn disable_protection_core_with<
+    FRestore,
+    FRestFut,
+    FClear,
+    FClearFut,
+    FClean,
+    FCov,
+    FAudit,
+    FAuditFut,
+    FFin,
+>(
+    keep_tz: bool,
+    restore_tz: FRestore,
+    clear_resolver_os_cache: FClear,
+    cleanup_os: FClean,
+    invalidate_coverage: FCov,
+    set_auditor_flags: FAudit,
+    finalize_report: FFin,
+) -> Result<(), String>
+where
+    FRestore: FnOnce() -> FRestFut,
+    FRestFut: Future<Output = Result<bool, String>>,
+    FClear: FnOnce() -> FClearFut,
+    FClearFut: Future<Output = ()>,
+    FClean: FnOnce() -> sysproxy::journal::RecoveryReport,
+    FCov: FnOnce(),
+    FAudit: FnOnce() -> FAuditFut,
+    FAuditFut: Future<Output = ()>,
+    FFin: FnOnce(&sysproxy::journal::RecoveryReport) -> Result<(), String>,
+{
+    if !keep_tz {
+        match restore_tz().await {
+            Ok(true) => {
+                clear_resolver_os_cache().await;
+                eprintln!("Застава: системный часовой пояс ОС восстановлен при выключении защиты.");
+            }
+            Ok(false) => {}
+            Err(err) => {
+                crate::diagnostics::record("cmd:os_tz_restore_on_disable", &err);
+                eprintln!(
+                    "Застава: не удалось восстановить часовой пояс ОС при выключении защиты: {err}"
+                );
+            }
+        }
+    }
+    let report = cleanup_os();
+    invalidate_coverage();
+    set_auditor_flags().await;
+    finalize_report(&report)
+}
+
+/// Shared protection-disable path for `toggle_sysproxy_shared(false)` and `force_clean_os_proxy_cmd`:
+/// restores OS timezone (unless preserved), cleans journaled OS/CLI settings, invalidates coverage
+/// facts, updates auditor protection flags, and updates tray/feedback while keeping `ProxyServer`
+/// (`127.0.0.1:8899`) alive (§2.4).
+pub(super) async fn disable_protection_shared(
+    state: &state::AppState,
+    auditor: &auditor::Auditor,
+    proxy_manager: &proxy::ProxyManager,
+    app: &tauri::AppHandle,
+    source: &str,
+) -> Result<(), String> {
+    crate::startup::note_user_off(app);
+    let keep_tz = state.get_keep_system_tz_on_exit().await;
+    let dir = os_tz::resolve_app_data_dir(Some(app));
+    disable_protection_core_with(
+        keep_tz,
+        || {
+            super::restore_os_tz_on_disable_with(state, dir.as_deref(), |d| {
+                os_tz::restore_if_synced_on_disable(d)
+            })
+        },
+        || auditor.resolver.check_cache().os.clear(),
+        sysproxy::cleanup_all_persistent_settings,
+        || proxy_manager.coverage.invalidate_facts(),
+        || async {
+            auditor.set_protection_flags(
+                crate::commands::audit::read_runtime_protection_flags().await,
+            );
+        },
+        |report| super::restore_feedback::finalize_disable_report(app, report, source, true),
+    )
+    .await
 }
 
 pub(super) async fn resolve_os_tz_target_cached(

@@ -7,7 +7,7 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::auditor::{NetworkTelemetry, RiskReport};
 
 use super::policy::{
-    ips_equal, is_pinned_transient_unknown_geo, is_report_pinned_travel_only,
+    is_pinned_transient_unknown_geo, is_report_pinned_travel_only,
     report_allowed_on_network_switch, report_no_critical_and_geo_ok, severity,
 };
 use super::types::{AuditFn, AuditResults};
@@ -196,9 +196,7 @@ impl AuditSummary {
         provider: &str,
         ip: &str,
     ) -> bool {
-        let is_pinned = st
-            .pinned_ip_for_provider(provider, false)
-            .is_some_and(|pin| ips_equal(pin, ip));
+        let is_pinned = st.is_ip_pinned_for_provider(provider, false, ip);
         is_pinned
             && (self.failed_providers.contains(&provider)
                 || self

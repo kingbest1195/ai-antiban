@@ -1,4 +1,5 @@
 use super::ide_scanners::antigravity_kind;
+use super::msix::has_msix_package;
 use super::types::{Verdict, steps, steps_of};
 use super::{CoverageEnv, CoverageStatus, proxy_value_targets_gateway};
 use crate::state::CliMode;
@@ -154,13 +155,16 @@ pub(crate) fn check_app_installed_in(id: &str, ctx: &FileCtx) -> bool {
                 || ex(&ctx.home.join("Applications").join("Claude.app"))
                 || in_roots("Claude")
                 || windows_local(&["Programs", "Claude"])
+                || has_msix_package(ctx, "Claude_")
         }
         "chatgpt-desktop" => {
             ex(Path::new("/Applications/ChatGPT.app"))
                 || ex(&ctx.home.join("Applications").join("ChatGPT.app"))
                 || in_roots("ChatGPT")
                 || windows_local(&["Programs", "ChatGPT"])
+                || has_msix_package(ctx, "OpenAI.ChatGPT-Desktop_")
         }
+        "codex-desktop" => has_msix_package(ctx, "OpenAI.Codex_"),
         "antigravity" => antigravity_kind(ctx).is_some(),
         "cursor" => has_ide_folder("Cursor") || ex(Path::new("/Applications/Cursor.app")),
         "vscode" => {

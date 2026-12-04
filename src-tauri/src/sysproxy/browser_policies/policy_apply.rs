@@ -12,7 +12,7 @@ use super::{
     KEY_DOH_MODE, KEY_PROXY_MODE, KEY_PROXY_PAC_URL, PROXY_MODE_PAC_SCRIPT, PolicyApplyReport,
     PolicySpec, PolicyStore, PolicyValue,
     chromium::{clean_pac_url, policy_specs_for_os, same_pac_url},
-    reconcile::{apply_browser_prefs_with_pac, detect_browser_pac_status_with},
+    reconcile::{apply_browser_prefs_with_pac, detect_browser_pac_status_with_running},
     win_cleanup::cleanup_stale_windows_proxy_policies_with_journal,
 };
 use crate::sysproxy::FileCtx;
@@ -27,6 +27,123 @@ use crate::sysproxy::platform::{Platform, PlatformError};
 use crate::sysproxy::{Os, RealProbe, SystemProbe};
 #[cfg(test)]
 use std::collections::BTreeMap;
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+use std::sync::{Arc, Mutex, Weak};
+
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+#[derive(Default)]
+struct SweepState {
+    done: bool,
+    last_pac_url: Option<String>,
+    saw_active: bool,
+}
+
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+impl SweepState {
+    const fn new() -> Self {
+        Self {
+            done: false,
+            last_pac_url: None,
+            saw_active: false,
+        }
+    }
+
+    fn should_sweep(&mut self, norm_pac: Option<&str>, sys_proxy_active: bool) -> bool {
+        let norm = norm_pac.map(str::to_string);
+        if !self.done {
+            self.done = true;
+            self.last_pac_url = norm;
+            self.saw_active = sys_proxy_active;
+            return true;
+        }
+        if self.last_pac_url != norm {
+            self.last_pac_url = norm;
+            self.saw_active = sys_proxy_active;
+            return true;
+        }
+        if self.saw_active && !sys_proxy_active {
+            self.saw_active = false;
+            return true;
+        }
+        if sys_proxy_active {
+            self.saw_active = true;
+        }
+        false
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new();
+    }
+}
+
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+struct SweepTracker {
+    real: Mutex<SweepState>,
+    fakes: Mutex<Vec<(Weak<dyn PolicyStore>, SweepState)>>,
+}
+
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+impl SweepTracker {
+    const fn new() -> Self {
+        Self {
+            real: Mutex::new(SweepState::new()),
+            fakes: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn should_sweep(
+        &self,
+        store: &Arc<dyn PolicyStore>,
+        norm_pac: Option<&str>,
+        sys_proxy_active: bool,
+    ) -> bool {
+        if std::mem::size_of_val(&**store) == 0 {
+            return self
+                .real
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .should_sweep(norm_pac, sys_proxy_active);
+        }
+        let weak = Arc::downgrade(store);
+        let mut fakes = self.fakes.lock().unwrap_or_else(|e| e.into_inner());
+        fakes.retain(|(w, _)| w.strong_count() > 0);
+        if let Some((_, st)) = fakes.iter_mut().find(|(w, _)| Weak::ptr_eq(w, &weak)) {
+            st.should_sweep(norm_pac, sys_proxy_active)
+        } else {
+            let mut st = SweepState::new();
+            let res = st.should_sweep(norm_pac, sys_proxy_active);
+            fakes.push((weak, st));
+            res
+        }
+    }
+
+    #[cfg(test)]
+    fn reset_for(&self, store: &Arc<dyn PolicyStore>) {
+        if std::mem::size_of_val(&**store) == 0 {
+            self.real.lock().unwrap_or_else(|e| e.into_inner()).reset();
+            return;
+        }
+        let weak = Arc::downgrade(store);
+        let mut fakes = self.fakes.lock().unwrap_or_else(|e| e.into_inner());
+        fakes.retain(|(w, _)| w.strong_count() > 0 && !Weak::ptr_eq(w, &weak));
+    }
+
+    #[allow(dead_code)]
+    fn reset_real(&self) {
+        self.real.lock().unwrap_or_else(|e| e.into_inner()).reset();
+    }
+}
+
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+static MACOS_POLICY_SWEEP: SweepTracker = SweepTracker::new();
+
+/// Resets the one-shot macOS stale proxy policy sweep guard so the next `apply_browser_policies`
+/// lifecycle performs a fresh scan.
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
+#[allow(dead_code)]
+pub(crate) fn reset_macos_proxy_policy_sweep() {
+    MACOS_POLICY_SWEEP.reset_real();
+}
 
 /// Applies browser QUIC/DoH policies (`QuicAllowed`, `DnsOverHttpsMode`) across Chromium-family
 /// browsers, cleans up any legacy/stale Zastava-owned `ProxyMode`/`ProxyPacUrl` entries (HKCU on
@@ -61,16 +178,29 @@ pub fn apply_browser_policies_with_pac_in(
     }
     #[cfg(any(target_os = "macos", test, feature = "test-support"))]
     if os == Os::Macos {
-        let _ = cleanup_stale_macos_proxy_policies_with_journal(j, p);
+        let store = j.policy_store_arc();
+        let active = crate::sysproxy::state().sys_proxy_active();
+        if MACOS_POLICY_SWEEP.should_sweep(&store, clean_pac_url(pac_url), active) {
+            let _ = cleanup_stale_macos_proxy_policies_with_journal(j, p);
+        }
     }
     let specs = policy_specs_for_os(os, pac_url);
     let mut report = apply_policy_specs(j, p, &specs);
     if let Some(url) = clean_pac_url(pac_url) {
-        if let Some(file_ctx) = ctx {
-            apply_browser_prefs_with_pac(j, p, url, file_ctx, os, probe, &mut report);
-        }
+        let scanned = ctx.and_then(|file_ctx| {
+            apply_browser_prefs_with_pac(j, p, url, file_ctx, os, probe, &mut report)
+        });
         let store = j.policy_store_arc();
-        let status = detect_browser_pac_status_with(ctx, os, probe, Some(url), &*store, p);
+        let status = detect_browser_pac_status_with_running(
+            ctx,
+            os,
+            probe,
+            Some(url),
+            &*store,
+            p,
+            false,
+            scanned.as_ref().map(|opt| opt.as_ref()),
+        );
         report.pac_policy_active = !status.browsers_pac_active.is_empty();
     }
     report
@@ -146,6 +276,7 @@ pub fn revert_browser_policies_with(
         #[cfg(any(target_os = "macos", test, feature = "test-support"))]
         if os == Os::Macos {
             let _ = cleanup_stale_macos_proxy_policies_with_journal(j, p);
+            MACOS_POLICY_SWEEP.reset_for(&j.policy_store_arc());
         }
     }
     report
@@ -294,3 +425,7 @@ pub fn apply_policy_specs(
     }
     report
 }
+
+#[cfg(test)]
+#[path = "f3_policy_tests.rs"]
+mod f3_policy_tests;

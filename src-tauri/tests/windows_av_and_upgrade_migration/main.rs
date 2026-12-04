@@ -580,7 +580,7 @@ fn windows_native_adapter_signature_detects_vpn_interface_changes_without_lolbin
         format_windows_interfaces_signature(&[wifi.clone(), loopback.clone(), tun_up.clone()]);
     assert_eq!(
         sig_with_vpn,
-        "{1111-WIFI}=192.168.1.42,{2222-TUN}=10.0.0.2,{2222-TUN}=fd00::2"
+        "{1111-WIFI}=192.168.1.42,{2222-TUN}=10.0.0.2,{2222-TUN}=fd00:0:0:0::/64"
     );
     assert_ne!(sig_no_vpn, sig_with_vpn);
 

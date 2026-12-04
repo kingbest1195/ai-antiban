@@ -213,6 +213,8 @@ pub fn run() {
                     }
                     if report.restore_deferred_by_vpn_dns() {
                         sysproxy::notify_restore_deferred();
+                    } else {
+                        sysproxy::notify_amnezia_exit_warning_if_needed(false);
                     }
                 }
             }

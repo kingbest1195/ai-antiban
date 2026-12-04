@@ -359,3 +359,79 @@ fn listing_and_agent_id_helpers() {
     assert!(is_antigravity_agent_id("language-server-macos-arm"));
     assert!(!is_antigravity_agent_id("antigravity"));
 }
+
+#[test]
+fn codex_desktop_msix_detection_never_false_configured_and_confirms_on_live_hit() {
+    use crate::sysproxy::platform::RegValue;
+
+    let rig = Rig::new();
+    let local_pkg = home().join("AppData").join("Local").join("Packages");
+    rig.fs
+        .create_private_dir_all(&local_pkg.join("OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0"))
+        .unwrap();
+    rig.fs
+        .create_private_dir_all(&local_pkg.join("Claude_pzs8sxrjxfjjc"))
+        .unwrap();
+    rig.fs
+        .create_private_dir_all(&local_pkg.join("OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"))
+        .unwrap();
+    rig.platform
+        .seed_inet("AutoConfigURL", RegValue::sz(OUR_PAC));
+
+    let (_, t) = tracker(FakeProbe::failing());
+    t.set_gateway_addr(gw(8899));
+    let snap = t.snapshot(&rig.env(PacSource::Inet, false), true);
+    assert_eq!(
+        app(&snap, "claude-desktop").status,
+        CoverageStatus::Configured
+    );
+    assert_eq!(
+        app(&snap, "chatgpt-desktop").status,
+        CoverageStatus::Configured
+    );
+
+    let codex = app(&snap, "codex-desktop");
+    assert!(codex.installed);
+    assert_eq!(codex.status, CoverageStatus::Off);
+    assert_eq!(
+        codex.manual_steps,
+        vec![steps::CODEX_MSIX_SYSTEM_VPN.to_string()]
+    );
+    assert!(!codex.bypass_suspected);
+
+    // Running Codex.exe without gateway traffic flags bypass_suspected, still Off.
+    let (_, t_run) = tracker(FakeProbe::answering(
+        r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0\app\Codex.exe",
+    ));
+    t_run.set_gateway_addr(gw(8899));
+    let snap_run = t_run.snapshot(&rig.env(PacSource::Inet, false), true);
+    assert_eq!(app(&snap_run, "codex-desktop").status, CoverageStatus::Off);
+    assert!(app(&snap_run, "codex-desktop").bypass_suspected);
+
+    // Live hit on 127.0.0.1:8899 confirms codex-desktop.
+    t_run.record_hit("Codex.exe", Some("Mozilla/5.0 Chrome/130.0 Electron/33.0"));
+    let snap_hit = t_run.snapshot(&rig.env(PacSource::Inet, false), true);
+    let codex_hit = app(&snap_hit, "codex-desktop");
+    assert_eq!(codex_hit.status, CoverageStatus::Confirmed);
+    assert!(codex_hit.manual_steps.is_empty());
+    assert!(!codex_hit.bypass_suspected);
+}
+
+#[test]
+fn codex_desktop_vs_codex_cli_disambiguation_and_ua_matching() {
+    assert_eq!(classify_process_name("Codex.exe"), "codex-desktop");
+    assert_eq!(
+        classify_process_name(
+            r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0\app\Codex.exe"
+        ),
+        "codex-desktop"
+    );
+    assert_eq!(classify_process_name("codex"), "codex-cli");
+    assert_eq!(classify_process_name("codex.exe"), "codex-cli");
+    assert_eq!(
+        super::super::catalog::identify_by_user_agent("codex/1.0.0"),
+        Some("codex-cli")
+    );
+    assert!(KNOWN_IDS.contains(&"codex-desktop"));
+    assert!(KNOWN_IDS.contains(&"codex-cli"));
+}

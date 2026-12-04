@@ -123,3 +123,44 @@ async fn bg_geoip_failure_preserves_grace_report_without_marking_unreachable() {
         .expect("cached report must survive failed bg GeoIP refresh");
     assert!(third.from_cache);
 }
+
+#[test]
+fn compute_state_sig_changes_when_secondary_pinned_ip_added_or_removed() {
+    let route = test_route("nl-sig");
+    let mut st = AppStateData::default();
+    st.pinned_ips
+        .insert("anthropic".to_string(), "185.220.10.50".to_string());
+    st.pinned_ips_multi
+        .insert("anthropic".to_string(), vec!["185.220.10.50".to_string()]);
+
+    let sig_single = compute_state_sig(&route, ProviderId::Anthropic, &st);
+
+    // Add a 2nd relay IP without changing primary pinned_ips[0]: signature must change.
+    st.pinned_ips_multi.insert(
+        "anthropic".to_string(),
+        vec!["185.220.10.50".to_string(), "185.220.10.51".to_string()],
+    );
+    let sig_two = compute_state_sig(&route, ProviderId::Anthropic, &st);
+    assert_ne!(
+        sig_two, sig_single,
+        "adding a 2nd relay IP must invalidate cached route signature"
+    );
+
+    // Order-independent set hash: reversed order keeps the same signature.
+    st.pinned_ips_multi.insert(
+        "anthropic".to_string(),
+        vec!["185.220.10.51".to_string(), "185.220.10.50".to_string()],
+    );
+    assert_eq!(
+        compute_state_sig(&route, ProviderId::Anthropic, &st),
+        sig_two
+    );
+
+    // Removing the 2nd relay IP returns to the single-IP signature.
+    st.pinned_ips_multi
+        .insert("anthropic".to_string(), vec!["185.220.10.50".to_string()]);
+    assert_eq!(
+        compute_state_sig(&route, ProviderId::Anthropic, &st),
+        sig_single
+    );
+}

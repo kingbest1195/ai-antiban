@@ -3,10 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::core::sanitize_rules::{
+    is_excluded_backup_dir, is_sanitized_json_ext, is_sanitized_text_ext,
+};
+
 use super::sanitize::{
-    copy_private_dir_filtered, copy_private_file, copy_sanitized_json_file,
-    copy_sanitized_text_file, ensure_private_dir, is_excluded_secret_name, is_sensitive_json_key,
-    redact_secrets_in_text, write_private_file,
+    copy_private_file, copy_sanitized_json_file, copy_sanitized_text_file, ensure_private_dir,
+    is_excluded_secret_name, is_sensitive_json_key, redact_secrets_in_text, write_private_file,
 };
 
 #[derive(Debug, Clone)]
@@ -19,16 +22,38 @@ pub struct CodexScanInfo {
 }
 
 fn is_codex_excluded(name: &str) -> bool {
-    if is_excluded_secret_name(name) {
+    if is_excluded_secret_name(name) || is_excluded_backup_dir(name) {
         return true;
     }
     matches!(
         name.trim().to_ascii_lowercase().as_str(),
-        "auth.json" | "log" | "logs" | "tmp" | "temp" | "node_modules" | ".git"
+        "auth.json"
+            | "log"
+            | "logs"
+            | "visualizations"
+            | "card-chrome-profile"
+            | "worktrees"
+            | "vendor_imports"
+            | "sqlite"
+            | "shell_snapshots"
     )
 }
 
-fn count_codex_dir(dir: &Path) -> (usize, u64) {
+fn is_codex_allowed_top_file(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "config.toml" | "instructions.md" | "agents.md" | "models_cache.json"
+    )
+}
+
+fn is_codex_allowed_top_dir(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "rules" | "memories" | "skills" | "sessions"
+    )
+}
+
+fn count_codex_subtree(dir: &Path) -> (usize, u64) {
     let mut count = 0usize;
     let mut bytes = 0u64;
     let Ok(entries) = fs::read_dir(dir) else {
@@ -47,10 +72,44 @@ fn count_codex_dir(dir: &Path) -> (usize, u64) {
         }
         let p = entry.path();
         if ft.is_dir() {
-            let (c, b) = count_codex_dir(&p);
+            let (c, b) = count_codex_subtree(&p);
             count += c;
             bytes += b;
         } else if ft.is_file()
+            && let Ok(meta) = fs::metadata(&p)
+        {
+            count += 1;
+            bytes += meta.len();
+        }
+    }
+    (count, bytes)
+}
+
+/// Counts only strict top-level allowlisted `~/.codex/` files and subdirectories.
+fn count_codex_dir(dir: &Path) -> (usize, u64) {
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if is_codex_excluded(&name) {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let p = entry.path();
+        if ft.is_dir() && is_codex_allowed_top_dir(&name) {
+            let (c, b) = count_codex_subtree(&p);
+            count += c;
+            bytes += b;
+        } else if ft.is_file()
+            && is_codex_allowed_top_file(&name)
             && let Ok(meta) = fs::metadata(&p)
         {
             count += 1;
@@ -115,7 +174,24 @@ pub fn sanitize_toml_text(raw: &str) -> String {
     redact_secrets_in_text(&out)
 }
 
-fn copy_codex_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
+fn copy_codex_file(from: &Path, to: &Path, name: &str) -> Result<u64, String> {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".toml") {
+        let raw = fs::read_to_string(from)
+            .map_err(|e| format!("Failed to read {}: {e}", from.display()))?;
+        let clean = sanitize_toml_text(&raw);
+        write_private_file(to, clean.as_bytes())?;
+        Ok(clean.len() as u64)
+    } else if is_sanitized_json_ext(&lower) {
+        copy_sanitized_json_file(from, to)
+    } else if is_sanitized_text_ext(&lower) {
+        copy_sanitized_text_file(from, to, lower.ends_with(".jsonl"))
+    } else {
+        copy_private_file(from, to)
+    }
+}
+
+fn copy_codex_subtree(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
     ensure_private_dir(dst)?;
     let mut files = 0usize;
     let mut bytes = 0u64;
@@ -135,37 +211,44 @@ fn copy_codex_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), Strin
         let from = entry.path();
         let to = dst.join(&name);
         if ft.is_dir() {
-            let (sf, sb) = if matches!(name.as_str(), "sessions" | "skills" | "rules" | "memories")
-            {
-                copy_private_dir_filtered(&from, &to)?
-            } else {
-                copy_codex_dir_filtered(&from, &to)?
-            };
+            let (sf, sb) = copy_codex_subtree(&from, &to)?;
             files += sf;
             bytes += sb;
         } else if ft.is_file() {
-            let lower = name.to_ascii_lowercase();
-            let b = if lower.ends_with(".toml") {
-                let raw = fs::read_to_string(&from)
-                    .map_err(|e| format!("Failed to read {}: {e}", from.display()))?;
-                let clean = sanitize_toml_text(&raw);
-                write_private_file(&to, clean.as_bytes())?;
-                clean.len() as u64
-            } else if lower.ends_with(".json") {
-                copy_sanitized_json_file(&from, &to)?
-            } else if lower.ends_with(".jsonl")
-                || lower.ends_with(".md")
-                || lower.ends_with(".txt")
-                || lower.ends_with(".yaml")
-                || lower.ends_with(".yml")
-                || lower.ends_with(".rules")
-            {
-                copy_sanitized_text_file(&from, &to, lower.ends_with(".jsonl"))?
-            } else {
-                copy_private_file(&from, &to)?
-            };
+            bytes += copy_codex_file(&from, &to, &name)?;
             files += 1;
-            bytes += b;
+        }
+    }
+    Ok((files, bytes))
+}
+
+/// Copies only strict top-level allowlisted `~/.codex/` files and subdirectories into `dst`.
+fn copy_codex_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
+    ensure_private_dir(dst)?;
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let entries =
+        fs::read_dir(src).map_err(|e| format!("Failed to read {}: {e}", src.display()))?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if is_codex_excluded(&name) {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(&name);
+        if ft.is_dir() && is_codex_allowed_top_dir(&name) {
+            let (sf, sb) = copy_codex_subtree(&from, &to)?;
+            files += sf;
+            bytes += sb;
+        } else if ft.is_file() && is_codex_allowed_top_file(&name) {
+            bytes += copy_codex_file(&from, &to, &name)?;
+            files += 1;
         }
     }
     Ok((files, bytes))

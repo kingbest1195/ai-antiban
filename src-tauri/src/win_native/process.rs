@@ -1,5 +1,7 @@
 //! Native Win32 process enumeration, image path, graceful close, and termination.
 
+use std::collections::{HashSet, VecDeque};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessEntry {
     pub pid: u32,
@@ -186,6 +188,116 @@ pub fn terminate_process_by_pid(pid: u32, exit_code: u32) -> Result<(), String> 
     }
 }
 
+/// Returns `true` when `exe_name` belongs to a supported Chromium-family sandbox browser.
+pub fn is_chromium_exe_name(exe_name: &str) -> bool {
+    let lower = exe_name.trim().to_ascii_lowercase();
+    ["chrome", "chromium", "msedge", "brave"]
+        .iter()
+        .any(|b| lower.contains(b))
+}
+
+/// Traverses `entries` from `root_pids`, collecting matching root PIDs and all matching
+/// descendant PIDs via `parent_pid` without inspecting process command lines.
+pub fn collect_descendant_pids_matching<F>(
+    entries: &[ProcessEntry],
+    root_pids: &[u32],
+    self_pid: u32,
+    mut matches_exe: F,
+) -> Vec<u32>
+where
+    F: FnMut(&str) -> bool,
+{
+    let mut visited = HashSet::new();
+    let mut ordered = Vec::new();
+    let mut queue = VecDeque::new();
+
+    for &root_pid in root_pids {
+        if root_pid == 0 || root_pid == self_pid || visited.contains(&root_pid) {
+            continue;
+        }
+        if entries
+            .iter()
+            .any(|e| e.pid == root_pid && matches_exe(&e.exe_name))
+        {
+            visited.insert(root_pid);
+            ordered.push(root_pid);
+            queue.push_back(root_pid);
+        }
+    }
+
+    while let Some(parent_pid) = queue.pop_front() {
+        for entry in entries {
+            if entry.parent_pid == parent_pid
+                && entry.pid != 0
+                && entry.pid != self_pid
+                && matches_exe(&entry.exe_name)
+                && visited.insert(entry.pid)
+            {
+                ordered.push(entry.pid);
+                queue.push_back(entry.pid);
+            }
+        }
+    }
+    ordered
+}
+
+/// Lists live Chromium-family descendant PIDs rooted at `root_pids` via `CreateToolhelp32Snapshot`.
+pub fn find_chromium_descendants(root_pids: &[u32]) -> Vec<u32> {
+    if root_pids.is_empty() {
+        return Vec::new();
+    }
+    let Ok(entries) = list_processes() else {
+        return Vec::new();
+    };
+    collect_descendant_pids_matching(
+        &entries,
+        root_pids,
+        std::process::id(),
+        is_chromium_exe_name,
+    )
+}
+
+/// Verifies inside `entries` that `pid` is a live Chromium-family process and (when `root_pid`
+/// is also alive as a Chromium root) belongs to `root_pid`'s descendant tree.
+pub fn is_pid_chromium_descendant_in(
+    entries: &[ProcessEntry],
+    pid: u32,
+    root_pid: Option<u32>,
+    self_pid: u32,
+) -> bool {
+    if pid == 0 || pid == self_pid {
+        return false;
+    }
+    let Some(entry) = entries.iter().find(|e| e.pid == pid) else {
+        return false;
+    };
+    if !is_chromium_exe_name(&entry.exe_name) {
+        return false;
+    }
+    if let Some(root) = root_pid.filter(|&r| r != 0)
+        && entries
+            .iter()
+            .any(|e| e.pid == root && is_chromium_exe_name(&e.exe_name))
+    {
+        return collect_descendant_pids_matching(entries, &[root], self_pid, is_chromium_exe_name)
+            .contains(&pid);
+    }
+    true
+}
+
+/// Verifies against live OS processes that `pid` is a Chromium-family process belonging to
+/// `root_pid`'s descendant tree (when `root_pid` is alive), blocking reused-PID false positives.
+pub fn is_pid_chromium_descendant(pid: u32, root_pid: Option<u32>) -> bool {
+    let self_pid = std::process::id();
+    if pid == 0 || pid == self_pid {
+        return false;
+    }
+    let Ok(entries) = list_processes() else {
+        return false;
+    };
+    is_pid_chromium_descendant_in(&entries, pid, root_pid, self_pid)
+}
+
 /// Gracefully requests shutdown (`WM_CLOSE`) before falling back to hard termination,
 /// parameterized for deterministic unit testing across platforms.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -272,63 +384,5 @@ pub fn graceful_close_or_terminate_pids(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::{Cell, RefCell};
-    use std::collections::HashSet;
-
-    #[test]
-    fn graceful_close_skips_terminate_when_windows_exit_on_wm_close() {
-        let live: RefCell<HashSet<u32>> = RefCell::new([101, 102].into_iter().collect());
-        let events: RefCell<Vec<String>> = RefCell::new(Vec::new());
-        let polls = Cell::new(0usize);
-        let closed = graceful_close_or_terminate_with(
-            &[0, 101, 102, 101],
-            1200,
-            100,
-            |batch| events.borrow_mut().push(format!("wm_close:{batch:?}")),
-            |pid| live.borrow().contains(&pid),
-            |pid| events.borrow_mut().push(format!("terminate:{pid}")),
-            |_| {
-                let next = polls.get() + 1;
-                polls.set(next);
-                if next == 2 {
-                    live.borrow_mut().clear();
-                }
-            },
-        );
-        assert_eq!(closed, 2);
-        assert_eq!(polls.get(), 2);
-        assert_eq!(*events.borrow(), vec!["wm_close:[101, 102]"]);
-    }
-
-    #[test]
-    fn graceful_close_falls_back_to_terminate_only_for_stubborn_pids() {
-        let live: RefCell<HashSet<u32>> = RefCell::new([201, 202].into_iter().collect());
-        let events: RefCell<Vec<String>> = RefCell::new(Vec::new());
-        let polls = Cell::new(0usize);
-        let closed = graceful_close_or_terminate_with(
-            &[201, 202],
-            500,
-            100,
-            |batch| events.borrow_mut().push(format!("wm_close:{batch:?}")),
-            |pid| live.borrow().contains(&pid),
-            |pid| {
-                events.borrow_mut().push(format!("terminate:{pid}"));
-                live.borrow_mut().remove(&pid);
-            },
-            |_| {
-                let next = polls.get() + 1;
-                polls.set(next);
-                if next == 1 {
-                    live.borrow_mut().remove(&201);
-                }
-            },
-        );
-        assert_eq!(closed, 2);
-        assert_eq!(
-            *events.borrow(),
-            vec!["wm_close:[201, 202]", "terminate:202"]
-        );
-    }
-}
+#[path = "process_tests.rs"]
+mod tests;

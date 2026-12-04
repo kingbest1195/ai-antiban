@@ -41,7 +41,8 @@ pub use tray::{
 /// Handles non-GUI maintenance CLI flags before Tauri builder/tray/single-instance startup.
 pub fn try_handle_early_cli_args(args: &[String]) -> Option<i32> {
     if args.iter().any(|a| a == "--cleanup") {
-        return Some(sysproxy::run_cleanup_cli());
+        let wait = args.iter().any(|a| a == "--wait");
+        return Some(sysproxy::run_cleanup_cli_mode(wait));
     }
     if let Some(error_file) = cowork_guard::parse_install_cli_args(args) {
         return Some(cowork_guard::run_install_cowork_guard_cli_with_error_file(

@@ -9,6 +9,9 @@ use crate::proxy::hold_queue::HoldQueue;
 #[cfg(any(test, feature = "test-support"))]
 use crate::state::AppState;
 
+#[path = "probe_sync.rs"]
+pub(super) mod probe_sync;
+
 use super::diag;
 use super::fingerprint::{default_udp_route_changed, is_default_udp_route_dropped};
 #[cfg(any(test, feature = "test-support"))]
@@ -132,50 +135,13 @@ impl NetworkGuard {
                 if let Some(env) = guard.env.get() {
                     let current_fp = guard.check_route_and_tick_with_fp(env).await;
                     #[cfg(not(test))]
-                    {
-                        let sysproxy_active = crate::sysproxy::is_sysproxy_active();
-                        let os_pac_deferred = crate::sysproxy::is_os_pac_deferred();
-                        let sync_busy = guard.sysproxy_sync_in_flight.load(Ordering::SeqCst);
-                        let needs_refresh = !sync_busy
-                            && sync_tracker.should_refresh(
-                                &current_fp,
-                                sysproxy_active,
-                                os_pac_deferred,
-                            );
-                        let should_reconcile_prefs =
-                            !sync_busy && !cfg!(target_os = "windows") && n.is_multiple_of(40);
-
-                        if needs_refresh || should_reconcile_prefs {
-                            if !guard.sysproxy_sync_in_flight.swap(true, Ordering::SeqCst) {
-                                let guard_sync = Arc::clone(&guard);
-                                let env_sync = env.clone();
-                                tauri::async_runtime::spawn(async move {
-                                    struct ResetFlag<'a>(&'a std::sync::atomic::AtomicBool);
-                                    impl Drop for ResetFlag<'_> {
-                                        fn drop(&mut self) {
-                                            self.0.store(false, Ordering::SeqCst);
-                                        }
-                                    }
-                                    let _reset = ResetFlag(&guard_sync.sysproxy_sync_in_flight);
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        if needs_refresh {
-                                            crate::sysproxy::refresh_if_services_changed();
-                                        }
-                                        if should_reconcile_prefs {
-                                            crate::sysproxy::reconcile_browser_pac_prefs(None);
-                                        }
-                                    })
-                                    .await;
-                                    let flags =
-                                        crate::sysproxy::read_runtime_protection_flags().await;
-                                    env_sync.auditor.set_protection_flags(flags);
-                                });
-                            }
-                        } else if n.is_multiple_of(40) {
-                            let flags = crate::sysproxy::read_runtime_protection_flags().await;
-                            env.auditor.set_protection_flags(flags);
-                        }
-                    }
+                    probe_sync::tick_periodic_sysproxy_sync(
+                        &guard,
+                        env,
+                        &mut sync_tracker,
+                        &current_fp,
+                        n,
+                    );
                     #[cfg(test)]
                     let _ = current_fp;
                 }
@@ -233,9 +199,7 @@ impl NetworkGuard {
             .as_ref()
             .is_some_and(|old| *old != current_fp)
         {
-            crate::routing::net::clear_entry_dns_cache();
-            crate::proxy::transit::invalidate_all_dns_caches();
-            self.on_os_network_changed().await;
+            self.on_route_change_detected_internal().await;
         }
 
         // A provider that just lost its route or re-enabled monitoring must be re-checked.
@@ -316,7 +280,7 @@ impl NetworkGuard {
 
         if route_changed {
             if !fp_moved {
-                self.on_os_network_changed().await;
+                self.on_route_change_detected_internal().await;
             }
             let default_moved = inner.default_route_moved
                 || inner.last_route_fp.as_ref().is_some_and(|old_fp| {
@@ -423,7 +387,7 @@ impl NetworkGuard {
                             .await;
                     }
                     None => {
-                        self.on_os_network_changed().await;
+                        self.on_route_change_detected_internal().await;
                         self.handle_fp_moved_during_regular_probe(env, was_blocked)
                             .await;
                     }

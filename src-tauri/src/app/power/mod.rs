@@ -56,6 +56,7 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
                     guard.on_os_sleep().await;
                 }
                 PowerEvent::DidWake => {
+                    crate::sysproxy::platform::invalidate_temp_dns_cache();
                     let _ = guard.on_os_wake().await;
                 }
                 PowerEvent::NetworkChanged => {
@@ -66,6 +67,7 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
                         continue;
                     }
                     last_net_at = Some(now);
+                    crate::sysproxy::platform::invalidate_temp_dns_cache();
                     guard.on_os_network_changed().await;
                 }
                 #[cfg(target_os = "windows")]

@@ -60,6 +60,9 @@ fn own_pac(j: &mut Journal, p: &FakePlatform) {
 
 #[test]
 fn cleanup_of_our_pac_under_temporary_dns_keeps_the_record_and_reports_an_error() {
+    if !cfg!(target_os = "macos") {
+        return; // temp_dns deferral is macOS-only
+    }
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.add_service(wifi());
     p.seed_pac(
@@ -99,6 +102,9 @@ fn cleanup_of_our_pac_under_temporary_dns_keeps_the_record_and_reports_an_error(
 
 #[test]
 fn unknown_dns_state_also_defers_network_restores() {
+    if !cfg!(target_os = "macos") {
+        return; // temp_dns deferral is macOS-only
+    }
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.add_service(wifi());
     let mut j = open(&fs);

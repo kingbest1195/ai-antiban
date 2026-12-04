@@ -245,17 +245,179 @@ describe("AlertWindow guardPausedRef", () => {
     expect(state.payload?.phase).toBe("ready");
     expect(state.payload?.network_change?.new_ip).toBe("5.5.5.5");
 
-    // Повторный risk-detected при paused === true не должен делать лишних IPC getGuardPauseStatus().
+    // Повторный не-симуляционный risk-detected (включая phase: "ready") при paused === true
+    // сбрасывает guardPausedRef и открывает алерт без лишних IPC getGuardPauseStatus().
     emitEvent("guard://pause-status-changed", {
       paused: true,
       mode: "until_network_change",
       gate: "blocked",
       manual_killswitch: false,
     } satisfies GuardPauseStatus);
+    expect(hookRuntime.getReducerState<AlertState>().payload).toBeNull();
+
     emitEvent("interceptor://risk-detected", { ...detected, id: "alert-2", phase: "ready" });
 
     expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(1);
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-2");
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("ready");
+  });
+
+  it("сбрасывает guardPausedRef на не-симуляционных phase: ready и failed (risk-detected и takePendingAlert)", async () => {
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: true,
+      mode: "until_network_change",
+      gate: "blocked",
+      manual_killswitch: false,
+    });
+    apiMocks.takePendingAlert.mockResolvedValueOnce({
+      id: "alert-snap-failed",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: null,
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 10,
+      phase: "failed",
+    });
+
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ hideIpMode: true });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-snap-failed");
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("failed");
+
+    // После новой паузы событие risk-detected с phase: "failed" тоже сбрасывает guardPausedRef.
+    emitEvent("guard://pause-status-changed", {
+      paused: true,
+      mode: "until_network_change",
+      gate: "blocked",
+      manual_killswitch: false,
+    } satisfies GuardPauseStatus);
     expect(hookRuntime.getReducerState<AlertState>().payload).toBeNull();
+
+    emitEvent("interceptor://risk-detected", {
+      id: "alert-event-failed",
+      provider: "openai",
+      host: "chatgpt.com",
+      report: null,
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 20,
+      phase: "failed",
+    } satisfies RiskInterceptPayload);
+
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-event-failed");
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("failed");
+
+    // Последующий enriched для alert-event-failed не дропается, т.к. guardPausedRef сброшен.
+    emitEvent("interceptor://enriched", {
+      id: "alert-event-failed",
+      epoch: 1,
+      phase: "ready",
+      network_change: { old_ip: "1.1.1.1", new_ip: "9.9.9.9", new_country: "DE" },
+    } satisfies EnrichedPayload);
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("ready");
+  });
+
+  it("симуляционный payload не сбрасывает guardPausedRef и сохраняет изоляцию от фоновых enriched", async () => {
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ hideIpMode: true });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Симуляция приходит при paused === true: показывается, но guardPausedRef остаётся true.
+    emitEvent("interceptor://risk-detected", {
+      id: "sim-1",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: null,
+      ttl_seconds: 60,
+      scope: "simulation",
+      detected_at_ms: 30,
+      phase: "ready",
+      is_simulation: true,
+    } satisfies RiskInterceptPayload);
+
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("sim-1");
+
+    // Чужой enriched при guardPausedRef === true по-прежнему отбрасывается.
+    emitEvent("interceptor://enriched", {
+      id: "real-other",
+      epoch: 1,
+      phase: "ready",
+      network_change: {},
+    } satisfies EnrichedPayload);
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("sim-1");
+  });
+
+  it("при guard://pause-status-changed с has_active_risk_alert === true синхронизирует syncPauseAndPendingAlert", async () => {
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: true,
+      mode: "until_network_change",
+      gate: "blocked",
+      manual_killswitch: false,
+    });
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ hideIpMode: true });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(1);
+    expect(apiMocks.takePendingAlert).toHaveBeenCalledTimes(1);
+
+    // Бэкенд снял паузу и сообщил has_active_risk_alert: true.
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: false,
+      mode: "none",
+      gate: "pending",
+      manual_killswitch: false,
+    });
+    apiMocks.takePendingAlert.mockResolvedValueOnce({
+      id: "alert-hold-queue-ready",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: null,
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 40,
+      phase: "ready",
+    });
+
+    emitEvent("guard://pause-status-changed", {
+      paused: false,
+      mode: "none",
+      gate: "pending",
+      manual_killswitch: false,
+      has_active_risk_alert: true,
+    } as GuardPauseStatus & { has_active_risk_alert: boolean });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(2);
+    expect(apiMocks.takePendingAlert).toHaveBeenCalledTimes(2);
+    expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-hold-queue-ready");
+    expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("ready");
   });
 
   it("по system://wake пересинхронизирует guardPausedRef с getGuardPauseStatus() и не глотает ready/failed алерт", async () => {

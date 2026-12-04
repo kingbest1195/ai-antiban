@@ -216,6 +216,7 @@ pub(super) fn via_host_for_url(provider: ProviderId, has_route: bool, url: &str)
 
 pub(super) enum ProbeFetchError {
     Timeout,
+    TlsMitm(String),
     ProxyConnectFailed(String),
     Unreachable(String),
 }
@@ -355,6 +356,8 @@ pub(super) async fn probe_url_inner(
     let resp = client.get(url).timeout(timeout).send().await.map_err(|e| {
         if e.is_timeout() {
             ProbeFetchError::Timeout
+        } else if super::super::tls_mitm::is_reqwest_tls_mitm(&e) {
+            ProbeFetchError::TlsMitm(format_reqwest_error(&e))
         } else if is_route_proxy && is_tcp_connect_unreachable(&e) {
             ProbeFetchError::ProxyConnectFailed(format_reqwest_error(&e))
         } else {
@@ -365,6 +368,8 @@ pub(super) async fn probe_url_inner(
     let body = resp.text().await.map_err(|e| {
         if e.is_timeout() {
             ProbeFetchError::Timeout
+        } else if super::super::tls_mitm::is_reqwest_tls_mitm(&e) {
+            ProbeFetchError::TlsMitm(format_reqwest_error(&e))
         } else {
             ProbeFetchError::Unreachable(format_reqwest_error(&e))
         }

@@ -3,6 +3,7 @@ use crate::sysproxy::fs::FakeFs;
 use crate::sysproxy::journal::{Journal, Outcome, recover_with};
 use crate::sysproxy::macos::{HEAL_MAX_REWRITES, HEAL_WINDOW, HealGuard};
 use crate::sysproxy::platform::{FakePlatform, PlatOp};
+use crate::sysproxy::state::SysState;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,13 +15,23 @@ fn open(fs: &FakeFs) -> Journal {
     Journal::open(Arc::new(fs.clone()), Path::new(DIR)).unwrap()
 }
 
+fn enable_in(
+    st: &SysState,
+    j: &mut Journal,
+    p: &dyn Platform,
+    pac_url: &str,
+) -> Result<EnableReport, String> {
+    enable_inet_with_heal_in(st, j, p, pac_url, None)
+}
+
 #[test]
 fn enable_and_restore_return_exact_types_and_absence() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
     p.seed_inet(PROXY_SERVER, RegValue::sz("corp.example:3128"));
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert_eq!(p.inet_of(AUTO_CONFIG_URL), Some(RegValue::sz(PAC)));
     assert_eq!(p.inet_of(PROXY_ENABLE), Some(RegValue::dword(0)));
     j.restore_all(&p);
@@ -39,10 +50,11 @@ fn enable_and_restore_return_exact_types_and_absence() {
 
 #[test]
 fn third_party_pac_url_with_expand_type_comes_back_exactly() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.seed_inet(AUTO_CONFIG_URL, RegValue::expand_sz("%CORP%/p.pac"));
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     j.restore_all(&p);
     assert_eq!(
         p.inet_of(AUTO_CONFIG_URL),
@@ -52,9 +64,10 @@ fn third_party_pac_url_with_expand_type_comes_back_exactly() {
 
 #[test]
 fn proxy_enable_that_is_already_off_gets_no_record() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert!(j.entry(&inet(PROXY_ENABLE)).is_none());
     assert_eq!(
         p.inet_of(PROXY_ENABLE),
@@ -62,16 +75,17 @@ fn proxy_enable_that_is_already_off_gets_no_record() {
         "no value is not turned into 0"
     );
     p.seed_inet(PROXY_ENABLE, RegValue::dword(0));
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert!(j.entry(&inet(PROXY_ENABLE)).is_none());
 }
 
 #[test]
 fn external_pac_change_does_not_switch_off_a_foreign_proxy_enable() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     p.seed_inet(AUTO_CONFIG_URL, RegValue::sz("http://mine/p.pac"));
     p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
     let rep = j.restore_all(&p);
@@ -94,10 +108,11 @@ fn external_pac_change_does_not_switch_off_a_foreign_proxy_enable() {
 
 #[test]
 fn the_two_values_are_independent() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     p.seed_inet(PROXY_ENABLE, RegValue::dword(2));
     let rep = j.restore_all(&p);
     assert_eq!(rep.restored(), 1);
@@ -107,9 +122,10 @@ fn the_two_values_are_independent() {
 
 #[test]
 fn notification_failure_keeps_the_record_and_the_restore_retries_it() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     p.fail_next(PlatOp::NotifyInet);
     let rep = j.restore_all(&p);
     assert_eq!(rep.failed(), 1);
@@ -128,13 +144,14 @@ fn notification_failure_keeps_the_record_and_the_restore_retries_it() {
 
 #[test]
 fn notification_failure_while_enabling_keeps_the_record_and_is_repeated() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
     p.fail_next(PlatOp::NotifyInet);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert!(j.entry(&inet(AUTO_CONFIG_URL)).unwrap().notify_pending);
     p.clear_calls();
-    let r = enable_inet(&mut j, &p, PAC).unwrap();
+    let r = enable_in(&st, &mut j, &p, PAC).unwrap();
     assert!(!r.changed);
     assert!(!j.entry(&inet(AUTO_CONFIG_URL)).unwrap().notify_pending);
     assert!(
@@ -146,12 +163,13 @@ fn notification_failure_while_enabling_keeps_the_record_and_is_repeated() {
 
 #[test]
 fn crash_between_intent_and_write_loses_nothing() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     p.seed_inet(AUTO_CONFIG_URL, RegValue::sz("http://corp/p.pac"));
     {
         let mut j = open(&fs);
         p.fail_next(PlatOp::SetInet);
-        assert!(enable_inet(&mut j, &p, PAC).is_err());
+        assert!(enable_in(&st, &mut j, &p, PAC).is_err());
     }
     recover_with(Arc::new(fs.clone()), &p, Path::new(DIR)).unwrap();
     assert_eq!(
@@ -203,13 +221,14 @@ fn explicit_proxy_is_detected_for_the_chain_but_never_rewritten() {
 
 #[test]
 fn vpn_override_on_windows_rechains_and_heals_pac_and_proxy_enable() {
+    let st = SysState::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy_addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let expected_chained = format!("http://{proxy_addr}");
 
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert_eq!(p.inet_of(AUTO_CONFIG_URL), Some(RegValue::sz(PAC)));
     p.clear_calls();
 
@@ -221,7 +240,7 @@ fn vpn_override_on_windows_rechains_and_heals_pac_and_proxy_enable() {
         Some(expected_chained.as_str())
     );
 
-    let rep = enable_inet(&mut j, &p, PAC).unwrap();
+    let rep = enable_in(&st, &mut j, &p, PAC).unwrap();
     assert!(rep.changed);
     assert_eq!(p.inet_of(AUTO_CONFIG_URL), Some(RegValue::sz(PAC)));
     assert_eq!(p.inet_of(PROXY_ENABLE), Some(RegValue::dword(0)));
@@ -239,11 +258,12 @@ fn vpn_override_on_windows_rechains_and_heals_pac_and_proxy_enable() {
 
 #[test]
 fn windows_heal_guard_breaks_ping_pong_and_auto_resets_after_cooldown() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
     let guard = HealGuard::new();
     let t0 = Instant::now();
-    enable_inet_with_heal(&mut j, &p, PAC, Some((&guard, t0))).unwrap();
+    enable_inet_with_heal_in(&st, &mut j, &p, PAC, Some((&guard, t0))).unwrap();
 
     // iNCY/v2rayN keeps overwriting AutoConfigURL and setting ProxyEnable=1.
     let mut healed = 0;
@@ -251,7 +271,8 @@ fn windows_heal_guard_breaks_ping_pong_and_auto_resets_after_cooldown() {
         p.seed_inet(AUTO_CONFIG_URL, RegValue::sz(""));
         p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
         p.seed_inet(PROXY_SERVER, RegValue::sz("socks=127.0.0.1:10808"));
-        let rep = enable_inet_with_heal(
+        let rep = enable_inet_with_heal_in(
+            &st,
             &mut j,
             &p,
             PAC,
@@ -268,20 +289,21 @@ fn windows_heal_guard_breaks_ping_pong_and_auto_resets_after_cooldown() {
 
     // After cooldown expires, self-heal resumes cleanly.
     let after = t0 + Duration::from_secs(35) + HEAL_WINDOW + Duration::from_secs(1);
-    let rep = enable_inet_with_heal(&mut j, &p, PAC, Some((&guard, after))).unwrap();
+    let rep = enable_inet_with_heal_in(&st, &mut j, &p, PAC, Some((&guard, after))).unwrap();
     assert!(rep.changed);
     assert_eq!(p.inet_of(AUTO_CONFIG_URL), Some(RegValue::sz(PAC)));
 }
 
 #[test]
 fn resolve_chained_target_clears_stale_when_no_upstream_exists() {
+    let st = SysState::new();
     let (fs, p) = (FakeFs::new(), FakePlatform::new());
     let mut j = open(&fs);
     assert_eq!(resolve_chained_target(&j, &p, Some(8899)).unwrap(), None);
 
     p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
     p.seed_inet(PROXY_SERVER, RegValue::sz("socks=127.0.0.1:10808"));
-    enable_inet(&mut j, &p, PAC).unwrap();
+    enable_in(&st, &mut j, &p, PAC).unwrap();
     assert_eq!(
         resolve_chained_target(&j, &p, Some(8899))
             .unwrap()
@@ -301,6 +323,7 @@ fn unused_loopback_port() -> u16 {
 
 #[test]
 fn dead_loopback_proxy_server_baseline_restores_proxy_enable_zero_and_records_diag() {
+    let st = SysState::new();
     let dead_port = unused_loopback_port();
     let formats = [
         format!("127.0.0.1:{dead_port}"),
@@ -316,7 +339,7 @@ fn dead_loopback_proxy_server_baseline_restores_proxy_enable_zero_and_records_di
         p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
         p.seed_inet(PROXY_SERVER, RegValue::sz(&proxy_server));
         let mut j = open(&fs);
-        enable_inet(&mut j, &p, PAC).unwrap();
+        enable_in(&st, &mut j, &p, PAC).unwrap();
         assert_eq!(p.inet_of(PROXY_ENABLE), Some(RegValue::dword(0)));
         p.clear_calls();
 
@@ -343,6 +366,7 @@ fn dead_loopback_proxy_server_baseline_restores_proxy_enable_zero_and_records_di
 
 #[test]
 fn reachable_loopback_and_non_loopback_proxy_server_preserves_proxy_enable_one() {
+    let st = SysState::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let live_port = listener.local_addr().unwrap().port();
     let dead_port = unused_loopback_port();
@@ -361,7 +385,7 @@ fn reachable_loopback_and_non_loopback_proxy_server_preserves_proxy_enable_one()
         p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
         p.seed_inet(PROXY_SERVER, RegValue::sz(&proxy_server));
         let mut j = open(&fs);
-        enable_inet(&mut j, &p, PAC).unwrap();
+        enable_in(&st, &mut j, &p, PAC).unwrap();
         p.clear_calls();
 
         let rep = j.restore_all(&p);
@@ -373,4 +397,106 @@ fn reachable_loopback_and_non_loopback_proxy_server_preserves_proxy_enable_one()
         );
         assert!(p.calls().iter().any(|c| c == "notify_inet_refresh"));
     }
+}
+
+#[test]
+fn detect_chained_reachability_ignores_dead_happ_port_and_accepts_live_port() {
+    let dead_port = unused_loopback_port();
+    let p = FakePlatform::new();
+    p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
+    p.seed_inet(
+        PROXY_SERVER,
+        RegValue::sz(&format!("127.0.0.1:{dead_port}")),
+    );
+    assert_eq!(
+        detect_chained_with_reachability(&p, Some(8899), true).unwrap(),
+        None,
+        "dead loopback ProxyServer must not poison chained_proxy"
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let live_port = listener.local_addr().unwrap().port();
+    p.seed_inet(
+        PROXY_SERVER,
+        RegValue::sz(&format!("127.0.0.1:{live_port}")),
+    );
+    assert_eq!(
+        detect_chained_with_reachability(&p, Some(8899), true)
+            .unwrap()
+            .as_deref(),
+        Some(format!("http://127.0.0.1:{live_port}").as_str())
+    );
+}
+
+#[test]
+fn enable_inet_with_heal_preserves_chained_proxy_while_suspended_unless_live_switch() {
+    let st = SysState::new();
+    let (fs, p) = (FakeFs::new(), FakePlatform::new());
+    let mut j = open(&fs);
+    let guard = HealGuard::new();
+    let t0 = Instant::now();
+
+    let live1 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port1 = live1.local_addr().unwrap().port();
+    let live_proxy1 = format!("http://127.0.0.1:{port1}");
+
+    p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
+    p.seed_inet(PROXY_SERVER, RegValue::sz(&format!("127.0.0.1:{port1}")));
+    enable_inet_with_heal_in(&st, &mut j, &p, PAC, Some((&guard, t0))).unwrap();
+    assert_eq!(st.chained_proxy().as_deref(), Some(live_proxy1.as_str()));
+
+    // Trip WIN_HEAL into suspended state.
+    for i in 1..=3u64 {
+        p.seed_inet(AUTO_CONFIG_URL, RegValue::sz(""));
+        p.seed_inet(PROXY_ENABLE, RegValue::dword(1));
+        enable_inet_with_heal_in(
+            &st,
+            &mut j,
+            &p,
+            PAC,
+            Some((&guard, t0 + Duration::from_secs(5 * i))),
+        )
+        .unwrap();
+    }
+    assert!(guard.is_suspended_at("wininet", t0 + Duration::from_secs(20)));
+
+    // External tool blanks ProxyServer (or points at a dead port) while suspended:
+    // chained_proxy must NOT be overwritten to None, and WIN_HEAL stays suspended.
+    let dead_port = unused_loopback_port();
+    p.seed_inet(
+        PROXY_SERVER,
+        RegValue::sz(&format!("127.0.0.1:{dead_port}")),
+    );
+    let rep = enable_inet_with_heal_in(
+        &st,
+        &mut j,
+        &p,
+        PAC,
+        Some((&guard, t0 + Duration::from_secs(25))),
+    )
+    .unwrap();
+    assert!(!rep.changed);
+    assert!(guard.is_suspended_at("wininet", t0 + Duration::from_secs(25)));
+    assert_eq!(
+        st.chained_proxy().as_deref(),
+        Some(live_proxy1.as_str()),
+        "suspended WIN_HEAL must not overwrite chained_proxy with dead/empty target"
+    );
+
+    // When target switches to a NEW live reachable proxy, WIN_HEAL updates chained_proxy & heals.
+    let live2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port2 = live2.local_addr().unwrap().port();
+    let live_proxy2 = format!("http://127.0.0.1:{port2}");
+    p.seed_inet(AUTO_CONFIG_URL, RegValue::sz(""));
+    p.seed_inet(PROXY_SERVER, RegValue::sz(&format!("127.0.0.1:{port2}")));
+    let rep2 = enable_inet_with_heal_in(
+        &st,
+        &mut j,
+        &p,
+        PAC,
+        Some((&guard, t0 + Duration::from_secs(30))),
+    )
+    .unwrap();
+    assert!(rep2.changed);
+    assert_eq!(st.chained_proxy().as_deref(), Some(live_proxy2.as_str()));
 }

@@ -187,20 +187,18 @@ pub fn prune_old_snapshots(
     Ok(pruned)
 }
 
-/// Enforces FIFO + byte-quota retention on `web_exports_dir`, keeping at most `retention_count.max(1)`
-/// newest web-export directories and keeping total size `<= max_total_bytes` (when `> 0`),
-/// while ALWAYS preserving at least the newest 1 export directory.
-pub fn prune_old_web_exports(
-    web_exports_dir: &Path,
+fn prune_old_timestamped_subdirs(
+    root_dir: &Path,
     retention_count: usize,
     max_total_bytes: u64,
+    kind_label: &str,
 ) -> Result<usize, String> {
-    if !web_exports_dir.is_dir() {
+    if !root_dir.is_dir() {
         return Ok(0);
     }
     let keep = retention_count.max(1);
     let mut dirs: Vec<(u128, String, std::path::PathBuf, u64)> = Vec::new();
-    if let Ok(entries) = fs::read_dir(web_exports_dir) {
+    if let Ok(entries) = fs::read_dir(root_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
             if !p.is_dir() {
@@ -237,7 +235,10 @@ pub fn prune_old_web_exports(
         }
         if old_dir.is_dir() {
             fs::remove_dir_all(&old_dir).map_err(|e| {
-                format!("Failed to prune old web export {}: {e}", old_dir.display())
+                format!(
+                    "Failed to prune old {kind_label} {}: {e}",
+                    old_dir.display()
+                )
             })?;
             pruned += 1;
         }
@@ -245,4 +246,31 @@ pub fn prune_old_web_exports(
         remaining_bytes = remaining_bytes.saturating_sub(bytes);
     }
     Ok(pruned)
+}
+
+/// Enforces FIFO + byte-quota retention on `web_exports_dir`, keeping at most `retention_count.max(1)`
+/// newest web-export directories and keeping total size `<= max_total_bytes` (when `> 0`),
+/// while ALWAYS preserving at least the newest 1 export directory.
+pub fn prune_old_web_exports(
+    web_exports_dir: &Path,
+    retention_count: usize,
+    max_total_bytes: u64,
+) -> Result<usize, String> {
+    prune_old_timestamped_subdirs(
+        web_exports_dir,
+        retention_count,
+        max_total_bytes,
+        "web export",
+    )
+}
+
+/// Enforces FIFO + byte-quota retention on `teleports_dir` (`bunker/teleports/`), keeping at most
+/// `retention_count.max(1)` newest teleport bundles and total size `<= max_total_bytes` (when `> 0`),
+/// while ALWAYS preserving at least the newest 1 teleport directory.
+pub fn prune_old_teleports(
+    teleports_dir: &Path,
+    retention_count: usize,
+    max_total_bytes: u64,
+) -> Result<usize, String> {
+    prune_old_timestamped_subdirs(teleports_dir, retention_count, max_total_bytes, "teleport")
 }

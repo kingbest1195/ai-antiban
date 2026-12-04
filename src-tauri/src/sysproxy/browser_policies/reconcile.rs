@@ -1,7 +1,7 @@
 //! PAC enforcement status detection and `Preferences` reconciliation.
 
 use super::{
-    BrowserPacStatus, PolicyApplyReport, PolicyStore,
+    BrowserPacStatus, PolicyApplyReport, PolicyStore, RunningBrowserInfo,
     chromium::{
         CHROMIUM_BROWSERS, ChromiumBrowserDef, WINDOWS_CHROMIUM_POLICY_BROWSERS, clean_pac_url,
         same_pac_url,
@@ -23,7 +23,7 @@ use crate::sysproxy::fs::Fs;
 use crate::sysproxy::journal::{ApplyOutcome, Journal, JournalError, Outcome, Resource, Value};
 use crate::sysproxy::platform::{Platform, PlatformError};
 use crate::sysproxy::{Os, SystemProbe};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 fn is_system_or_guest_profile(path: &std::path::Path) -> bool {
@@ -141,6 +141,8 @@ pub fn detect_browser_pac_status_with(
     detect_browser_pac_status_with_confirmed(ctx, os, probe, pac_url, store, platform, false)
 }
 
+pub(super) type RunningBrowserMap = BTreeMap<&'static str, RunningBrowserInfo>;
+
 /// Inspects whether browsers are actively enforcing `pac_url`, optionally incorporating live
 /// confirmed browser traffic from `CoverageTracker` alongside macOS managed `PolicyStore` rules.
 pub fn detect_browser_pac_status_with_confirmed(
@@ -151,6 +153,29 @@ pub fn detect_browser_pac_status_with_confirmed(
     store: &dyn PolicyStore,
     platform: &dyn Platform,
     browser_traffic_confirmed: bool,
+) -> BrowserPacStatus {
+    detect_browser_pac_status_with_running(
+        ctx,
+        os,
+        probe,
+        pac_url,
+        store,
+        platform,
+        browser_traffic_confirmed,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn detect_browser_pac_status_with_running(
+    ctx: Option<&FileCtx>,
+    os: Os,
+    probe: &dyn SystemProbe,
+    pac_url: Option<&str>,
+    store: &dyn PolicyStore,
+    platform: &dyn Platform,
+    browser_traffic_confirmed: bool,
+    running_override: Option<Option<&RunningBrowserMap>>,
 ) -> BrowserPacStatus {
     let Some(expected) = clean_pac_url(pac_url) else {
         return BrowserPacStatus::default();
@@ -166,7 +191,18 @@ pub fn detect_browser_pac_status_with_confirmed(
     if !any_chromium_browser_present(ctx, os) {
         return status;
     }
-    let running_map = inspect_running_browsers(probe, os, Some(expected)).unwrap_or_default();
+    let fetched;
+    let running_map: &RunningBrowserMap = match running_override {
+        Some(Some(map)) => map,
+        Some(None) => {
+            fetched = RunningBrowserMap::new();
+            &fetched
+        }
+        None => {
+            fetched = inspect_running_browsers(probe, os, Some(expected)).unwrap_or_default();
+            &fetched
+        }
+    };
 
     for browser in &CHROMIUM_BROWSERS {
         let prefs_files = browser_prefs_files_in(browser, ctx, os);
@@ -252,13 +288,13 @@ pub(super) fn apply_browser_prefs_with_pac(
     os: Os,
     probe: &dyn SystemProbe,
     report: &mut PolicyApplyReport,
-) {
+) -> Option<Option<RunningBrowserMap>> {
     if os == Os::Windows || !any_chromium_browser_present(ctx, os) {
-        return;
+        return None;
     }
     let Some(running_map) = inspect_running_browsers(probe, os, Some(pac_url)) else {
         eprintln!("Застава: список процессов недоступен, Preferences браузеров не изменены");
-        return;
+        return Some(None);
     };
     let desired = build_browser_proxy_json_string(pac_url);
     for browser in &CHROMIUM_BROWSERS {
@@ -272,6 +308,7 @@ pub(super) fn apply_browser_prefs_with_pac(
         }
         apply_browser_prefs_for_browser(j, p, browser, &prefs_files, &desired, report);
     }
+    Some(Some(running_map))
 }
 
 /// Fast read-only check whether any non-running browser has a `Preferences` file not yet patched
@@ -335,7 +372,7 @@ pub fn reconcile_browser_pac_prefs_in(
     }
     if let Some(url) = clean_pac_url(pac_url) {
         let mut report = PolicyApplyReport::default();
-        apply_browser_prefs_with_pac(j, p, url, ctx, os, probe, &mut report);
+        let _ = apply_browser_prefs_with_pac(j, p, url, ctx, os, probe, &mut report);
         return report.applied > 0;
     }
 
@@ -344,22 +381,33 @@ pub fn reconcile_browser_pac_prefs_in(
         .iter()
         .any(|e| matches!(e.resource, Resource::BrowserPacPref { .. }));
     let mut changed = false;
-    if has_prefs && let Some(running_map) = inspect_running_browsers(probe, os, None) {
-        let rec = j.restore_where(p, |r| match r {
-            Resource::BrowserPacPref { domain, .. } => {
-                !running_map.get(domain.as_str()).is_some_and(|i| i.running)
+    let mut scanned: Option<Option<RunningBrowserMap>> = None;
+    if has_prefs {
+        let running = inspect_running_browsers(probe, os, None);
+        if let Some(running_map) = running.as_ref() {
+            let rec = j.restore_where(p, |r| match r {
+                Resource::BrowserPacPref { domain, .. } => {
+                    !running_map.get(domain.as_str()).is_some_and(|i| i.running)
+                }
+                _ => false,
+            });
+            if rec
+                .items
+                .iter()
+                .any(|i| matches!(i.outcome, Outcome::Restored))
+            {
+                changed = true;
             }
-            _ => false,
-        });
-        if rec
-            .items
-            .iter()
-            .any(|i| matches!(i.outcome, Outcome::Restored))
-        {
-            changed = true;
         }
+        scanned = Some(running);
     }
-    if clear_stale_browser_pac_prefs_in(ctx, os, probe) > 0 {
+    if clear_stale_browser_pac_prefs_with_running(
+        ctx,
+        os,
+        probe,
+        scanned.as_ref().map(|opt| opt.as_ref()),
+    ) > 0
+    {
         changed = true;
     }
     changed
@@ -369,14 +417,39 @@ pub fn reconcile_browser_pac_prefs_in(
 /// points to `http://127.0.0.1:<any>/proxy.pac` (and on Windows, cleans stale Zastava loopback
 /// `ProxyMode`/`ProxyPacUrl` HKCU policies). Returns the count of cleaned files/domains.
 pub fn clear_stale_browser_pac_prefs_in(ctx: &FileCtx, os: Os, probe: &dyn SystemProbe) -> usize {
+    clear_stale_browser_pac_prefs_with_running(ctx, os, probe, None)
+}
+
+fn clear_stale_browser_pac_prefs_with_running(
+    ctx: &FileCtx,
+    os: Os,
+    probe: &dyn SystemProbe,
+    running_override: Option<Option<&RunningBrowserMap>>,
+) -> usize {
     if os == Os::Windows {
+        if let crate::sysproxy::Run::Done(cleaned) =
+            crate::sysproxy::with_journal("clear_stale_windows_proxy_policies", |j, p| {
+                cleanup_stale_windows_proxy_policies_with_journal(j, p)
+            })
+        {
+            return cleaned;
+        }
         return cleanup_stale_windows_proxy_policies(&RealPolicyStore);
     }
     if !any_chromium_browser_present(ctx, os) {
         return 0;
     }
-    let Some(running_map) = inspect_running_browsers(probe, os, None) else {
-        return 0;
+    let fetched;
+    let running_map: &RunningBrowserMap = match running_override {
+        Some(Some(map)) => map,
+        Some(None) => return 0,
+        None => {
+            let Some(map) = inspect_running_browsers(probe, os, None) else {
+                return 0;
+            };
+            fetched = map;
+            &fetched
+        }
     };
     let mut cleaned = 0usize;
     for browser in &CHROMIUM_BROWSERS {

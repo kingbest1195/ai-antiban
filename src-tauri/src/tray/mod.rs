@@ -152,17 +152,27 @@ fn guard_priority_view_for_app(app: &tauri::AppHandle, has_blocked: bool) -> Opt
         .try_state::<Arc<crate::startup::StartupState>>()
         .is_none_or(|s| s.is_ready());
     let sysproxy_active = sysproxy::is_sysproxy_active();
+    let os_pac_retained = sysproxy::is_os_pac_retained_by_vpn_dns();
     let status = app
         .try_state::<Arc<proxy::NetworkGuard>>()
         .map(|g| g.pause_status());
     match status {
-        Some(ref st) => {
-            TrayView::resolve_guard_priority(st, has_blocked, sysproxy_active, startup_ready)
-        }
+        Some(ref st) => TrayView::resolve_guard_priority_with_deferred(
+            st,
+            has_blocked,
+            sysproxy_active,
+            startup_ready,
+            os_pac_retained,
+        ),
         None if has_blocked => Some(TrayView::from_status("red", None)),
-        None if startup_ready && !sysproxy_active => {
-            Some(TrayView::protection_off().merged_with(TrayView::from_killswitch(false)))
-        }
+        None if startup_ready && !sysproxy_active => Some(
+            (if os_pac_retained {
+                TrayView::os_pac_deferred()
+            } else {
+                TrayView::protection_off()
+            })
+            .merged_with(TrayView::from_killswitch(false)),
+        ),
         None => None,
     }
 }
@@ -212,11 +222,12 @@ pub fn update_tray_from_guard_status(app: &tauri::AppHandle, status: &GuardPause
     let startup_ready = app
         .try_state::<Arc<crate::startup::StartupState>>()
         .is_none_or(|s| s.is_ready());
-    let view = TrayView::resolve_guard_priority(
+    let view = TrayView::resolve_guard_priority_with_deferred(
         status,
         false,
         sysproxy::is_sysproxy_active(),
         startup_ready,
+        sysproxy::is_os_pac_retained_by_vpn_dns(),
     )
     .unwrap_or_else(|| TrayView::from_guard_status(status, true, has_active_report_view()));
     submit(app, view);
@@ -258,6 +269,15 @@ pub fn update_tray_protection_off(app: &tauri::AppHandle) {
         return;
     }
     submit(app, TrayView::protection_off());
+}
+
+/// Protection was turned off, but OS PAC stayed active due to VPN temporary DNS (`TEMP_DNS_DEFERRED`).
+pub fn update_tray_os_pac_deferred(app: &tauri::AppHandle) {
+    if let Some(priority_view) = guard_priority_view_for_app(app, false) {
+        submit(app, priority_view);
+        return;
+    }
+    submit(app, TrayView::os_pac_deferred());
 }
 
 /// Updates the killswitch menu item text/icon. Safe to call from any thread.

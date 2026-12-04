@@ -558,7 +558,11 @@ async fn f6_format_error_chain_surfaces_tls_socks_connect_and_timeout_causes() {
     tls_task.abort();
 
     assert_eq!(res.status, CheckStatus::Unknown);
-    assert_eq!(res.code, "PROVIDER_EXIT_UNREACHABLE");
+    assert_eq!(res.code, "PROVIDER_EXIT_TLS_MITM");
+    assert_eq!(
+        res.reason,
+        Some(crate::auditor::UnknownReason::SourceRefused)
+    );
     assert!(
         res.message.to_ascii_lowercase().contains("certificate")
             || res.message.to_ascii_lowercase().contains("unknownissuer")

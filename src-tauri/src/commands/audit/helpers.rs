@@ -54,8 +54,26 @@ pub(crate) async fn pin_ip_inner(
     provider: Option<String>,
 ) -> Result<(), String> {
     let scope = resolve_pin_scope(state, provider.as_deref()).await?;
+    if ip.contains(',') {
+        let ips: Vec<String> = ip
+            .split(',')
+            .map(state::normalize_ip_str)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if ips.is_empty() {
+            return Err("Указан некорректный IP-адрес".to_string());
+        }
+        return state
+            .set_pinned_ips_for(&scope, ips)
+            .await
+            .map_err(|e| e.to_string());
+    }
+    let norm = state::normalize_ip_str(&ip);
+    if norm.is_empty() {
+        return Err("Указан некорректный IP-адрес".to_string());
+    }
     state
-        .set_pinned_ip_for(&scope, Some(ip))
+        .set_pinned_ip_for(&scope, Some(norm))
         .await
         .map_err(|e| e.to_string())
 }
@@ -77,6 +95,40 @@ pub(crate) async fn unpin_ip_inner(
                 .map_err(|e| e.to_string())
         }
     }
+}
+
+pub(crate) async fn pin_ip_and_reaudit(
+    state: &state::AppState,
+    guard: &proxy::NetworkGuard,
+    ip: String,
+    provider: Option<String>,
+) -> Result<(), String> {
+    pin_ip_inner(state, ip, provider).await?;
+    guard.on_pinning_change_reaudit(true).await;
+    Ok(())
+}
+
+pub(crate) async fn unpin_ip_and_reaudit(
+    state: &state::AppState,
+    guard: &proxy::NetworkGuard,
+    provider: Option<String>,
+) -> Result<(), String> {
+    unpin_ip_inner(state, provider).await?;
+    guard.on_pinning_change_reaudit(true).await;
+    Ok(())
+}
+
+pub(crate) async fn toggle_strict_pinning_and_reaudit(
+    state: &state::AppState,
+    guard: &proxy::NetworkGuard,
+    enabled: bool,
+) -> Result<(), String> {
+    state
+        .set_strict_pinning_enabled(enabled)
+        .await
+        .map_err(|e| e.to_string())?;
+    guard.on_pinning_change_reaudit(true).await;
+    Ok(())
 }
 
 pub(super) async fn resolve_exit_ip_for_provider(

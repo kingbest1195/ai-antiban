@@ -44,7 +44,9 @@ async fn refresh_sibling_unrouted_providers(
                 &other_report.telemetry.ip,
             );
             auditor::history::apply_pinned_travel_grace(&mut other_report, other_pinned);
-            let _ = ctx.handle.emit("audit://refreshed", &other_report);
+            let _ = ctx
+                .handle
+                .emit_to("main", "audit://refreshed", &other_report);
             if update_tray_on_worse
                 && !proxy::guard::report_allowed_for_state(&other_report, ctx.st, false)
                 && matches!(
@@ -112,15 +114,21 @@ pub(super) fn spawn_tray_status_watcher(
             (None, None, None, None);
         loop {
             if sync_tray_if_guard_active(&watcher_handle, &watcher_guard) {
-                if let Some(r) = paused::try_silent_paused_recovery(
-                    &watcher_auditor,
+                if let Some(protection) = flags::lazy_paused_protection_flags(
                     &watcher_state,
                     &watcher_guard,
-                    commands::audit::read_runtime_protection_flags().await,
+                    commands::audit::read_runtime_protection_flags,
                 )
                 .await
+                    && let Some(r) = paused::try_silent_paused_recovery(
+                        &watcher_auditor,
+                        &watcher_state,
+                        &watcher_guard,
+                        protection,
+                    )
+                    .await
                 {
-                    let _ = watcher_handle.emit("audit://refreshed", &r);
+                    let _ = watcher_handle.emit_to("main", "audit://refreshed", &r);
                     continue;
                 }
                 let delay = if watcher_guard.any_provider_gate_pending() {
@@ -180,7 +188,7 @@ pub(super) fn spawn_tray_status_watcher(
                     )
                     .await
                     {
-                        let _ = watcher_handle.emit("network://changed", &report);
+                        let _ = watcher_handle.emit_to("main", "network://changed", &report);
                     }
                     let st = watcher_state.get_data().await;
                     let is_pinned =
@@ -192,7 +200,7 @@ pub(super) fn spawn_tray_status_watcher(
                     let mut tray_report =
                         proxy::guard::effective_tray_report(&report, has_blocked, &st).into_owned();
                     let mut tray_is_pinned = is_pinned;
-                    let _ = watcher_handle.emit("audit://refreshed", &report);
+                    let _ = watcher_handle.emit_to("main", "audit://refreshed", &report);
 
                     let cur_observed_ip = watcher_guard.current_observed_ip().await;
                     let ip_changed = last_synced_ip
@@ -272,7 +280,7 @@ pub(super) fn spawn_tray_status_watcher(
 
                     if !initial_synced {
                         initial_synced = true;
-                        let _ = watcher_handle.emit("network://changed", &report);
+                        let _ = watcher_handle.emit_to("main", "network://changed", &report);
                     } else if (ip_changed || status_changed || observed_changed)
                         && !watcher_guard.is_paused()
                         && !watcher_guard.any_provider_gate_pending()
@@ -283,7 +291,7 @@ pub(super) fn spawn_tray_status_watcher(
                         {
                             watcher_guard.wake_immediate_probe().await;
                         }
-                        let _ = watcher_handle.emit("network://changed", &report);
+                        let _ = watcher_handle.emit_to("main", "network://changed", &report);
                     }
                     wait_next_tray_tick(Duration::from_secs(10), &mut gate_rx, &mut kill_rx).await;
                 }
@@ -363,7 +371,9 @@ pub(super) fn spawn_bunker_scheduler(app: &tauri::App, app_state: &state::AppSta
     let handle = app.handle().clone();
     let bunker_state = app_state.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        let initial_settings = bunker_state.get_data().await.bunker;
+        let initial_delay = bunker::scheduler::initial_scheduler_delay_secs(&initial_settings);
+        tokio::time::sleep(Duration::from_secs(initial_delay)).await;
         loop {
             if sysproxy::os_effects_enabled()
                 && let (Ok(data_dir), Some(home_dir)) = (
@@ -406,7 +416,7 @@ pub(super) fn spawn_route_subscription_refresher(
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(2)).await;
         if commands::routes_sub::refresh_all_route_subscriptions_bg(&state, &auditor).await {
-            let _ = handle.emit("routes://updated", ());
+            let _ = handle.emit_to("main", "routes://updated", ());
         }
     });
 }
@@ -442,6 +452,8 @@ pub(super) fn spawn_background_watchers(
     spawn_provider_matrix_refresher(app, risk_auditor);
 }
 
+#[path = "watchers_flags.rs"]
+mod flags;
 #[path = "watchers_paused.rs"]
 mod paused;
 #[cfg(any(test, feature = "test-support"))]

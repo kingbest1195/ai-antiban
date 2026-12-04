@@ -16,6 +16,10 @@ use crate::proxy::http_forward::{ParsedRequest, RequestForm, relay_exchange};
 use crate::proxy::upstream::UpstreamStream;
 use crate::routing::{DIRECT_ROUTE_ID, Route, RouteDownReason, RouteSelection};
 
+use super::cancel::{
+    alias_route_changed, alias_route_is_stale, wait_alias_route_stale,
+    wait_optional_alias_route_stale, wait_optional_stop,
+};
 use super::responses::{
     KILLSWITCH_MESSAGE, is_peer_gone, killswitch_engaged, killswitch_stopped, send_bad_gateway,
     send_canary_intercepted, send_forbidden, send_routing_changed, send_status,
@@ -24,7 +28,7 @@ use super::route_guard::is_single_entry_custom_socks5;
 use super::tunnel_relay::pump;
 use super::{
     PLAIN_HTTP_IDLE_TIMEOUT_SECS, ProxyServer, ROUTE_ENTRY_TIMEOUT_SECS, TunnelPolicy,
-    UPSTREAM_CONNECT_TIMEOUT_SECS, wait_optional_stop,
+    UPSTREAM_CONNECT_TIMEOUT_SECS,
 };
 
 const ALIAS_CUSTOM_SOCKS5_TIMEOUT_SECS: u64 = 15;
@@ -103,17 +107,28 @@ impl ProxyServer {
             RouteSelection::Route(r) => {
                 let gw_port = self.main_gateway_port();
                 let chained = self.transit.chained_proxy(gw_port);
-                let mut target = match self
-                    .connect_route_with_wake_retry(
-                        &r,
-                        host,
-                        port,
-                        alias_route_connect_timeout(&r),
-                        gw_port,
-                        chained.as_deref(),
+                let Some(route_res) = self
+                    .race_alias_connect(
+                        client,
+                        Some(&r),
+                        &mut routing_rx,
+                        &mut stop_rx,
+                        is_canary,
+                        false,
+                        Box::pin(self.connect_route_with_wake_retry(
+                            &r,
+                            host,
+                            port,
+                            alias_route_connect_timeout(&r),
+                            gw_port,
+                            chained.as_deref(),
+                        )),
                     )
-                    .await
-                {
+                    .await?
+                else {
+                    return Ok(());
+                };
+                let mut target = match route_res {
                     Ok(s) => s,
                     Err(e) => {
                         if is_target_level_socks5_rejection(&e) {
@@ -193,7 +208,21 @@ impl ProxyServer {
                     )
                     .await;
                 }
-                let mut target = match self.connect_alias_direct(host, port).await {
+                let Some(direct_res) = self
+                    .race_alias_connect(
+                        client,
+                        None,
+                        &mut routing_rx,
+                        &mut stop_rx,
+                        is_canary,
+                        false,
+                        Box::pin(self.connect_alias_direct(host, port)),
+                    )
+                    .await?
+                else {
+                    return Ok(());
+                };
+                let mut target = match direct_res {
                     Ok(s) => s,
                     Err(e) => {
                         let msg = format!("Failed to connect to target {host}:{port}: {e}");
@@ -281,17 +310,28 @@ impl ProxyServer {
             RouteSelection::Route(r) => {
                 let gw_port = self.main_gateway_port();
                 let chained = self.transit.chained_proxy(gw_port);
-                match self
-                    .connect_route_with_wake_retry(
-                        &r,
-                        &req.host,
-                        req.port,
-                        alias_route_connect_timeout(&r),
-                        gw_port,
-                        chained.as_deref(),
+                let Some(route_res) = self
+                    .race_alias_connect(
+                        client,
+                        Some(&r),
+                        &mut routing_rx,
+                        &mut stop_rx,
+                        false,
+                        true,
+                        Box::pin(self.connect_route_with_wake_retry(
+                            &r,
+                            &req.host,
+                            req.port,
+                            alias_route_connect_timeout(&r),
+                            gw_port,
+                            chained.as_deref(),
+                        )),
                     )
-                    .await
-                {
+                    .await?
+                else {
+                    return Ok(());
+                };
+                match route_res {
                     Ok(s) => {
                         self.mark_route_reachable(&r.id);
                         if alias_route_is_stale(&self.state, &r).await {
@@ -322,7 +362,21 @@ impl ProxyServer {
                     )
                     .await;
                 }
-                match self.connect_alias_direct(&req.host, req.port).await {
+                let Some(direct_res) = self
+                    .race_alias_connect(
+                        client,
+                        None,
+                        &mut routing_rx,
+                        &mut stop_rx,
+                        false,
+                        true,
+                        Box::pin(self.connect_alias_direct(&req.host, req.port)),
+                    )
+                    .await?
+                else {
+                    return Ok(());
+                };
+                match direct_res {
                     Ok(s) => (s, None),
                     Err(e) => {
                         let msg =
@@ -400,61 +454,6 @@ impl ProxyServer {
             self.connect_ai_transit_with_port(host, port, self.main_gateway_port())
                 .await
         }
-    }
-}
-
-fn alias_route_changed() -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::ConnectionReset,
-        "alias tunnel aborted: bound route changed or disabled",
-    )
-}
-
-async fn alias_route_is_stale(state: &crate::state::AppState, expected: &Route) -> bool {
-    let Some(current) = state.get_route(&expected.id).await else {
-        return true;
-    };
-    if !crate::proxy::route_watch::same_transport_identity(expected, &current) {
-        return true;
-    }
-    current.check_usable(current_timestamp()).is_err()
-}
-
-async fn wait_alias_route_stale(
-    state: &crate::state::AppState,
-    expected: &Route,
-    rx: &mut tokio::sync::watch::Receiver<u64>,
-) {
-    if alias_route_is_stale(state, expected).await {
-        return;
-    }
-    loop {
-        tokio::select! {
-            changed = rx.changed() => {
-                if changed.is_err() {
-                    std::future::pending::<()>().await;
-                }
-                if alias_route_is_stale(state, expected).await {
-                    return;
-                }
-            }
-            _ = tokio::time::sleep(Duration::from_secs(30)) => {
-                if alias_route_is_stale(state, expected).await {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-async fn wait_optional_alias_route_stale(
-    state: &crate::state::AppState,
-    expected: Option<&Route>,
-    rx: &mut tokio::sync::watch::Receiver<u64>,
-) {
-    match expected {
-        Some(r) => wait_alias_route_stale(state, r, rx).await,
-        None => std::future::pending::<()>().await,
     }
 }
 

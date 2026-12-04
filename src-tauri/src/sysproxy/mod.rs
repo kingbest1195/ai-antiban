@@ -16,6 +16,7 @@ mod ai_cli;
 pub(crate) mod browser_policies;
 mod cleanup;
 mod cli_protection;
+mod exit_notice;
 pub mod fs;
 mod ide;
 pub mod journal;
@@ -41,6 +42,10 @@ pub use cli_protection::{
     enable_cli_and_ide_protection, enable_cli_and_ide_protection_with, is_cli_protection_enabled,
     sync_ai_tz_active,
 };
+pub use exit_notice::{
+    AMNEZIA_EXIT_WARNING_TEXT, notify_amnezia_exit_warning_if_needed, should_warn_amnezia_exit_with,
+};
+pub(crate) use exit_notice::{is_os_pac_retained_by_vpn_dns, set_os_pac_retained_by_vpn_dns};
 pub use ide::{candidate_ide_settings_paths, sanitize_jsonc};
 pub use process_probe::{Os, RealProbe, SystemProbe};
 pub use shell_rc::{
@@ -59,7 +64,7 @@ pub use admin_auth::register_admin_auth_required_hook;
 pub use orchestrator::{
     enable_sysproxy, enable_sysproxy_privileged, is_browser_pac_policy_active, is_os_pac_deferred,
     is_sysproxy_active, reapply_browser_policies, recover_ownership_on_start,
-    refresh_if_services_changed, run_cleanup_cli, set_data_dir,
+    refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode, set_data_dir,
 };
 
 /// Resets self-heal rewrite cooldowns on OS wake so post-sleep reconfiguration is never suppressed.

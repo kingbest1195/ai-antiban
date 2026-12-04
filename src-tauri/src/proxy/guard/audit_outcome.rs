@@ -6,25 +6,14 @@ use tokio::task::JoinHandle;
 
 use crate::proxy::hold_queue::HoldResolution;
 
-use super::audit_summary::{AuditSummary, summarize_for_state};
+use super::audit_reconfirm::{
+    collect_ask_popup_reconfirm, has_real_critical_for, ip_changed_since_baseline_or_pause,
+};
+use super::audit_summary::summarize_for_state;
 use super::policy::{
     all_pinned_or_excepted_for, any_blocked_pinned_or_excepted_for, any_pinned_or_excepted_for,
-    canonical_probe_ip, has_non_travel_critical_checks, is_blocked_geo_code, network_change,
-    report_allowed_for_state, resolve_gate_reason_with_cooldown,
+    canonical_probe_ip, network_change, resolve_gate_reason_with_cooldown,
 };
-
-fn has_real_critical_for(summary: &AuditSummary, providers: &[&'static str]) -> bool {
-    providers.iter().any(|p| {
-        summary.reports.get(p).is_some_and(|r| {
-            has_non_travel_critical_checks(r)
-                || is_blocked_geo_code(&r.telemetry.country_code)
-                || matches!(
-                    r.asn_result.detail.as_ref().and_then(|d| d.ip_type),
-                    Some(crate::auditor::IpType::Tor | crate::auditor::IpType::Vpn)
-                )
-        })
-    })
-}
 use super::types::{AuditResults, Baseline, Env, Inner, NetworkGuard, PauseMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,33 +169,26 @@ impl NetworkGuard {
             .iter()
             .any(|p| summary.is_transient_pinned_error(&st, p, &new_ip));
 
+        let ip_changed =
+            ip_changed_since_baseline_or_pause(old_baseline, inner.paused_ip.as_deref(), &new_ip);
+
         if newly_affected.is_empty() {
-            // If previously-blocked providers switched onto a clean new IP under AskPopup (e.g.
-            // out of RU onto a clean unpinned foreign IP), ask the user to confirm the new network
-            // instead of leaving them silently trapped in PauseMode::UntilNetworkChange.
-            let clean_reconfirm: Vec<&'static str> = if st.interception_behavior
-                == crate::state::InterceptionBehavior::AskPopup
-                && old_baseline.is_some_and(|b| b.ip.trim() != new_ip.trim())
-            {
-                already_blocked
-                    .iter()
-                    .copied()
-                    .filter(|p| {
-                        summary
-                            .reports
-                            .get(p)
-                            .is_some_and(|r| report_allowed_for_state(r, &st, false))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            // If previously-blocked providers switched onto a clean, warning, or unknown-geo IP
+            // under AskPopup, clear PauseMode::UntilNetworkChange before emitting so the user sees
+            // the decision popup instead of staying silently blocked.
+            let clean_reconfirm =
+                collect_ask_popup_reconfirm(&st, &summary, &already_blocked, ip_changed);
             if !clean_reconfirm.is_empty() {
                 let still_blocked: Vec<&'static str> = already_blocked
                     .iter()
                     .copied()
                     .filter(|p| !clean_reconfirm.contains(p))
                     .collect();
+                let pause_cleared = if !self.is_manual_killswitch() {
+                    self.clear_until_network_change_locked(inner)
+                } else {
+                    false
+                };
                 if existing_alert_emitted && let Some(ref alert_id) = existing_id {
                     self.enrich_ready_alert_locked(
                         env,
@@ -221,6 +203,9 @@ impl NetworkGuard {
                         t0,
                     )
                     .await;
+                    if pause_cleared {
+                        self.emit_pause_status();
+                    }
                 } else {
                     self.emit_ready_network_alert_locked(
                         env,
@@ -345,7 +330,13 @@ impl NetworkGuard {
             .iter()
             .any(|p| summary.reports.contains_key(p));
         let worst_newly = summary.worst_for(&newly_affected);
-        if (self.pause_mode() == PauseMode::UntilNetworkChange && !existing_alert_emitted)
+        let ask_popup_unpause = st.interception_behavior
+            == crate::state::InterceptionBehavior::AskPopup
+            && !self.is_manual_killswitch()
+            && ip_changed;
+        if (self.pause_mode() == PauseMode::UntilNetworkChange
+            && !existing_alert_emitted
+            && !ask_popup_unpause)
             || matches!(
                 st.interception_behavior,
                 crate::state::InterceptionBehavior::AutoLockSilent
@@ -421,6 +412,14 @@ impl NetworkGuard {
                 self.update_tray(env, &summary.tray).await;
                 return;
             }
+            let pause_cleared = if st.interception_behavior
+                == crate::state::InterceptionBehavior::AskPopup
+                && !self.is_manual_killswitch()
+            {
+                self.clear_until_network_change_locked(inner)
+            } else {
+                false
+            };
             if existing_alert_emitted && let Some(ref alert_id) = existing_id {
                 if has_newly_report {
                     self.enrich_ready_alert_locked(
@@ -436,6 +435,9 @@ impl NetworkGuard {
                         t0,
                     )
                     .await;
+                    if pause_cleared {
+                        self.emit_pause_status();
+                    }
                 } else {
                     self.enrich_failed_alert_locked(
                         env,

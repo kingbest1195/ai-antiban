@@ -15,8 +15,7 @@ use crate::state::KNOWN_PROVIDERS;
 use super::audit_summary::audit_enabled;
 use super::diag;
 use super::policy::{
-    all_excepted, all_pinned_or_excepted_for, any_blocked_pinned_or_excepted_for,
-    is_blocked_geo_code, network_change,
+    all_pinned_or_excepted_for, any_blocked_pinned_or_excepted_for, ips_equal, network_change,
 };
 use super::types::{Baseline, Env, Gate, GuardCtx, Inner, NetworkGuard, Pending};
 
@@ -118,7 +117,7 @@ impl NetworkGuard {
         new_ip: &str,
     ) -> Option<JoinHandle<()>> {
         old_baseline
-            .is_some_and(|b| b.ip.trim() != new_ip.trim())
+            .is_some_and(|b| !ips_equal(&b.ip, new_ip))
             .then(|| self.spawn_clear_old_network_state(env))
     }
 
@@ -195,48 +194,19 @@ impl NetworkGuard {
             return;
         }
 
-        // Fast-path 1: every enabled unrouted provider has an explicit persistent trusted exception
-        // for `new_ip` -> immediately open/restore without interrupting traffic or showing a popup.
-        if all_excepted(&st, &enabled_unrouted, &new_ip) {
-            self.clear_until_network_change_locked(inner);
-            inner.baseline = Some(Baseline {
-                ip: new_ip.clone(),
-                country: None,
-                trusted: true,
-            });
-            self.restore_locked(env, inner).await;
-            let epoch = inner.epoch;
-            self.spawn_verify_restored_baseline(env, new_ip, epoch);
+        // Fast-path 1 & 2: persistent trusted exception or return-to-pinned IP with non-sanctioned geo.
+        if self
+            .try_fast_restore_pinned_or_excepted_locked(
+                env,
+                inner,
+                &st,
+                &enabled_unrouted,
+                &new_ip,
+                false,
+            )
+            .await
+        {
             return;
-        }
-
-        // Fast-path 2: return-to-pinned IP for all enabled unrouted providers whose geo is already
-        // known non-sanctioned -> recover immediately without flashing Gate::Pending or popup.
-        if all_pinned {
-            let cached_cc = match env.auditor.resolver.cached_direct_country(&new_ip).await {
-                Some(cc) => Some(cc),
-                None => {
-                    env.auditor
-                        .resolver
-                        .cached_verified_pinned_country(&new_ip)
-                        .await
-                }
-            };
-            if cached_cc
-                .as_deref()
-                .is_some_and(|c| !is_blocked_geo_code(c))
-            {
-                self.clear_until_network_change_locked(inner);
-                inner.baseline = Some(Baseline {
-                    ip: new_ip.clone(),
-                    country: cached_cc,
-                    trusted: true,
-                });
-                self.restore_locked(env, inner).await;
-                let epoch = inner.epoch;
-                self.spawn_verify_restored_baseline(env, new_ip, epoch);
-                return;
-            }
         }
 
         // Capture which enabled unrouted providers are ALREADY blocked before touching gates,
@@ -421,31 +391,6 @@ impl NetworkGuard {
             st.disabled_providers.clone(),
             t0,
         );
-    }
-
-    pub(super) fn prepare_silent_pending_locked(
-        self: &Arc<Self>,
-        env: &Env,
-        inner: &mut Inner,
-        new_ip: &str,
-        non_blocked: &[&'static str],
-        already_blocked: &[&'static str],
-    ) -> (String, u64) {
-        let (silent_id, silent_epoch) = (Uuid::new_v4().to_string(), inner.epoch);
-        inner.needs_reaudit = false;
-        let clear_old_state = self.clear_old_if_ip_changed(env, inner.baseline.as_ref(), new_ip);
-        inner.pending = Some(Pending {
-            id: silent_id.clone(),
-            epoch: silent_epoch,
-            target_ip: new_ip.to_string(),
-            tel: None,
-            clear_old_state,
-            affected_providers: non_blocked.to_vec(),
-            already_blocked_providers: already_blocked.to_vec(),
-            healthy_providers: Vec::new(),
-            alert_emitted: false,
-        });
-        (silent_id, silent_epoch)
     }
 
     #[allow(clippy::too_many_arguments)]

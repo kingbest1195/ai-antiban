@@ -14,9 +14,9 @@ use super::parsing::{
     is_local_proxy_reachable, strip_proxy_scheme, windows_proxy_override_bypasses_all,
 };
 use super::platform::{PResult, Platform, RegKind, RegValue};
+use super::state::SysState;
 use super::{
     EnableReport, os_effects_enabled, parse_gateway_port_from_pac_url, parse_windows_proxy_server,
-    set_chained_proxy,
 };
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -61,10 +61,28 @@ fn read_proxy_server(p: &dyn Platform, gateway_port: Option<u16>) -> PResult<Opt
 /// Reads the third-party explicit proxy (when switched on) so the PAC can chain through it.
 /// Read-only; `ProxyServer` itself is never rewritten.
 fn detect_chained(p: &dyn Platform, gateway_port: Option<u16>) -> PResult<Option<String>> {
+    detect_chained_with_reachability(p, gateway_port, os_effects_enabled())
+}
+
+fn detect_chained_with_reachability(
+    p: &dyn Platform,
+    gateway_port: Option<u16>,
+    check_reachable: bool,
+) -> PResult<Option<String>> {
     if !is_enabled_dword(&p.get_inet(PROXY_ENABLE)?) {
         return Ok(None);
     }
-    read_proxy_server(p, gateway_port)
+    let Some(target) = read_proxy_server(p, gateway_port)? else {
+        return Ok(None);
+    };
+    if check_reachable && !is_local_proxy_reachable(&target) {
+        crate::diagnostics::record(
+            "sysproxy:windows",
+            "detect_chained ignored unreachable local ProxyServer",
+        );
+        return Ok(None);
+    }
+    Ok(Some(target))
 }
 
 /// Computes the effective chained proxy for Windows: active `ProxyEnable=1` + `ProxyServer`, or
@@ -105,19 +123,36 @@ pub(super) fn enable_inet_with_heal(
     pac_url: &str,
     heal: Option<(&HealGuard, Instant)>,
 ) -> Result<EnableReport, String> {
+    enable_inet_with_heal_in(super::state(), j, p, pac_url, heal)
+}
+
+/// Internal [`enable_inet_with_heal`] parameterized over [`SysState`] for test isolation.
+pub(super) fn enable_inet_with_heal_in(
+    st: &SysState,
+    j: &mut Journal,
+    p: &dyn Platform,
+    pac_url: &str,
+    heal: Option<(&HealGuard, Instant)>,
+) -> Result<EnableReport, String> {
     let gateway_port = parse_gateway_port_from_pac_url(pac_url);
     let chained = resolve_chained_target(j, p, gateway_port)
         .map_err(|_| "Не удалось прочитать системные настройки прокси.".to_string())?;
-    set_chained_proxy(chained.clone());
 
     let mut report = EnableReport::default();
     if let Some((guard, now)) = heal {
-        let fp = vec![chained.unwrap_or_default()];
-        guard.network(fp);
         if guard.is_suspended_at("wininet", now) {
-            return Ok(report);
+            let current_chained = st.chained_proxy();
+            let switched_to_live = chained.as_deref().is_some_and(|target| {
+                current_chained.as_deref() != Some(target) && is_local_proxy_reachable(target)
+            });
+            if !switched_to_live {
+                return Ok(report);
+            }
         }
+        let fp = vec![chained.clone().unwrap_or_default()];
+        guard.network(fp);
     }
+    st.set_chained_proxy(chained);
 
     let mut note = |o: ApplyOutcome| {
         if o != ApplyOutcome::Unchanged {

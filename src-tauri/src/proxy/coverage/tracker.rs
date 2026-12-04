@@ -1,6 +1,6 @@
-use super::catalog::{get_known_app_info, resolve_app_identity};
+use super::catalog::{get_known_app_info, identify_by_user_agent, resolve_app_identity};
 use super::ide_scanners::listing_has_antigravity;
-use super::pac_verify::identify_by_user_agent;
+use super::msix::{entries_have_codex_desktop, listing_has_codex_desktop};
 use super::process_lookup::lookup_process_with;
 use super::types::{
     AppTrafficStats, Clock, ConfigFacts, LOOKUP_CACHE_MAX, LOOKUP_CACHE_TTL_MS,
@@ -28,8 +28,8 @@ pub struct CoverageTracker {
     pub(super) facts: Mutex<Option<(u64, bool, ConfigFacts)>>,
     /// The CLI mode the facts are computed for (see [`CoverageSnapshot::cli_mode`]).
     cli_mode: Mutex<CliMode>,
-    /// Is Antigravity running: `(time of the answer, answer)`, see [`PROCESS_CHECK_TTL_MS`].
-    running: Mutex<Option<(u64, bool)>>,
+    /// Is a watched app running (`app_id -> (time of answer, answer)`), see [`PROCESS_CHECK_TTL_MS`].
+    running: Mutex<HashMap<&'static str, (u64, bool)>>,
     clock: Clock,
     pub(super) probe: Arc<dyn SystemProbe>,
     pub(super) os: Os,
@@ -60,7 +60,7 @@ impl CoverageTracker {
             gateway: Mutex::new(None),
             facts: Mutex::new(None),
             cli_mode: Mutex::new(CliMode::default()),
-            running: Mutex::new(None),
+            running: Mutex::new(HashMap::new()),
             clock,
             probe,
             os,
@@ -291,11 +291,12 @@ impl CoverageTracker {
         }
     }
 
-    /// Does a process of Antigravity run now? One process listing (names only) at most every
-    /// [`PROCESS_CHECK_TTL_MS`]; a failed listing counts as "not running" (no false alarm).
-    pub(super) fn app_is_running(&self, now: u64) -> bool {
+    /// Does a watched process for `app_id` (`"antigravity"` or `"codex-desktop"`) run now?
+    /// One process listing (names only) at most every [`PROCESS_CHECK_TTL_MS`]; a failed listing
+    /// counts as "not running" (no false alarm).
+    pub(super) fn app_is_running_for(&self, app_id: &'static str, now: u64) -> bool {
         if let Ok(g) = self.running.lock()
-            && let Some((at, answer)) = *g
+            && let Some(&(at, answer)) = g.get(app_id)
             && now.saturating_sub(at) < PROCESS_CHECK_TTL_MS
         {
             return answer;
@@ -306,17 +307,23 @@ impl CoverageTracker {
                     false
                 } else {
                     crate::win_native::process::list_processes()
-                        .map(|entries| super::ide_scanners::entries_have_antigravity(&entries))
+                        .map(|entries| match app_id {
+                            "codex-desktop" => entries_have_codex_desktop(&entries),
+                            _ => super::ide_scanners::entries_have_antigravity(&entries),
+                        })
                         .unwrap_or(false)
                 }
             }
             _ => self
                 .probe
                 .run("ps", &["-axo", "comm="])
-                .is_some_and(|t| listing_has_antigravity(&t)),
+                .is_some_and(|t| match app_id {
+                    "codex-desktop" => listing_has_codex_desktop(&t),
+                    _ => listing_has_antigravity(&t),
+                }),
         };
         if let Ok(mut g) = self.running.lock() {
-            *g = Some((now, answer));
+            g.insert(app_id, (now, answer));
         }
         answer
     }

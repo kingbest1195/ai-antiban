@@ -318,6 +318,7 @@ fn periodic_sysproxy_sync_skips_unchanged_steady_state_ticks() {
 mod allow_and_ttl_tests;
 mod asn_cooldown_tests;
 mod audit_lifecycle_tests;
+mod f11_unblock_and_session_tests;
 mod gates_tests;
 mod offline_fail_closed_tests;
 mod partial_block_stability_tests;

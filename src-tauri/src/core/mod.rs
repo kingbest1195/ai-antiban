@@ -15,6 +15,7 @@ pub mod providers_manifest;
 pub mod redact;
 pub mod sanctions;
 pub mod sanitize;
+pub mod sanitize_rules;
 pub mod shutdown;
 pub mod supporter;
 pub mod timing;

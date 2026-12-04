@@ -93,3 +93,50 @@ fn is_claude_process_running_respects_dry_run() {
     assert!(!crate::sysproxy::os_effects_enabled());
     assert!(!is_claude_process_running());
 }
+
+#[tokio::test]
+async fn lazy_paused_protection_flags_skips_fetch_unless_pinned_blocked_exists() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let app_state = state::AppState::new(state::AppStateData::default(), None);
+    let guard = proxy::NetworkGuard::new();
+    let fetch_calls = AtomicUsize::new(0);
+
+    // 1. Not paused -> never fetches flags.
+    let res = flags::lazy_paused_protection_flags(&app_state, &guard, || async {
+        fetch_calls.fetch_add(1, Ordering::SeqCst);
+        auditor::AuditProtectionFlags::default()
+    })
+    .await;
+    assert!(res.is_none());
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 0);
+
+    // 2. Paused UntilNetworkChange, but no blocked providers -> never fetches flags.
+    guard
+        .pause_until_network_change(&app_state, Some("test".to_string()))
+        .await;
+    let res2 = flags::lazy_paused_protection_flags(&app_state, &guard, || async {
+        fetch_calls.fetch_add(1, Ordering::SeqCst);
+        auditor::AuditProtectionFlags::default()
+    })
+    .await;
+    assert!(res2.is_none());
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 0);
+
+    // 3. Paused UntilNetworkChange + pinned blocked unrouted provider -> fetches flags once.
+    app_state
+        .set_pinned_ip_for("default", Some("1.2.3.4".to_string()))
+        .await
+        .unwrap();
+    app_state.block_provider("anthropic").await.unwrap();
+    let res3 = flags::lazy_paused_protection_flags(&app_state, &guard, || async {
+        fetch_calls.fetch_add(1, Ordering::SeqCst);
+        auditor::AuditProtectionFlags {
+            sysproxy_active: true,
+            ..Default::default()
+        }
+    })
+    .await;
+    assert!(res3.is_some_and(|f| f.sysproxy_active));
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 1);
+}

@@ -92,7 +92,9 @@ impl NetworkGuard {
         crate::routing::net::clear_entry_dns_cache();
         crate::proxy::transit::invalidate_all_dns_caches();
         env.auditor.resolver.invalidate_direct_cache().await;
-        Self::revoke_unrouted_session_allows(env, &enabled_unrouted).await;
+        if inner.consecutive_probe_failures >= 2 && !self.is_wake_grace_active() {
+            Self::revoke_unrouted_session_allows(env, &enabled_unrouted).await;
+        }
 
         let was_blocked_set = self.collect_was_blocked_set(inner, &st);
         let already_blocked_vec: Vec<&'static str> = enabled_unrouted
@@ -234,7 +236,7 @@ impl NetworkGuard {
         inner
             .observed_ip
             .as_deref()
-            .is_none_or(|ip| ip == baseline.ip)
+            .is_none_or(|ip| super::policy::ips_equal(ip, &baseline.ip))
     }
 
     /// Checks whether direct egress telemetry must be refreshed and invalidates any short-TTL

@@ -233,7 +233,9 @@ fn spawn_internet_settings_reg_watcher(tx: mpsc::UnboundedSender<PowerEvent>) {
                     }
                     let wait = unsafe { WaitForSingleObject(event, 2000) };
                     if wait == WAIT_OBJECT_0 {
-                        let _ = tx.send(PowerEvent::SysproxyChanged);
+                        if !crate::sysproxy::platform::is_wininet_self_write_recent() {
+                            let _ = tx.send(PowerEvent::SysproxyChanged);
+                        }
                         break;
                     }
                 }

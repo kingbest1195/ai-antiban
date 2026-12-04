@@ -3,7 +3,7 @@ import type { AppCoverageItem, CoverageSnapshot } from "../../types";
 import { Badge, Banner, Button, CopyBlock, ExpandRow, Row, Spinner, Steps } from "../../ui";
 import { coverage as copy } from "../../shared/copy/ru";
 import { buildManualSetup } from "./manualSetup";
-import { isProtectionOn, protectionControl, sinceLastSeen, viewOf } from "./coverageModel";
+import { isProtectionOn, isSystemVpnAdvisoryApp, protectionControl, sinceLastSeen, viewOf } from "./coverageModel";
 import type { ProtectionKind, WaitingMap } from "./coverageModel";
 import { COVERAGE_BADGES, COVERAGE_ICONS, coverageRowTone } from "./CoverageBadges";
 
@@ -47,7 +47,9 @@ export function CoverageAppRow({
   const setup = useMemo(() => buildManualSetup(app, snapshot), [app, snapshot]);
   const view = viewOf(app, waiting, now, snapshot.cli_mode);
   if (view === "not_installed") return null;
+  const advisorySystemVpn = view === "off" && isSystemVpnAdvisoryApp(app);
   const badge = COVERAGE_BADGES[view];
+  const rowTone = advisorySystemVpn ? "neutral" : coverageRowTone(view);
   const since = sinceLastSeen(app, now);
   const sub =
     view === "confirmed" && app.ai_requests > 0
@@ -61,7 +63,11 @@ export function CoverageAppRow({
             : view === "direct"
               ? app.detail || copy.statusSub.direct
               : app.detail;
-  const trail = (
+  const trail = advisorySystemVpn ? (
+    <Badge tone="info" icon="info">
+      Системный VPN
+    </Badge>
+  ) : (
     <Badge tone={badge.tone} icon={badge.icon}>
       {badge.label}
     </Badge>
@@ -72,7 +78,7 @@ export function CoverageAppRow({
       <Row
         className="zs-cov__row"
         icon={COVERAGE_ICONS[app.category]}
-        tone={coverageRowTone(view)}
+        tone={rowTone}
         title={app.name}
         sub={sub}
         trail={trail}
@@ -87,7 +93,7 @@ export function CoverageAppRow({
     <ExpandRow
       className="zs-cov__row"
       icon={COVERAGE_ICONS[app.category]}
-      tone={coverageRowTone(view)}
+      tone={rowTone}
       title={app.name}
       sub={sub}
       trail={trail}
@@ -98,7 +104,7 @@ export function CoverageAppRow({
       <div className="zs-cov__detail">
         <p className="zs-cov__label">{copy.howTo}</p>
         {setup.warning && (
-          <Banner tone="warn" title={setup.warning.title}>
+          <Banner tone={advisorySystemVpn ? "info" : "warn"} title={setup.warning.title}>
             {setup.warning.text}
           </Banner>
         )}
@@ -193,11 +199,13 @@ export function CoverageAppRow({
             {copy.hints.waitingTimeout}
           </p>
         )}
-        <div className="zs-cov__actions">
-          <Button size="sm" onClick={onConfirm} disabled={view === "waiting"}>
-            {copy.iSetUp}
-          </Button>
-        </div>
+        {!advisorySystemVpn && (
+          <div className="zs-cov__actions">
+            <Button size="sm" onClick={onConfirm} disabled={view === "waiting"}>
+              {copy.iSetUp}
+            </Button>
+          </div>
+        )}
       </div>
     </ExpandRow>
   );

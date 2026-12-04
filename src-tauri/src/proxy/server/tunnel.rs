@@ -140,28 +140,36 @@ impl ProxyServer {
         if *shutdown_rx.borrow_and_update() || (guard_kill && *kill_rx.borrow_and_update()) {
             return send_status(client, "503 Service Unavailable", KILLSWITCH_MESSAGE).await;
         }
-        let connected = if let Some(redirect_addr) = self.upstream_redirect {
-            self.direct_connects.fetch_add(1, Ordering::SeqCst);
-            tokio::time::timeout(
-                Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
-                TcpStream::connect(redirect_addr),
-            )
-            .await
-            .map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "upstream redirect connect timeout",
+        let connect_fut = async {
+            if let Some(redirect_addr) = self.upstream_redirect {
+                self.direct_connects.fetch_add(1, Ordering::SeqCst);
+                tokio::time::timeout(
+                    Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
+                    TcpStream::connect(redirect_addr),
                 )
-            })
-            .and_then(|r| r)
-            .map(|s| {
-                configure_tcp_stream(&s);
-                UpstreamStream::Plain(s)
-            })
-        } else if guard_kill {
-            self.connect_ai_transit(host, port).await
-        } else {
-            self.connect_transit(host, port).await
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "upstream redirect connect timeout",
+                    )
+                })
+                .and_then(|r| r)
+                .map(|s| {
+                    configure_tcp_stream(&s);
+                    UpstreamStream::Plain(s)
+                })
+            } else if guard_kill {
+                self.connect_ai_transit(host, port).await
+            } else {
+                self.connect_transit(host, port).await
+            }
+        };
+        let Some(connected) = self
+            .race_transit_connect(client, guard_kill, Box::pin(connect_fut))
+            .await?
+        else {
+            return Ok(());
         };
         let mut target = match connected {
             Ok(s) => s,
@@ -223,7 +231,7 @@ impl ProxyServer {
             };
 
         // Subscribe first, then verify: nothing can change unnoticed from here on.
-        let watch = provider.map(|p| RouteWatch::new(&self.state, p, selection.clone()));
+        let mut watch = provider.map(|p| RouteWatch::new(&self.state, p, selection.clone()));
         if let Some(w) = &watch
             && w.is_stale().await
         {
@@ -232,16 +240,23 @@ impl ProxyServer {
 
         if let Some(r) = route {
             let chained = self.transit.chained_proxy(self.bound_addr.port());
-            let target_res = self
-                .connect_route_with_wake_retry(
-                    r,
-                    host,
-                    port,
-                    Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
-                    self.bound_addr.port(),
-                    chained.as_deref(),
+            let Some(target_res) = self
+                .race_routed_connect(
+                    client,
+                    &mut watch,
+                    Box::pin(self.connect_route_with_wake_retry(
+                        r,
+                        host,
+                        port,
+                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        self.bound_addr.port(),
+                        chained.as_deref(),
+                    )),
                 )
-                .await;
+                .await?
+            else {
+                return Ok(());
+            };
             let mut target = match target_res {
                 Ok(s) => s,
                 Err(e) => {
@@ -309,27 +324,34 @@ impl ProxyServer {
             };
         }
 
-        let abort_rx = self.guard.subscribe_tunnel_abort();
-        let connect_res = if let Some(redirect_addr) = self.upstream_redirect {
-            self.direct_connects.fetch_add(1, Ordering::SeqCst);
-            tokio::time::timeout(
-                Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
-                TcpStream::connect(redirect_addr),
-            )
-            .await
-            .map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "upstream redirect connect timeout",
+        let connect_fut = async {
+            if let Some(redirect_addr) = self.upstream_redirect {
+                self.direct_connects.fetch_add(1, Ordering::SeqCst);
+                tokio::time::timeout(
+                    Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
+                    TcpStream::connect(redirect_addr),
                 )
-            })
-            .and_then(|r| r)
-            .map(|s| {
-                configure_tcp_stream(&s);
-                UpstreamStream::Plain(s)
-            })
-        } else {
-            self.connect_ai_transit(host, port).await
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "upstream redirect connect timeout",
+                    )
+                })
+                .and_then(|r| r)
+                .map(|s| {
+                    configure_tcp_stream(&s);
+                    UpstreamStream::Plain(s)
+                })
+            } else {
+                self.connect_ai_transit(host, port).await
+            }
+        };
+        let Some(connect_res) = self
+            .race_unrouted_ai_connect(client, provider, &mut watch, Box::pin(connect_fut))
+            .await?
+        else {
+            return Ok(());
         };
 
         let mut target = match connect_res {
@@ -353,10 +375,7 @@ impl ProxyServer {
             Some(p) => self.guard.gate_for(p) == Gate::Open,
             None => self.guard.gate() == Gate::Open,
         };
-        if !gate_open
-            || self.guard.is_manual_killswitch()
-            || abort_rx.has_changed().unwrap_or(false)
-        {
+        if !gate_open || self.guard.is_manual_killswitch() {
             return send_forbidden(
                 client,
                 "Network change blocked by Zastava Risk Auditor: connection interrupted during check.",

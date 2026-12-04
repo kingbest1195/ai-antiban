@@ -136,15 +136,16 @@ pub(crate) fn migrate_launchd_leftovers(
     items
 }
 
-/// Checks whether `url` matches Zastava's PAC signature (`gateway_port` or any loopback port).
+/// Checks whether `url` matches Zastava's PAC signature (`gateway_port` or any loopback port,
+/// normalizing case, trailing slashes, and query string).
 fn is_orphaned_zastava_auto_config_url(url: &str, gateway_port: Option<u16>) -> bool {
     is_zastava_pac_signature(url, gateway_port)
-        || crate::sysproxy::parse_gateway_port_from_pac_url(url)
-            .is_some_and(|port| is_zastava_pac_signature(url, Some(port)))
+        || crate::sysproxy::browser_policies::is_zastava_loopback_pac_url(url)
 }
 
-/// Continuously sweeps orphaned Windows WinINet `AutoConfigURL` entries matching Zastava's PAC
-/// signature (any loopback port) when not owned by an active journal entry, and refreshes WinINet.
+/// Continuously sweeps orphaned Windows WinINet `AutoConfigURL` entries (both flat registry and
+/// WinINet `DefaultConnectionSettings` / RAS connections) matching Zastava's loopback `/proxy.pac`
+/// signature when not owned by an active journal entry, and refreshes WinINet.
 pub(crate) fn sweep_orphaned_windows_auto_config_url(
     j: &Journal,
     p: &dyn Platform,
@@ -157,7 +158,7 @@ pub(crate) fn sweep_orphaned_windows_auto_config_url(
     {
         return (None, true);
     }
-    match p.get_inet("AutoConfigURL") {
+    let flat_res = match p.get_inet("AutoConfigURL") {
         Ok(Some(RegValue {
             kind: RegKind::Sz | RegKind::ExpandSz,
             data,
@@ -178,7 +179,21 @@ pub(crate) fn sweep_orphaned_windows_auto_config_url(
         }
         Ok(_) | Err(PlatformError::Unsupported(_)) => (None, true),
         Err(_) => (None, false),
+    };
+
+    if cfg!(target_os = "windows")
+        && crate::sysproxy::platform::sweep_orphaned_wininet_per_conn()
+        && flat_res.0.is_none()
+    {
+        return (
+            Some(ReportItem {
+                resource: "legacy:inet:DefaultConnectionSettings".to_string(),
+                outcome: Outcome::Restored,
+            }),
+            flat_res.1,
+        );
     }
+    flat_res
 }
 
 /// Cleanup of PAC / WinINet values with the Zastava signature:
@@ -237,8 +252,14 @@ pub(crate) fn migrate_legacy_pac(
                     }
                 }
                 if !candidates.is_empty() {
-                    // Same guard as for every other write through networksetup.
-                    if matches!(p.temp_dns_overrides(), Ok(false)) {
+                    // Same guard as for every other write through networksetup, except when an
+                    // active kernel/userspace `utun` tunnel is up (clearing our signed PAC only).
+                    let dns_allows_write = match p.temp_dns_overrides() {
+                        Ok(false) => true,
+                        Ok(true) => p.has_active_kernel_tunnel_interface(),
+                        Err(_) => false,
+                    };
+                    if dns_allows_write {
                         for svc in candidates {
                             let ok = p
                                 .set_pac(

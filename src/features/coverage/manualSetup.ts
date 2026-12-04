@@ -1,5 +1,6 @@
 import type { AppCoverageItem, CoverageSnapshot, ManualStepKey } from "../../types";
 import { coverage as copy } from "../../shared/copy/ru";
+import { CODEX_MSIX_SYSTEM_VPN_STEP } from "./coverageModel";
 
 /** Шаг инструкции: заголовок-действие и одно-два предложения. */
 export interface SetupStep {
@@ -66,7 +67,9 @@ export function buildManualSetup(
   const addr = snapshot.gateway_addr;
   const pacUrl = snapshot.pac_url ?? (addr ? `http://${addr}/proxy.pac` : null);
   const keys = app.manual_steps as ManualStepKey[];
+  const rawKeys = app.manual_steps as readonly string[];
   const has = (k: ManualStepKey) => keys.includes(k);
+  const hasRaw = (k: string) => rawKeys.includes(k);
   const aiOnly = snapshot.cli_mode === "ai_only";
   const steps: SetupStep[] = [];
   const blocks: SetupBlock[] = [];
@@ -119,6 +122,18 @@ export function buildManualSetup(
       addrBlock(copy.steps.httpProxy.blockLabel, addr ? [addr] : null);
     }
     if (steps.length > 0) steps.push(copy.steps.jetbrains.confirm);
+  } else if (hasRaw(CODEX_MSIX_SYSTEM_VPN_STEP)) {
+    steps.push(
+      {
+        title: "Включите системный VPN (TUN)",
+        text: "Codex Desktop (MSIX) на Windows использует встроенный сетевой движок, который игнорирует системный PAC Заставы. Чтобы весь его трафик шёл через защиту, используйте системный VPN в режиме TUN.",
+      },
+      {
+        title: "Либо используйте Codex CLI или IDE под защитой Заставы",
+        text: "Без системного TUN VPN запускайте задачи через Codex CLI (в режиме «Глобальный перехват терминала» или с HTTPS_PROXY) либо через VS Code или Cursor.",
+      },
+    );
+    hints.push("Как только через шлюз Заставы пройдёт запрос от Codex Desktop, статус обновится на «Подтверждено».");
   } else {
     if (has("set_pac_url")) {
       steps.push(copy.steps.pac);
@@ -144,7 +159,7 @@ export function buildManualSetup(
   }
 
   // Ключ, который эта версия не знает, не должен давать пустую инструкцию.
-  const known: ManualStepKey[] = [
+  const known: readonly string[] = [
     "enable_protection",
     "set_pac_url",
     "set_http_proxy",
@@ -154,8 +169,9 @@ export function buildManualSetup(
     "jetbrains_proxy_settings",
     "launch_with_env",
     "enable_system_proxy",
+    CODEX_MSIX_SYSTEM_VPN_STEP,
   ];
-  if (steps.length === 0 && keys.some((k) => !known.includes(k))) steps.push(copy.steps.generic);
+  if (steps.length === 0 && rawKeys.some((k) => !known.includes(k))) steps.push(copy.steps.generic);
 
   if (steps.length > 0) {
     hints.unshift(copy.hints.effect);
@@ -179,5 +195,11 @@ function setupWarning(app: AppCoverageItem, hasSteps: boolean): ManualSetup["war
   if (!hasSteps) return null;
   if (isJetBrains(app)) return copy.steps.jetbrains.warning;
   if (isAntigravity(app) && app.bypass_suspected) return copy.antigravity.bypass;
+  if ((app.manual_steps as readonly string[]).includes(CODEX_MSIX_SYSTEM_VPN_STEP)) {
+    return {
+      title: "Codex Desktop (MSIX) не использует системный PAC",
+      text: "Встроенный движок Codex Desktop игнорирует системный PAC. Включите системный VPN (TUN) или используйте Codex CLI, VS Code или Cursor под защитой Заставы.",
+    };
+  }
   return null;
 }

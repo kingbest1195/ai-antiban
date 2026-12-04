@@ -14,6 +14,10 @@ mod diagnostics;
 mod dns;
 mod macos;
 mod real;
+mod temp_dns_cache;
+mod tunnel_iface;
+mod win_per_conn;
+mod win_per_conn_ffi;
 mod windows;
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +37,12 @@ pub use macos::{
     parse_autoproxy, parse_bypass_domains, parse_nc_list, parse_scutil_proxy, parse_service_order,
     parse_webproxy,
 };
-pub use real::RealPlatform;
+pub use real::{RealPlatform, invalidate_temp_dns_cache};
+#[cfg(any(test, feature = "test-support"))]
+pub use tunnel_iface::is_active_kernel_tunnel_candidate;
+#[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
+pub(crate) use win_per_conn::{is_wininet_self_write_recent, note_wininet_self_write};
+pub(crate) use win_per_conn_ffi::sweep_orphaned_wininet_per_conn;
 pub use windows::{parse_reg_query_names, parse_reg_query_value, reg_read_outcome};
 
 /// Stable identity of a macOS network service: device + hardware port, not the (localizable,
@@ -276,6 +285,9 @@ pub trait Platform: Send + Sync {
     fn set_proxy_bypass_domains(&self, svc: &ServiceId, domains: &[String]) -> PResult<()>;
     /// Read-only: does an active VPN keep temporary DNS settings that differ from the saved ones?
     fn temp_dns_overrides(&self) -> PResult<bool>;
+    /// Read-only (macOS): is an active userspace/kernel tunnel interface (`utun`/`tun`/`ppp`)
+    /// up with a routed non-link-local address (excluding system Apple `fe80::` `utun*`)?
+    fn has_active_kernel_tunnel_interface(&self) -> bool;
     /// Read-only: the connection services (`scutil --nc list`) with their state.
     fn vpn_connections(&self) -> PResult<Vec<VpnConnection>>;
     /// Read-only: the proxy the system effectively applies now (`scutil --proxy`).

@@ -255,3 +255,97 @@ fn utun_drop_surfaces_at_zero_ms_while_additive_ipv6_churn_debounces() {
     );
     assert_eq!(s3, "en0=192.168.1.11,utun4=fd7a::/64");
 }
+
+#[tokio::test]
+async fn default_udp_route_changed_ipv6_flip_skips_tunnel_abort_while_ipv4_or_v6_only_drop_is_0ms()
+{
+    use super::super::fingerprint_os::default_udp_route_changed;
+
+    let fp_base =
+        "192.168.1.10|192.168.1.10|2001:db8:1::/64|dns:1.1.1.1|if:en0=192.168.1.10|upstream:";
+    let fp_v6_flip =
+        "192.168.1.10|192.168.1.10|2001:db8:2::/64|dns:1.1.1.1|if:en0=192.168.1.10|upstream:";
+    let fp_v4_drop = "none|none|2001:db8:2::/64|dns:1.1.1.1|if:en0=192.168.1.10|upstream:";
+    let fp_v6_only = "none|none|2001:db8:1::/64|dns:1.1.1.1|if:en0=2001:db8:1::/64|upstream:";
+    let fp_v6_only_drop = "none|none|none|dns:1.1.1.1|if:none|upstream:";
+
+    // IPv4 unchanged and non-"none" + IPv6-only flip -> false (no default_moved, no tunnel abort).
+    assert!(!default_udp_route_changed(fp_base, fp_v6_flip));
+    // IPv4 dropped/changed -> true (0ms fail-closed).
+    assert!(default_udp_route_changed(fp_base, fp_v4_drop));
+    // IPv4 == "none" and IPv6 changed/dropped -> true (0ms fail-closed).
+    assert!(default_udp_route_changed(fp_v6_only, fp_v6_only_drop));
+
+    // End-to-end check_route_fingerprint_sync: IPv6-only flip marks route_dirty without aborting tunnels;
+    // IPv4 drop aborts tunnels immediately at 0ms.
+    let guard = NetworkGuard::new();
+    let mut abort_rx = guard.subscribe_tunnel_abort();
+    assert_eq!(*abort_rx.borrow_and_update(), 0);
+    {
+        let mut inner = guard.inner.lock().await;
+        inner.baseline = Some(Baseline {
+            ip: "1.2.3.4".to_string(),
+            country: Some("NL".to_string()),
+            trusted: true,
+        });
+        inner.last_route_fp = Some(guard.compute_route_fp(None));
+    }
+
+    // Extract current IPv4/upstream from real fp and synthesize an IPv6-only flip as old_fp:
+    let cur_fp = guard.compute_route_fp(None);
+    if let Some((udp, rest)) = cur_fp.split_once("|dns:") {
+        let parts: Vec<&str> = udp.split('|').collect();
+        if parts.len() == 3 && parts[0] != "none" && parts[1] != "none" {
+            let synth_old = format!("{}|{}|fe80:dead:beef:1::/64|dns:{rest}", parts[0], parts[1]);
+            {
+                let mut inner = guard.inner.lock().await;
+                inner.last_route_fp = Some(synth_old);
+            }
+            assert!(guard.check_route_fingerprint_sync(None));
+            assert_eq!(guard.gate(), Gate::Pending);
+            assert!(!guard.inner.lock().await.default_route_moved);
+            assert_eq!(*abort_rx.borrow_and_update(), 0);
+        }
+        // Now simulate IPv4 drop/change in old_fp -> must abort active tunnels at 0ms!
+        let synth_old_v4 = format!("203.0.113.99|203.0.113.99|none|dns:{rest}");
+        {
+            let mut inner = guard.inner.lock().await;
+            inner.default_route_moved = false;
+            inner.last_route_fp = Some(synth_old_v4);
+        }
+        assert!(guard.check_route_fingerprint_sync(None));
+        assert!(guard.inner.lock().await.default_route_moved);
+        assert_eq!(*abort_rx.borrow_and_update(), 1);
+    }
+}
+
+#[tokio::test]
+async fn confirm_provider_session_anchors_ipv6_telemetry_to_ipv4_probe_family() {
+    let h = super::harness(
+        super::slow_audit(
+            Duration::from_millis(10),
+            "198.51.100.10",
+            OverallStatus::Green,
+        ),
+        "198.51.100.10",
+    )
+    .await;
+    let tel_v6 = NetworkTelemetry {
+        ip: "2001:db8:42::9".to_string(),
+        country_code: "NL".to_string(),
+        hostname: None,
+        asn: Some(24940),
+        org: None,
+        isp: None,
+        timezone: None,
+        resolved_at: 1_700_000_000,
+    };
+    h.guard
+        .confirm_provider_session("anthropic", Some(&tel_v6))
+        .await;
+    let inner = h.guard.inner.lock().await;
+    assert_eq!(inner.observed_ip.as_deref(), Some("198.51.100.10"));
+    let baseline = inner.baseline.as_ref().expect("baseline set");
+    assert_eq!(baseline.ip, "198.51.100.10");
+    assert!(baseline.trusted);
+}

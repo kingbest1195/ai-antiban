@@ -318,3 +318,42 @@ fn same_country_asn_jump_within_4h_warns_while_same_asn_and_pinned_stay_ok() {
     assert_eq!(pinned_return.status, CheckStatus::Ok);
     assert_eq!(pinned_return.code, "TRAVEL_PINNED_RETURN");
 }
+
+#[test]
+fn multi_ip_pinning_and_ipv6_normalization_avoid_false_mismatch_and_asn_jump() {
+    let pins = vec!["185.10.10.10".to_string(), "2001:0db8::1".to_string()];
+
+    // Both IP_A and normalized IPv6 IP_B match multi-IP pin under strict mode.
+    let ok_a = evaluate_ip_pinning_multi(&pins, true, "185.10.10.10");
+    assert_eq!(ok_a.code, "PINNED_IP_MATCH");
+    let ok_b = evaluate_ip_pinning_multi(&pins, true, "2001:db8::1");
+    assert_eq!(ok_b.code, "PINNED_IP_MATCH");
+
+    let miss = evaluate_ip_pinning_multi(&pins, true, "95.217.1.1");
+    assert_eq!(miss.code, "PINNED_IP_MISMATCH");
+
+    // Normalized IPv6 in history does NOT trigger TRAVEL_ASN_JUMP_SAME_COUNTRY on same IP.
+    let now = 200_000;
+    let v6_hist = vec![IpHistoryEntry::new(
+        "2001:0db8:0000:0000:0000:0000:0000:0001",
+        "NL",
+        Some(20473),
+        now - 100,
+    )];
+    let same_v6 = evaluate_impossible_travel_with_exit(
+        &v6_hist,
+        "NL",
+        Some("2001:db8::1"),
+        Some(24940),
+        now,
+        ProviderId::Anthropic,
+    );
+    assert_eq!(same_v6.code, "TRAVEL_NORMAL");
+
+    // Multi-pin route helper accepts both relays for non-routed default scope and isolates routed scope.
+    let relay_pins = vec!["185.10.10.10".to_string(), "95.217.1.1".to_string()];
+    let (res_b, is_pinned_b) =
+        evaluate_ip_pinning_for_route_multi(&[], &relay_pins, true, "95.217.1.1", None);
+    assert!(is_pinned_b);
+    assert_eq!(res_b.code, "PINNED_IP_MATCH");
+}

@@ -9,6 +9,7 @@ import {
   toggleSysproxy,
   toggleSysproxyPrivileged,
 } from "../../utils/api";
+import { isTauri, tauriListen } from "../../utils/api/client";
 import type { CliProtectionReport } from "../../types";
 import { writeClipboard } from "../lib/clipboard";
 import { toast as t } from "../copy/ru";
@@ -16,6 +17,38 @@ import type { ShowToast } from "./useToasts";
 
 export const ADMIN_AUTH_PREFIX = "ADMIN_AUTH_REQUIRED:";
 export const TEMP_DNS_DEFERRED_PREFIX = "TEMP_DNS_DEFERRED:";
+export const TEMP_DNS_DEFERRED_TOAST_TITLE = "Системный прокси ещё активен";
+export const BROWSER_RUNNING_WARNING_TITLE = "Закройте открытый браузер";
+export const BROWSER_RUNNING_WARNING_EVENT = "sysproxy://browser-running-warning";
+export const OS_PAC_DEFERRED_CHANGED_EVENT = "sysproxy://os-pac-deferred-changed";
+
+let deferredOsPacActive = false;
+const deferredOsPacListeners = new Set<(val: boolean) => void>();
+
+export function getOsPacDeferredState(): boolean {
+  return deferredOsPacActive;
+}
+
+export function setOsPacDeferredState(val: boolean): void {
+  if (deferredOsPacActive === val) return;
+  deferredOsPacActive = val;
+  for (const fn of deferredOsPacListeners) fn(val);
+}
+
+export function subscribeOsPacDeferred(fn: (val: boolean) => void): () => void {
+  deferredOsPacListeners.add(fn);
+  return () => {
+    deferredOsPacListeners.delete(fn);
+  };
+}
+
+/** Показывает честное предупреждение, если браузер был запущен и снятие PAC в его профиле отложено (`browser_running`). */
+export function handleBrowserRunningWarning(showToast: ShowToast, detail?: string | null): void {
+  const msg =
+    detail?.trim() ||
+    "Некоторые браузеры сейчас открыты — их настройки PAC снимутся после закрытия браузера (или перезапустите браузер).";
+  showToast(BROWSER_RUNNING_WARNING_TITLE, msg, "warning");
+}
 
 /** Извлекает текст ошибки с заданным префиксом или возвращает null. */
 function parsePrefixedError(err: unknown, prefix: string, fallback: string): string | null {
@@ -39,7 +72,7 @@ export function parseTempDnsDeferredError(err: unknown): string | null {
   return parsePrefixedError(
     err,
     TEMP_DNS_DEFERRED_PREFIX,
-    "Системный прокси выключен. Временные настройки DNS удерживает активный VPN — они восстановятся после его отключения.",
+    "Системный прокси (OS PAC) остаётся активным — временные настройки DNS удерживает активный VPN, они восстановятся после его отключения.",
   );
 }
 
@@ -69,6 +102,8 @@ export interface ProtectionActions {
   retryingAdminAuth: boolean;
   /** Скрыть баннер запроса прав администратора. */
   dismissAdminAuth: () => void;
+  /** OS PAC остался активен после выключения из-за временного DNS активного VPN (`TEMP_DNS_DEFERRED`). */
+  osPacDeferred?: boolean;
 }
 
 interface Options {
@@ -86,6 +121,33 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
   const [togglingSysproxy, setTogglingSysproxy] = useState<boolean>(false);
   const [adminAuthMessage, setAdminAuthMessage] = useState<string | null>(null);
   const [retryingAdminAuth, setRetryingAdminAuth] = useState<boolean>(false);
+  const [osPacDeferred, setOsPacDeferred] = useState<boolean>(() => getOsPacDeferredState());
+
+  useEffect(() => subscribeOsPacDeferred(setOsPacDeferred), []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+    void Promise.all([
+      tauriListen<boolean>(OS_PAC_DEFERRED_CHANGED_EVENT, (val) => {
+        if (active) setOsPacDeferredState(Boolean(val));
+      }),
+      tauriListen<string>(BROWSER_RUNNING_WARNING_EVENT, (msg) => {
+        if (active) handleBrowserRunningWarning(showToast, msg);
+      }),
+    ]).then((fns) => {
+      if (!active) {
+        for (const fn of fns) fn();
+      } else {
+        unlisteners.push(...fns);
+      }
+    });
+    return () => {
+      active = false;
+      for (const fn of unlisteners) fn();
+    };
+  }, [showToast]);
 
   // Стартовое чтение: kill-switch.
   useEffect(() => {
@@ -128,6 +190,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
     try {
       const next = !sysproxyActive;
       const res = await toggleSysproxy(next);
+      setOsPacDeferredState(false);
       setSysproxyActive(res);
       setAdminAuthMessage(null);
       await syncProtectionStatus();
@@ -136,9 +199,10 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
       await syncProtectionStatus();
       const deferredMsg = parseTempDnsDeferredError(err);
       if (deferredMsg !== null) {
+        setOsPacDeferredState(true);
         setSysproxyActive(false);
         setAdminAuthMessage(null);
-        showToast(t.guard.offTitle, deferredMsg, "info");
+        showToast(TEMP_DNS_DEFERRED_TOAST_TITLE, deferredMsg, "warning");
         return;
       }
       const adminMsg = parseAdminAuthError(err);
@@ -164,6 +228,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
       setSysproxyActive(res);
       await syncProtectionStatus();
       if (res) {
+        setOsPacDeferredState(false);
         setAdminAuthMessage(null);
         showToast(t.guard.onTitle, t.guard.onText, "success");
       }
@@ -219,6 +284,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
         setTogglingSysproxy(true);
         try {
           const res = await toggleSysproxy(true);
+          if (res) setOsPacDeferredState(false);
           setSysproxyActive(res);
           setAdminAuthMessage(null);
           await syncProtectionStatus();
@@ -245,6 +311,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
         setTogglingSysproxy(true);
         try {
           const res = await toggleSysproxy(false);
+          setOsPacDeferredState(false);
           setSysproxyActive(res);
           setAdminAuthMessage(null);
           await syncProtectionStatus();
@@ -253,6 +320,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
           await syncProtectionStatus();
           const deferredMsg = parseTempDnsDeferredError(err);
           if (deferredMsg !== null) {
+            setOsPacDeferredState(true);
             setSysproxyActive(false);
             setAdminAuthMessage(null);
             return { deferred: deferredMsg };
@@ -286,8 +354,9 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
       adminAuthMessage,
       retryingAdminAuth,
       dismissAdminAuth: () => setAdminAuthMessage(null),
+      osPacDeferred,
     }),
-    [setSysproxyActive, showToast, enableSysproxyPrivileged, adminAuthMessage, retryingAdminAuth, syncCliProtectionStatus],
+    [setSysproxyActive, showToast, enableSysproxyPrivileged, adminAuthMessage, retryingAdminAuth, syncCliProtectionStatus, osPacDeferred],
   );
 
   const handleToggleKillswitch = useCallback(async () => {
@@ -313,6 +382,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
     cliProtected,
     killswitchFrozen,
     togglingSysproxy,
+    osPacDeferred,
     setKillswitchFrozen,
     syncProtectionStatus,
     handleToggleSysproxy,

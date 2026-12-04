@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::MutexGuard;
 
+use super::audit_reconfirm::RegularPauseCheck;
 use super::diag;
 use super::fingerprint::{default_udp_route_changed, is_default_udp_route_dropped};
 use super::policy::{
     all_pinned_or_excepted_for, all_unrouted_session_or_excepted,
-    any_blocked_pinned_or_excepted_for, is_blocked_geo_code,
+    any_blocked_pinned_or_excepted_for, ips_equal, is_blocked_geo_code,
 };
 use super::types::{Baseline, Env, Inner, NetworkGuard, PauseMode};
 
@@ -81,6 +82,7 @@ impl NetworkGuard {
         epoch: u64,
         planned_fp: String,
     ) -> (Option<String>, String) {
+        super::probe_http::clear_guard_probe_mitm_cooldowns(self);
         let mut active_fp = planned_fp;
         if !self.is_manual_killswitch()
             && !self.is_paused()
@@ -249,15 +251,23 @@ impl NetworkGuard {
         planned_fp: &str,
         was_blocked: bool,
     ) {
+        let probe_outcome = super::probe_mitm::take_last_probe_outcome(self);
         let mut inner = self.inner.lock().await;
         inner.last_probe = Some(Instant::now());
         let t0 = Instant::now();
         let Some(ip) = probed else {
-            inner.consecutive_probe_failures = inner.consecutive_probe_failures.saturating_add(1);
-            let failures = inner.consecutive_probe_failures;
             let cur_fp = self.current_local_route_fingerprint();
             let route_dropped = default_udp_route_changed(planned_fp, &cur_fp)
                 || is_default_udp_route_dropped(&cur_fp);
+            if !route_dropped
+                && self
+                    .handle_regular_probe_tls_mitm_locked(env, &mut inner, probe_outcome)
+                    .await
+            {
+                return;
+            }
+            inner.consecutive_probe_failures = inner.consecutive_probe_failures.saturating_add(1);
+            let failures = inner.consecutive_probe_failures;
             diag::record_probe_failure("regular_tick", "probe_none", 0, failures);
             if failures >= 2 || route_dropped {
                 self.handle_regular_probe_offline_locked(
@@ -271,6 +281,7 @@ impl NetworkGuard {
             }
             return;
         };
+        self.note_probe_outcome_on_success(env, probe_outcome.as_ref());
         inner.consecutive_probe_failures = 0;
         if inner.probe_in_flight {
             return;
@@ -295,48 +306,17 @@ impl NetworkGuard {
         }
 
         let prev_paused_ip = inner.paused_ip.clone();
-        let mut paused_recheck = false;
-        let mut pinned_untrapped = false;
-        // If user explicitly paused until the next network change on this exact IP, stay paused
-        // until the external IP changes or route fingerprint invalidates — UNLESS this IP matches
-        // saved `pinned_ip` / `pinned_ips` / `trusted_exceptions` (and `!is_manual_killswitch()`),
-        // in which case we verify and recover cleanly if safe.
-        if self.pause_mode() == PauseMode::UntilNetworkChange {
-            let st_pause = env.state.get_data().await;
-            let unrouted_pause = st_pause.enabled_unrouted_providers();
-            let ip_matches_pin = !self.is_manual_killswitch()
-                && (all_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip)
-                    || any_blocked_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip));
-            if prev_paused_ip.as_deref() == Some(ip.as_str())
-                && !inner.needs_reaudit
-                && !self.force_reaudit.load(Ordering::SeqCst)
-            {
-                if !ip_matches_pin {
-                    inner.observed_ip = Some(ip);
-                    return;
-                }
-                pinned_untrapped = true;
-                inner.needs_reaudit = true;
-            } else if ip_matches_pin {
-                pinned_untrapped = true;
-                inner.needs_reaudit = true;
-            } else {
-                // IP or route changed to an unpinned IP while paused: keep PauseMode::UntilNetworkChange
-                // active and run silent verification before deciding whether to unlock or stay paused.
-                paused_recheck = true;
-                inner.needs_reaudit = true;
-            }
-        }
-        let prev_observed_ip = inner.observed_ip.replace(ip.clone());
-        let pause_cleared = if paused_recheck {
-            false
-        } else {
-            let cleared = self.clear_until_network_change_locked(&mut inner) || pinned_untrapped;
-            if cleared {
-                inner.handled_ip = None;
-            }
-            cleared
+        let (pause_cleared, paused_recheck) = match self
+            .evaluate_regular_pause_locked(env, &mut inner, ip.clone(), prev_paused_ip.as_deref())
+            .await
+        {
+            RegularPauseCheck::KeepPaused => return,
+            RegularPauseCheck::ClearAndContinue {
+                pause_cleared,
+                paused_recheck,
+            } => (pause_cleared, paused_recheck),
         };
+        let prev_observed_ip = inner.observed_ip.replace(ip.clone());
 
         if env.state.is_split_tunnel_mode().await {
             let prev_baseline_ip = inner.baseline.as_ref().map(|b| b.ip.clone());
@@ -415,14 +395,18 @@ impl NetworkGuard {
             return;
         }
 
-        if ip == baseline_ip {
-            let pending_other_ip = inner.pending.as_ref().is_some_and(|p| p.target_ip != ip);
+        let _ = paused_recheck;
+        if ips_equal(&ip, &baseline_ip) {
+            let pending_other_ip = inner
+                .pending
+                .as_ref()
+                .is_some_and(|p| !ips_equal(&p.target_ip, &ip));
             let observed_other_ip = prev_observed_ip
                 .as_deref()
-                .is_some_and(|prev| prev != ip.as_str());
+                .is_some_and(|prev| !ips_equal(prev, &ip));
             let paused_other_ip = prev_paused_ip
                 .as_deref()
-                .is_some_and(|prev| prev != ip.as_str());
+                .is_some_and(|prev| !ips_equal(prev, &ip));
             let returning_from_other_ip =
                 pending_other_ip || observed_other_ip || paused_other_ip || pause_cleared;
             if self
@@ -443,32 +427,36 @@ impl NetworkGuard {
             }
             // Re-acquire lock when falling through from untrusted baseline return.
             let mut inner = self.inner.lock().await;
-            if inner.handled_ip.as_deref() == Some(ip.as_str()) && !needs_reaudit {
+            if inner
+                .handled_ip
+                .as_deref()
+                .is_some_and(|h| ips_equal(h, &ip))
+                && !needs_reaudit
+            {
                 return;
             }
             self.handle_change_locked(env, &mut inner, ip, t0).await;
             return;
         }
 
-        let has_blocked_pin_match = if inner.handled_ip.as_deref() == Some(ip.as_str())
-            && !needs_reaudit
-            && !self.is_manual_killswitch()
-        {
-            let st_check = env.state.get_data().await;
-            let unrouted_check = st_check.enabled_unrouted_providers();
-            if any_blocked_pinned_or_excepted_for(&st_check, &unrouted_check, &ip) {
-                inner.handled_ip = None;
-                true
+        let same_handled_ip = inner
+            .handled_ip
+            .as_deref()
+            .is_some_and(|h| ips_equal(h, &ip));
+        let has_blocked_pin_match =
+            if same_handled_ip && !needs_reaudit && !self.is_manual_killswitch() {
+                let st_check = env.state.get_data().await;
+                let unrouted_check = st_check.enabled_unrouted_providers();
+                if any_blocked_pinned_or_excepted_for(&st_check, &unrouted_check, &ip) {
+                    inner.handled_ip = None;
+                    true
+                } else {
+                    false
+                }
             } else {
                 false
-            }
-        } else {
-            false
-        };
-        if inner.handled_ip.as_deref() == Some(ip.as_str())
-            && !needs_reaudit
-            && !has_blocked_pin_match
-        {
+            };
+        if same_handled_ip && !needs_reaudit && !has_blocked_pin_match {
             return; // user already decided about this network
         }
 

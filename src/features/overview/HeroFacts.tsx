@@ -45,9 +45,9 @@ export function HeroFacts({
   ];
 
   const hasActiveRoute = Boolean(
-    props.routesSnapshot &&
-      (Object.values(props.routesSnapshot.effective || {}).some(Boolean) ||
-        props.routesSnapshot.routes.some((r) => r.enabled && r.status === "active")),
+    Object.values(props.routesSnapshot?.effective || {}).some(
+      (id) => Boolean(id) && id !== "__direct__",
+    ),
   );
 
   const extra: ReactNode =

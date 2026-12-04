@@ -3,7 +3,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
+
+#[path = "wake_clocks.rs"]
+mod wake_clocks;
+pub use wake_clocks::{
+    CLOCK_JUMP_THRESHOLD_SECS, ClockJumpDetector, ClockJumpEvent, ClockJumpKind,
+    WAKE_EVENT_DEDUP_WINDOW_SECS, WakeEventDeduplicator,
+};
 
 use super::diag;
 use super::types::{Env, Inner, NetworkGuard};
@@ -12,116 +19,12 @@ use super::types::{Env, Inner, NetworkGuard};
 /// traffic fail-closed in `Gate::Pending` without emitting premature `PHASE_FAILED`
 /// or engaging `PauseMode::UntilNetworkChange`.
 pub const WAKE_RECOVERY_GRACE_SECS: u64 = 20;
-/// Wall-clock vs monotonic drift threshold that triggers fallback `on_os_wake()`.
-pub const CLOCK_JUMP_THRESHOLD_SECS: u64 = 15;
-/// Deduplication window for paired OS resume events (e.g. Windows
-/// `PBT_APMRESUMEAUTOMATIC` + `PBT_APMRESUMESUSPEND`).
-pub const WAKE_EVENT_DEDUP_WINDOW_SECS: u64 = 3;
 
 /// Short post-`NetworkChanged` grace window during which route entry connections perform
 /// jittered retries before failing closed into `route://unavailable`.
 pub const NETWORK_CHANGE_RETRY_WINDOW_SECS: u64 = 4;
 
 const DEFAULT_OFFLINE_PROBE_BUDGET_SECS: u64 = 3;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClockJumpKind {
-    Forward,
-    Backward,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ClockJumpEvent {
-    pub kind: ClockJumpKind,
-    pub delta_secs: f64,
-}
-
-/// Detects OS sleep or NTP clock jumps by comparing `SystemTime` and `Instant` deltas.
-/// Critical on macOS where `Instant` (`mach_absolute_time`) freezes during sleep.
-#[derive(Debug, Clone)]
-pub struct ClockJumpDetector {
-    last_instant: Instant,
-    last_system: SystemTime,
-}
-
-impl Default for ClockJumpDetector {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ClockJumpDetector {
-    pub fn new() -> Self {
-        Self::with_clocks(Instant::now(), SystemTime::now())
-    }
-
-    pub fn with_clocks(instant: Instant, system: SystemTime) -> Self {
-        Self {
-            last_instant: instant,
-            last_system: system,
-        }
-    }
-
-    pub fn check(&mut self) -> Option<ClockJumpEvent> {
-        self.check_at(Instant::now(), SystemTime::now())
-    }
-
-    pub fn check_at(&mut self, now_inst: Instant, now_sys: SystemTime) -> Option<ClockJumpEvent> {
-        let inst_secs = now_inst
-            .saturating_duration_since(self.last_instant)
-            .as_secs_f64();
-        let sys_secs = match now_sys.duration_since(self.last_system) {
-            Ok(d) => d.as_secs_f64(),
-            Err(e) => -e.duration().as_secs_f64(),
-        };
-        self.last_instant = now_inst;
-        self.last_system = now_sys;
-
-        let drift = sys_secs - inst_secs;
-        if drift.abs() > CLOCK_JUMP_THRESHOLD_SECS as f64 {
-            Some(ClockJumpEvent {
-                kind: if drift >= 0.0 {
-                    ClockJumpKind::Forward
-                } else {
-                    ClockJumpKind::Backward
-                },
-                delta_secs: drift.abs(),
-            })
-        } else {
-            None
-        }
-    }
-}
-
-/// Deduplicates duplicate OS resume notifications within [`WAKE_EVENT_DEDUP_WINDOW_SECS`].
-#[derive(Debug, Default)]
-pub struct WakeEventDeduplicator {
-    last_wake: Option<Instant>,
-}
-
-impl WakeEventDeduplicator {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Resets deduplication on actual sleep so rapid sleep->wake cycles are never dropped.
-    pub fn record_sleep(&mut self) {
-        self.last_wake = None;
-    }
-
-    /// Returns `true` when this wake event should be processed (not a duplicate within 3s).
-    pub fn should_accept_wake(&mut self, now: Instant) -> bool {
-        let window = Duration::from_secs(WAKE_EVENT_DEDUP_WINDOW_SECS);
-        if self
-            .last_wake
-            .is_some_and(|prev| now.saturating_duration_since(prev) < window)
-        {
-            return false;
-        }
-        self.last_wake = Some(now);
-        true
-    }
-}
 
 #[derive(Debug, Default)]
 pub(super) struct WakeGraceState {
@@ -136,6 +39,21 @@ fn current_tokio_instant() -> tokio::time::Instant {
         tokio::time::Instant::now()
     } else {
         tokio::time::Instant::from_std(Instant::now())
+    }
+}
+
+/// Clears ONLY `IFACE_CACHE` and `DNS_CACHE`, leaving `UTUN_DEBOUNCE` (and future
+/// `WIN_IFACE_DEBOUNCE`) intact so transient network-change churn does not reset debounce state.
+pub(super) fn invalidate_os_sig_caches() {
+    for cell in [
+        &super::fingerprint_os::IFACE_CACHE,
+        &super::fingerprint_os::DNS_CACHE,
+    ] {
+        if let Some(lock) = cell.get() {
+            let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
+            g.value.clear();
+            g.updated_at = None;
+        }
     }
 }
 
@@ -346,18 +264,24 @@ impl NetworkGuard {
         true
     }
 
-    /// Wakes route checks and clears stale OS/DNS caches on an OS network change notification.
-    pub async fn on_os_network_changed(&self) {
+    /// Clears stale OS signature and DNS caches, opens the 4s `NetworkChanged` retry window,
+    /// and wakes route watches without calling `self.wake()` (for internal `probe_loop` calls).
+    pub(super) async fn on_route_change_detected_internal(&self) {
         {
             let mut st = self.wake_grace.lock().unwrap_or_else(|p| p.into_inner());
             st.network_changed_until = Some(
                 current_tokio_instant() + Duration::from_secs(NETWORK_CHANGE_RETRY_WINDOW_SECS),
             );
         }
-        super::fingerprint_os::invalidate_os_caches();
+        invalidate_os_sig_caches();
         crate::routing::net::clear_entry_dns_cache();
         crate::proxy::transit::invalidate_all_dns_caches();
         crate::proxy::route_watch::wake_all_route_watches();
+    }
+
+    /// Wakes route checks and clears stale OS/DNS caches on an OS network change notification.
+    pub async fn on_os_network_changed(&self) {
+        self.on_route_change_detected_internal().await;
         self.wake();
     }
 
@@ -376,11 +300,14 @@ impl NetworkGuard {
             return;
         }
         inner.last_probe = Some(Instant::now());
+        inner.consecutive_probe_failures = inner.consecutive_probe_failures.saturating_add(1);
         diag::record_tunnel_abort("probe_changed_offline");
         self.abort_active_tunnels();
         env.auditor.resolver.invalidate_direct_cache().await;
         let enabled_unrouted = st.enabled_unrouted_providers();
-        Self::revoke_unrouted_session_allows(env, &enabled_unrouted).await;
+        if inner.consecutive_probe_failures >= 2 && !self.is_wake_grace_active() {
+            Self::revoke_unrouted_session_allows(env, &enabled_unrouted).await;
+        }
         inner.handled_ip = None;
         inner.needs_reaudit = true;
 

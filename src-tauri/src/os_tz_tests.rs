@@ -469,3 +469,44 @@ fn already_matches_target_when_no_baseline_and_keep_on_exit_skips_os_mutation() 
     assert!(fake.apply_calls.lock().unwrap().is_empty());
     assert!(read_baseline(dir.path()).unwrap().is_none());
 }
+
+#[test]
+fn restore_baseline_on_cleanup_skips_when_absent_and_restores_when_present() {
+    let dir = TempDir::new().unwrap();
+    let fake = FakeOsTzPlatform::new(
+        "Europe/Berlin",
+        Some("W. Europe Standard Time"),
+        Some(false),
+    );
+
+    // Absent os_tz_baseline.json -> no-op (no OS write, no UAC prompt).
+    assert!(!restore_baseline_on_cleanup_with(&fake, dir.path()).unwrap());
+    assert!(fake.restore_calls.lock().unwrap().is_empty());
+
+    // Present os_tz_baseline.json -> restores original TZ + auto_tz and deletes baseline file.
+    let baseline = OsTzBaseline {
+        original_iana: "Europe/Moscow".to_string(),
+        original_windows_id: Some("Russian Standard Time".to_string()),
+        original_auto_tz: Some(true),
+        synced_iana: "Europe/Berlin".to_string(),
+        synced_at_utc: "2026-12-04T12:00:00Z".to_string(),
+    };
+    write_baseline_atomic(dir.path(), &baseline).unwrap();
+    assert!(restore_baseline_on_cleanup_with(&fake, dir.path()).unwrap());
+    assert!(read_baseline(dir.path()).unwrap().is_none());
+    assert_eq!(
+        fake.restore_calls.lock().unwrap().as_slice(),
+        &[(
+            "Europe/Moscow".to_string(),
+            Some("Russian Standard Time".to_string()),
+            Some(true),
+        )]
+    );
+
+    // Elevation cancellation preserves baseline so startup recovery can still restore later.
+    write_baseline_atomic(dir.path(), &baseline).unwrap();
+    *fake.fail_restore.lock().unwrap() = Some("OS_TZ_ELEVATION_CANCELLED".to_string());
+    let err = restore_baseline_on_cleanup_with(&fake, dir.path()).unwrap_err();
+    assert!(err.contains("OS_TZ_ELEVATION_CANCELLED"));
+    assert!(read_baseline(dir.path()).unwrap().is_some());
+}

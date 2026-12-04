@@ -20,7 +20,7 @@ pub(super) struct CachedSig {
     pub(super) updated_at: Option<Instant>,
 }
 
-fn sort_dedup_join(mut items: Vec<String>) -> String {
+pub(super) fn sort_dedup_join(mut items: Vec<String>) -> String {
     items.sort();
     items.dedup();
     if items.is_empty() {
@@ -43,63 +43,8 @@ pub(super) static DNS_CACHE: OnceLock<Mutex<CachedSig>> = OnceLock::new();
 #[cfg(unix)]
 static UTUN_DEBOUNCE: OnceLock<Mutex<UtunDebounceState>> = OnceLock::new();
 
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
-pub(super) fn is_tunnel_interface_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("utun")
-        || lower.starts_with("tun")
-        || lower.starts_with("tap")
-        || lower.starts_with("wg")
-        || lower.starts_with("ppp")
-        || lower.starts_with("ipsec")
-        || lower.contains("wintun")
-        || lower.contains("wireguard")
-        || lower.contains("openvpn")
-        || lower.contains("sing-box")
-        || lower.contains("singbox")
-        || lower.contains("tailscale")
-        || lower.contains("amnezia")
-        || lower.contains("warp")
-        || lower.contains("mullvad")
-        || lower.contains("proton")
-        || lower.contains("nordlynx")
-        || lower.contains("zerotier")
-        || lower.contains("happ")
-        || lower.contains("clash")
-        || lower.contains("mihomo")
-        || lower.contains("xray")
-        || lower.contains("v2ray")
-}
-
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
-fn is_noisy_windows_adapter(adapter: &crate::win_native::network::AdapterInfo) -> bool {
-    let fields = [
-        adapter.friendly_name.to_ascii_lowercase(),
-        adapter.description.to_ascii_lowercase(),
-        adapter.adapter_name.to_ascii_lowercase(),
-    ];
-    let noisy_markers = [
-        "vethernet",
-        "hyper-v",
-        "wsl",
-        "default switch",
-        "teredo",
-        "isatap",
-        "6to4",
-        "iphttps",
-        "ip-https",
-        "kernel debug",
-        "wi-fi direct virtual",
-        "bluetooth device",
-        "npcap loopback",
-    ];
-    fields
-        .iter()
-        .any(|f| noisy_markers.iter().any(|m| f.contains(m)))
-}
-
 /// Stabilizes IPv6 addresses to their `/64` prefix when `mask_v6_64` is true (used across all
-/// macOS/Unix interfaces including `utun*`, and non-tunnel Windows adapters).
+/// macOS/Unix and Windows interfaces including tunnels).
 #[cfg(any(unix, target_os = "windows", test, feature = "test-support"))]
 pub(super) fn format_stable_ip_for_fp(ip: IpAddr, mask_v6_64: bool) -> String {
     match ip {
@@ -115,20 +60,48 @@ pub(super) fn format_stable_ip_for_fp(ip: IpAddr, mask_v6_64: bool) -> String {
     }
 }
 
+fn split_udp_sig(udp: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = udp.split('|');
+    let ip_cf = parts.next()?;
+    let ip_dns = parts.next()?;
+    let ip_v6 = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((ip_cf, ip_dns, ip_v6))
+}
+
+fn parse_fp_udp_upstream(fp: &str) -> Option<(&str, &str)> {
+    fp.split_once("|dns:")
+        .and_then(|(u, r)| r.split_once("|upstream:").map(|(_, up)| (u, up)))
+}
+
 /// Extracts the fast default-UDP-route + upstream portion of a fingerprint so non-default-route
 /// `dns:` and `if:` jitter does not falsely look like a default route drop.
+/// When IPv4 (`ip_cf` & `ip_dns`) is unchanged and not `"none"`, an `ip_v6`-only change triggers
+/// recheck (`ProbeChanged`) WITHOUT `default_moved = true` and WITHOUT `abort_active_tunnels()`.
+/// CRITICAL: if IPv4 changed/dropped, OR IPv4 == `"none"` and `ip_v6` changed/dropped, returns `true` (0ms fail-closed).
 pub(super) fn default_udp_route_changed(old_fp: &str, new_fp: &str) -> bool {
-    match (
-        old_fp
-            .split_once("|dns:")
-            .and_then(|(u, r)| r.split_once("|upstream:").map(|(_, up)| (u, up))),
-        new_fp
-            .split_once("|dns:")
-            .and_then(|(u, r)| r.split_once("|upstream:").map(|(_, up)| (u, up))),
-    ) {
-        (Some(a), Some(b)) => a != b,
-        _ => old_fp != new_fp,
+    let (Some((old_udp, old_up)), Some((new_udp, new_up))) =
+        (parse_fp_udp_upstream(old_fp), parse_fp_udp_upstream(new_fp))
+    else {
+        return old_fp != new_fp;
+    };
+    if old_up != new_up {
+        return true;
     }
+    let (Some((old_cf, old_dns, old_v6)), Some((new_cf, new_dns, new_v6))) =
+        (split_udp_sig(old_udp), split_udp_sig(new_udp))
+    else {
+        return old_udp != new_udp;
+    };
+    if old_cf != new_cf || old_dns != new_dns {
+        return true;
+    }
+    if old_cf == "none" || old_dns == "none" {
+        return old_v6 != new_v6;
+    }
+    false
 }
 
 pub(super) fn is_default_udp_route_dropped(fp: &str) -> bool {
@@ -304,76 +277,6 @@ fn query_unix_interfaces_signature(udp_ips: &[&str], udp_sig: &str) -> String {
     stabilize_non_default_utun_entries(udp_sig, default_entries, non_default_utun)
 }
 
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
-pub fn format_windows_interfaces_signature(
-    adapters: &[crate::win_native::network::AdapterInfo],
-) -> String {
-    const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
-    let mut entries: Vec<String> = Vec::new();
-    for adapter in adapters {
-        if !adapter.is_up
-            || adapter.if_type == IF_TYPE_SOFTWARE_LOOPBACK
-            || is_noisy_windows_adapter(adapter)
-        {
-            continue;
-        }
-        let name = {
-            let trimmed = adapter.adapter_name.trim();
-            if trimmed.is_empty() {
-                adapter.friendly_name.trim()
-            } else {
-                trimmed
-            }
-        };
-        if name.is_empty() {
-            continue;
-        }
-        let is_tunnel = is_tunnel_interface_name(name)
-            || is_tunnel_interface_name(&adapter.friendly_name)
-            || is_tunnel_interface_name(&adapter.description)
-            || adapter.if_type == 53
-            || adapter.if_type == 131;
-        for raw in adapter.ipv4_addrs.iter().chain(adapter.ipv6_addrs.iter()) {
-            let Ok(ip) = raw.trim().parse::<IpAddr>() else {
-                continue;
-            };
-            if ip.is_loopback()
-                || ip.is_unspecified()
-                || matches!(ip, IpAddr::V4(v4) if v4.is_link_local())
-                || matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local())
-            {
-                continue;
-            }
-            let stable_ip = format_stable_ip_for_fp(ip, !is_tunnel);
-            entries.push(format!("{name}={stable_ip}"));
-        }
-    }
-    sort_dedup_join(entries)
-}
-
-#[cfg(target_os = "windows")]
-fn format_windows_dns_signature(adapters: &[crate::win_native::network::AdapterInfo]) -> String {
-    const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
-    let mut ips: Vec<String> = Vec::new();
-    for adapter in adapters {
-        if !adapter.is_up
-            || adapter.if_type == IF_TYPE_SOFTWARE_LOOPBACK
-            || is_noisy_windows_adapter(adapter)
-        {
-            continue;
-        }
-        for raw in &adapter.dns_servers {
-            let Ok(ip) = raw.trim().parse::<IpAddr>() else {
-                continue;
-            };
-            if !ip.is_unspecified() {
-                ips.push(ip.to_string());
-            }
-        }
-    }
-    sort_dedup_join(ips)
-}
-
 #[cfg(not(target_os = "windows"))]
 fn query_system_dns_signature() -> String {
     let Ok((cfg, _)) = hickory_resolver::system_conf::read_system_conf() else {
@@ -404,6 +307,7 @@ pub fn invalidate_os_caches() {
     if let Some(lock) = UTUN_DEBOUNCE.get() {
         *lock.lock().unwrap_or_else(|p| p.into_inner()) = UtunDebounceState::default();
     }
+    super::fingerprint_win::reset_win_iface_debounce();
 }
 
 fn sig_stale(cell: &OnceLock<Mutex<CachedSig>>, ttl: Duration, now: Instant) -> bool {
@@ -428,7 +332,6 @@ pub(super) fn cached_interfaces_and_dns(udp_ips: &[&str], udp_sig: &str) -> (Str
     let now = Instant::now();
     #[cfg(target_os = "windows")]
     {
-        let _ = (udp_ips, udp_sig);
         let iface_stale = sig_stale(&IFACE_CACHE, IFACE_CACHE_TTL, now);
         let dns_stale = sig_stale(&DNS_CACHE, DNS_CACHE_TTL, now);
         if (iface_stale || dns_stale)
@@ -439,7 +342,9 @@ pub(super) fn cached_interfaces_and_dns(udp_ips: &[&str], udp_sig: &str) -> (Str
                     .get_or_init(|| Mutex::new(CachedSig::default()))
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
-                ic.value = format_windows_interfaces_signature(&adapters);
+                ic.value = super::fingerprint_win::query_windows_interfaces_signature(
+                    &adapters, udp_ips, udp_sig,
+                );
                 ic.updated_at = Some(now);
             }
             if dns_stale {
@@ -447,7 +352,7 @@ pub(super) fn cached_interfaces_and_dns(udp_ips: &[&str], udp_sig: &str) -> (Str
                     .get_or_init(|| Mutex::new(CachedSig::default()))
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
-                dc.value = format_windows_dns_signature(&adapters);
+                dc.value = super::fingerprint_win::format_windows_dns_signature(&adapters);
                 dc.updated_at = Some(now);
             }
         }

@@ -495,3 +495,53 @@ fn windows_reconcile_and_loopback_signature_checks() {
         &probe,
     ));
 }
+
+#[test]
+fn journal_aware_windows_policy_cleanup_restores_corporate_pac_and_sweeps_zastava() {
+    let fs = Arc::new(FakeFs::new());
+    let plat = FakePlatform::new();
+    let store = FakePolicyStore::new();
+    let chrome = r"Software\Policies\Google\Chrome";
+    let edge = r"Software\Policies\Microsoft\Edge";
+    store.set_domain_applicable(chrome, true);
+    store.set_domain_applicable(edge, true);
+
+    store.preset(chrome, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(
+        chrome,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("http://corp.example/proxy.pac".into()),
+    );
+    store.preset(edge, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into()));
+    store.preset(
+        edge,
+        KEY_PROXY_PAC_URL,
+        PolicyValue::Sz("http://127.0.0.1:8899/proxy.pac/".into()),
+    );
+
+    let mut j = Journal::open(fs, Path::new(DIR))
+        .unwrap()
+        .with_policy_store(store.clone());
+    let legacy_specs = [
+        PolicySpec::new(chrome, KEY_PROXY_MODE, PolicyValue::Sz("pac_script".into())),
+        PolicySpec::new(
+            chrome,
+            KEY_PROXY_PAC_URL,
+            PolicyValue::Sz("http://127.0.0.1:8899/proxy.pac".into()),
+        ),
+    ];
+    apply_policy_specs(&mut j, &plat, &legacy_specs);
+
+    let cleaned = cleanup_stale_windows_proxy_policies_with_journal(&mut j, &plat);
+    assert!(
+        cleaned >= 2,
+        "expected Chrome restore + Edge sweep, got {cleaned}"
+    );
+    assert_eq!(
+        store.get(chrome, KEY_PROXY_PAC_URL),
+        Some(PolicyValue::Sz("http://corp.example/proxy.pac".into())),
+        "journal-aware cleanup must restore corporate PAC"
+    );
+    assert_eq!(store.get(edge, KEY_PROXY_PAC_URL), None);
+    assert_eq!(store.get(edge, KEY_PROXY_MODE), None);
+}

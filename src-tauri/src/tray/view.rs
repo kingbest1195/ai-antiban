@@ -188,6 +188,22 @@ impl TrayView {
         sysproxy_active: bool,
         startup_ready: bool,
     ) -> Option<Self> {
+        Self::resolve_guard_priority_with_deferred(
+            status,
+            blocked_in_state,
+            sysproxy_active,
+            startup_ready,
+            false,
+        )
+    }
+
+    pub(crate) fn resolve_guard_priority_with_deferred(
+        status: &GuardPauseStatus,
+        blocked_in_state: bool,
+        sysproxy_active: bool,
+        startup_ready: bool,
+        os_pac_retained: bool,
+    ) -> Option<Self> {
         let ver = env!("CARGO_PKG_VERSION");
         if status.manual_killswitch {
             return Some(TrayView {
@@ -271,7 +287,12 @@ impl TrayView {
             });
         }
         if startup_ready && !sysproxy_active {
-            return Some(TrayView::protection_off().merged_with(TrayView::from_killswitch(false)));
+            let base = if os_pac_retained {
+                TrayView::os_pac_deferred()
+            } else {
+                TrayView::protection_off()
+            };
+            return Some(base.merged_with(TrayView::from_killswitch(false)));
         }
         None
     }
@@ -351,6 +372,28 @@ impl TrayView {
             icon: Some(icon),
             title: Some(title.to_string()),
             tooltip: Some(format!("Застава · {title}")),
+            report_backed: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// Protection was turned off by the user (`!sysproxy_active`), but OS PAC stayed active
+    /// because an active VPN holds temporary DNS settings: never claim "Защита выключена".
+    pub(crate) fn os_pac_deferred() -> Self {
+        TrayView {
+            icon: Some(TrayColor::Yellow),
+            title: Some(" Прокси ОС активен (VPN DNS)".to_string()),
+            tooltip: Some(
+                "Застава · Системный прокси (OS PAC) остаётся активным до отключения VPN"
+                    .to_string(),
+            ),
+            header: Some((
+                format!(
+                    "Застава v{} — Прокси ОС активен (VPN)",
+                    env!("CARGO_PKG_VERSION")
+                ),
+                TrayColor::Yellow,
+            )),
             report_backed: Some(false),
             ..Default::default()
         }

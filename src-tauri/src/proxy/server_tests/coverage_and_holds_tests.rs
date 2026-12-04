@@ -360,3 +360,83 @@ fn report_allowed_for_state_allows_yellow_and_trusted_exceptions_without_blockin
         false
     ));
 }
+
+#[tokio::test]
+async fn try_silent_recovery_on_startup_matches_secondary_multi_pinned_ip() {
+    crate::sysproxy::force_os_dry_run();
+    let tel_primary = crate::auditor::NetworkTelemetry {
+        ip: "185.220.10.50".to_string(),
+        country_code: "NL".to_string(),
+        hostname: None,
+        asn: Some(20473),
+        org: Some("Choopa".to_string()),
+        isp: Some("Choopa".to_string()),
+        timezone: Some("Europe/Amsterdam".to_string()),
+        resolved_at: crate::auditor::network::current_timestamp(),
+    };
+    let mut tel_secondary = tel_primary.clone();
+    tel_secondary.ip = "185.220.10.51".to_string();
+
+    let auditor = offline_test_auditor();
+    auditor.set_protection_flags(crate::auditor::AuditProtectionFlags {
+        sysproxy_active: true,
+        cli_or_sandbox_protection_active: true,
+        os_pac_deferred: false,
+    });
+    let state = AppState::new_in_memory();
+    {
+        let mut w = state.write().await;
+        w.strict_pinning_enabled = true;
+        w.pinned_ips
+            .insert("anthropic".to_string(), "185.220.10.50".to_string());
+        w.pinned_ips_multi.insert(
+            "anthropic".to_string(),
+            vec!["185.220.10.50".to_string(), "185.220.10.51".to_string()],
+        );
+    }
+    state.block_provider("anthropic").await.unwrap();
+
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(
+            auditor.clone(),
+            state.clone(),
+            Arc::new(HoldQueue::new()),
+            None,
+        )
+        .await
+        .unwrap(),
+    );
+    server.guard.ensure_open_for_verified(&tel_primary).await;
+    server.guard.sync_gates_with_state(&state).await;
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
+
+    // Non-pinned IP must NOT silently recover.
+    let mut tel_unpinned = tel_primary.clone();
+    tel_unpinned.ip = "185.220.10.99".to_string();
+    auditor.resolver.set_cached(tel_unpinned).await;
+    assert!(
+        !server
+            .try_silent_recovery_on_startup(
+                ProviderId::Anthropic,
+                &crate::routing::RouteSelection::Direct,
+                false,
+            )
+            .await
+    );
+    assert!(state.is_provider_blocked("anthropic").await);
+
+    // Secondary IP in pinned_ips_multi must silently recover and clear the block.
+    auditor.resolver.set_cached(tel_secondary).await;
+    assert!(
+        server
+            .try_silent_recovery_on_startup(
+                ProviderId::Anthropic,
+                &crate::routing::RouteSelection::Direct,
+                false,
+            )
+            .await,
+        "secondary multi-pinned IP must be accepted on startup silent recovery"
+    );
+    assert!(!state.is_provider_blocked("anthropic").await);
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Open);
+}

@@ -336,3 +336,41 @@ fn orphaned_windows_auto_config_url_is_swept_even_when_legacy_mark_already_exist
     assert_eq!(p.inet_of("AutoConfigURL"), None);
     assert!(p.calls().iter().any(|c| c == "notify_inet_refresh"));
 }
+
+#[test]
+fn orphaned_windows_auto_config_url_normalizes_case_trailing_slash_and_query() {
+    for url in [
+        "HTTP://127.0.0.1:8899/proxy.pac/",
+        "http://LOCALHOST:54321/Proxy.Pac?cache=1",
+        "  http://127.0.0.1:49152/proxy.pac/?v=2  ",
+    ] {
+        let (fs, p) = (FakeFs::new(), FakePlatform::new());
+        let mut j = open(&fs);
+        j.set_mark(&p, LEGACY_MIGRATION_MARK).unwrap();
+        p.seed_inet("AutoConfigURL", RegValue::sz(url));
+        p.clear_calls();
+
+        let items = migrate_legacy_pac(&mut j, &p, None, false);
+        assert_eq!(p.inet_of("AutoConfigURL"), None, "must sweep {url}");
+        assert!(
+            items.iter().any(
+                |i| i.resource == "legacy:inet:AutoConfigURL" && i.outcome == Outcome::Restored
+            ),
+            "{items:?}"
+        );
+    }
+
+    // Foreign PAC with trailing slash/query stays untouched.
+    let (fs, p) = (FakeFs::new(), FakePlatform::new());
+    let mut j = open(&fs);
+    p.seed_inet(
+        "AutoConfigURL",
+        RegValue::sz("http://corp.example/proxy.pac?env=prod"),
+    );
+    let items = migrate_legacy_pac(&mut j, &p, None, false);
+    assert!(items.is_empty());
+    assert_eq!(
+        p.inet_of("AutoConfigURL"),
+        Some(RegValue::sz("http://corp.example/proxy.pac?env=prod"))
+    );
+}

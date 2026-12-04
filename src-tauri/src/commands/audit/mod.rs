@@ -1,8 +1,10 @@
 //! Audit, IP pinning, provider allow/unblock and state/stats read commands.
 
+mod coalesce;
 mod helpers;
 
 use crate::{auditor, proxy, state};
+use coalesce::global_audit_coalescer;
 use helpers::{resolve_exit_ip_for_provider, sync_tray_with_guard_priority};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -69,7 +71,8 @@ pub async fn audit_connection(
         let app = app.clone();
         let provider = provider.clone();
         Arc::new(move |progress: auditor::AuditProgress| {
-            let _ = app.emit(
+            let _ = app.emit_to(
+                "main",
                 AUDIT_PROGRESS_EVENT,
                 AuditProgressEvent {
                     run_id: &run_id,
@@ -79,15 +82,14 @@ pub async fn audit_connection(
             );
         }) as auditor::ProgressSink
     });
-    let protection = read_runtime_protection_flags().await;
-    let mut report = match auditor
-        .evaluate_all_progress_with_protection(
-            provider_id,
-            &state,
-            force_refresh.unwrap_or(false),
-            sink,
-            protection,
-        )
+    let force = force_refresh.unwrap_or(false);
+    let mut report = match global_audit_coalescer()
+        .run(provider_id, force, || async {
+            let protection = read_runtime_protection_flags().await;
+            auditor
+                .evaluate_all_progress_with_protection(provider_id, &state, force, sink, protection)
+                .await
+        })
         .await
     {
         Ok(report) => report,
@@ -120,23 +122,35 @@ pub async fn audit_connection(
     Ok(report)
 }
 
-/// Pins `ip` for the routed `provider` key, or for `"default"` when the provider is Direct or omitted.
+/// Pins `ip` (or comma-separated multi-IP list) for the routed `provider` key, or for `"default"`
+/// when the provider is Direct or omitted, then clears stale `UntilNetworkChange` and kicks re-audit.
 #[tauri::command]
 pub async fn pin_current_ip(
     ip: String,
     provider: Option<String>,
     state: tauri::State<'_, state::AppState>,
+    guard: tauri::State<'_, Arc<proxy::NetworkGuard>>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
-    helpers::pin_ip_inner(&state, ip, provider).await
+    global_audit_coalescer().invalidate_all();
+    helpers::pin_ip_and_reaudit(&state, &guard, ip, provider).await?;
+    let _ = app.emit("network://changed", &());
+    Ok(())
 }
 
-/// Unpins the IP for `provider` (or clears all pinned IPs when `provider` is omitted).
+/// Unpins the IP for `provider` (or clears all pinned IPs when `provider` is omitted),
+/// then clears stale `UntilNetworkChange` and kicks re-audit.
 #[tauri::command]
 pub async fn unpin_ip(
     provider: Option<String>,
     state: tauri::State<'_, state::AppState>,
+    guard: tauri::State<'_, Arc<proxy::NetworkGuard>>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
-    helpers::unpin_ip_inner(&state, provider).await
+    global_audit_coalescer().invalidate_all();
+    helpers::unpin_ip_and_reaudit(&state, &guard, provider).await?;
+    let _ = app.emit("network://changed", &());
+    Ok(())
 }
 
 #[tauri::command]
@@ -150,11 +164,13 @@ pub async fn get_pinned_ips(
 pub async fn toggle_strict_pinning(
     enabled: bool,
     state: tauri::State<'_, state::AppState>,
+    guard: tauri::State<'_, Arc<proxy::NetworkGuard>>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
-    state
-        .set_strict_pinning_enabled(enabled)
-        .await
-        .map_err(|e| e.to_string())
+    global_audit_coalescer().invalidate_all();
+    helpers::toggle_strict_pinning_and_reaudit(&state, &guard, enabled).await?;
+    let _ = app.emit("network://changed", &());
+    Ok(())
 }
 
 #[tauri::command]
@@ -172,7 +188,9 @@ pub async fn allow_provider_session(
         &auditor,
         &proxy_manager,
     )
-    .await
+    .await?;
+    global_audit_coalescer().invalidate_all();
+    Ok(())
 }
 
 #[tauri::command]
@@ -201,6 +219,7 @@ pub async fn unblock_provider_cmd(
             .await;
     }
 
+    global_audit_coalescer().invalidate_all();
     Ok(())
 }
 
@@ -213,6 +232,7 @@ pub async fn set_provider_monitoring(
     enabled: bool,
 ) -> Result<state::AppStateData, String> {
     let updated = set_provider_monitoring_inner(&state, &guard, &provider, enabled).await?;
+    global_audit_coalescer().invalidate_all();
     if let Some(pm) = app.try_state::<proxy::ProxyManager>() {
         pm.coverage.invalidate_facts();
         let _ = pm.server.build_pac_script().await;
@@ -236,6 +256,7 @@ pub async fn remove_trusted_exception(
     ip: String,
 ) -> Result<state::AppStateData, String> {
     let updated = remove_trusted_exception_inner(&state, &guard, &provider, &ip).await?;
+    global_audit_coalescer().invalidate_all();
     let _ = app.emit("network://changed", &());
     Ok(updated)
 }
@@ -248,6 +269,7 @@ pub async fn clear_trusted_exceptions(
     provider: Option<String>,
 ) -> Result<state::AppStateData, String> {
     let updated = clear_trusted_exceptions_inner(&state, &guard, provider.as_deref()).await?;
+    global_audit_coalescer().invalidate_all();
     let _ = app.emit("network://changed", &());
     Ok(updated)
 }
@@ -299,6 +321,7 @@ pub async fn verify_and_unblock_provider(
     }
 
     let st_after = state.get_data().await;
+    global_audit_coalescer().invalidate_all();
     sync_tray_with_guard_priority(&app, &guard, &st_after, &report, is_pinned);
     let _ = app.emit("network://changed", &report);
     Ok(true)
@@ -363,6 +386,9 @@ pub async fn set_hide_ip_mode(
         .map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
+#[path = "../audit_recovery_tests.rs"]
+mod recovery_tests;
 #[cfg(test)]
 #[path = "../audit_tests.rs"]
 mod tests;

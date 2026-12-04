@@ -6,6 +6,7 @@ pub mod claude_exporter;
 pub mod dnsbl;
 mod evaluate;
 mod evaluate_checks;
+mod evaluate_helpers;
 pub mod geo_matrix;
 pub mod history;
 pub mod ip_type;

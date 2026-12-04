@@ -4,35 +4,10 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
-const SECRET_EXACT_FILENAMES: &[&str] = &[
-    ".credentials.json",
-    "credentials.json",
-    "auth.json",
-    "oauth_creds.json",
-    "cookies",
-    "cookies-journal",
-    "ant-device-registry.json",
-    "ccd-ids.json",
-    "dispatch-footprint-census.json",
-    "state.vscdb",
-    "state.vscdb.backup",
-];
-
-const SECRET_JSON_KEY_SUBSTRINGS: &[&str] = &[
-    "oauth",
-    "token",
-    "secret",
-    "password",
-    "passwd",
-    "api_key",
-    "apikey",
-    "credential",
-    "sessionkey",
-    "session_key",
-    "private_key",
-    "auth_cookie",
-    "bearer",
-];
+pub use crate::core::sanitize_rules::{
+    is_excluded_backup_dir, is_excluded_secret_name, is_sanitized_json_ext, is_sanitized_text_ext,
+    is_sensitive_json_key,
+};
 
 /// Ensures `dir` exists and has `0o700` permissions on Unix.
 pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
@@ -99,39 +74,6 @@ pub fn copy_private_file(src: &Path, dst: &Path) -> Result<u64, String> {
         .map_err(|e| format!("Failed to copy {} -> {}: {e}", src.display(), dst.display()))?;
     restrict_file_to_owner(dst);
     Ok(bytes)
-}
-
-/// Returns `true` for credential/auth/session files that must NEVER enter a backup/export.
-pub fn is_excluded_secret_name(name: &str) -> bool {
-    let lower = name.trim().to_ascii_lowercase();
-    if lower.is_empty() {
-        return true;
-    }
-    if SECRET_EXACT_FILENAMES.contains(&lower.as_str()) {
-        return true;
-    }
-    if lower == ".env"
-        || lower.starts_with(".env.")
-        || lower.starts_with(".credentials")
-        || lower.starts_with("state.vscdb")
-        || lower.ends_with(".pem")
-        || lower.ends_with(".key")
-        || lower.ends_with(".p12")
-    {
-        return true;
-    }
-    matches!(
-        lower.as_str(),
-        "local storage" | "session storage" | "network" | "cache" | "code cache" | "gpucache"
-    )
-}
-
-/// Returns `true` if `key` matches a sensitive OAuth/API/token/password JSON key pattern.
-pub fn is_sensitive_json_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    SECRET_JSON_KEY_SUBSTRINGS
-        .iter()
-        .any(|needle| lower.contains(needle))
 }
 
 const MAX_SANITIZED_TEXT_BYTES: u64 = 16 * 1024 * 1024;
@@ -305,48 +247,6 @@ pub fn sanitize_json_value(value: &mut serde_json::Value) {
     }
 }
 
-const SANITIZED_TEXT_EXTENSIONS: &[&str] = &[
-    ".jsonl",
-    ".md",
-    ".markdown",
-    ".txt",
-    ".toml",
-    ".yaml",
-    ".yml",
-    ".mdc",
-    ".rules",
-    ".sh",
-    ".bash",
-    ".zsh",
-    ".ps1",
-    ".bat",
-    ".cmd",
-    ".ini",
-    ".cfg",
-    ".conf",
-    ".xml",
-    ".ts",
-    ".tsx",
-    ".js",
-    ".jsx",
-    ".mjs",
-    ".cjs",
-    ".py",
-    ".rs",
-    ".log",
-    ".cursorrules",
-];
-
-fn is_sanitized_json_ext(lower_name: &str) -> bool {
-    lower_name.ends_with(".json") || lower_name.ends_with(".code-snippets")
-}
-
-fn is_sanitized_text_ext(lower_name: &str) -> bool {
-    SANITIZED_TEXT_EXTENSIONS
-        .iter()
-        .any(|ext| lower_name.ends_with(ext))
-}
-
 /// Reads up to `max_bytes` from `src` as lossy UTF-8 so oversized or non-UTF-8 text files never
 /// fall back to raw copying without redaction. Returns `(text, was_truncated)`.
 fn sanitize_text_or_reject(src: &Path, max_bytes: u64) -> Result<(String, bool), String> {
@@ -446,7 +346,7 @@ fn copy_sanitized_text_file_with_limit(
 }
 
 /// Recursively copies a directory tree privately (`0o700` dirs / `0o600` files), skipping any
-/// entry whose filename matches `is_excluded_secret_name`.
+/// entry matching `is_excluded_secret_name` or directory matching `is_excluded_backup_dir`.
 pub fn copy_private_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64), String> {
     ensure_private_dir(dst)?;
     let mut files_count = 0usize;
@@ -468,6 +368,9 @@ pub fn copy_private_dir_filtered(src: &Path, dst: &Path) -> Result<(usize, u64),
             continue;
         }
         if ft.is_dir() {
+            if is_excluded_backup_dir(&name) {
+                continue;
+            }
             let (sub_files, sub_bytes) = copy_private_dir_filtered(&from, &to)?;
             files_count += sub_files;
             total_bytes += sub_bytes;

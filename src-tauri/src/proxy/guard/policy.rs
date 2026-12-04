@@ -56,25 +56,25 @@ pub(super) fn has_non_travel_critical_checks(report: &RiskReport) -> bool {
         || report.ipv6_result.status.is_critical()
 }
 
-/// Returns `true` when `exit_ip` matches the saved/routed pin for `provider_id`.
+/// Returns `true` when `exit_ip` matches the saved/routed pin(s) for `provider_id`.
 pub(crate) fn is_ip_pinned_for_state(
     st: &crate::state::AppStateData,
     provider_id: ProviderId,
     exit_ip: &str,
 ) -> bool {
+    let pid = provider_id.as_str();
     let is_routed = matches!(
-        crate::routing::select_route(st, provider_id.as_str()),
+        crate::routing::select_route(st, pid),
         crate::routing::RouteSelection::Route(_)
     );
     if is_routed {
-        if let Some(pin) = st.pinned_ip_for_provider(provider_id.as_str(), true) {
-            return ips_equal(pin, exit_ip);
+        if st.has_explicit_pinned_ip(pid) {
+            return st.is_ip_pinned_for_provider(pid, true, exit_ip);
         }
         // A bound Zastava key already locks this provider to the key endpoint IP.
         return true;
     }
-    st.pinned_ip_for_provider(provider_id.as_str(), false)
-        .is_some_and(|p| ips_equal(p, exit_ip))
+    st.is_ip_pinned_for_provider(pid, false, exit_ip)
 }
 
 pub(super) fn severity(report: &RiskReport) -> u8 {
@@ -125,11 +125,10 @@ pub(crate) fn is_report_pinned_travel_only(
     let pid = report.provider.as_str();
     let routed = crate::routing::select_route_id(st, pid).is_some();
     let is_pinned = if routed {
-        st.pinned_ip_for_provider(pid, true)
-            .is_none_or(|pin| ips_equal(pin, &report.telemetry.ip))
+        !st.has_explicit_pinned_ip(pid)
+            || st.is_ip_pinned_for_provider(pid, true, &report.telemetry.ip)
     } else {
-        st.pinned_ip_for_provider(pid, false)
-            .is_some_and(|pin| ips_equal(pin, &report.telemetry.ip))
+        st.is_ip_pinned_for_provider(pid, false, &report.telemetry.ip)
     };
     if !is_pinned {
         return false;
@@ -152,9 +151,7 @@ pub(super) fn is_pinned_transient_unknown_geo(
     routed: bool,
 ) -> bool {
     let pid = report.provider.as_str();
-    let matches_pin = st
-        .pinned_ip_for_provider(pid, routed)
-        .is_some_and(|pin| ips_equal(pin, &report.telemetry.ip));
+    let matches_pin = st.is_ip_pinned_for_provider(pid, routed, &report.telemetry.ip);
     matches_pin
         && report.geo_result.status.is_unknown()
         && !report.geo_result.status.is_critical()
@@ -213,9 +210,7 @@ pub(super) fn is_provider_pinned_or_excepted(
     provider: &str,
     ip: &str,
 ) -> bool {
-    st.pinned_ip_for_provider(provider, false)
-        .is_some_and(|pin| ips_equal(pin, ip))
-        || st.is_ip_trusted_for_provider(provider, ip)
+    st.is_ip_pinned_or_trusted(provider, false, ip)
 }
 
 pub(super) fn all_pinned_or_excepted_for(
@@ -329,16 +324,14 @@ pub(crate) fn report_allowed_for_state(
     }
     if report_no_critical_and_geo_ok(report) {
         if st.strict_pinning_enabled
-            && let Some(pin) = st.pinned_ip_for_provider(pid, routed)
-            && !ips_equal(pin, &report.telemetry.ip)
+            && !st.pinned_ips_for_provider(pid, routed).is_empty()
+            && !st.is_ip_pinned_for_provider(pid, routed, &report.telemetry.ip)
         {
             return false;
         }
         return true;
     }
-    let matches_pin = st
-        .pinned_ip_for_provider(pid, routed)
-        .is_some_and(|pin| ips_equal(pin, &report.telemetry.ip));
+    let matches_pin = st.is_ip_pinned_for_provider(pid, routed, &report.telemetry.ip);
     matches_pin && geo_ok && !has_non_travel_critical
 }
 
@@ -367,10 +360,7 @@ pub(crate) fn report_allowed_on_network_switch(
     if st.is_ip_trusted_for_provider(pid, ip) {
         return true;
     }
-    if st
-        .pinned_ip_for_provider(pid, false)
-        .is_some_and(|pin| ips_equal(pin, ip))
-    {
+    if st.is_ip_pinned_for_provider(pid, false, ip) {
         return true;
     }
     if trusted_baseline_ip.is_some_and(|b| ips_equal(b, ip)) {

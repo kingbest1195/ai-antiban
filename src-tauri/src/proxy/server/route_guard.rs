@@ -7,8 +7,10 @@ use crate::proxy::guard::{Gate, PauseMode};
 use crate::proxy::upstream::{UpstreamStream, connect_via_route_with_chained};
 use crate::routing::{Route, RouteDownReason, RouteSelection};
 
+use super::cancel::CancelSignals;
 use super::responses::{
-    send_bad_gateway, send_canary_intercepted, send_canary_protected, send_forbidden,
+    killswitch_stopped, send_bad_gateway, send_canary_intercepted, send_canary_protected,
+    send_forbidden,
 };
 use super::{
     CANARY_PROBE_HOST, CANARY_PROBE_TIMEOUT_MS, ProxyServer, ROUTE_ALERT_THROTTLE_SECS,
@@ -47,9 +49,9 @@ impl ProxyServer {
             }
             let st_pre = self.state.get_data().await;
             if !is_cold_startup && !routed {
-                let has_pin_or_exception = st_pre
-                    .pinned_ip_for_provider(provider.as_str(), false)
-                    .is_some()
+                let has_pin_or_exception = !st_pre
+                    .pinned_ips_for_provider(provider.as_str(), false)
+                    .is_empty()
                     || st_pre.has_trusted_exceptions_for(provider.as_str());
                 if !has_pin_or_exception {
                     return false;
@@ -58,13 +60,9 @@ impl ProxyServer {
                     let Some(live_ip) = self.guard.probe_current_ip().await else {
                         return false;
                     };
-                    let matches_pin_or_exception = st_pre
-                        .pinned_ip_for_provider(provider.as_str(), false)
-                        .is_some_and(|p| {
-                            crate::state::normalize_ip_str(p)
-                                == crate::state::normalize_ip_str(&live_ip)
-                        })
-                        || st_pre.is_ip_trusted_for_provider(provider.as_str(), &live_ip);
+                    let matches_pin_or_exception =
+                        st_pre.is_ip_pinned_for_provider(provider.as_str(), false, &live_ip)
+                            || st_pre.is_ip_trusted_for_provider(provider.as_str(), &live_ip);
                     if !matches_pin_or_exception {
                         return false;
                     }
@@ -93,13 +91,9 @@ impl ProxyServer {
             let allowed = if is_cold_startup || routed {
                 crate::proxy::guard::report_allowed_for_state(&report, &st, routed)
             } else {
-                let pinned_or_excepted = st
-                    .pinned_ip_for_provider(provider.as_str(), routed)
-                    .is_some_and(|p| {
-                        crate::state::normalize_ip_str(p)
-                            == crate::state::normalize_ip_str(&report.telemetry.ip)
-                    })
-                    || st.is_ip_trusted_for_provider(provider.as_str(), &report.telemetry.ip);
+                let pinned_or_excepted =
+                    st.is_ip_pinned_for_provider(provider.as_str(), routed, &report.telemetry.ip)
+                        || st.is_ip_trusted_for_provider(provider.as_str(), &report.telemetry.ip);
                 pinned_or_excepted
                     && crate::proxy::guard::report_allowed_for_state(&report, &st, routed)
             };
@@ -116,7 +110,7 @@ impl ProxyServer {
         })
     }
 
-    async fn connect_via_route_once(
+    pub(super) async fn connect_via_route_once(
         &self,
         route: &Route,
         host: &str,
@@ -142,9 +136,8 @@ impl ProxyServer {
             .await
     }
 
-    /// Connects through `route`, performing up to `WAKE_RETRY_MAX_ATTEMPTS` jittered retries
-    /// during wake/`NetworkChanged` windows and up to 2 bounded attempts on transient entry
-    /// failures outside those windows.
+    /// Connects through `route`, performing bounded wake/transient retries while aborting
+    /// immediately on kill-switch or shutdown.
     pub(super) async fn connect_route_with_wake_retry(
         &self,
         route: &Route,
@@ -154,6 +147,7 @@ impl ProxyServer {
         gateway_port: u16,
         chained_proxy: Option<&str>,
     ) -> std::io::Result<UpstreamStream> {
+        let mut sig = CancelSignals::new(&self.guard, false, true);
         let retry_active = self.guard.is_route_retry_window_active();
         let max_attempts = if retry_active {
             crate::proxy::upstream::WAKE_RETRY_MAX_ATTEMPTS
@@ -174,16 +168,18 @@ impl ProxyServer {
             } else {
                 remaining
             };
-            let res = self
-                .connect_via_route_once(
-                    route,
-                    host,
-                    port,
-                    attempt_timeout,
-                    gateway_port,
-                    chained_proxy,
-                )
-                .await;
+            let attempt_fut = Box::pin(self.connect_via_route_once(
+                route,
+                host,
+                port,
+                attempt_timeout,
+                gateway_port,
+                chained_proxy,
+            ));
+            let res = sig
+                .race_kill(attempt_fut)
+                .await
+                .map_err(|_| killswitch_stopped())?;
             match res {
                 Ok(stream) => return Ok(stream),
                 Err(err) => {
@@ -196,21 +192,19 @@ impl ProxyServer {
                     let remaining = total_timeout.saturating_sub(started.elapsed());
                     let backoff = if retry_active {
                         let seed = crate::proxy::upstream::next_wake_jitter_seed();
-                        let Some(delay) =
-                            crate::proxy::upstream::wake_retry_backoff(attempt, seed, remaining)
-                        else {
-                            return Err(err);
-                        };
-                        delay
-                    } else {
-                        let delay = Duration::from_millis(250);
-                        if remaining <= delay + Duration::from_millis(200) {
-                            return Err(err);
+                        match crate::proxy::upstream::wake_retry_backoff(attempt, seed, remaining) {
+                            Some(delay) => delay,
+                            None => return Err(err),
                         }
-                        delay
+                    } else if remaining <= Duration::from_millis(450) {
+                        return Err(err);
+                    } else {
+                        Duration::from_millis(250)
                     };
                     crate::routing::net::clear_entry_dns_cache();
-                    tokio::time::sleep(backoff).await;
+                    sig.race_kill(tokio::time::sleep(backoff))
+                        .await
+                        .map_err(|_| killswitch_stopped())?;
                     if self.guard.is_manual_killswitch() {
                         return Err(err);
                     }

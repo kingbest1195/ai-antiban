@@ -8,12 +8,9 @@ use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::RwLock;
 
-use super::cascade::IpWhoIsResponse;
-use super::exit_probe::parse_cloudflare_trace;
 use super::{
     CACHE_TTL_SECONDS, NEUTRAL_USER_AGENT, NetworkTelemetry, REQUEST_TIMEOUT_MS, current_timestamp,
 };
-use crate::auditor::seams::{HttpProbeOutcome, IpProbe};
 use crate::routing::{Route, route_fingerprint, route_id_for_raw_key};
 use crate::state::UpstreamProxyConfig;
 
@@ -26,6 +23,7 @@ pub(super) type CacheKey = Option<String>;
 struct CachedTelemetry {
     telemetry: NetworkTelemetry,
     route_fp: Option<u64>,
+    meta_blocked_by_tls_mitm: bool,
 }
 
 #[derive(Clone)]
@@ -151,62 +149,6 @@ impl NetworkResolver {
         self.check_cache.clear().await;
     }
 
-    /// Resolve direct egress telemetry using a pluggable `IpProbe` (for offline tests with
-    /// `Auditor::with_env`), honoring `cache[&None]` so pre-seeded `set_cached` telemetry works.
-    pub async fn resolve_direct_via_probe(
-        &self,
-        probe: &dyn IpProbe,
-        force_refresh: bool,
-    ) -> Result<NetworkTelemetry, String> {
-        self.resolve_cached_or_fetch(None, None, force_refresh, || async {
-            let limit = Duration::from_millis(REQUEST_TIMEOUT_MS);
-            if let HttpProbeOutcome::Response {
-                status: 200..=299,
-                body,
-            } = probe.get("https://ipwho.is/", limit).await
-                && let Ok(parsed) = serde_json::from_str::<IpWhoIsResponse>(&body)
-                && let (Some(ip), Some(cc)) = (parsed.ip, parsed.country_code)
-            {
-                let (asn, org, isp, hostname) = match parsed.connection {
-                    Some(conn) => (conn.asn, conn.org, conn.isp, conn.domain),
-                    None => (None, None, None, None),
-                };
-                return Ok(NetworkTelemetry {
-                    ip,
-                    country_code: cc.to_uppercase(),
-                    hostname,
-                    asn,
-                    org,
-                    isp,
-                    timezone: parsed.timezone.and_then(|tz| tz.id),
-                    resolved_at: current_timestamp(),
-                });
-            }
-
-            if let HttpProbeOutcome::Response {
-                status: 200..=299,
-                body,
-            } = probe.get("https://1.1.1.1/cdn-cgi/trace", limit).await
-                && let Some(trace) = parse_cloudflare_trace(&body)
-                && let Some(cc) = trace.loc
-            {
-                return Ok(NetworkTelemetry {
-                    ip: trace.ip,
-                    country_code: cc.to_uppercase(),
-                    hostname: None,
-                    asn: None,
-                    org: None,
-                    isp: None,
-                    timezone: None,
-                    resolved_at: current_timestamp(),
-                });
-            }
-
-            Err("All offline geo probes failed".to_string())
-        })
-        .await
-    }
-
     /// Invalidate cached telemetry of one route.
     pub async fn invalidate_route(&self, route_id: &str) {
         self.cache_generation.fetch_add(1, Ordering::SeqCst);
@@ -319,6 +261,7 @@ impl NetworkResolver {
             CachedTelemetry {
                 telemetry,
                 route_fp: None,
+                meta_blocked_by_tls_mitm: false,
             },
         );
     }
@@ -334,6 +277,7 @@ impl NetworkResolver {
             CachedTelemetry {
                 telemetry,
                 route_fp: None,
+                meta_blocked_by_tls_mitm: false,
             },
         );
     }
@@ -377,7 +321,7 @@ impl NetworkResolver {
             return None;
         }
         let telemetry = &entry.telemetry;
-        let ttl = if !telemetry.has_provider_metadata() {
+        let ttl = if !telemetry.has_provider_metadata() && !entry.meta_blocked_by_tls_mitm {
             2
         } else if force_refresh {
             8
@@ -387,14 +331,14 @@ impl NetworkResolver {
         let usable = telemetry.is_fresh(ttl)
             && if force_refresh {
                 // Inside the lock a concurrent forced refresh may just have filled the cache.
-                locked && telemetry.has_provider_metadata()
+                locked && (telemetry.has_provider_metadata() || entry.meta_blocked_by_tls_mitm)
             } else {
                 true
             };
         usable.then(|| telemetry.clone())
     }
 
-    pub(super) async fn resolve_cached_or_fetch<F, Fut>(
+    pub(super) async fn resolve_cached_or_fetch_meta<F, Fut>(
         &self,
         key: CacheKey,
         fp: Option<u64>,
@@ -403,7 +347,7 @@ impl NetworkResolver {
     ) -> Result<NetworkTelemetry, String>
     where
         F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = Result<NetworkTelemetry, String>>,
+        Fut: std::future::Future<Output = Result<(NetworkTelemetry, bool), String>>,
     {
         if !force_refresh && let Some(t) = self.cached(&key, false, false, fp).await {
             return Ok(t);
@@ -417,7 +361,7 @@ impl NetworkResolver {
             return Ok(t);
         }
 
-        let telemetry = fetch().await?;
+        let (telemetry, meta_blocked_by_tls_mitm) = fetch().await?;
 
         let mut cache = self.cache.write().await;
         if self.cache_generation.load(Ordering::SeqCst) == generation {
@@ -426,6 +370,7 @@ impl NetworkResolver {
                 CachedTelemetry {
                     telemetry: telemetry.clone(),
                     route_fp: fp,
+                    meta_blocked_by_tls_mitm,
                 },
             );
         }
@@ -450,7 +395,7 @@ impl NetworkResolver {
             Some(r) => Some(route_fingerprint(r)),
             None => Some(direct_chained_fingerprint(chained.as_deref())),
         };
-        self.resolve_cached_or_fetch(key, fp, force_refresh, || async {
+        self.resolve_cached_or_fetch_meta(key, fp, force_refresh, || async {
             match route {
                 None => {
                     if let Some(cp) = chained.as_deref()
@@ -459,16 +404,33 @@ impl NetworkResolver {
                             Duration::from_millis(super::REQUEST_TIMEOUT_MS),
                         )
                     {
-                        return self.cascade_query(&c).await;
+                        let s = self
+                            .cascade_query_detailed(&c, "chained")
+                            .await
+                            .map_err(|e| e.message)?;
+                        let aligned =
+                            super::exit_probe::align_chained_ipv4_identity(&c, s.telemetry).await;
+                        return Ok((aligned, s.meta_blocked_by_tls_mitm));
                     }
                     // Prefer IPv4 on dual-stack networks so telemetry IP matches IPv4 probe_ip;
-                    // fall back to dual-stack only if IPv4 fails (e.g. IPv6-only networks).
-                    match self.cascade_query(&self.ipv4_client).await {
-                        Ok(t) => Ok(t),
-                        Err(_) => self.cascade_query(&self.client).await,
+                    // fall back to dual-stack only on real IPv4 network errors (skip on TLS-MITM).
+                    match self
+                        .cascade_query_detailed(&self.ipv4_client, "direct")
+                        .await
+                    {
+                        Ok(s) => Ok((s.telemetry, s.meta_blocked_by_tls_mitm)),
+                        Err(e) if e.tls_mitm_only => Err(e.message),
+                        Err(_) => self
+                            .cascade_query_detailed(&self.client, "direct")
+                            .await
+                            .map(|s| (s.telemetry, s.meta_blocked_by_tls_mitm))
+                            .map_err(|e| e.message),
                     }
                 }
-                Some(r) => self.cascade_via_route(r).await,
+                Some(r) => self
+                    .cascade_via_route(r)
+                    .await
+                    .map(|s| (s.telemetry, s.meta_blocked_by_tls_mitm)),
             }
         })
         .await

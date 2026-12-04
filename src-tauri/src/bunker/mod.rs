@@ -39,9 +39,10 @@ use crate::auditor::network::current_timestamp;
 use crate::state::BunkerSettings;
 
 use restore_prompt::build_restore_prompt_md;
-use retention::{list_snapshots, prune_old_snapshots, write_snapshot_meta};
+use retention::{list_snapshots, prune_old_snapshots, prune_old_teleports, write_snapshot_meta};
 use sanitize::{copy_private_dir_filtered, ensure_private_dir, write_private_file};
 use sources::{collect_source_summaries, populate_sources_into_snapshot};
+use teleport::bunker_teleports_dir;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BunkerSourceSummary {
@@ -192,6 +193,11 @@ pub fn run_bunker_backup_with_prefix_in(
     let max_bytes = settings.max_total_mb.saturating_mul(1024 * 1024);
     let pruned_snapshots =
         prune_old_snapshots(&snapshots_dir, settings.retention_count, max_bytes)?;
+    let _ = prune_old_teleports(
+        &bunker_teleports_dir(app_data_dir),
+        settings.retention_count,
+        max_bytes,
+    );
 
     let exported_copy_dir = match destination_dir {
         Some(dest) => {

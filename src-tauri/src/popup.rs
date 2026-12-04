@@ -93,12 +93,30 @@ fn show_on_main(app: &tauri::AppHandle) {
     }
 }
 
+fn should_hide_when_visible(visible: Result<bool, tauri::Error>) -> bool {
+    visible.unwrap_or(true)
+}
+
 /// Hides the alert popup (main thread; the caller does not wait).
 pub fn hide_alert_popup(app: &tauri::AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Some(popup) = handle.get_webview_window("alert-popup") {
+        if let Some(popup) = handle.get_webview_window("alert-popup")
+            && should_hide_when_visible(popup.is_visible())
+        {
             let _ = popup.hide();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_hide_when_visible;
+
+    #[test]
+    fn hide_skips_when_already_hidden_and_hides_on_visible_or_err() {
+        assert!(!should_hide_when_visible(Ok(false)));
+        assert!(should_hide_when_visible(Ok(true)));
+        assert!(should_hide_when_visible(Err(tauri::Error::WindowNotFound)));
+    }
 }

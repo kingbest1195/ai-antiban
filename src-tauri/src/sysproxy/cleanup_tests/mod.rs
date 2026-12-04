@@ -23,6 +23,9 @@ pub(super) fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+mod f1_utun_tests;
+mod f8_uninstall_tests;
+mod f9_deadlock_tests;
 mod migration_tests;
 mod restore_tests;
 mod shutdown_tests;

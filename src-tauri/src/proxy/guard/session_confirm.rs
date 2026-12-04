@@ -36,7 +36,30 @@ impl NetworkGuard {
                     None => env.resolve_telemetry().await.ok(),
                 };
                 if let Some(t) = resolved {
-                    let ip = t.ip.clone();
+                    let is_v6 =
+                        t.ip.trim()
+                            .parse::<std::net::IpAddr>()
+                            .is_ok_and(|a| a.is_ipv6());
+                    let probe_ip = if is_v6
+                        || inner
+                            .observed_ip
+                            .as_deref()
+                            .is_some_and(|obs| !super::policy::same_ip_family(obs, &t.ip))
+                    {
+                        self.probe(env)
+                            .await
+                            .or_else(|| inner.pending.as_ref().map(|p| p.target_ip.clone()))
+                            .or_else(|| inner.observed_ip.clone())
+                            .or_else(|| inner.baseline.as_ref().map(|b| b.ip.clone()))
+                            .unwrap_or_default()
+                    } else {
+                        inner
+                            .observed_ip
+                            .clone()
+                            .or_else(|| inner.pending.as_ref().map(|p| p.target_ip.clone()))
+                            .unwrap_or_default()
+                    };
+                    let ip = super::policy::canonical_probe_ip(&probe_ip, &t.ip);
                     inner.observed_ip = Some(ip.clone());
                     inner.baseline = Some(Baseline {
                         ip,
@@ -75,8 +98,11 @@ impl NetworkGuard {
         }
 
         if let Some(t) = tel {
+            let probe_ip = inner.observed_ip.as_deref().unwrap_or("");
+            let ip = super::policy::canonical_probe_ip(probe_ip, &t.ip);
+            inner.observed_ip = Some(ip.clone());
             inner.baseline = Some(Baseline {
-                ip: t.ip.clone(),
+                ip,
                 country: Some(t.country_code.clone()),
                 trusted: true,
             });

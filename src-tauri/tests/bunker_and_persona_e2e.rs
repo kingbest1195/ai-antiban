@@ -13,6 +13,7 @@ use std::path::Path;
 
 use zip::write::SimpleFileOptions;
 
+use zastava_lib::auditor::claude_exporter::scan_claude_dir;
 use zastava_lib::auditor::geo_matrix::{CheckResult, ProviderId};
 use zastava_lib::auditor::ip_type::IpType;
 use zastava_lib::auditor::network::NetworkTelemetry;
@@ -20,12 +21,22 @@ use zastava_lib::auditor::persona_risk::{
     PersonaRiskInput, PersonaRiskLevel, PersonaSelfCheckPatch, evaluate_persona_risk,
 };
 use zastava_lib::auditor::{OverallStatus, RiskReport};
-use zastava_lib::bunker::retention::{list_snapshots, prune_old_snapshots, write_snapshot_meta};
+use zastava_lib::bunker::codex_export::scan_codex_data;
+use zastava_lib::bunker::restore::execute_bunker_restore_in;
+use zastava_lib::bunker::retention::{
+    list_snapshots, prune_old_snapshots, prune_old_teleports, write_snapshot_meta,
+};
+use zastava_lib::bunker::scheduler::{
+    FIRST_STARTUP_DELAY_SECS, NORMAL_STARTUP_DELAY_SECS, initial_scheduler_delay_secs,
+    should_run_scheduled_backup,
+};
+use zastava_lib::bunker::teleport::{bunker_teleports_dir, run_context_teleport_in};
 use zastava_lib::bunker::web_helper::convert_web_export_to;
 use zastava_lib::bunker::{
     bunker_snapshots_dir, generate_bunker_restore_prompt_in, get_bunker_status_in,
     run_bunker_backup_in,
 };
+use zastava_lib::core::context_teleport::TeleportTarget;
 use zastava_lib::state::{AppStateData, BunkerSettings};
 use zastava_lib::sysproxy;
 use zastava_lib::tray::inspect_tray_state_transition;
@@ -380,4 +391,263 @@ fn e2e_bunker_web_exports_bounded_fifo_and_atomic_dirs() {
         .filter(|e| e.path().is_dir())
         .collect();
     assert_eq!(after_err.len(), 3);
+}
+
+#[test]
+fn e2e_scenario_8_bunker_hygiene_codex_claude_allowlist_delay_and_teleports_retention() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app_data = tmp.path().join("app_data");
+    let home = tmp.path().join("home");
+
+    // 1. Codex with ONLY excluded/secret artifacts must report unavailable
+    let codex = home.join(".codex");
+    fs::create_dir_all(codex.join("visualizations/card-chrome-profile/Default/Extensions/ext"))
+        .unwrap();
+    fs::write(
+        codex.join(
+            "visualizations/card-chrome-profile/Default/Extensions/ext/index.html-C8AtkSjv.js",
+        ),
+        "console.log('chrome-ext');",
+    )
+    .unwrap();
+    fs::write(
+        codex.join("auth.json"),
+        r#"{"tokens":{"access_token":"codex-live-secret"}}"#,
+    )
+    .unwrap();
+    assert!(!scan_codex_data(&home).available);
+
+    // Add allowlisted top-level files & dirs + nested junk inside skills/ and sessions/
+    fs::write(
+        codex.join("config.toml"),
+        "model = \"gpt-5-codex\"\nopenai_api_key = \"sk-proj-secret-toml-123456\"\n",
+    )
+    .unwrap();
+    fs::write(codex.join("instructions.md"), "Follow TDD.").unwrap();
+    fs::write(codex.join("AGENTS.md"), "Keep Layer 0 pure.").unwrap();
+    fs::write(
+        codex.join("models_cache.json"),
+        r#"{"models":["gpt-5-codex"],"api_key":"sk-proj-cache-secret"}"#,
+    )
+    .unwrap();
+    fs::write(
+        codex.join("unlisted_script.mjs"),
+        "console.log('not allowlisted');",
+    )
+    .unwrap();
+
+    fs::create_dir_all(codex.join("rules")).unwrap();
+    fs::write(codex.join("rules/safe.rules"), "allow read").unwrap();
+    fs::create_dir_all(codex.join("memories")).unwrap();
+    fs::write(codex.join("memories/notes.md"), "# Memory").unwrap();
+    fs::create_dir_all(codex.join("skills/docs/node_modules/pkg")).unwrap();
+    fs::write(codex.join("skills/docs/SKILL.md"), "# Docs skill").unwrap();
+    fs::write(
+        codex.join("skills/docs/node_modules/pkg/fetch-codex-manual.mjs"),
+        "evil()",
+    )
+    .unwrap();
+    fs::create_dir_all(codex.join("sessions/2026")).unwrap();
+    fs::write(
+        codex.join("sessions/2026/rollout.jsonl"),
+        "{\"msg\":\"hello\"}\n",
+    )
+    .unwrap();
+    for excluded_dir in [
+        "worktrees/w1",
+        "vendor_imports/v1",
+        "sqlite/db",
+        "shell_snapshots/s1",
+        "Service Worker/sw",
+        "IndexedDB/idb",
+        "blob_storage/bs",
+        "dist",
+        "build",
+        "target",
+        ".venv/bin",
+    ] {
+        let p = codex.join(excluded_dir);
+        fs::create_dir_all(&p).unwrap();
+        fs::write(p.join("artifact.js"), "junk").unwrap();
+    }
+
+    // 2. Claude Code with bloated node_modules / .git / Extensions / .venv / dist / build
+    let claude_dir = home.join(".claude");
+    fs::create_dir_all(claude_dir.join("projects/-Users-alice-proj/memory")).unwrap();
+    fs::write(
+        claude_dir.join("projects/-Users-alice-proj/memory/MEMORY.md"),
+        "# Memory",
+    )
+    .unwrap();
+    fs::write(claude_dir.join("CLAUDE.md"), "# Global Claude").unwrap();
+    fs::create_dir_all(claude_dir.join("skills/helper/node_modules/dep")).unwrap();
+    fs::write(claude_dir.join("skills/helper/SKILL.md"), "# Helper").unwrap();
+    fs::write(
+        claude_dir.join("skills/helper/node_modules/dep/index.js"),
+        "x".repeat(4096),
+    )
+    .unwrap();
+    for junk in [
+        ".git/objects",
+        "Extensions/e1",
+        "Service Worker/s",
+        "IndexedDB/i",
+        ".venv",
+        "dist",
+        "build",
+    ] {
+        let p = claude_dir.join("skills/helper").join(junk);
+        fs::create_dir_all(&p).unwrap();
+        fs::write(p.join("junk.mjs"), "junk").unwrap();
+    }
+
+    let claude_summary = scan_claude_dir(&claude_dir, &home);
+    assert!(
+        claude_summary.total_size_bytes < 1024,
+        "scan_claude_dir must exclude node_modules and junk dirs, got {} bytes",
+        claude_summary.total_size_bytes
+    );
+
+    // 3. Create teleports so retention pruning can be verified via backup & direct call
+    let teleports_root = bunker_teleports_dir(&app_data);
+    for _ in 0..5 {
+        let res = run_context_teleport_in(
+            &app_data,
+            &home,
+            TeleportTarget::Universal,
+            None,
+            Some(false),
+        )
+        .unwrap();
+        assert!(Path::new(&res.output_dir).is_dir());
+        std::thread::sleep(std::time::Duration::from_millis(12));
+    }
+
+    // Run backup with retention_count = 3 -> prunes snapshots AND teleports
+    let settings = BunkerSettings {
+        retention_count: 3,
+        ..BunkerSettings::default()
+    };
+    let res = run_bunker_backup_in(&app_data, &home, &settings, "manual", None).unwrap();
+    let snap = Path::new(&res.snapshot.snapshot_dir);
+
+    // Allowlisted Codex items present & sanitized
+    assert!(snap.join("codex/config.toml").is_file());
+    assert!(snap.join("codex/instructions.md").is_file());
+    assert!(snap.join("codex/AGENTS.md").is_file());
+    assert!(snap.join("codex/models_cache.json").is_file());
+    assert!(snap.join("codex/rules/safe.rules").is_file());
+    assert!(snap.join("codex/memories/notes.md").is_file());
+    assert!(snap.join("codex/skills/docs/SKILL.md").is_file());
+    assert!(snap.join("codex/sessions/2026/rollout.jsonl").is_file());
+    let models_json = fs::read_to_string(snap.join("codex/models_cache.json")).unwrap();
+    assert!(!models_json.contains("sk-proj-cache-secret"));
+    assert!(models_json.contains("[REDACTED]"));
+
+    // Excluded Codex items absent
+    assert!(!snap.join("codex/auth.json").exists());
+    assert!(!snap.join("codex/unlisted_script.mjs").exists());
+    for excluded in [
+        "visualizations",
+        "card-chrome-profile",
+        "worktrees",
+        "vendor_imports",
+        "sqlite",
+        "shell_snapshots",
+        "Service Worker",
+        "IndexedDB",
+        "blob_storage",
+        "dist",
+        "build",
+        "target",
+        ".venv",
+    ] {
+        assert!(
+            !snap.join("codex").join(excluded).exists(),
+            "codex/{excluded} must be excluded"
+        );
+    }
+    assert!(!snap.join("codex/skills/docs/node_modules").exists());
+
+    // Excluded Claude dirs absent while RESTORE_PROMPT.md & valid files preserved
+    assert!(snap.join("skills/helper/SKILL.md").is_file());
+    for junk in [
+        "node_modules",
+        ".git",
+        "Extensions",
+        "Service Worker",
+        "IndexedDB",
+        ".venv",
+        "dist",
+        "build",
+    ] {
+        assert!(
+            !snap.join("skills/helper").join(junk).exists(),
+            "claude skills/helper/{junk} must be excluded"
+        );
+    }
+    assert!(Path::new(&res.restore_prompt_path).is_file());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(snap).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(&res.restore_prompt_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    // 4. Verify teleports retention (keep 3 of 5) and direct prune_old_teleports
+    let remaining_teleports: Vec<_> = fs::read_dir(&teleports_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .collect();
+    assert_eq!(remaining_teleports.len(), 3);
+    let pruned_more = prune_old_teleports(&teleports_root, 1, 0).unwrap();
+    assert_eq!(pruned_more, 2);
+
+    // 5. Restore preserves local secrets (auth.json untouched)
+    fs::write(codex.join("instructions.md"), "LOCAL_EDITED").unwrap();
+    execute_bunker_restore_in(
+        &app_data,
+        &home,
+        &settings,
+        &res.snapshot.id,
+        &["codex".into()],
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(codex.join("instructions.md")).unwrap(),
+        "Follow TDD."
+    );
+    assert_eq!(
+        fs::read_to_string(codex.join("auth.json")).unwrap(),
+        r#"{"tokens":{"access_token":"codex-live-secret"}}"#
+    );
+
+    // 6. Scheduler 900s initial delay on first startup (last_backup_at == None) vs 60s when Some
+    let mut sched_settings = BunkerSettings::default();
+    assert_eq!(sched_settings.last_backup_at, None);
+    assert_eq!(initial_scheduler_delay_secs(&sched_settings), 900);
+    assert_eq!(FIRST_STARTUP_DELAY_SECS, 900);
+
+    sched_settings.last_backup_at = Some(1_750_000_000);
+    assert_eq!(initial_scheduler_delay_secs(&sched_settings), 60);
+    assert_eq!(NORMAL_STARTUP_DELAY_SECS, 60);
+
+    sched_settings.auto_backup_enabled = false;
+    assert!(!should_run_scheduled_backup(
+        &sched_settings,
+        1_750_200_000,
+        true
+    ));
 }

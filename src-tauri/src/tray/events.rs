@@ -45,6 +45,8 @@ pub fn handle_menu_event(
                     }
                     if report.restore_deferred_by_vpn_dns() {
                         sysproxy::notify_restore_deferred();
+                    } else {
+                        sysproxy::notify_amnezia_exit_warning_if_needed(false);
                     }
                 }
                 app_handle.exit(0);
@@ -184,7 +186,11 @@ pub fn handle_menu_event(
                     .await
                     .unwrap_or(false);
                 if !actual_sysproxy {
-                    super::update_tray_protection_off(&app_handle);
+                    if sysproxy::is_os_pac_retained_by_vpn_dns() {
+                        super::update_tray_os_pac_deferred(&app_handle);
+                    } else {
+                        super::update_tray_protection_off(&app_handle);
+                    }
                 }
                 let _ = app_handle.emit("tray://sysproxy-toggled", actual_sysproxy);
                 let _ = app_handle.emit("tray://cli-toggled", actual_cli);

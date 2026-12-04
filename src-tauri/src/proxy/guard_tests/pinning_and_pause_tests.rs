@@ -407,6 +407,10 @@ async fn pause_until_network_change_stays_on_same_ip_and_clears_on_change_or_inv
         },
     )
     .await;
+    h.guard
+        .set_route_fingerprint_fn_for_test(Some(Arc::new(|_| {
+            "udp:1.1.1.1|dns:1.1.1.1|if:en0|upstream:none".to_string()
+        })));
 
     // 1. Engage PauseMode::UntilNetworkChange on baseline 1.1.1.1.
     let status = h

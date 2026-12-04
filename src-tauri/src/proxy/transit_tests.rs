@@ -147,10 +147,12 @@ async fn least_recently_used_entry_is_evicted_at_capacity() {
 
 #[tokio::test]
 async fn default_capacity_is_bounded() {
+    static ISOLATED_DNS_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let calls = Arc::new(AtomicUsize::new(0));
-    let cache = DnsCache::new(
+    let cache = DnsCache::new_with_epoch(
         counting_resolver(calls, |_| Ok(vec![ip("93.184.216.34")])),
         FakeClock::new().as_fn(),
+        &ISOLATED_DNS_EPOCH,
     );
     for i in 0..(DNS_CACHE_CAPACITY + 50) {
         cache.resolve(&format!("h{i}.example")).await.unwrap();

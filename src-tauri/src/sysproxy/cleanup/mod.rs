@@ -5,9 +5,12 @@ mod migration;
 mod restore;
 mod shutdown;
 mod signatures;
+mod win_uninstall_cleanup;
 
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::sysproxy) use migration::LEGACY_MIGRATION_MARK;
+#[cfg(test)]
+pub(super) use restore::clear_stale_browser_prefs_with;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::sysproxy) use restore::restore_and_migrate;
 pub(super) use restore::{
@@ -27,6 +30,12 @@ pub(super) use signatures::{
     is_zastava_env_signature, is_zastava_pac_signature, is_zastava_proxy_json,
 };
 pub use signatures::{legacy_env_plan, legacy_env_plan_with_gateway};
+pub(super) use win_uninstall_cleanup::run_cleanup_cli_with_dir;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use win_uninstall_cleanup::{
+    UninstallCleanupSummary, run_cleanup_cli_with, run_post_journal_uninstall_cleanup_with,
+};
 
 use super::journal::{self, RecoveryReport};
 use super::{Run, state, with_journal};

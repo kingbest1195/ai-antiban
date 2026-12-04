@@ -17,6 +17,7 @@ pub enum PlatOp {
     SetBypass,
     TempDns,
     VpnList,
+    KernelTunnel,
     EffectiveProxy,
     GetEnv,
     SetEnv,
@@ -39,6 +40,7 @@ struct State {
     env: BTreeMap<String, String>,
     inet: BTreeMap<String, RegValue>,
     temp_dns: bool,
+    active_kernel_tunnel: bool,
     vpn: Vec<VpnConnection>,
     service_kinds: BTreeMap<String, ServiceKind>,
     effective: Option<EffectiveProxy>,
@@ -144,6 +146,10 @@ impl FakePlatform {
 
     pub fn set_temp_dns(&self, on: bool) {
         self.st.lock().unwrap().temp_dns = on;
+    }
+
+    pub fn set_active_kernel_tunnel(&self, on: bool) {
+        self.st.lock().unwrap().active_kernel_tunnel = on;
     }
 
     /// Overrides [`Platform::service_kind`] for `svc` (test helper).
@@ -422,6 +428,16 @@ impl Platform for FakePlatform {
     fn temp_dns_overrides(&self) -> PResult<bool> {
         self.enter(PlatOp::TempDns, "temp_dns_overrides", "", false)?;
         Ok(self.st.lock().unwrap().temp_dns)
+    }
+
+    fn has_active_kernel_tunnel_interface(&self) -> bool {
+        let _ = self.enter(
+            PlatOp::KernelTunnel,
+            "has_active_kernel_tunnel_interface",
+            "",
+            false,
+        );
+        self.st.lock().unwrap().active_kernel_tunnel
     }
 
     fn get_user_env(&self, key: &str) -> PResult<Option<String>> {

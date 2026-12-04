@@ -1,4 +1,5 @@
 mod alias;
+mod cancel;
 pub mod checkout_guard;
 mod connect;
 mod connect_hold;
@@ -366,7 +367,7 @@ impl ProxyServer {
         loop {
             let accept_res = tokio::select! {
                 res = listener.accept() => res,
-                _ = wait_optional_stop(&mut stop_rx) => return,
+                _ = cancel::wait_optional_stop(&mut stop_rx) => return,
             };
             match accept_res {
                 Ok((stream, client_addr)) => {
@@ -475,21 +476,6 @@ impl ProxyServer {
         // 4. Generic HTTP health / info response: only for requests to the gateway itself
         // (origin-form `GET /` and the like).
         send_gateway_info(&mut client).await
-    }
-}
-
-async fn wait_optional_stop(rx: &mut Option<tokio::sync::watch::Receiver<bool>>) {
-    let Some(rx) = rx.as_mut() else {
-        std::future::pending::<()>().await;
-        return;
-    };
-    loop {
-        if *rx.borrow_and_update() {
-            return;
-        }
-        if rx.changed().await.is_err() {
-            return;
-        }
     }
 }
 

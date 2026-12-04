@@ -377,18 +377,43 @@ impl NetworkGuard {
         }
     }
 
+    fn has_active_interactive_popup(&self) -> bool {
+        !self.is_paused()
+            && self.env.get().is_some_and(|env| {
+                env.hold_queue
+                    .current_alert()
+                    .is_some_and(|a| a.scope != "checkout")
+            })
+    }
+
+    fn is_probe_in_flight_nonblocking(&self) -> bool {
+        self.inner
+            .try_lock()
+            .map(|g| g.probe_in_flight)
+            .unwrap_or(true)
+    }
+
     async fn await_gate_rx_with_limit(
         rx: &mut watch::Receiver<Gate>,
+        shutdown_rx: &mut watch::Receiver<bool>,
         limit: Duration,
     ) -> Option<Gate> {
         let fut = async {
             loop {
+                if *shutdown_rx.borrow_and_update() {
+                    return Gate::Blocked;
+                }
                 let g = *rx.borrow_and_update();
                 if g != Gate::Pending {
                     return g;
                 }
-                if rx.changed().await.is_err() {
-                    return Gate::Blocked;
+                tokio::select! {
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            return Gate::Blocked;
+                        }
+                    }
+                    _ = shutdown_aborted(shutdown_rx) => return Gate::Blocked,
                 }
             }
         };
@@ -396,9 +421,10 @@ impl NetworkGuard {
     }
 
     #[cfg(test)]
-    async fn await_gate_rx(mut rx: watch::Receiver<Gate>) -> Gate {
+    async fn await_gate_rx(&self, mut rx: watch::Receiver<Gate>) -> Gate {
+        let mut shutdown_rx = self.subscribe_shutdown_abort();
         let total_limit = Duration::from_secs(DEFAULT_HOLD_TTL_SECS + 15);
-        Self::await_gate_rx_with_limit(&mut rx, total_limit)
+        Self::await_gate_rx_with_limit(&mut rx, &mut shutdown_rx, total_limit)
             .await
             .unwrap_or(Gate::Blocked)
     }
@@ -406,22 +432,67 @@ impl NetworkGuard {
     /// Used by new CONNECT requests: waits for the user's decision while the gate is pending.
     #[cfg(test)]
     pub async fn await_decision(&self) -> Gate {
-        Self::await_gate_rx(self.gate_tx.subscribe()).await
+        self.await_gate_rx(self.gate_tx.subscribe()).await
     }
 
     /// Waits for a specific provider's gate decision while pending.
     /// If the gate stays `Pending` (`detecting`) past 1200ms while a real AI CONNECT is held,
-    /// surfaces the deferred `alert-popup`.
+    /// surfaces the deferred `alert-popup`. When no interactive `AskPopup` is open (and outside
+    /// active `WakeGrace` / live `probe_in_flight`), bounds waiting to a short settle window
+    /// instead of hanging CONNECT for 75s.
     pub async fn await_decision_for(&self, provider: ProviderId) -> Gate {
         let mut rx = self.subscribe_for(provider);
+        let mut shutdown_rx = self.subscribe_shutdown_abort();
         let grace = Duration::from_millis(1200);
-        if let Some(g) = Self::await_gate_rx_with_limit(&mut rx, grace).await {
+        if let Some(g) = Self::await_gate_rx_with_limit(&mut rx, &mut shutdown_rx, grace).await {
             return g;
         }
         self.show_detecting_popup_if_pending().await;
-        let rem = Duration::from_secs(DEFAULT_HOLD_TTL_SECS + 15).saturating_sub(grace);
-        Self::await_gate_rx_with_limit(&mut rx, rem)
-            .await
-            .unwrap_or(Gate::Blocked)
+
+        let total_deadline = tokio::time::Instant::now()
+            + Duration::from_secs(DEFAULT_HOLD_TTL_SECS + 15).saturating_sub(grace);
+        let settle_window = Duration::from_millis(4500);
+        let poll_step = Duration::from_millis(250);
+        let mut quiet_since: Option<tokio::time::Instant> = None;
+
+        loop {
+            if *shutdown_rx.borrow_and_update() {
+                return Gate::Blocked;
+            }
+            let g = *rx.borrow_and_update();
+            if g != Gate::Pending {
+                return g;
+            }
+            let now = tokio::time::Instant::now();
+            if now >= total_deadline {
+                return Gate::Blocked;
+            }
+            let hold_open = self.has_active_interactive_popup()
+                || self.is_wake_grace_active()
+                || self.is_probe_in_flight_nonblocking();
+            let step = if hold_open {
+                quiet_since = None;
+                poll_step.min(total_deadline.saturating_duration_since(now))
+            } else {
+                let q_start = *quiet_since.get_or_insert(now);
+                let settle_rem =
+                    settle_window.saturating_sub(now.saturating_duration_since(q_start));
+                if settle_rem.is_zero() {
+                    return Gate::Blocked;
+                }
+                settle_rem
+                    .min(poll_step)
+                    .min(total_deadline.saturating_duration_since(now))
+            };
+            tokio::select! {
+                changed = rx.changed() => {
+                    if changed.is_err() {
+                        return Gate::Blocked;
+                    }
+                }
+                _ = shutdown_aborted(&mut shutdown_rx) => return Gate::Blocked,
+                _ = tokio::time::sleep(step) => {}
+            }
+        }
     }
 }

@@ -4,6 +4,8 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use crate::core::sanitize_rules::{is_excluded_backup_dir, is_excluded_secret_name};
+
 use super::{
     ClaudeLocalDataSummary, ClaudeProjectBrief, get_claude_desktop_config_path, get_home_dir,
 };
@@ -72,18 +74,32 @@ fn parse_windows_drive_slug(slug: &str) -> Option<(char, &str)> {
     Some((drive, slug[2..].trim_start_matches('-')))
 }
 
-/// Scans the given directory tree to compute total bytes and file count.
+/// Scans the given directory tree to compute total bytes and file count,
+/// skipping secret files, symlinks, and excluded runtime/dependency directories.
 fn dir_size_and_count(dir: &Path) -> (u64, usize) {
     let mut total_bytes = 0;
     let mut count = 0;
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if is_excluded_secret_name(&name) {
+                continue;
+            }
             let p = entry.path();
-            if p.is_dir() {
+            if ft.is_dir() {
+                if is_excluded_backup_dir(&name) {
+                    continue;
+                }
                 let (b, c) = dir_size_and_count(&p);
                 total_bytes += b;
                 count += c;
-            } else if p.is_file()
+            } else if ft.is_file()
                 && let Ok(meta) = fs::metadata(&p)
             {
                 total_bytes += meta.len();

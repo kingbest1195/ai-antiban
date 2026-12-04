@@ -8,8 +8,8 @@ use crate::proxy::hold_queue::{PHASE_DETECTING, build_gate_reason};
 
 use super::diag;
 use super::policy::{
-    all_excepted, all_pinned_or_excepted_for, all_unrouted_session_or_excepted,
-    any_blocked_pinned_or_excepted_for, is_blocked_geo_code, network_change,
+    all_pinned_or_excepted_for, all_unrouted_session_or_excepted,
+    any_blocked_pinned_or_excepted_for, ips_equal, is_blocked_geo_code, network_change,
 };
 use super::types::{Baseline, Env, Gate, NetworkGuard, PauseMode};
 
@@ -319,9 +319,11 @@ impl NetworkGuard {
             .baseline
             .as_ref()
             .map(|b| (b.ip.clone(), b.trusted, b.country.clone()))
-            && baseline_ip == new_ip
+            && ips_equal(&baseline_ip, &new_ip)
         {
-            let returning_from_other = prev_observed_ip.as_deref().is_some_and(|p| p != new_ip);
+            let returning_from_other = prev_observed_ip
+                .as_deref()
+                .is_some_and(|p| !ips_equal(p, &new_ip));
             if baseline_trusted {
                 let cc_ok = baseline_country
                     .as_deref()
@@ -359,57 +361,24 @@ impl NetworkGuard {
             }
         }
 
-        let baseline_changed = inner.baseline.as_ref().is_some_and(|b| b.ip != new_ip);
-        if all_excepted(&st, &enabled_unrouted, &new_ip) {
-            if baseline_changed {
-                let _ = env.state.clear_session_allowed_providers().await;
-            }
-            inner.baseline = Some(Baseline {
-                ip: new_ip.clone(),
-                country: None,
-                trusted: true,
-            });
-            self.restore_locked(&env, &mut inner).await;
-            let cur_epoch = inner.epoch;
-            self.spawn_verify_restored_baseline(&env, new_ip, cur_epoch);
+        if self
+            .try_fast_restore_pinned_or_excepted_locked(
+                &env,
+                &mut inner,
+                &st,
+                &enabled_unrouted,
+                &new_ip,
+                true,
+            )
+            .await
+        {
             return;
         }
-
         let all_pinned = all_pinned_or_excepted_for(&st, &enabled_unrouted, &new_ip);
-        if all_pinned {
-            let cached_cc = match env.auditor.resolver.cached_direct_country(&new_ip).await {
-                Some(cc) => Some(cc),
-                None => {
-                    env.auditor
-                        .resolver
-                        .cached_verified_pinned_country(&new_ip)
-                        .await
-                }
-            };
-            if cached_cc
-                .as_deref()
-                .is_some_and(|c| !is_blocked_geo_code(c))
-            {
-                self.clear_until_network_change_locked(&mut inner);
-                if baseline_changed {
-                    let _ = env.state.clear_session_allowed_providers().await;
-                }
-                inner.baseline = Some(Baseline {
-                    ip: new_ip.clone(),
-                    country: cached_cc,
-                    trusted: true,
-                });
-                self.restore_locked(&env, &mut inner).await;
-                let cur_epoch = inner.epoch;
-                self.spawn_verify_restored_baseline(&env, new_ip, cur_epoch);
-                return;
-            }
-        }
-
         let ip_changed_from_baseline = inner
             .baseline
             .as_ref()
-            .is_some_and(|b| b.ip.trim() != new_ip.trim());
+            .is_some_and(|b| !ips_equal(&b.ip, &new_ip));
         env.auditor.resolver.invalidate_direct_cache().await;
         let active_alert = alert_id.filter(|id| inner.is_current(id, epoch));
         let (audit_id, audit_epoch) = match active_alert {
@@ -442,9 +411,17 @@ impl NetworkGuard {
             None => {
                 let has_blocked_match =
                     any_blocked_pinned_or_excepted_for(&st, &enabled_unrouted, &new_ip);
-                if inner.handled_ip.as_deref() == Some(new_ip.as_str())
+                let paused_ip_moved = inner
+                    .paused_ip
+                    .as_deref()
+                    .is_some_and(|p| !ips_equal(p, &new_ip));
+                if inner
+                    .handled_ip
+                    .as_deref()
+                    .is_some_and(|h| ips_equal(h, &new_ip))
                     && !needs_reaudit
                     && !has_blocked_match
+                    && !paused_ip_moved
                 {
                     self.sync_gates_with_state_and_pending(&st, inner.pending.as_ref());
                     return;

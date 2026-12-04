@@ -1,11 +1,12 @@
 //! System proxy (PAC), CLI/IDE protection, timezone sync and forced OS cleanup commands.
 
 mod helpers;
+mod restore_feedback;
 
 use crate::{auditor, os_tz, proxy, state, sysproxy};
 use helpers::{
-    PARTIAL_RESTORE_TEXT, TEMP_DNS_DEFERRED_TEXT, enable_sysproxy_with, read_cli_settings,
-    resolve_os_tz_target, sync_tz_for,
+    PARTIAL_RESTORE_TEXT, enable_sysproxy_with, read_cli_settings, resolve_os_tz_target,
+    sync_tz_for,
 };
 use std::collections::HashMap;
 use std::time::Duration;
@@ -50,47 +51,19 @@ pub(crate) async fn toggle_sysproxy_shared(
     if enable {
         let enabled = enable_sysproxy_with(false, state, auditor, proxy_manager).await?;
         if enabled {
-            crate::tray::update_tray_checking(app);
-            proxy_manager.guard.wake();
+            helpers::activate_protection_after_enable(state, proxy_manager, app).await;
         }
         auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
         Ok(enabled)
     } else {
-        crate::startup::note_user_off(app);
-        let dir = os_tz::resolve_app_data_dir(Some(app));
-        match restore_os_tz_on_disable_with(state, dir.as_deref(), |d| {
-            os_tz::restore_if_synced_on_disable(d)
-        })
-        .await
-        {
-            Ok(true) => {
-                auditor.resolver.check_cache().os.clear().await;
-                eprintln!("Застава: системный часовой пояс ОС восстановлен при выключении защиты.");
-            }
-            Ok(false) => {}
-            Err(err) => {
-                crate::diagnostics::record("cmd:os_tz_restore_on_disable", &err);
-                eprintln!(
-                    "Застава: не удалось восстановить часовой пояс ОС при выключении защиты: {err}"
-                );
-            }
-        }
-        let report = sysproxy::cleanup_all_persistent_settings();
-        proxy_manager.coverage.invalidate_facts();
-        auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
-        if !sysproxy::is_sysproxy_active() {
-            crate::tray::update_tray_protection_off(app);
-        }
-        if report.has_failures() {
-            crate::diagnostics::record(
-                "cmd:toggle_sysproxy_off",
-                &format!("partial restore: {}", report.summary()),
-            );
-            if report.is_only_vpn_dns_deferred() {
-                return Err(TEMP_DNS_DEFERRED_TEXT.to_string());
-            }
-            return Err(PARTIAL_RESTORE_TEXT.to_string());
-        }
+        helpers::disable_protection_shared(
+            state,
+            auditor,
+            proxy_manager,
+            app,
+            "cmd:toggle_sysproxy_off",
+        )
+        .await?;
         Ok(false)
     }
 }
@@ -111,12 +84,16 @@ pub async fn toggle_sysproxy(
 /// `ADMIN_AUTH_REQUIRED:`. On non-macOS systems this delegates to normal `toggle_sysproxy(true)`.
 #[tauri::command]
 pub async fn toggle_sysproxy_privileged(
+    app: tauri::AppHandle,
     state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
 ) -> Result<bool, String> {
     let enabled =
         enable_sysproxy_with(cfg!(target_os = "macos"), &state, &auditor, &proxy_manager).await?;
+    if enabled {
+        helpers::activate_protection_after_enable(&state, &proxy_manager, &app).await;
+    }
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
     Ok(enabled)
 }
@@ -364,20 +341,20 @@ pub fn get_sysproxy_status() -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn force_clean_os_proxy_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    crate::startup::note_user_off(&app);
-    let report = sysproxy::cleanup_all_persistent_settings();
-    if report.has_failures() {
-        crate::diagnostics::record(
-            "cmd:force_clean_os_proxy",
-            &format!("partial restore: {}", report.summary()),
-        );
-        if report.is_only_vpn_dns_deferred() {
-            return Err(TEMP_DNS_DEFERRED_TEXT.to_string());
-        }
-        // Nothing is lost: what could not be restored stays recorded and is finished later.
-        return Err(PARTIAL_RESTORE_TEXT.to_string());
-    }
+pub async fn force_clean_os_proxy_cmd(
+    state: tauri::State<'_, state::AppState>,
+    auditor: tauri::State<'_, auditor::Auditor>,
+    proxy_manager: tauri::State<'_, proxy::ProxyManager>,
+    app: tauri::AppHandle,
+) -> Result<Vec<String>, String> {
+    helpers::disable_protection_shared(
+        &state,
+        &auditor,
+        &proxy_manager,
+        &app,
+        "cmd:force_clean_os_proxy",
+    )
+    .await?;
     Ok(sysproxy::cleaned_components())
 }
 

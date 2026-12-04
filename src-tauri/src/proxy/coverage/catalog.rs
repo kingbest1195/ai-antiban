@@ -15,6 +15,7 @@ pub fn get_known_app_info(id: &str) -> Option<KnownAppInfo> {
         ),
         "claude-desktop" => ("claude-desktop", "Claude Desktop", "desktop"),
         "chatgpt-desktop" => ("chatgpt-desktop", "ChatGPT Desktop", "desktop"),
+        "codex-desktop" => ("codex-desktop", "Codex Desktop", "desktop"),
         "antigravity" => ("antigravity", "Antigravity", "ide"),
         "cursor" => ("cursor", "Cursor", "ide"),
         "vscode" => ("vscode", "VS Code", "ide"),
@@ -49,8 +50,33 @@ fn name_words(lower: &str) -> Vec<String> {
 /// whole words / exact binary names, never as substrings (`provider` is not `rider`,
 /// `knowledge` is not `edge`).
 pub fn classify_process_name(name: &str) -> &'static str {
-    let lower_buf = name.to_lowercase();
-    let lower = lower_buf.trim().trim_end_matches(".exe");
+    let trimmed = name.trim();
+    let normalized = trimmed.replace('\\', "/").to_ascii_lowercase();
+    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let cli_path = [
+        "/.codex/",
+        "/.local/bin/",
+        "/npm/",
+        "/nodejs/",
+        "/scoop/",
+        "/cargo/",
+        "/codex-cli/",
+        "/codex_cli/",
+    ]
+    .iter()
+    .any(|m| normalized.contains(m));
+    if normalized.contains("windowsapps/openai.codex_")
+        || normalized.contains("openai.codex_")
+        || normalized.contains("codex desktop")
+        || normalized.contains("codex-desktop")
+        || (!cli_path
+            && (basename == "Codex.exe" || basename == "Codex" || trimmed.starts_with("Codex ")))
+    {
+        return "codex-desktop";
+    }
+
+    let lower_buf = trimmed.to_lowercase();
+    let lower = lower_buf.trim_end_matches(".exe");
     let words = name_words(lower);
     let has = |w: &str| words.iter().any(|x| x == w);
     let first = words.first().map(String::as_str).unwrap_or("");
@@ -154,6 +180,13 @@ pub fn resolve_app_identity(
                 "cli".to_string(),
             );
         }
+        if ua_lower.contains("codex-desktop") || ua_lower.contains("openai.codex") {
+            return (
+                "codex-desktop".to_string(),
+                "Codex Desktop".to_string(),
+                "desktop".to_string(),
+            );
+        }
         if ua_lower.contains("codex-cli")
             || ua_lower.contains("codex_cli")
             || ua_lower.starts_with("codex/")
@@ -181,4 +214,95 @@ pub fn resolve_app_identity(
         .to_lowercase()
         .replace([' ', '_', '/'], "-");
     (clean_id, raw_process_name.to_string(), "cli".to_string())
+}
+
+pub fn identify_by_user_agent(ua: &str) -> Option<&'static str> {
+    let ua_lower = ua.to_lowercase();
+    if ua_lower.starts_with("curl/") {
+        return Some("curl");
+    }
+    if ua_lower.contains("claude-code")
+        || ua_lower.contains("claude_code")
+        || ua_lower.contains("claude-cli")
+    {
+        return Some("claude-code");
+    }
+    if ua_lower.contains("gemini-cli") {
+        return Some("gemini-cli");
+    }
+    if ua_lower.contains("codex-desktop") || ua_lower.contains("openai.codex") {
+        return Some("codex-desktop");
+    }
+    if ua_lower.contains("codex-cli")
+        || ua_lower.contains("codex_cli")
+        || ua_lower.starts_with("codex/")
+        || ua_lower.contains(" codex/")
+    {
+        return Some("codex-cli");
+    }
+    if ua_lower.contains("opencode") {
+        return Some("opencode");
+    }
+    if ua_lower.contains("python-requests")
+        || ua_lower.contains("aiohttp")
+        || ua_lower.contains("python-httpx")
+        || ua_lower.contains("httpx/")
+        || ua_lower.contains("python-urllib")
+    {
+        return Some("python");
+    }
+    if ua_lower.contains("node-fetch") || ua_lower.contains("undici") {
+        return Some("node");
+    }
+
+    // Desktop AI apps & IDEs (checked before generic Chromium tokens because Electron UAs embed Chrome/).
+    if ua_lower.contains("chatgpt/") && !ua_lower.contains("atlas") {
+        return Some("chatgpt");
+    }
+    for (needle, id) in [
+        ("claude/", "claude"),
+        ("antigravity/", "antigravity"),
+        ("cursor/", "cursor"),
+        ("windsurf/", "windsurf"),
+        ("vscode/", "vscode"),
+        ("visual studio code", "vscode"),
+    ] {
+        if ua_lower.contains(needle) {
+            return Some(id);
+        }
+    }
+    if ua_lower.contains("electron/") {
+        return None;
+    }
+
+    for (needle, browser) in [
+        ("edg/", "msedge"),
+        ("edga/", "msedge"),
+        ("edgios/", "msedge"),
+        ("edge/", "msedge"),
+        ("yabrowser/", "yandex"),
+        ("opr/", "opera"),
+        ("opera/", "opera"),
+        ("firefox/", "firefox"),
+        ("fxios/", "firefox"),
+        ("vivaldi/", "vivaldi"),
+        ("brave/", "brave"),
+        ("zen/", "zen"),
+        ("waterfox/", "waterfox"),
+        ("arc/", "arc"),
+        ("chrome/", "chrome"),
+        ("crios/", "chrome"),
+        ("chromium/", "chrome"),
+    ] {
+        if ua_lower.contains(needle) {
+            return Some(browser);
+        }
+    }
+    if ua_lower.contains("mozilla/")
+        && ua_lower.contains("applewebkit/")
+        && ua_lower.contains("safari/")
+    {
+        return Some("safari");
+    }
+    None
 }

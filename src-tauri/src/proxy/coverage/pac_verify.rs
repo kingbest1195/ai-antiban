@@ -4,6 +4,7 @@ use super::ide_scanners::{
     AntigravityKind, antigravity_app_fact, antigravity_kind, ide_folders, ide_verdict,
     jetbrains_fact,
 };
+use super::msix::codex_desktop_app_fact;
 use super::types::{
     AppFact, ConfigFacts, CoverageEnv, CoverageStatus, KNOWN_IDS, Os, PacSource, SystemProbe,
     Verdict, pac_url_for, steps, steps_of,
@@ -13,87 +14,6 @@ use crate::sysproxy::browser_policies::detect_browser_pac_status_with_confirmed;
 use crate::sysproxy::platform::{Platform, PlatformError, ServiceKind, classify_services};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-
-pub(super) fn identify_by_user_agent(ua: &str) -> Option<&'static str> {
-    let ua_lower = ua.to_lowercase();
-    if ua_lower.starts_with("curl/") {
-        return Some("curl");
-    }
-    if ua_lower.contains("claude-code")
-        || ua_lower.contains("claude_code")
-        || ua_lower.contains("claude-cli")
-    {
-        return Some("claude-code");
-    }
-    if ua_lower.contains("gemini-cli") {
-        return Some("gemini-cli");
-    }
-    if ua_lower.contains("opencode") {
-        return Some("opencode");
-    }
-    if ua_lower.contains("python-requests")
-        || ua_lower.contains("aiohttp")
-        || ua_lower.contains("python-httpx")
-        || ua_lower.contains("httpx/")
-        || ua_lower.contains("python-urllib")
-    {
-        return Some("python");
-    }
-    if ua_lower.contains("node-fetch") || ua_lower.contains("undici") {
-        return Some("node");
-    }
-
-    // Desktop AI apps & IDEs (checked before generic Chromium tokens because Electron UAs embed Chrome/).
-    if ua_lower.contains("chatgpt/") && !ua_lower.contains("atlas") {
-        return Some("chatgpt");
-    }
-    for (needle, id) in [
-        ("claude/", "claude"),
-        ("antigravity/", "antigravity"),
-        ("cursor/", "cursor"),
-        ("windsurf/", "windsurf"),
-        ("vscode/", "vscode"),
-        ("visual studio code", "vscode"),
-    ] {
-        if ua_lower.contains(needle) {
-            return Some(id);
-        }
-    }
-    if ua_lower.contains("electron/") {
-        return None;
-    }
-
-    for (needle, browser) in [
-        ("edg/", "msedge"),
-        ("edga/", "msedge"),
-        ("edgios/", "msedge"),
-        ("edge/", "msedge"),
-        ("yabrowser/", "yandex"),
-        ("opr/", "opera"),
-        ("opera/", "opera"),
-        ("firefox/", "firefox"),
-        ("fxios/", "firefox"),
-        ("vivaldi/", "vivaldi"),
-        ("brave/", "brave"),
-        ("zen/", "zen"),
-        ("waterfox/", "waterfox"),
-        ("arc/", "arc"),
-        ("chrome/", "chrome"),
-        ("crios/", "chrome"),
-        ("chromium/", "chrome"),
-    ] {
-        if ua_lower.contains(needle) {
-            return Some(browser);
-        }
-    }
-    if ua_lower.contains("mozilla/")
-        && ua_lower.contains("applewebkit/")
-        && ua_lower.contains("safari/")
-    {
-        return Some("safari");
-    }
-    None
-}
 
 pub(super) fn compute_config_facts(
     env: &CoverageEnv<'_>,
@@ -169,6 +89,7 @@ pub(super) fn compute_config_facts(
                 .is_some_and(|k| k != AntigravityKind::Editor);
 
         let (status, manual_steps, detail) = match info.category {
+            "desktop" if id == "codex-desktop" => codex_desktop_app_fact(),
             "browser" | "desktop" => {
                 if info.category == "browser" && browser_pac_policy_active {
                     let detail = if !facts.browsers_needing_restart.is_empty() {
@@ -275,7 +196,7 @@ pub(super) fn compute_config_facts(
                 status,
                 manual_steps,
                 detail,
-                watch_bypass: id == "antigravity" && desktop_antigravity,
+                watch_bypass: (id == "antigravity" && desktop_antigravity) || id == "codex-desktop",
             },
         );
     }

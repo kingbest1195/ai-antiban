@@ -3,18 +3,17 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use super::cascade_models::FreeIpApiResponse;
 #[cfg(test)]
-pub(super) use super::cascade_models::parse_as_org;
-#[cfg(test)]
-pub(super) use super::cascade_models::pick_freeipapi_timezone;
-pub(super) use super::cascade_models::{IpInfoResponse, IpWhoIsResponse};
-use super::exit_probe::{format_probe_reqwest_error, parse_cloudflare_trace};
-use super::resolver::NetworkResolver;
-use super::{
-    NEUTRAL_USER_AGENT, NetworkTelemetry, REQUEST_TIMEOUT_MS, ROUTE_REQUEST_TIMEOUT_MS,
-    current_timestamp,
+pub(super) use super::cascade_models::{parse_as_org, pick_freeipapi_timezone};
+use super::cascade_sources::{
+    DEFAULT_CASCADE_URLS, query_cloudflare_trace, query_freeipapi, query_ipinfo, query_ipwhois,
 };
+use super::exit_probe::format_probe_reqwest_error;
+use super::resolver::NetworkResolver;
+use super::tls_mitm::{
+    CascadeFailure, CascadeSuccess, GeoQueryError, record_cascade_tls_mitm_diag,
+};
+use super::{NEUTRAL_USER_AGENT, NetworkTelemetry, REQUEST_TIMEOUT_MS, ROUTE_REQUEST_TIMEOUT_MS};
 use crate::routing::net::resolve_entry_checked;
 use crate::routing::{Entry, EntryProto, Route};
 use crate::state::UpstreamProxyConfig;
@@ -224,10 +223,7 @@ impl NetworkResolver {
         None
     }
 
-    pub(super) async fn cascade_via_route(
-        &self,
-        route: &Route,
-    ) -> Result<NetworkTelemetry, String> {
+    pub(super) async fn cascade_via_route(&self, route: &Route) -> Result<CascadeSuccess, String> {
         if route.entries.is_empty() {
             return Err("route has no entry nodes".to_string());
         }
@@ -240,7 +236,9 @@ impl NetworkResolver {
                 Ok(client) => {
                     self.set_cached_route_client(route, chained_fp, client.clone())
                         .await;
-                    self.cascade_query(&client).await
+                    self.cascade_query_detailed(&client, "route")
+                        .await
+                        .map_err(|e| e.message)
                 }
                 Err(e) => Err(e),
             };
@@ -252,38 +250,56 @@ impl NetworkResolver {
         Err(format!("Route egress lookup failed: {}", errors.join("; ")))
     }
 
-    pub(super) async fn cascade_query(
+    pub(super) async fn cascade_query_detailed(
         &self,
         client: &reqwest::Client,
-    ) -> Result<NetworkTelemetry, String> {
+        scope: &str,
+    ) -> Result<CascadeSuccess, CascadeFailure> {
+        self.cascade_query_with_urls(client, scope, DEFAULT_CASCADE_URLS)
+            .await
+    }
+
+    pub(super) async fn cascade_query_with_urls(
+        &self,
+        client: &reqwest::Client,
+        scope: &str,
+        urls: [&str; 4],
+    ) -> Result<CascadeSuccess, CascadeFailure> {
         let mut errors = Vec::new();
+        let mut tls_mitm_hosts: Vec<String> = Vec::new();
+        let mut geo_other_errors = 0usize;
         let mut no_meta_fallback: Option<NetworkTelemetry> = None;
-        let mut set: tokio::task::JoinSet<(&'static str, Result<NetworkTelemetry, String>)> =
+        let mut set: tokio::task::JoinSet<(&'static str, Result<NetworkTelemetry, GeoQueryError>)> =
             tokio::task::JoinSet::new();
 
         let spawn_source = |set: &mut tokio::task::JoinSet<_>, idx: usize| {
-            let r = self.clone();
             let c = client.clone();
+            let sc = scope.to_string();
+            let u = urls[idx].to_string();
             set.spawn(async move {
-                let (name, res) = match idx {
-                    0 => (
-                        "ipwho.is",
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, r.query_ipwhois(&c)).await,
-                    ),
-                    1 => (
-                        "ipinfo.io",
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, r.query_ipinfo(&c)).await,
-                    ),
-                    _ => (
-                        "freeipapi.com",
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, r.query_freeipapi(&c)).await,
-                    ),
+                let name = match idx {
+                    0 => "ipwho.is",
+                    1 => "ipinfo.io",
+                    _ => "freeipapi.com",
+                };
+                let res = match idx {
+                    0 => {
+                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_ipwhois(&c, &sc, &u))
+                            .await
+                    }
+                    1 => {
+                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_ipinfo(&c, &sc, &u)).await
+                    }
+                    _ => {
+                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_freeipapi(&c, &sc, &u))
+                            .await
+                    }
                 };
                 (
                     name,
                     match res {
                         Ok(inner) => inner,
-                        Err(_) => Err(format!("{name} timed out")),
+                        Err(_) => Err(GeoQueryError::Other(format!("{name} timed out"))),
                     },
                 )
             });
@@ -304,15 +320,30 @@ impl NetworkResolver {
                             {
                                 t.timezone = Some(tz);
                             }
-                            return Ok(t);
+                            return Ok(CascadeSuccess {
+                                telemetry: t,
+                                meta_blocked_by_tls_mitm: false,
+                            });
                         }
                         Some(Ok((_name, Ok(t)))) => {
                             if no_meta_fallback.is_none() {
                                 no_meta_fallback = Some(t);
                             }
                         }
-                        Some(Ok((name, Err(e)))) => errors.push(format!("{name} failed: {e}")),
-                        Some(Err(e)) => errors.push(format!("geo task failed: {e}")),
+                        Some(Ok((name, Err(GeoQueryError::TlsMitm { host, message })))) => {
+                            if !tls_mitm_hosts.contains(&host) {
+                                tls_mitm_hosts.push(host);
+                            }
+                            errors.push(format!("{name} tls_mitm: {message}"));
+                        }
+                        Some(Ok((name, Err(GeoQueryError::Other(e))))) => {
+                            geo_other_errors += 1;
+                            errors.push(format!("{name} failed: {e}"));
+                        }
+                        Some(Err(e)) => {
+                            geo_other_errors += 1;
+                            errors.push(format!("geo task failed: {e}"));
+                        }
                         None => {}
                     }
                     if next_idx < 3 {
@@ -328,160 +359,56 @@ impl NetworkResolver {
         }
 
         if let Some(t) = no_meta_fallback {
-            return Ok(t);
+            let meta_blocked = !tls_mitm_hosts.is_empty();
+            if meta_blocked {
+                record_cascade_tls_mitm_diag(&tls_mitm_hosts, true);
+            }
+            return Ok(CascadeSuccess {
+                telemetry: t,
+                meta_blocked_by_tls_mitm: meta_blocked,
+            });
         }
 
         // 4. Last resort (no ASN/ISP/org): 1.1.1.1/cdn-cgi/trace
-        match tokio::time::timeout(CASCADE_PROBE_TIMEOUT, self.query_cloudflare_trace(client)).await
+        let mut cf_was_tls_mitm = false;
+        match tokio::time::timeout(
+            CASCADE_PROBE_TIMEOUT,
+            query_cloudflare_trace(client, scope, urls[3]),
+        )
+        .await
         {
-            Ok(Ok(t)) => return Ok(t),
-            Ok(Err(e)) => errors.push(format!("1.1.1.1/cdn-cgi/trace failed: {e}")),
+            Ok(Ok(t)) => {
+                let meta_blocked = !tls_mitm_hosts.is_empty();
+                if meta_blocked {
+                    record_cascade_tls_mitm_diag(&tls_mitm_hosts, true);
+                }
+                return Ok(CascadeSuccess {
+                    telemetry: t,
+                    meta_blocked_by_tls_mitm: meta_blocked,
+                });
+            }
+            Ok(Err(GeoQueryError::TlsMitm { host, message })) => {
+                cf_was_tls_mitm = true;
+                if !tls_mitm_hosts.contains(&host) {
+                    tls_mitm_hosts.push(host);
+                }
+                errors.push(format!("1.1.1.1/cdn-cgi/trace tls_mitm: {message}"));
+            }
+            Ok(Err(GeoQueryError::Other(e))) => {
+                errors.push(format!("1.1.1.1/cdn-cgi/trace failed: {e}"));
+            }
             Err(_) => errors.push("1.1.1.1/cdn-cgi/trace timed out".to_string()),
         }
 
-        Err(format!("All geo resolvers failed: {}", errors.join("; ")))
-    }
-
-    async fn query_ipwhois(&self, client: &reqwest::Client) -> Result<NetworkTelemetry, String> {
-        let resp = client
-            .get("https://ipwho.is/")
-            .send()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let parsed: IpWhoIsResponse = resp
-            .json()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let ip = parsed.ip.ok_or("ipwho.is missing 'ip'")?;
-        let country_code = parsed
-            .country_code
-            .ok_or("ipwho.is missing 'country_code'")?
-            .to_uppercase();
-
-        let (asn, org, isp, domain) = match parsed.connection {
-            Some(conn) => (conn.asn, conn.org, conn.isp, conn.domain),
-            None => (None, None, None, None),
-        };
-
-        let timezone = parsed.timezone.and_then(|tz| tz.id);
-
-        Ok(NetworkTelemetry {
-            ip,
-            country_code,
-            hostname: domain,
-            asn,
-            org,
-            isp,
-            timezone,
-            resolved_at: current_timestamp(),
-        })
-    }
-
-    async fn query_ipinfo(&self, client: &reqwest::Client) -> Result<NetworkTelemetry, String> {
-        let resp = client
-            .get("https://ipinfo.io/json")
-            .send()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let parsed: IpInfoResponse = resp
-            .json()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let ip = parsed.ip.ok_or("ipinfo.io missing 'ip'")?;
-        let country_code = parsed
-            .country
-            .ok_or("ipinfo.io missing 'country'")?
-            .to_uppercase();
-
-        let (asn, org_name) = parsed
-            .org
-            .as_deref()
-            .map(super::cascade_models::parse_as_org)
-            .unwrap_or((None, None));
-
-        Ok(NetworkTelemetry {
-            ip,
-            country_code,
-            hostname: parsed.hostname,
-            asn,
-            org: org_name.clone(),
-            isp: org_name,
-            timezone: parsed.timezone,
-            resolved_at: current_timestamp(),
-        })
-    }
-
-    async fn query_freeipapi(&self, client: &reqwest::Client) -> Result<NetworkTelemetry, String> {
-        let resp = client
-            .get("https://freeipapi.com/api/json")
-            .send()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let parsed: FreeIpApiResponse = resp
-            .json()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let ip = parsed
-            .ip_address
-            .ok_or("freeipapi.com missing 'ipAddress'")?;
-        let country_code = parsed
-            .country_code
-            .ok_or("freeipapi.com missing 'countryCode'")?
-            .to_uppercase();
-
-        let asn = parsed
-            .asn
-            .and_then(|s| super::cascade_models::parse_as_org(&s).0);
-        let org = parsed.asn_organization;
-        let timezone = super::cascade_models::pick_freeipapi_timezone(parsed.time_zones);
-
-        Ok(NetworkTelemetry {
-            ip,
-            country_code,
-            hostname: None,
-            asn,
-            org: org.clone(),
-            isp: org,
-            timezone,
-            resolved_at: current_timestamp(),
-        })
-    }
-
-    async fn query_cloudflare_trace(
-        &self,
-        client: &reqwest::Client,
-    ) -> Result<NetworkTelemetry, String> {
-        let resp = client
-            .get("https://1.1.1.1/cdn-cgi/trace")
-            .send()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-
-        let text = resp
-            .text()
-            .await
-            .map_err(|e| format_probe_reqwest_error(&e))?;
-        let trace = parse_cloudflare_trace(&text)
-            .ok_or_else(|| "1.1.1.1/cdn-cgi/trace missing 'ip'".to_string())?;
-        let country_code = trace
-            .loc
-            .ok_or_else(|| "1.1.1.1/cdn-cgi/trace missing 'loc'".to_string())?;
-
-        Ok(NetworkTelemetry {
-            ip: trace.ip,
-            country_code,
-            hostname: None,
-            asn: None,
-            org: None,
-            isp: None,
-            timezone: None,
-            resolved_at: current_timestamp(),
+        let tls_mitm_only = cf_was_tls_mitm
+            && !tls_mitm_hosts.is_empty()
+            && (geo_other_errors == 0 || tls_mitm_hosts.len() >= 2);
+        if tls_mitm_only {
+            record_cascade_tls_mitm_diag(&tls_mitm_hosts, false);
+        }
+        Err(CascadeFailure {
+            message: format!("All geo resolvers failed: {}", errors.join("; ")),
+            tls_mitm_only,
         })
     }
 }

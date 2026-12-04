@@ -502,3 +502,40 @@ fn from_guard_status_preserves_report_backed_yellow_and_only_recovers_non_report
         assert_eq!(recovered.report_backed, Some(false));
     }
 }
+
+#[test]
+fn os_pac_deferred_never_shows_protection_off_in_tray() {
+    let open = crate::proxy::guard::GuardPauseStatus {
+        paused: false,
+        mode: PauseMode::None,
+        gate: "open".to_string(),
+        gate_reason: None,
+        manual_killswitch: false,
+        pending_providers: vec![],
+        blocked_providers: vec![],
+        has_active_risk_alert: false,
+    };
+
+    let deferred_view =
+        TrayView::resolve_guard_priority_with_deferred(&open, false, false, true, true).unwrap();
+    assert_eq!(deferred_view.icon, Some(TrayColor::Yellow));
+    assert!(
+        !deferred_view
+            .title
+            .as_deref()
+            .unwrap()
+            .contains("Защита выключена")
+    );
+    assert!(
+        deferred_view
+            .title
+            .as_deref()
+            .unwrap()
+            .contains("Прокси ОС активен")
+    );
+
+    let off_view =
+        TrayView::resolve_guard_priority_with_deferred(&open, false, false, true, false).unwrap();
+    assert_eq!(off_view.icon, Some(TrayColor::Gray));
+    assert_eq!(off_view.title.as_deref(), Some(" Защита выключена"));
+}

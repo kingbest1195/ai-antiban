@@ -66,16 +66,15 @@ fn held_by_connected_vpn(j: &Journal, p: &dyn Platform, scope: Scope) -> Vec<Res
 }
 
 fn has_active_utun_vpn(p: &dyn Platform) -> bool {
-    if p.vpn_connections()
-        .is_ok_and(|list| list.iter().any(|c| c.connected))
-    {
+    if p.has_active_kernel_tunnel_interface() {
         return true;
     }
-    p.list_services().is_ok_and(|services| {
-        services
-            .iter()
-            .any(|s| s.enabled && is_virtual_tunnel_device(&s.device))
-    })
+    let Ok(services) = p.list_services() else {
+        return false;
+    };
+    classify_services(p, &services)
+        .into_iter()
+        .any(|(s, kind)| s.enabled && is_virtual_tunnel_device(&s.device) && !kind.is_idle_vpn())
 }
 
 fn entry_has_zastava_pac(j: &Journal, svc: &ServiceId) -> bool {
@@ -113,6 +112,10 @@ fn is_exempt_physical_pac_under_utun_vpn(
     }
 }
 
+pub(crate) fn should_check_temp_dns(is_macos: bool, has_net_resources: bool) -> bool {
+    is_macos && has_net_resources
+}
+
 /// Restores the journal resources in `scope`. PAC and chain are written through `networksetup`;
 /// while an active VPN keeps temporary DNS settings (or that cannot be checked) they are NOT
 /// written: their records stay and the pass reports a failure, so a later pass finishes the job.
@@ -146,7 +149,7 @@ pub(crate) fn restore_with_probe_options(
         .filter(|e| scope.covers(&e.resource) && is_network_setting(&e.resource))
         .map(|e| e.resource.clone())
         .collect();
-    let dns_res = if net_resources.is_empty() {
+    let dns_res = if !should_check_temp_dns(cfg!(target_os = "macos"), !net_resources.is_empty()) {
         Ok(false)
     } else {
         p.temp_dns_overrides()
@@ -234,6 +237,19 @@ pub(crate) fn restore_with_probe_options(
             outcome: Outcome::Skipped("vpn"),
         });
     }
+    if !browser_held.is_empty() {
+        let domains: Vec<&str> = browser_held
+            .iter()
+            .filter_map(|r| match r {
+                Resource::BrowserPacPref { domain, .. } => Some(domain.as_str()),
+                _ => None,
+            })
+            .collect();
+        crate::diagnostics::record(
+            "sysproxy:restore",
+            &format!("browser_running deferred for: {}", domains.join(", ")),
+        );
+    }
     for r in &browser_held {
         report.items.push(ReportItem {
             resource: r.id(),
@@ -269,6 +285,22 @@ pub(crate) fn restore_and_migrate_with(
     restore_and_migrate_with_options(j, p, at_app_start, RestoreOptions::default())
 }
 
+/// Clears stale browser proxy preferences/policies using the caller's already-open journal on
+/// Windows so callers holding `OS_OPS` never re-enter `with_journal`.
+pub(crate) fn clear_stale_browser_prefs_with(
+    j: &mut Journal,
+    p: &dyn Platform,
+    ctx: &FileCtx,
+    os: Os,
+    probe: &dyn SystemProbe,
+) -> usize {
+    if os == Os::Windows {
+        browser_policies::cleanup_stale_windows_proxy_policies_with_journal(j, p)
+    } else {
+        browser_policies::clear_stale_browser_pac_prefs_in(ctx, os, probe)
+    }
+}
+
 pub(crate) fn restore_and_migrate_with_options(
     j: &mut Journal,
     p: &dyn Platform,
@@ -290,8 +322,10 @@ pub(crate) fn restore_and_migrate_with_options(
             eprintln!("Застава: {note}");
         }
         if !at_app_start && os_effects_enabled() {
-            browser_policies::clear_stale_browser_pac_prefs_in(&ctx, Os::current(), &RealProbe);
+            clear_stale_browser_prefs_with(j, p, &ctx, Os::current(), &RealProbe);
         }
+    } else if !at_app_start && os_effects_enabled() && Os::current() == Os::Windows {
+        let _ = browser_policies::cleanup_stale_windows_proxy_policies_with_journal(j, p);
     }
     report
 }

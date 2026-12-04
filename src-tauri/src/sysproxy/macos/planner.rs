@@ -188,6 +188,9 @@ fn split_services_by_kind(
     p: &dyn Platform,
     enabled: &[ServiceId],
 ) -> (Vec<ServiceId>, Vec<String>, bool) {
+    if enabled.is_empty() {
+        return (Vec::new(), Vec::new(), false);
+    }
     // Only physical services are written (or even read for a write). A VPN service, connected or
     // not, is left alone: the system reconfigures it on any write and a connected tunnel can drop.
     let mut physical = Vec::new();

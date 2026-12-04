@@ -180,3 +180,90 @@ fn oversized_and_non_utf8_text_files_never_copy_raw_unsanitized_bytes() {
     assert!(!bad_out.contains("sk-proj-utf8fallback"), "{bad_out}");
     assert!(bad_out.contains("[REDACTED]"), "{bad_out}");
 }
+
+#[test]
+fn excluded_backup_dirs_are_filtered_case_insensitively() {
+    for dir in [
+        "node_modules",
+        "NODE_MODULES",
+        ".git",
+        "extensions",
+        "Extensions",
+        "Service Worker",
+        "IndexedDB",
+        "blob_storage",
+        "EBWebView",
+        "dist",
+        "build",
+        "target",
+        ".venv",
+        "__pycache__",
+        "tmp",
+        "temp",
+    ] {
+        assert!(is_excluded_backup_dir(dir), "expected excluded: {dir}");
+    }
+    for allowed in [
+        "skills", "rules", "memories", "sessions", "projects", "plans",
+    ] {
+        assert!(
+            !is_excluded_backup_dir(allowed),
+            "expected allowed: {allowed}"
+        );
+    }
+}
+
+#[test]
+fn copy_private_dir_filtered_skips_runtime_and_dependency_dirs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(src.join("valid_skill")).unwrap();
+    fs::write(src.join("valid_skill/SKILL.md"), "# Valid skill\n").unwrap();
+
+    for junk in [
+        "node_modules/pkg",
+        ".git/objects",
+        "Extensions/ext1",
+        "Service Worker/CacheStorage",
+        "IndexedDB/db1",
+        "blob_storage/b1",
+        "EBWebView/Default",
+        "dist",
+        "build",
+        "target/debug",
+        ".venv/lib",
+        "__pycache__",
+        "tmp",
+        "temp",
+    ] {
+        let dir = src.join("valid_skill").join(junk);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("payload.js"), "console.log('junk');").unwrap();
+    }
+
+    let (count, _) = copy_private_dir_filtered(&src, &dst).unwrap();
+    assert_eq!(count, 1);
+    assert!(dst.join("valid_skill/SKILL.md").is_file());
+    for top in [
+        "node_modules",
+        ".git",
+        "Extensions",
+        "Service Worker",
+        "IndexedDB",
+        "blob_storage",
+        "EBWebView",
+        "dist",
+        "build",
+        "target",
+        ".venv",
+        "__pycache__",
+        "tmp",
+        "temp",
+    ] {
+        assert!(
+            !dst.join("valid_skill").join(top).exists(),
+            "{top} should be excluded"
+        );
+    }
+}

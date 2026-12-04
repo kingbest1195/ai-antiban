@@ -40,10 +40,17 @@ impl NetworkGuard {
         if self.is_manual_killswitch() || self.is_paused() {
             return;
         }
+        let Some(env) = self.env.get() else {
+            return;
+        };
+        if env.hold_queue.current_alert().is_none() {
+            let _ = self.try_promote_silent_pending_to_detecting(env).await;
+        }
+        if env.hold_queue.current_alert().is_none() {
+            return;
+        }
         let mut inner = self.inner.lock().await;
-        if let Some(id) = inner.pending.as_ref().map(|p| p.id.clone())
-            && let Some(env) = self.env.get()
-        {
+        if let Some(id) = inner.pending.as_ref().map(|p| p.id.clone()) {
             self.maybe_show_popup_locked(env, &mut inner, &id, Instant::now());
         }
     }

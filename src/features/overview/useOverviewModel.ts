@@ -9,6 +9,7 @@ import type {
   UpdateCheckResult,
 } from "../../types";
 import { checksWord, resolvePinnedIp } from "../../shared/lib/format";
+import { getOsPacDeferredState } from "../../shared/hooks/useProtectionToggles";
 import { classify, countChecks, failedChecks, isYellowOnlyUnknown, pickWorstReport } from "../checks/checksModel";
 import { overview as copy } from "../../shared/copy/ru";
 import type { HeroTone, TabItem } from "../../ui";
@@ -85,6 +86,8 @@ interface Input {
   guardPauseStatus?: GuardPauseStatus | null;
   /** Активное уведомление о недоступности выбранного маршрута. */
   routeUnavailable?: RouteUnavailablePayload | null;
+  /** OS PAC остался активен после выключения из-за временного DNS активного VPN (`TEMP_DNS_DEFERRED`). */
+  osPacDeferred?: boolean;
 }
 
 /** Вывод показателей «Обзора» из сырых данных: вердикт, бейджи, баннер и статусы сервисов. Тут нет побочных эффектов. */
@@ -100,7 +103,9 @@ export function useOverviewModel({
   startupPending = false,
   guardPauseStatus = null,
   routeUnavailable = null,
+  osPacDeferred,
 }: Input): OverviewModel {
+  const effectiveOsPacDeferred = osPacDeferred ?? getOsPacDeferredState();
   return useMemo(() => {
     const disabledSet = new Set((state?.disabled_providers ?? []).map((p) => p.toLowerCase()));
     const enabledProviderIds = PROVIDER_IDS.filter((id) => !disabledSet.has(id));
@@ -199,7 +204,7 @@ export function useOverviewModel({
       verdict = copy.verdict.checking;
       tone = "warn";
     } else if (!sysproxyActive) {
-      verdict = copy.verdict.off;
+      verdict = effectiveOsPacDeferred ? "Прокси ОС ещё активен" : copy.verdict.off;
       tone = "warn";
     } else if (anyYellow || ipv6Leak || tzMismatch) {
       verdict = copy.verdict.attention;
@@ -287,6 +292,7 @@ export function useOverviewModel({
     startupPending,
     guardPauseStatus,
     routeUnavailable,
+    effectiveOsPacDeferred,
   ]);
 }
 

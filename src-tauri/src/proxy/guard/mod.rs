@@ -18,6 +18,7 @@ mod alerts;
 mod alerts_enrich;
 mod audit_outcome;
 mod audit_outcome_fallback;
+mod audit_reconfirm;
 mod audit_summary;
 mod baseline_restore;
 mod baseline_verify;
@@ -25,6 +26,7 @@ mod decisions;
 mod diag;
 mod fingerprint;
 mod fingerprint_os;
+mod fingerprint_win;
 mod gates;
 mod killswitch;
 mod orchestrator;
@@ -33,6 +35,7 @@ mod probe_apply;
 mod probe_changed;
 mod probe_http;
 mod probe_loop;
+mod probe_mitm;
 mod probe_offline;
 mod routes_sync;
 mod session_confirm;
@@ -49,11 +52,17 @@ pub use fingerprint::{
 pub use fingerprint_os::invalidate_os_caches;
 #[cfg(any(test, feature = "test-support"))]
 pub use fingerprint_os::{UtunDebounceState, stabilize_non_default_utun_for_test};
+#[cfg(any(test, feature = "test-support"))]
+pub use fingerprint_win::{WinIfaceDebounceState, stabilize_windows_interfaces_for_test};
 pub use killswitch::{gate_closed, shutdown_aborted, wait_open};
 pub(crate) use policy::{
     effective_tray_report, is_ip_pinned_for_state, is_report_pinned_travel_only,
     report_allowed_for_state, report_no_critical_and_geo_ok, should_hold_ai_studio_session,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use probe_http::{probe_ip_urls, reset_probe_mitm_cooldowns_for_test};
+#[cfg(any(test, feature = "test-support"))]
+pub use probe_mitm::ProbeOutcome;
 #[cfg(any(test, feature = "test-support"))]
 pub use routes_sync::GuardTestObserver;
 pub use types::{

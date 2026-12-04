@@ -468,4 +468,25 @@ describe("§7.7 Fail-closed UI: проверка, инвалидация и rout
     expect(m.services.find((s) => s.id === "anthropic")?.status).toBe("critical");
     expect(m.services.find((s) => s.id === "openai")?.status).toBe("ok");
   });
+
+  it("при sysproxyActive=false и osPacDeferred=true вердикт не показывает «Защита выключена»", () => {
+    const r = report();
+    const deferred = model({
+      reports: { anthropic: r },
+      activeReport: r,
+      sysproxyActive: false,
+      osPacDeferred: true,
+    });
+    expect(deferred.verdict).not.toBe(copy.verdict.off);
+    expect(deferred.verdict).toContain("Прокси ОС ещё активен");
+    expect(deferred.tone).toBe("warn");
+
+    const cleanOff = model({
+      reports: { anthropic: r },
+      activeReport: r,
+      sysproxyActive: false,
+      osPacDeferred: false,
+    });
+    expect(cleanOff.verdict).toBe(copy.verdict.off);
+  });
 });

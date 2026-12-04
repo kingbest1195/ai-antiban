@@ -2,9 +2,14 @@
 
 use std::time::Duration;
 
+#[path = "exit_probe_eval.rs"]
+mod eval;
 #[path = "exit_probe_helpers.rs"]
 mod helpers;
 
+#[cfg(test)]
+#[path = "exit_probe_dualstack_tests.rs"]
+mod dualstack_tests;
 #[cfg(test)]
 #[path = "exit_probe_tests.rs"]
 mod tests;
@@ -13,13 +18,17 @@ use super::NetworkTelemetry;
 use super::cascade::build_entry_client;
 use super::resolver::NetworkResolver;
 use super::{REQUEST_TIMEOUT_MS, ROUTE_REQUEST_TIMEOUT_MS};
-use crate::auditor::geo_matrix::{
-    CheckResult, CheckStatus, ProviderId, UnknownReason, evaluate_provider_geo,
-};
+#[cfg(test)]
+use crate::auditor::geo_matrix::CheckStatus;
+use crate::auditor::geo_matrix::{CheckResult, ProviderId, UnknownReason};
 use crate::auditor::rules::ProviderMatrix;
 use crate::auditor::seams::{HttpProbeOutcome, IpProbe};
 use crate::routing::Route;
 
+pub(super) use eval::align_chained_ipv4_identity;
+#[cfg(test)]
+pub(super) use eval::align_chained_ipv4_identity_with_urls;
+use eval::evaluate_parsed_exit;
 pub use helpers::{CloudflareTrace, parse_cloudflare_trace};
 use helpers::{
     NEUTRAL_EXIT_PROBE_URL, ProbeFetchError, default_exit_probe_urls, is_provider_domain_url,
@@ -264,6 +273,30 @@ impl NetworkResolver {
                     );
                     continue;
                 }
+                Err(ProbeFetchError::TlsMitm(e)) => {
+                    crate::diagnostics::record(
+                        "auditor",
+                        &format!(
+                            "probe_tls_mitm provider={} via={} err={}",
+                            provider.as_str(),
+                            via_host,
+                            crate::diagnostics::sanitize_diagnostic_text(&e)
+                        ),
+                    );
+                    last_failure = Some(
+                        CheckResult::unknown(
+                            "PROVIDER_EXIT_TLS_MITM",
+                            format!(
+                                "Проверка реального выхода {} через {} заблокирована перехватом HTTPS (недоверенный TLS-сертификат: {e}). Добавьте Zastava и домены проверки в исключения «Проверки защищённых соединений» антивируса.",
+                                provider.display_name(),
+                                via_host
+                            ),
+                            UnknownReason::SourceRefused,
+                        )
+                        .with_measured_via(via_label),
+                    );
+                    continue;
+                }
                 Err(
                     ref err @ (ProbeFetchError::Unreachable(ref e)
                     | ProbeFetchError::ProxyConnectFailed(ref e)),
@@ -410,82 +443,11 @@ impl NetworkResolver {
         } else if let Some(c) = chained_client {
             probe_url_inner(c, effective_url, timeout, false).await
         } else {
-            probe_url_inner(&self.client, effective_url, timeout, false).await
+            match probe_url_inner(&self.ipv4_client, effective_url, timeout, false).await {
+                Ok(pair) => Ok(pair),
+                Err(e @ ProbeFetchError::TlsMitm(_)) => Err(e),
+                Err(_) => probe_url_inner(&self.client, effective_url, timeout, false).await,
+            }
         }
     }
-}
-
-fn evaluate_parsed_exit(
-    provider: ProviderId,
-    route: Option<&Route>,
-    telemetry: &NetworkTelemetry,
-    matrix: &ProviderMatrix,
-    via_host: &str,
-    via_label: String,
-    parsed: helpers::ParsedExitProbe,
-) -> CheckResult {
-    let exit_ip = parsed.ip;
-    let effective_cc = parsed
-        .loc
-        .as_deref()
-        .filter(|cc| !cc.is_empty() && !matches!(*cc, "XX" | "ZZ"))
-        .unwrap_or(&telemetry.country_code);
-    let geo = evaluate_provider_geo(matrix, provider, effective_cc);
-    if geo.status == CheckStatus::Critical {
-        return CheckResult::critical(
-            "PROVIDER_EXIT_BLOCKED_COUNTRY",
-            format!(
-                "Реальный выход {} ({}) определен как {} ({exit_ip}): {}",
-                provider.display_name(),
-                via_host,
-                effective_cc,
-                geo.message
-            ),
-            geo.guide_ref,
-        )
-        .with_measured_via(via_label);
-    }
-
-    if route.is_none() && exit_ip != telemetry.ip {
-        return CheckResult::warning(
-            "PROVIDER_EXIT_SPLIT_MISMATCH",
-            format!(
-                "Маршрут ИИ ({exit_ip}, {effective_cc}) и общий выход ({}) различаются (split tunnel/PAC) — проверьте настройки прокси и QUIC/DoH.",
-                telemetry.ip
-            ),
-            geo.guide_ref,
-        )
-        .with_measured_via(via_label);
-    }
-
-    if geo.status == CheckStatus::Warning {
-        return CheckResult::warning(
-            "PROVIDER_EXIT_GEO_WARNING",
-            format!(
-                "Реальный выход {} ({exit_ip}, {effective_cc}): {}",
-                via_host, geo.message
-            ),
-            geo.guide_ref,
-        )
-        .with_measured_via(via_label);
-    }
-
-    let colo_note = parsed
-        .colo
-        .as_deref()
-        .map(|c| format!(", POP {c}"))
-        .unwrap_or_default();
-    let route_note = if route.is_some() && exit_ip != telemetry.ip {
-        format!("; отличается от общей телеметрии маршрута {}", telemetry.ip)
-    } else {
-        String::new()
-    };
-    CheckResult::ok(
-        "PROVIDER_EXIT_VERIFIED",
-        format!(
-            "Реальный выход {} подтвержден: {exit_ip} ({effective_cc}{colo_note}){route_note}.",
-            provider.display_name()
-        ),
-    )
-    .with_measured_via(via_label)
 }

@@ -247,46 +247,25 @@ pub(crate) fn cleanup_cli_gate(
     }
 }
 
-/// `--cleanup`: journal recovery, then the IDE/shell files. If the journal is unusable (corrupt,
-/// unknown schema, locked by another instance) nothing is guessed and nothing is changed. A
-/// running app (it holds the app lock) is left alone: exit 0, nothing written. Exit codes: 0 ok
-/// (or the app is running), 1 some resources could not be restored (kept for retry), 2
-/// fail-closed. The uninstaller repeats the call on a non-zero code for about ten seconds, so no
-/// retry loop lives here.
+/// `--cleanup`: journal recovery, CLI/IDE file cleanup, orphaned Clean Room sandbox termination,
+/// and `os_tz_baseline.json` restoration. Exit codes: 0 ok (or running app without `--wait`),
+/// 1 partial failure (kept for retry), 2 fail-closed, 3 `app.lock` still held (`--wait`).
 pub fn run_cleanup_cli() -> i32 {
+    run_cleanup_cli_mode(false)
+}
+
+/// Runs `--cleanup`, optionally returning exit code `3` when `app.lock` is held (`--wait`).
+pub fn run_cleanup_cli_mode(wait_on_app_lock: bool) -> i32 {
     let Some(dir) = data_dir() else {
         eprintln!("Zastava --cleanup: data directory is unknown; nothing was changed");
         return 2;
     };
-    // Held until this function returns.
-    let _app_guard = if os_effects_enabled() {
-        match cleanup_cli_gate(&fs::RealFs, &journal_base_dir(&dir)) {
-            Ok(guard) if guard.is_some() => guard,
-            Ok(_) => {
-                eprintln!(
-                    "Zastava --cleanup: the app is running and restores its own settings; nothing was changed"
-                );
-                return 0;
-            }
-            Err(e) => {
-                eprintln!("Zastava --cleanup: {e}; nothing was changed");
-                return 2;
-            }
-        }
-    } else {
-        None
-    };
-    match recover_in(&dir) {
-        Err(e) => {
-            eprintln!("Zastava --cleanup: {e}; nothing was changed");
-            2
-        }
-        Ok(report) => {
-            eprintln!("Zastava --cleanup: {}", report.summary());
-            let files = cleanup::cleanup_cli_files();
-            i32::from(report.has_failures() || files.has_failures())
-        }
-    }
+    cleanup::run_cleanup_cli_with_dir(
+        &dir,
+        wait_on_app_lock,
+        || cleanup_cli_gate(&fs::RealFs, &journal_base_dir(&dir)),
+        || recover_in(&dir),
+    )
 }
 
 /// Enables systemic PAC proxy with the given PAC URL (e.g. "http://127.0.0.1:8899/proxy.pac").

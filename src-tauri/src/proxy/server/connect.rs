@@ -175,22 +175,35 @@ impl ProxyServer {
             match self.guard.gate_for(provider) {
                 Gate::Open => {}
                 Gate::Pending => {
-                    self.state.stats().record_intercepted(
-                        &host,
-                        provider.as_str(),
-                        "BLOCKED",
-                        "??",
-                    );
-                    self.ai_dna.record_intercepted_leak(&host);
                     if is_canary {
+                        self.state.stats().record_intercepted(
+                            &host,
+                            provider.as_str(),
+                            "BLOCKED",
+                            "??",
+                        );
+                        self.ai_dna.record_intercepted_leak(&host);
                         return send_canary_intercepted(client).await;
                     }
-                    if self.guard.await_decision_for(provider).await != Gate::Open {
+                    let Some(decision) = self
+                        .await_pending_decision(client, provider, &selection)
+                        .await?
+                    else {
+                        return Ok(());
+                    };
+                    if decision != Gate::Open {
+                        self.state.stats().record_intercepted(
+                            &host,
+                            provider.as_str(),
+                            "BLOCKED",
+                            "??",
+                        );
+                        self.ai_dna.record_intercepted_leak(&host);
                         return send_forbidden(
-                        client,
-                        "Network change blocked by Zastava Risk Auditor: connection was not confirmed.",
-                    )
-                    .await;
+                            client,
+                            "Network change blocked by Zastava Risk Auditor: connection was not confirmed.",
+                        )
+                        .await;
                     }
                 }
                 Gate::Blocked => {
@@ -276,11 +289,13 @@ impl ProxyServer {
         // coalescing and background refresh so concurrent Gemini/AI sockets do not block on 14-point
         // audits per CONNECT. Unrouted connections keep strict fail-closed direct refresh checks.
         let (report, st_after_audit, report_from_cache) = if let Some(r) = route.as_ref() {
-            match self
-                .route_reports
-                .get_or_evaluate(&self.auditor, &self.state, provider, r, &selection)
-                .await
-            {
+            let Some(eval_res) = self
+                .run_routed_step3_audit(client, &host, provider, r, &selection, is_canary)
+                .await?
+            else {
+                return Ok(());
+            };
+            match eval_res {
                 Ok(out) => (out.report, out.state, out.from_cache),
                 Err(e) => {
                     if super::route_audit::can_soft_bypass_audit(
@@ -310,53 +325,13 @@ impl ProxyServer {
                 }
             }
         } else {
-            // If `guard.restore_epoch()` advances mid-audit (network recovered cleanly while probing
-            // the old network), re-run once against the restored state/cache before deciding.
-            let mut attempt = 0u8;
-            let force_direct_refresh = self
-                .guard
-                .prepare_direct_audit_refresh(&self.auditor.resolver)
-                .await;
-            loop {
-                let pre_audit_epoch = self.guard.restore_epoch();
-                let eval_res = self
-                    .auditor
-                    .evaluate_all_with(provider, &self.state, &selection, force_direct_refresh)
-                    .await;
-                match eval_res {
-                    Ok(r) => {
-                        let st_now = self.state.get_data().await;
-                        if attempt == 0
-                            && self.guard.restore_epoch() != pre_audit_epoch
-                            && !crate::proxy::guard::report_allowed_for_state(&r, &st_now, false)
-                        {
-                            attempt += 1;
-                            continue;
-                        }
-                        break (r, st_now, false);
-                    }
-                    Err(e) => {
-                        if attempt == 0 && self.guard.restore_epoch() != pre_audit_epoch {
-                            attempt += 1;
-                            continue;
-                        }
-                        eprintln!("Auditor evaluation failed: {e}");
-                        self.guard.wake_immediate_probe().await;
-                        self.state.stats().record_intercepted(
-                            &host,
-                            provider.as_str(),
-                            "ERROR",
-                            "??",
-                        );
-                        self.ai_dna.record_intercepted_leak(&host);
-                        if is_canary {
-                            return send_canary_intercepted(client).await;
-                        }
-                        // In case of auditor error, fall back to hold for safety
-                        return send_forbidden(client, &format!("Audit error: {e}")).await;
-                    }
-                }
-            }
+            let Some((r, st_now)) = self
+                .run_unrouted_step3_audit(client, &host, provider, &selection, is_canary)
+                .await?
+            else {
+                return Ok(());
+            };
+            (r, st_now, false)
         };
 
         // Step 4: Allow silently only when guard admission permits (strict switch check for unrouted).
@@ -470,7 +445,19 @@ impl ProxyServer {
                 );
                 self.ai_dna.record_intercepted_leak(&host);
                 let _ = self.state.block_provider(provider.as_str()).await;
-                self.guard.sync_gates_with_state(&self.state).await;
+                let reason =
+                    crate::proxy::hold_queue::build_gate_reason(Some(&report), None, false);
+                self.guard
+                    .lock_provider_with_reason(&self.state, reason)
+                    .await;
+                if let Some(app) = &self.app_handle {
+                    use tauri::Emitter;
+                    if !self.guard.is_env_installed() {
+                        let _ =
+                            app.emit("guard://pause-status-changed", &self.guard.pause_status());
+                    }
+                    let _ = app.emit("network://changed", &report);
+                }
                 return send_forbidden(client, "Auto-locked by Zastava rule").await;
             }
             crate::state::InterceptionBehavior::AskPopup => {

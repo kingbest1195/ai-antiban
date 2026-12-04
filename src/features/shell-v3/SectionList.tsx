@@ -72,9 +72,9 @@ export function SectionList({ overview, view, state, personaRisk, onPushRoute }:
 
   const hasRoute = Boolean(
     state?.upstream_proxy?.enabled ||
-      (overview.routesSnapshot &&
-        (Object.values(overview.routesSnapshot.effective || {}).some(Boolean) ||
-          overview.routesSnapshot.routes.some((r) => r.enabled && r.status === "active"))),
+      Object.values(overview.routesSnapshot?.effective || {}).some(
+        (id) => Boolean(id) && id !== "__direct__",
+      ),
   );
   const connectSum = <Sum>{hasRoute ? "Ключ Заставы" : "Через ваш VPN"}</Sum>;
 

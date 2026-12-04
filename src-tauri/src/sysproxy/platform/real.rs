@@ -93,6 +93,12 @@ pub(super) fn run_ok(program: &'static str, args: &[&str], op: &'static str) -> 
     run_stdout(program, args, op).map(|_| ())
 }
 
+/// Invalidates `RealPlatform`'s short-lived `temp_dns_overrides`, `list_services`, and
+/// `vpn_connections` caches (called on `NetworkChanged`, `DidWake`, and mutating proxy ops).
+pub fn invalidate_temp_dns_cache() {
+    super::temp_dns_cache::invalidate_temp_dns_cache();
+}
+
 /// The production implementation. Used only from non-test code in `sysproxy`.
 pub struct RealPlatform;
 
@@ -120,26 +126,55 @@ impl RealPlatform {
             .map(|s| s.name)
             .ok_or(PlatformError::NotFound(op))
     }
+
+    /// Runs `f` with `svc.name` directly (avoiding extra `list_services()` calls), falling back
+    /// to a fresh `current_name` lookup only when `svc.name` is empty or fails.
+    fn with_resolved_name<T>(
+        &self,
+        svc: &ServiceId,
+        op: &'static str,
+        mut f: impl FnMut(&str) -> PResult<T>,
+    ) -> PResult<T> {
+        if !svc.name.is_empty() {
+            match f(&svc.name) {
+                Ok(v) => return Ok(v),
+                Err(e @ PlatformError::AdminAuthRequired(_)) => return Err(e),
+                Err(first_err) => {
+                    super::temp_dns_cache::invalidate_services_cache();
+                    let resolved = self.current_name(svc, op)?;
+                    if resolved == svc.name {
+                        return Err(first_err);
+                    }
+                    return f(&resolved);
+                }
+            }
+        }
+        let resolved = self.current_name(svc, op)?;
+        f(&resolved)
+    }
 }
 
 impl Platform for RealPlatform {
     fn list_services(&self) -> PResult<Vec<ServiceId>> {
         Self::require_macos("list_services")?;
         dry_run_gate("networksetup:listnetworkserviceorder")?;
-        let text = run_stdout(
-            "networksetup",
-            &["-listnetworkserviceorder"],
-            "list_services",
-        )?;
-        Ok(parse_service_order(&text))
+        super::temp_dns_cache::get_or_fetch_services(|| {
+            let text = run_stdout(
+                "networksetup",
+                &["-listnetworkserviceorder"],
+                "list_services",
+            )?;
+            Ok(parse_service_order(&text))
+        })
     }
 
     fn get_pac(&self, svc: &ServiceId) -> PResult<PacState> {
         Self::require_macos("get_pac")?;
         dry_run_gate("networksetup:getautoproxyurl")?;
-        let name = self.current_name(svc, "get_pac")?;
-        let text = run_stdout("networksetup", &["-getautoproxyurl", &name], "get_pac")?;
-        Ok(parse_autoproxy(&text))
+        self.with_resolved_name(svc, "get_pac", |name| {
+            let text = run_stdout("networksetup", &["-getautoproxyurl", name], "get_pac")?;
+            Ok(parse_autoproxy(&text))
+        })
     }
 
     fn set_pac(&self, svc: &ServiceId, pac: &PacState) -> PResult<()> {
@@ -147,6 +182,7 @@ impl Platform for RealPlatform {
         if !write_gate("networksetup:setautoproxy")? {
             return Ok(());
         }
+        invalidate_temp_dns_cache();
         let name = self.current_name(svc, "set_pac")?;
         let set_state = |on: bool| {
             run_ok(
@@ -178,18 +214,19 @@ impl Platform for RealPlatform {
     fn get_chain(&self, svc: &ServiceId) -> PResult<ChainState> {
         Self::require_macos("get_chain")?;
         dry_run_gate("networksetup:getwebproxy")?;
-        let name = self.current_name(svc, "get_chain")?;
-        let web = run_stdout("networksetup", &["-getwebproxy", &name], "get_chain")?;
-        let sec = run_stdout("networksetup", &["-getsecurewebproxy", &name], "get_chain")?;
-        let socks = run_stdout(
-            "networksetup",
-            &["-getsocksfirewallproxy", &name],
-            "get_chain",
-        )?;
-        Ok(ChainState {
-            http: parse_webproxy(&web),
-            https: parse_webproxy(&sec),
-            socks: parse_webproxy(&socks),
+        self.with_resolved_name(svc, "get_chain", |name| {
+            let web = run_stdout("networksetup", &["-getwebproxy", name], "get_chain")?;
+            let sec = run_stdout("networksetup", &["-getsecurewebproxy", name], "get_chain")?;
+            let socks = run_stdout(
+                "networksetup",
+                &["-getsocksfirewallproxy", name],
+                "get_chain",
+            )?;
+            Ok(ChainState {
+                http: parse_webproxy(&web),
+                https: parse_webproxy(&sec),
+                socks: parse_webproxy(&socks),
+            })
         })
     }
 
@@ -198,6 +235,7 @@ impl Platform for RealPlatform {
         if !write_gate("networksetup:setwebproxy")? {
             return Ok(());
         }
+        invalidate_temp_dns_cache();
         let name = self.current_name(svc, "set_chain")?;
         for (ep, set, get, state) in [
             (
@@ -249,13 +287,14 @@ impl Platform for RealPlatform {
     fn get_proxy_bypass_domains(&self, svc: &ServiceId) -> PResult<Vec<String>> {
         Self::require_macos("get_proxy_bypass_domains")?;
         dry_run_gate("networksetup:getproxybypassdomains")?;
-        let name = self.current_name(svc, "get_proxy_bypass_domains")?;
-        let text = run_stdout(
-            "networksetup",
-            &["-getproxybypassdomains", &name],
-            "get_proxy_bypass_domains",
-        )?;
-        Ok(parse_bypass_domains(&text))
+        self.with_resolved_name(svc, "get_proxy_bypass_domains", |name| {
+            let text = run_stdout(
+                "networksetup",
+                &["-getproxybypassdomains", name],
+                "get_proxy_bypass_domains",
+            )?;
+            Ok(parse_bypass_domains(&text))
+        })
     }
 
     fn set_proxy_bypass_domains(&self, svc: &ServiceId, domains: &[String]) -> PResult<()> {
@@ -266,21 +305,25 @@ impl Platform for RealPlatform {
         if self.get_proxy_bypass_domains(svc)? == domains {
             return Ok(()); // already as wanted: no call
         }
-        let name = self.current_name(svc, "set_proxy_bypass_domains")?;
-        let mut args: Vec<&str> = vec!["-setproxybypassdomains", &name];
-        if domains.is_empty() {
-            args.push(BYPASS_EMPTY_ARG);
-        } else {
-            args.extend(domains.iter().map(String::as_str));
-        }
-        run_ok("networksetup", &args, "set_proxy_bypass_domains")
+        invalidate_temp_dns_cache();
+        self.with_resolved_name(svc, "set_proxy_bypass_domains", |name| {
+            let mut args: Vec<&str> = vec!["-setproxybypassdomains", name];
+            if domains.is_empty() {
+                args.push(BYPASS_EMPTY_ARG);
+            } else {
+                args.extend(domains.iter().map(String::as_str));
+            }
+            run_ok("networksetup", &args, "set_proxy_bypass_domains")
+        })
     }
 
     fn vpn_connections(&self) -> PResult<Vec<VpnConnection>> {
         Self::require_macos("vpn_connections")?;
         dry_run_gate("scutil:nc-list")?;
-        let text = run_stdout("scutil", &["--nc", "list"], "vpn_connections")?;
-        Ok(parse_nc_list(&text))
+        super::temp_dns_cache::get_or_fetch_vpn_connections(|| {
+            let text = run_stdout("scutil", &["--nc", "list"], "vpn_connections")?;
+            Ok(parse_nc_list(&text))
+        })
     }
 
     fn effective_proxy(&self) -> PResult<EffectiveProxy> {
@@ -291,7 +334,23 @@ impl Platform for RealPlatform {
     }
 
     fn temp_dns_overrides(&self) -> PResult<bool> {
-        dns::temp_dns_overrides(self)
+        Self::require_macos("temp_dns_overrides")?;
+        dry_run_gate("scutil:dns")?;
+        super::temp_dns_cache::get_or_fetch_temp_dns(|| dns::temp_dns_overrides(self))
+    }
+
+    fn has_active_kernel_tunnel_interface(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            if dry_run_gate("ifaddrs:kernel_tunnel").is_err() {
+                return false;
+            }
+            super::tunnel_iface::macos_has_active_kernel_tunnel_interface()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 
     fn get_user_env(&self, key: &str) -> PResult<Option<String>> {
@@ -366,6 +425,9 @@ impl Platform for RealPlatform {
         if !write_gate("reg:add")? {
             return Ok(());
         }
+        super::win_per_conn::note_wininet_self_write();
+        #[cfg(target_os = "windows")]
+        super::win_per_conn_ffi::sync_on_inet_set(name, value);
         registry_set_value(INET_SUBKEY, name, value, "set_inet")
     }
 
@@ -374,6 +436,9 @@ impl Platform for RealPlatform {
         if !write_gate("reg:delete")? {
             return Ok(());
         }
+        super::win_per_conn::note_wininet_self_write();
+        #[cfg(target_os = "windows")]
+        super::win_per_conn_ffi::sync_on_inet_delete(name);
         if self.get_inet(name)?.is_none() {
             return Ok(());
         }

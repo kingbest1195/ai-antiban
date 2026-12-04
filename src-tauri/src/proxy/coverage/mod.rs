@@ -14,11 +14,14 @@
 mod catalog;
 mod cli_scanners;
 mod ide_scanners;
+mod msix;
 mod pac_verify;
 mod process_lookup;
 mod tracker;
 mod types;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use catalog::identify_by_user_agent;
 pub use catalog::{KnownAppInfo, classify_process_name, get_known_app_info, resolve_app_identity};
 pub use cli_scanners::check_app_installed;
 #[cfg(test)]
@@ -39,9 +42,9 @@ pub use tracker::CoverageTracker;
 use tracker::Step;
 pub(crate) use types::CoverageEnv;
 pub use types::{
-    ANTIGRAVITY_BYPASS_DETAIL, AppCoverageItem, CONFIRM_TTL_MS, CoverageSnapshot, CoverageStatus,
-    JETBRAINS_XML_CONFIRMED, Os, PacSource, RealProbe, SystemProbe, TrafficKind, pac_url_for,
-    steps,
+    ANTIGRAVITY_BYPASS_DETAIL, AppCoverageItem, CODEX_MSIX_BYPASS_DETAIL, CONFIRM_TTL_MS,
+    CoverageSnapshot, CoverageStatus, JETBRAINS_XML_CONFIRMED, KNOWN_IDS, Os, PacSource, RealProbe,
+    SystemProbe, TrafficKind, pac_url_for, steps,
 };
 
 #[cfg(test)]
@@ -61,7 +64,7 @@ use types::{
 use crate::state::CliMode;
 use ide_scanners::is_antigravity_agent_id;
 use pac_verify::compute_config_facts;
-use types::{AppTrafficStats, FACTS_TTL_MS as PROD_FACTS_TTL_MS, KNOWN_IDS};
+use types::{AppTrafficStats, FACTS_TTL_MS as PROD_FACTS_TTL_MS};
 
 impl CoverageTracker {
     /// Builds the snapshot. `force` ignores the cache of configuration facts (re-reads the OS
@@ -173,12 +176,14 @@ impl CoverageTracker {
                 )
             } else if let Some(f) = fact.filter(|f| f.installed) {
                 let (mut status, mut detail) = (f.status, f.detail.clone());
-                if f.watch_bypass && self.app_is_running(now) {
+                if f.watch_bypass && self.app_is_running_for(app_id, now) {
                     // A running app whose requests never reach the gateway is not covered, even
                     // when the system PAC is ours: do not show "configured, waiting".
                     bypass_suspected = true;
                     status = CoverageStatus::Off;
-                    detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                    if app_id == "antigravity" {
+                        detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                    }
                 } else if app_id == "opencode"
                     && cli_mode == CliMode::AiOnly
                     && status == CoverageStatus::Off
@@ -262,6 +267,36 @@ impl CoverageTracker {
             browsers_needing_restart: facts.browsers_needing_restart.clone(),
             browsers_pac_active: facts.browsers_pac_active.clone(),
         }
+    }
+
+    /// Test-support helper so integration tests can evaluate full coverage snapshots with `FakeFs`
+    /// and `FakePlatform` without exposing crate-internal `FileCtx`.
+    #[cfg(any(test, feature = "test-support"))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn snapshot_for_test(
+        &self,
+        fs: std::sync::Arc<dyn crate::sysproxy::fs::Fs>,
+        home: std::path::PathBuf,
+        ide_roots: Vec<std::path::PathBuf>,
+        platform: &dyn crate::sysproxy::platform::Platform,
+        pac_source: PacSource,
+        sysproxy_enabled: bool,
+        cli_protection_enabled: bool,
+        force: bool,
+    ) -> CoverageSnapshot {
+        let files = crate::sysproxy::FileCtx::new(fs, home, ide_roots);
+        let policy_store = crate::sysproxy::browser_policies::FakePolicyStore::new();
+        let env = CoverageEnv {
+            platform,
+            policy_store: &*policy_store,
+            files: Some(&files),
+            pac_source,
+            sysproxy_enabled,
+            cli_protection_enabled,
+            chained_proxy: None,
+            jetbrains_xml_confirmed: JETBRAINS_XML_CONFIRMED,
+        };
+        self.snapshot(&env, force)
     }
 }
 

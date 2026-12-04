@@ -511,3 +511,120 @@ async fn toggle_sysproxy_off_respects_keep_system_tz_on_exit() {
 
     crate::os_tz::set_keep_system_tz_on_exit(false);
 }
+
+#[tokio::test]
+async fn disable_protection_core_aligns_tz_coverage_auditor_and_finalize() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let tz_calls = Arc::new(AtomicUsize::new(0));
+    let os_cache_clears = Arc::new(AtomicUsize::new(0));
+    let clean_calls = Arc::new(AtomicUsize::new(0));
+    let cov_calls = Arc::new(AtomicUsize::new(0));
+    let audit_calls = Arc::new(AtomicUsize::new(0));
+    let fin_calls = Arc::new(AtomicUsize::new(0));
+
+    // keep_tz = false -> TZ restored, resolver OS cache cleared, cleanup, coverage, auditor, finalize all run.
+    let (tz1, oc1, cl1, cv1, au1, fn1) = (
+        tz_calls.clone(),
+        os_cache_clears.clone(),
+        clean_calls.clone(),
+        cov_calls.clone(),
+        audit_calls.clone(),
+        fin_calls.clone(),
+    );
+    helpers::disable_protection_core_with(
+        false,
+        move || {
+            let tz1 = tz1.clone();
+            async move {
+                tz1.fetch_add(1, Ordering::SeqCst);
+                Ok(true)
+            }
+        },
+        move || {
+            let oc1 = oc1.clone();
+            async move {
+                oc1.fetch_add(1, Ordering::SeqCst);
+            }
+        },
+        move || {
+            cl1.fetch_add(1, Ordering::SeqCst);
+            sysproxy::journal::RecoveryReport::default()
+        },
+        move || {
+            cv1.fetch_add(1, Ordering::SeqCst);
+        },
+        move || {
+            let au1 = au1.clone();
+            async move {
+                au1.fetch_add(1, Ordering::SeqCst);
+            }
+        },
+        move |_| {
+            fn1.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(tz_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(os_cache_clears.load(Ordering::SeqCst), 1);
+    assert_eq!(clean_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(cov_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(audit_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(fin_calls.load(Ordering::SeqCst), 1);
+
+    // keep_tz = true -> TZ restore skipped, coverage/auditor/finalize still run.
+    let (tz2, oc2, cl2, cv2, au2, fn2) = (
+        tz_calls.clone(),
+        os_cache_clears.clone(),
+        clean_calls.clone(),
+        cov_calls.clone(),
+        audit_calls.clone(),
+        fin_calls.clone(),
+    );
+    helpers::disable_protection_core_with(
+        true,
+        move || {
+            let tz2 = tz2.clone();
+            async move {
+                tz2.fetch_add(1, Ordering::SeqCst);
+                Ok(true)
+            }
+        },
+        move || {
+            let oc2 = oc2.clone();
+            async move {
+                oc2.fetch_add(1, Ordering::SeqCst);
+            }
+        },
+        move || {
+            cl2.fetch_add(1, Ordering::SeqCst);
+            sysproxy::journal::RecoveryReport::default()
+        },
+        move || {
+            cv2.fetch_add(1, Ordering::SeqCst);
+        },
+        move || {
+            let au2 = au2.clone();
+            async move {
+                au2.fetch_add(1, Ordering::SeqCst);
+            }
+        },
+        move |_| {
+            fn2.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(tz_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(os_cache_clears.load(Ordering::SeqCst), 1);
+    assert_eq!(clean_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(cov_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(audit_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(fin_calls.load(Ordering::SeqCst), 2);
+}

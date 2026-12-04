@@ -1,5 +1,15 @@
+use std::sync::atomic::Ordering;
+use std::time::SystemTime;
+
+use super::super::fingerprint::PeriodicSysproxySync;
+use super::super::fingerprint_os::{UtunDebounceState, stabilize_non_default_utun_entries_in};
+use super::super::probe_loop::probe_sync::{
+    PeriodicSyncAction, plan_periodic_sysproxy_sync, runtime_protection_flags_from_state,
+};
 use super::super::types::Gate;
 use super::*;
+
+static STATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[test]
 fn clock_jump_detector_handles_frozen_instant_forward_and_ntp_rollback() {
@@ -53,4 +63,244 @@ async fn gate_stays_pending_on_sleep_even_without_env() {
     guard.on_os_sleep().await;
     assert!(guard.is_sleeping());
     assert_eq!(guard.gate(), Gate::Pending);
+}
+
+#[tokio::test]
+async fn on_os_network_changed_calls_wake_while_internal_skips_wake() {
+    let guard = std::sync::Arc::new(NetworkGuard::new());
+    guard.loop_running.store(true, Ordering::SeqCst);
+
+    // 1. OS network change opens 4s retry window and calls wake().
+    guard.on_os_network_changed().await;
+    assert!(guard.is_route_retry_window_active());
+    assert!(!guard.is_wake_grace_active());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), guard.wake_notify.notified())
+            .await
+            .is_ok(),
+        "on_os_network_changed must call self.wake()"
+    );
+
+    // 2. Internal route-change hook opens retry window WITHOUT calling self.wake().
+    guard.clear_wake_grace();
+    guard.on_route_change_detected_internal().await;
+    assert!(guard.is_route_retry_window_active());
+    assert!(!guard.is_wake_grace_active());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), guard.wake_notify.notified())
+            .await
+            .is_err(),
+        "on_route_change_detected_internal must NOT call self.wake()"
+    );
+
+    // 3. probe_loop::plan_tick uses on_route_change_detected_internal on fp_moved (no wake()).
+    let auditor = crate::auditor::Auditor::new().expect("auditor");
+    let state = crate::state::AppState::new_in_memory();
+    let hold_queue = std::sync::Arc::new(crate::proxy::hold_queue::HoldQueue::new());
+    guard.start_with_test_env(auditor, state.clone(), hold_queue, None, None);
+    guard.clear_wake_grace();
+    let st_data = state.get_data().await;
+    let env = guard.env.get().expect("test env installed");
+    let _ = guard
+        .plan_tick(env, "fp-1".to_string(), &st_data, &[])
+        .await;
+    let _ = guard
+        .plan_tick(env, "fp-2".to_string(), &st_data, &[])
+        .await;
+    assert!(guard.is_route_retry_window_active());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), guard.wake_notify.notified())
+            .await
+            .is_err(),
+        "plan_tick fp_moved must NOT call self.wake()"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bb2add3_four_second_retry_window_applies_to_network_changed_and_internal() {
+    assert_eq!(NETWORK_CHANGE_RETRY_WINDOW_SECS, 4);
+    let guard = NetworkGuard::new();
+
+    guard.on_os_network_changed().await;
+    assert!(guard.is_route_retry_window_active());
+    assert!(!guard.is_wake_grace_active());
+    tokio::time::advance(Duration::from_millis(3999)).await;
+    assert!(guard.is_route_retry_window_active());
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(!guard.is_route_retry_window_active());
+
+    guard.on_route_change_detected_internal().await;
+    assert!(guard.is_route_retry_window_active());
+    tokio::time::advance(Duration::from_millis(3999)).await;
+    assert!(guard.is_route_retry_window_active());
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(!guard.is_route_retry_window_active());
+}
+
+#[test]
+fn utun_zero_ms_fail_closed_and_debounce_invariants_preserved() {
+    let mut st = UtunDebounceState::default();
+    let t0 = Instant::now();
+    let udp_a = "192.168.1.10|192.168.1.10|none";
+    let udp_b = "10.0.0.5|10.0.0.5|none";
+
+    // Initial utun4 recorded on udp_a.
+    assert_eq!(
+        stabilize_non_default_utun_entries_in(
+            &mut st,
+            udp_a,
+            vec!["en0=192.168.1.10".into()],
+            vec!["utun4=10.8.0.2".into()],
+            t0,
+        ),
+        "en0=192.168.1.10,utun4=10.8.0.2"
+    );
+
+    // Additive IPv6 churn is debounced (2000ms) while utun4 stays up.
+    assert_eq!(
+        stabilize_non_default_utun_entries_in(
+            &mut st,
+            udp_a,
+            vec!["en0=192.168.1.10".into()],
+            vec!["utun4=10.8.0.2".into(), "utun4=fd7a:115c::/64".into()],
+            t0 + Duration::from_millis(500),
+        ),
+        "en0=192.168.1.10,utun4=10.8.0.2"
+    );
+
+    // 0ms fail-closed on utun_dropped (same millisecond!).
+    assert_eq!(
+        stabilize_non_default_utun_entries_in(
+            &mut st,
+            udp_a,
+            vec!["en0=192.168.1.10".into()],
+            vec![],
+            t0 + Duration::from_millis(500),
+        ),
+        "en0=192.168.1.10"
+    );
+
+    // 0ms fail-closed on udp_sig change: immediately adopts new non-default utun state.
+    assert_eq!(
+        stabilize_non_default_utun_entries_in(
+            &mut st,
+            udp_b,
+            vec!["en0=10.0.0.5".into()],
+            vec!["utun5=172.16.0.2".into()],
+            t0 + Duration::from_millis(500),
+        ),
+        "en0=10.0.0.5,utun5=172.16.0.2"
+    );
+}
+
+#[tokio::test]
+async fn probe_sync_closes_sysproxy_sync_in_flight_bypass_and_reads_flags_from_state() {
+    struct ResetSysState;
+    impl Drop for ResetSysState {
+        fn drop(&mut self) {
+            crate::sysproxy::state().reset();
+        }
+    }
+
+    let _g = STATE_LOCK.lock().await;
+    let _reset = ResetSysState;
+    let st = crate::sysproxy::state();
+    st.reset();
+    st.set_sys_proxy_active(true);
+    st.set_cli_protection_active(true);
+    st.set_os_pac_deferred(true);
+
+    let flags = runtime_protection_flags_from_state();
+    assert!(flags.sysproxy_active);
+    assert!(flags.cli_or_sandbox_protection_active);
+    assert!(flags.os_pac_deferred);
+
+    st.set_cli_protection_active(false);
+    st.set_browser_pac_policy_active(true);
+    assert!(runtime_protection_flags_from_state().cli_or_sandbox_protection_active);
+
+    // While sysproxy_sync_in_flight is true, even n.is_multiple_of(40) (n=0, 40, 80) MUST SkipBusy
+    // on both macOS and Windows (no bypass into flag sync or reconcile).
+    let in_flight = std::sync::atomic::AtomicBool::new(true);
+    let mut tracker = PeriodicSysproxySync::default();
+    for (n, is_win) in [(0, false), (40, false), (40, true), (80, true)] {
+        assert_eq!(
+            plan_periodic_sysproxy_sync(&in_flight, &mut tracker, "fp-a", n, is_win),
+            PeriodicSyncAction::SkipBusy
+        );
+    }
+
+    // Once idle, activation triggers SpawnSync and sets sysproxy_sync_in_flight = true.
+    in_flight.store(false, Ordering::SeqCst);
+    assert_eq!(
+        plan_periodic_sysproxy_sync(&in_flight, &mut tracker, "fp-a", 1, true),
+        PeriodicSyncAction::SpawnSync {
+            needs_refresh: true,
+            should_reconcile_prefs: false,
+        }
+    );
+    assert!(in_flight.load(Ordering::SeqCst));
+    // Subsequent tick at n=40 while still in flight is blocked (SkipBusy).
+    assert_eq!(
+        plan_periodic_sysproxy_sync(&in_flight, &mut tracker, "fp-a", 40, true),
+        PeriodicSyncAction::SkipBusy
+    );
+
+    // When idle and needs_refresh=false on Windows at n=40, syncs flags directly from SysState.
+    in_flight.store(false, Ordering::SeqCst);
+    assert_eq!(
+        plan_periodic_sysproxy_sync(&in_flight, &mut tracker, "fp-a", 40, true),
+        PeriodicSyncAction::SyncFlagsFromState
+    );
+}
+
+#[test]
+fn periodic_sysproxy_sync_enforces_route_change_refresh_cooldown() {
+    assert!(
+        PeriodicSysproxySync::ROUTE_CHANGE_REFRESH_COOLDOWN >= Duration::from_secs(2)
+            && PeriodicSysproxySync::ROUTE_CHANGE_REFRESH_COOLDOWN <= Duration::from_secs(3)
+    );
+    let cooldown = PeriodicSysproxySync::ROUTE_CHANGE_REFRESH_COOLDOWN;
+    let mut sync = PeriodicSysproxySync::default();
+    let t0 = Instant::now();
+
+    // Initial activation refreshes immediately.
+    assert!(sync.should_refresh_at("fp-a", true, false, t0));
+
+    // Rapid route flaps inside cooldown are suppressed without losing the baseline "fp-a".
+    assert!(!sync.should_refresh_at("fp-b", true, false, t0 + Duration::from_millis(250)));
+    assert!(!sync.should_refresh_at("fp-c", true, false, t0 + Duration::from_millis(1500)));
+
+    // If the route bounces back to "fp-a" after cooldown, no wasted refresh occurs.
+    assert!(!sync.should_refresh_at("fp-a", true, false, t0 + cooldown));
+
+    // Persistent change to "fp-b" waits inside cooldown, then refreshes once cooldown elapses.
+    let mut sync2 = PeriodicSysproxySync::default();
+    assert!(sync2.should_refresh_at("fp-a", true, false, t0));
+    assert!(!sync2.should_refresh_at(
+        "fp-b",
+        true,
+        false,
+        t0 + cooldown - Duration::from_millis(100),
+    ));
+    assert!(sync2.should_refresh_at("fp-b", true, false, t0 + cooldown));
+
+    // Another change right after that refresh is throttled until another cooldown elapses.
+    let t1 = t0 + cooldown;
+    assert!(!sync2.should_refresh_at("fp-c", true, false, t1 + Duration::from_millis(500)));
+    assert!(sync2.should_refresh_at("fp-c", true, false, t1 + cooldown));
+
+    // Turning sysproxy off resets cooldown so re-enabling refreshes immediately.
+    assert!(!sync2.should_refresh_at(
+        "fp-c",
+        false,
+        false,
+        t1 + cooldown + Duration::from_millis(10),
+    ));
+    assert!(sync2.should_refresh_at(
+        "fp-d",
+        true,
+        false,
+        t1 + cooldown + Duration::from_millis(20),
+    ));
 }

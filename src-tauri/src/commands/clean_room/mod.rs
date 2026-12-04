@@ -121,7 +121,10 @@ pub async fn run_clean_room_audit_with_env<E: DetectorEnv>(
     auditor: &Auditor,
     profile_id: Option<&str>,
 ) -> Result<CleanRoomAuditReport, String> {
-    run_clean_room_audit_with_route_env(env, data_dir, state, auditor, profile_id, None).await
+    Box::pin(run_clean_room_audit_with_route_env(
+        env, data_dir, state, auditor, profile_id, None,
+    ))
+    .await
 }
 
 pub async fn run_clean_room_audit_with_route_env<E: DetectorEnv>(
@@ -139,9 +142,11 @@ pub async fn run_clean_room_audit_with_route_env<E: DetectorEnv>(
     let selection = resolve_clean_audit_route_selection(&data, provider, profile, route_id);
 
     let protection = crate::commands::audit::read_runtime_protection_flags().await;
-    let (risk_report, audit_error) = match auditor
-        .evaluate_all_with_selection_protection(provider, state, &selection, false, protection)
-        .await
+    let (risk_report, audit_error) = match Box::pin(
+        auditor
+            .evaluate_all_with_selection_protection(provider, state, &selection, false, protection),
+    )
+    .await
     {
         Ok(report) => (Some(report), None),
         Err(err) => (None, Some(err)),
@@ -178,14 +183,14 @@ pub async fn run_clean_room_audit(
     auditor: tauri::State<'_, Auditor>,
 ) -> Result<CleanRoomAuditReport, String> {
     let data_dir = resolve_data_dir(&app)?;
-    run_clean_room_audit_with_route_env(
+    Box::pin(run_clean_room_audit_with_route_env(
         &RealDetectorEnv,
         &data_dir,
         &state,
         &auditor,
         profile_id.as_deref(),
         route_id.as_deref(),
-    )
+    ))
     .await
 }
 

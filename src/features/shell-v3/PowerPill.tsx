@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getOsPacDeferredState, subscribeOsPacDeferred } from "../../shared/hooks/useProtectionToggles";
 import { Icon, Spinner, cx } from "../../ui";
 import "../mascot/mascot.css";
 import "./powerPillConfirm.css";
@@ -9,6 +10,7 @@ export interface PowerPillProps {
   on: boolean;
   startupPending?: boolean;
   toggling?: boolean;
+  osPacDeferred?: boolean;
   onToggle: () => void;
 }
 
@@ -17,11 +19,15 @@ export interface PowerPillProps {
  * никогда не показывает оптимистичное неподтверждённое состояние и использует transition-классы из mascot.css.
  * Выключение (on === true) требует повторного клика в течение 4с («защита от дурака»).
  */
-export function PowerPill({ on, startupPending = false, toggling = false, onToggle }: PowerPillProps) {
+export function PowerPill({ on, startupPending = false, toggling = false, osPacDeferred, onToggle }: PowerPillProps) {
   const [confirmOff, setConfirmOff] = useState(false);
+  const [deferredFromStore, setDeferredFromStore] = useState<boolean>(() => getOsPacDeferredState());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const locked = Boolean(startupPending || toggling);
   const confirming = Boolean(on && !locked && confirmOff);
+  const deferredPac = osPacDeferred ?? deferredFromStore;
+
+  useEffect(() => subscribeOsPacDeferred(setDeferredFromStore), []);
 
   const clearConfirmTimer = () => {
     if (timerRef.current !== null) {
@@ -81,14 +87,18 @@ export function PowerPill({ on, startupPending = false, toggling = false, onTogg
         ? "Точно выключить?"
         : on
           ? "Защита включена"
-          : "Защита выключена";
+          : deferredPac
+            ? "Прокси ОС ещё активен"
+            : "Защита выключена";
   const sub = locked
     ? "Подождите несколько секунд"
     : confirming
       ? "Нажмите ещё раз (авто-отмена 4с)"
       : on
         ? "Нажмите, чтобы выключить"
-        : "Нажмите, чтобы включить";
+        : deferredPac
+          ? "Ждёт отключения VPN (нажмите, чтобы включить)"
+          : "Нажмите, чтобы включить";
 
   return (
     <button

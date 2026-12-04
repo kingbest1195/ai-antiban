@@ -18,7 +18,7 @@ mod windows;
 #[allow(unused_imports)]
 use crate::sysproxy::fs::{Fs, RealFs};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 
@@ -39,6 +39,25 @@ pub use sync::{
 };
 
 pub const BASELINE_FILE_NAME: &str = "os_tz_baseline.json";
+
+/// Restores the OS timezone from `os_tz_baseline.json` during `--cleanup` / uninstall when the
+/// baseline file exists. Returns `Ok(true)` if restored, `Ok(false)` when no baseline existed
+/// (avoiding unnecessary OS writes or UAC elevation prompts).
+pub fn restore_baseline_on_cleanup(data_dir: &Path) -> Result<bool, String> {
+    restore_baseline_on_cleanup_with(&RealOsTzPlatform, data_dir)
+}
+
+/// Injectable version of [`restore_baseline_on_cleanup`] for unit and integration tests.
+pub fn restore_baseline_on_cleanup_with(
+    platform: &dyn OsTzPlatform,
+    data_dir: &Path,
+) -> Result<bool, String> {
+    if read_baseline(data_dir)?.is_none() {
+        return Ok(false);
+    }
+    restore_os_timezone_with(platform, data_dir)?;
+    Ok(true)
+}
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static OS_TZ_OPS: Mutex<()> = Mutex::new(());
