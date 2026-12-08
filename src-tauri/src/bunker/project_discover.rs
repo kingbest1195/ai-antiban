@@ -200,7 +200,7 @@ pub fn pick_project_folder() -> Result<Option<String>, String> {
     const MAX_PATH: usize = 260;
 
     #[repr(C)]
-    #[allow(non_snake_case)]
+    #[allow(non_snake_case, clippy::upper_case_acronyms)]
     struct BROWSEINFOW {
         hwndOwner: isize,
         pidlRoot: *const c_void,

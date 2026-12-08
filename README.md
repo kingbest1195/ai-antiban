@@ -26,15 +26,32 @@
 ---
 
 <p align="center">
-  <img src="docs/screenshots/v3/01-home.png" alt="Застава v3.2.2 — Главный хаб 460x660" width="32%" />
-  <img src="docs/screenshots/v3/03-clean-room.png" alt="Застава v3.2.2 — Чистая комната" width="32%" />
-  <img src="docs/screenshots/v3/05-bunker-sos.png" alt="Застава v3.2.2 — Бункер и SOS" width="32%" />
+  <img src="docs/screenshots/v4/01-overview.png" alt="Застава v4.0.0 — Обзор: Вы защищены, 12/12, Лента шлюза, Советы, Твоя неделя в ИИ" width="32%" />
+  <img src="docs/screenshots/v4/03-intercept-popup.png" alt="Застава v4.0.0 — Окно перехвата при обрыве или смене локации VPN" width="32%" />
+  <img src="docs/screenshots/v4/05-claude-silence.png" alt="Застава v4.0.0 — Тишина Claude без телеметрии и профили Claude Desktop" width="32%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/v3/06-vpn-keys.png" alt="Застава v3.2.2 — VPN и ключи" width="32%" />
-  <img src="docs/screenshots/v3/07-checks-guides.png" alt="Застава v3.2.2 — 14 проверок и гайды" width="32%" />
-  <img src="docs/screenshots/v3/08-onboarding.png" alt="Застава v3.2.2 — Онбординг v3" width="32%" />
+  <img src="docs/screenshots/v4/06-antigravity-shield.png" alt="Застава v4.0.0 — 5-векторный Щит Antigravity" width="32%" />
+  <img src="docs/screenshots/v4/07-antigravity-teleport.png" alt="Застава v4.0.0 — Перенос инструкций между ИИ-редакторами в 1 клик" width="32%" />
+  <img src="docs/screenshots/v4/12-preflight-checks.png" alt="Застава v4.0.0 — Проверки Pre-Flight перед запуском Antigravity, Claude и Codex" width="32%" />
 </p>
+<p align="center">
+  <img src="docs/screenshots/v4/09-clean-room.png" alt="Застава v4.0.0 — Чистая комната: детектор следов и отдельный браузер 1:1" width="32%" />
+  <img src="docs/screenshots/v4/11-bunker.png" alt="Застава v4.0.0 — Бункер: автобэкапы чатов, ZIP-архив и переезд в другой ИИ" width="32%" />
+  <img src="docs/screenshots/v4/02-overview-compact.png" alt="Застава v4.0.0 — Компактный Обзор (<760px) с сайдбаром 60px и живой лентой шлюза" width="32%" />
+</p>
+
+<details>
+  <summary>Показать все 13 экранов Заставы 4.0.0</summary>
+  <p align="center">
+    <img src="docs/screenshots/v4/04-programs.png" alt="Застава v4.0.0 — Программы и сервисы: Claude, ChatGPT, Gemini, Antigravity, браузеры и CLI" width="48%" />
+    <img src="docs/screenshots/v4/08-connect-routes.png" alt="Застава v4.0.0 — Подключение: маршруты по сервисам и витрина" width="48%" />
+  </p>
+  <p align="center">
+    <img src="docs/screenshots/v4/10-accounts-risk.png" alt="Застава v4.0.0 — Аккаунты и риск: самооценка риска и очистка следов на компьютере" width="48%" />
+    <img src="docs/screenshots/v4/13-guides.png" alt="Застава v4.0.0 — Гайды: инструкции по VPS, оплате и защите ОС" width="48%" />
+  </p>
+</details>
 
 ---
 
