@@ -15,8 +15,17 @@ async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_o
 
     let (state, server, route, key_attempts, srv_task) =
         spawn_key_proxy_env("perplexity-key").await;
-    // Bind Anthropic to a dead route AND set Gate::Blocked to simulate Anthropic outage.
-    let dead_route = super::wake_retry_and_vpn_tests::socks5_route("dead-anthropic-route", 1);
+    // Bind Anthropic to a dead route (accepts and drops immediately for instant cross-platform
+    // failure instead of Windows ~2s loopback SYN-retry on unbound port 1) AND set Gate::Blocked.
+    let dead_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    let dead_task = tokio::spawn(async move {
+        while let Ok((sock, _)) = dead_listener.accept().await {
+            drop(sock);
+        }
+    });
+    let dead_route =
+        super::wake_retry_and_vpn_tests::socks5_route("dead-anthropic-route", dead_port);
     state.upsert_route(dead_route.clone()).await.unwrap();
     state
         .bind_provider_route("anthropic", Some(&dead_route.id))
@@ -86,5 +95,6 @@ async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_o
     );
 
     crate::proxy::domain_drift::clear_for_test();
+    dead_task.abort();
     srv_task.abort();
 }

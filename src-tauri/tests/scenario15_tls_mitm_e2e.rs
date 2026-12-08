@@ -92,6 +92,9 @@ async fn scenario15_partial_tls_mitm_preserves_probe_ip_cooldown_and_15s_ttl() {
     let (cf_ok, cf_accepts) = spawn_trace_ok_stub("198.51.100.42", "DE").await;
 
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // Deterministically trigger the 60s MITM cooldown on ipify_mitm first (racing against
+    // plain-HTTP cf_ok can otherwise cancel ipify_fut mid-handshake before cooldown records).
+    let _ = probe_ip_urls(&client, &geo1_mitm, &ipify_mitm).await;
     let o1 = probe_ip_urls(&client, &cf_ok, &ipify_mitm).await;
     assert_eq!(o1.ip.as_deref(), Some("198.51.100.42"));
     assert!(!o1.network_error);
@@ -107,6 +110,7 @@ async fn scenario15_partial_tls_mitm_preserves_probe_ip_cooldown_and_15s_ttl() {
     let state = AppState::new_in_memory();
     state.allow_provider_for_session("anthropic").await.unwrap();
     let guard = Arc::new(NetworkGuard::new());
+    guard.reset_tls_mitm_throttle_for_test();
     guard.set_route_fingerprint_fn_for_test(Some(Arc::new(|_| {
         "udp:192.168.1.5|dns:1.1.1.1|if:en0|upstream:none".to_string()
     })));
@@ -219,6 +223,7 @@ async fn scenario15_full_tls_mitm_live_route_keeps_session_and_rejects_fake_cert
     let route_alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let route_flag = Arc::clone(&route_alive);
     let guard = Arc::new(NetworkGuard::new());
+    guard.reset_tls_mitm_throttle_for_test();
     guard.set_route_fingerprint_fn_for_test(Some(Arc::new(move |_| {
         if route_flag.load(Ordering::SeqCst) {
             "udp:192.168.1.5|dns:1.1.1.1|if:en0|upstream:none".to_string()

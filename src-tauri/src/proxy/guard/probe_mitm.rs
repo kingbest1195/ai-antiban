@@ -105,6 +105,32 @@ impl NetworkGuard {
     }
 }
 
+impl Drop for NetworkGuard {
+    fn drop(&mut self) {
+        let key = guard_key(self);
+        if let Some(map_lock) = LAST_PROBE_OUTCOMES.get() {
+            map_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&key);
+        }
+        if let Some(map_lock) = LAST_MITM_EMIT.get() {
+            map_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&key);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(map_lock) = TEST_PROBE_URLS.get() {
+            map_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&key);
+        }
+        super::probe_http::clear_guard_probe_mitm_cooldowns(self);
+    }
+}
+
 fn should_emit_mitm_warning(guard: &NetworkGuard, now: Instant) -> bool {
     let map_lock = LAST_MITM_EMIT.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = map_lock.lock().unwrap_or_else(|p| p.into_inner());

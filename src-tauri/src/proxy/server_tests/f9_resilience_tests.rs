@@ -267,7 +267,7 @@ pub(super) async fn send_connect_head(addr: std::net::SocketAddr, host: &str) ->
     let req = format!("CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n");
     c.write_all(req.as_bytes()).await.unwrap();
     let mut buf = [0u8; 1024];
-    let n = tokio::time::timeout(Duration::from_secs(3), c.read(&mut buf))
+    let n = tokio::time::timeout(Duration::from_secs(10), c.read(&mut buf))
         .await
         .unwrap()
         .unwrap();
