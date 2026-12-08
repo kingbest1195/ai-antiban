@@ -317,6 +317,12 @@ fn resolve_chained_target_clears_stale_when_no_upstream_exists() {
 }
 
 fn unused_loopback_port() -> u16 {
+    for port in 29100u16..29900u16 {
+        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+            drop(listener);
+            return port;
+        }
+    }
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.local_addr().unwrap().port()
 }
