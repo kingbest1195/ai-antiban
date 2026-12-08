@@ -139,36 +139,38 @@ export function MonitoringSection({
           ))}
         </ul>
 
-        <Rows className="zs-settings__rows">
-          <Row
-            icon="globe"
-            tone={proxyGithubOauth ? "ok" : "neutral"}
-            title={copy.domains.githubOauthTitle}
-            sub={copy.domains.githubOauthSub}
-            trail={
-              <Switch
-                checked={proxyGithubOauth}
-                disabled={proxyGithubOauthBusy}
-                onChange={(next) => void onToggleProxyGithubOauth(next)}
-                aria-label={copy.domains.githubOauthTitle}
-              />
-            }
-          />
-          <Row
-            icon="globe"
-            tone={proxyXOauth ? "ok" : "neutral"}
-            title={copy.domains.xOauthTitle}
-            sub={copy.domains.xOauthSub}
-            trail={
-              <Switch
-                checked={proxyXOauth}
-                disabled={proxyXOauthBusy}
-                onChange={(next) => void onToggleProxyXOauth(next)}
-                aria-label={copy.domains.xOauthTitle}
-              />
-            }
-          />
-        </Rows>
+        <div className="zs-settings__subsection">
+          <Rows>
+            <Row
+              icon="globe"
+              tone={proxyGithubOauth ? "ok" : "neutral"}
+              title={copy.domains.githubOauthTitle}
+              sub={copy.domains.githubOauthSub}
+              trail={
+                <Switch
+                  checked={proxyGithubOauth}
+                  disabled={proxyGithubOauthBusy}
+                  onChange={(next) => void onToggleProxyGithubOauth(next)}
+                  aria-label={copy.domains.githubOauthTitle}
+                />
+              }
+            />
+            <Row
+              icon="globe"
+              tone={proxyXOauth ? "ok" : "neutral"}
+              title={copy.domains.xOauthTitle}
+              sub={copy.domains.xOauthSub}
+              trail={
+                <Switch
+                  checked={proxyXOauth}
+                  disabled={proxyXOauthBusy}
+                  onChange={(next) => void onToggleProxyXOauth(next)}
+                  aria-label={copy.domains.xOauthTitle}
+                />
+              }
+            />
+          </Rows>
+        </div>
 
         <p className="zs-settings__sub">
           {copy.domains.ownTitle} <Badge>{copy.domains.ownCount(customDomains.length)}</Badge>

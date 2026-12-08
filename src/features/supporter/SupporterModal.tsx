@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import { Badge, Banner, Button, Card, Field, Modal } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import { openExternal } from "../../utils/opener";
@@ -172,7 +173,7 @@ export function SupporterModal({
       onSupporterChange?.(null);
       onNotify?.("Ключ отвязан", "Статус Стража Заставы снят с этого устройства.", "info");
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : String(err));
+      setStatusError(humanizeErrorText(err));
     } finally {
       setBusy(false);
     }

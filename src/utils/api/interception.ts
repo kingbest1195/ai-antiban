@@ -166,6 +166,21 @@ export async function setProxyXOauth(enabled: boolean): Promise<boolean> {
   return enabled;
 }
 
+export async function getProxyPerplexity(): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("get_proxy_perplexity");
+  }
+  return Boolean(mockState.proxy_perplexity);
+}
+
+export async function setProxyPerplexity(enabled: boolean): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("set_proxy_perplexity", { enabled });
+  }
+  mockState.proxy_perplexity = enabled;
+  return enabled;
+}
+
 export async function toggleNetworkKillswitch(freeze?: boolean): Promise<boolean> {
   if (isTauri()) {
     return await tauriInvoke<boolean>("toggle_network_killswitch_cmd", {

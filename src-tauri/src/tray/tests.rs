@@ -539,3 +539,118 @@ fn os_pac_deferred_never_shows_protection_off_in_tray() {
     assert_eq!(off_view.icon, Some(TrayColor::Gray));
     assert_eq!(off_view.title.as_deref(), Some(" Защита выключена"));
 }
+
+#[test]
+fn tray_time_suppressed_when_not_synced_and_shown_when_synced() {
+    let base = report_view(S::Green, false, false);
+    assert!(!base.tz_synced);
+    assert_eq!(base.effective_macos_title(), None);
+    assert_eq!(
+        base.effective_tooltip().as_deref(),
+        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Отражено сбоев: 2")
+    );
+
+    // Passing Some(...) with tz_synced = false must still suppress all time fields.
+    let unsynced =
+        TrayView::from_time(false, Some("17:19".into()), Some("Москва".into()), Some(17));
+    assert!(!unsynced.tz_synced);
+    assert!(unsynced.time_title.is_none());
+    assert!(unsynced.home_tz_label.is_none());
+    assert!(unsynced.hour.is_none());
+
+    // Syncing TZ exposes macOS title and 2-line tooltip; partial killswitch merge preserves time.
+    let synced = base.merged_with(TrayView::from_time(
+        true,
+        Some("17:19".into()),
+        Some("Москва".into()),
+        Some(17),
+    ));
+    assert_eq!(synced.effective_macos_title().as_deref(), Some("17:19"));
+    assert_eq!(
+        synced.effective_tooltip().as_deref(),
+        Some("Застава — защита активна\nВаше время 17:19 · Москва")
+    );
+    let after_ks = synced.merged_with(TrayView::from_killswitch(true));
+    assert!(after_ks.tz_synced);
+    assert_eq!(after_ks.effective_macos_title().as_deref(), Some("17:19"));
+
+    // Restoring TZ (tz_synced = false) clears macOS title and reverts to standard tooltip.
+    let restored = after_ks.merged_with(TrayView::from_time(false, None, None, None));
+    assert!(!restored.tz_synced);
+    assert_eq!(restored.effective_macos_title(), None);
+    assert_eq!(
+        restored.effective_tooltip().as_deref(),
+        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Отражено сбоев: 2")
+    );
+}
+
+#[test]
+fn synced_tooltip_formats_all_states_and_city_labels() {
+    let blocked = report_view(S::Red, false, true).merged_with(TrayView::from_time(
+        true,
+        Some("09:05".into()),
+        Some("Екатеринбург".into()),
+        Some(9),
+    ));
+    assert_eq!(
+        blocked.effective_tooltip().as_deref(),
+        Some("Застава — трафик к ИИ остановлен\nВаше время 09:05 · Екатеринбург")
+    );
+
+    let off = TrayView::protection_off().merged_with(TrayView::from_time(
+        true,
+        Some("23:59".into()),
+        Some("Москва".into()),
+        Some(23),
+    ));
+    assert_eq!(
+        off.effective_tooltip().as_deref(),
+        Some("Застава — защита выключена\nВаше время 23:59 · Москва")
+    );
+    assert_eq!(time_badge::tz_city_label("Europe/Moscow"), "Москва");
+    assert_eq!(
+        time_badge::tz_city_label("Asia/Yekaterinburg"),
+        "Екатеринбург"
+    );
+}
+
+#[test]
+fn win_hour_badge_icons_cover_24x3_and_require_tz_synced() {
+    const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    for color in [TrayColor::Green, TrayColor::Gray, TrayColor::Red] {
+        // Without tz_synced, falls back to base unbadged icon.
+        assert_eq!(
+            win_icons::select_icon_bytes(color, false, Some(17)),
+            color.bytes()
+        );
+        assert_eq!(
+            win_icons::select_icon_bytes(color, true, None),
+            color.bytes()
+        );
+        assert_eq!(
+            win_icons::select_icon_bytes(color, true, Some(24)),
+            color.bytes()
+        );
+
+        let mut seen = std::collections::HashSet::new();
+        for h in 0..24u8 {
+            let bytes = win_icons::select_icon_bytes(color, true, Some(h));
+            assert!(
+                bytes.starts_with(PNG_SIG),
+                "invalid PNG for {color:?} {h:02}"
+            );
+            assert_ne!(bytes, color.bytes());
+            assert!(seen.insert(bytes), "duplicate badge for {color:?} {h:02}");
+        }
+    }
+    let synced_view = report_view(S::Green, false, false).merged_with(TrayView::from_time(
+        true,
+        Some("17:19".into()),
+        Some("Москва".into()),
+        Some(17),
+    ));
+    assert_eq!(
+        synced_view.effective_win_icon_key(),
+        Some((TrayColor::Green, true, Some(17)))
+    );
+}

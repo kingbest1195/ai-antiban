@@ -125,13 +125,17 @@ pub(super) fn build_powershell_block(
 /// The profile text cannot be edited safely: partial or repeated markers, a marker that is not on
 /// a line of its own, or the end marker before the start marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct BlockAmbiguous;
+pub(crate) struct BlockAmbiguous;
 
 /// Locates the Zastava block: from the first byte of the start marker line to the last byte of
 /// the end marker (line end not included). The markers must be whole lines; any other occurrence
 /// of the marker text, a missing partner or a wrong order is [`BlockAmbiguous`]. `Ok(None)`: the
 /// file has no block at all.
-pub(super) fn find_block(text: &str) -> Result<Option<Range<usize>>, BlockAmbiguous> {
+pub(crate) fn find_marked_block(
+    text: &str,
+    start_marker: &str,
+    end_marker: &str,
+) -> Result<Option<Range<usize>>, BlockAmbiguous> {
     let mut starts = Vec::new();
     let mut ends = Vec::new();
     let mut pos = 0usize;
@@ -144,15 +148,15 @@ pub(super) fn find_block(text: &str) -> Result<Option<Range<usize>>, BlockAmbigu
             line
         };
         let skip = line.len() - body.len();
-        if body == ZASTAVA_RC_START {
+        if body == start_marker {
             starts.push(pos + skip);
-        } else if body == ZASTAVA_RC_END {
+        } else if body == end_marker {
             ends.push(pos + line.len());
         }
         pos += raw.len();
     }
-    if text.matches(ZASTAVA_RC_START).count() != starts.len()
-        || text.matches(ZASTAVA_RC_END).count() != ends.len()
+    if text.matches(start_marker).count() != starts.len()
+        || text.matches(end_marker).count() != ends.len()
     {
         return Err(BlockAmbiguous);
     }
@@ -163,6 +167,10 @@ pub(super) fn find_block(text: &str) -> Result<Option<Range<usize>>, BlockAmbigu
     }
 }
 
+pub(super) fn find_block(text: &str) -> Result<Option<Range<usize>>, BlockAmbiguous> {
+    find_marked_block(text, ZASTAVA_RC_START, ZASTAVA_RC_END)
+}
+
 fn detect_eol(text: &str) -> &'static str {
     match text.find('\n') {
         Some(i) if i > 0 && text.as_bytes()[i - 1] == b'\r' => "\r\n",
@@ -170,13 +178,15 @@ fn detect_eol(text: &str) -> &'static str {
     }
 }
 
-/// Puts `block` (lines separated by `\n`) into the profile: in place of the existing block, or
-/// appended after a blank line. Every other byte of `text` stays as it is; the new lines use the
-/// line ending of the file.
-pub(super) fn upsert_block(text: &str, block: &str) -> Result<String, BlockAmbiguous> {
+pub(crate) fn upsert_marked_block(
+    text: &str,
+    block: &str,
+    start_marker: &str,
+    end_marker: &str,
+) -> Result<String, BlockAmbiguous> {
     let eol = detect_eol(text);
     let block = block.replace("\r\n", "\n").replace('\n', eol);
-    if let Some(r) = find_block(text)? {
+    if let Some(r) = find_marked_block(text, start_marker, end_marker)? {
         return Ok(format!("{}{}{}", &text[..r.start], block, &text[r.end..]));
     }
     let mut out = text.to_string();
@@ -197,10 +207,19 @@ pub(super) fn upsert_block(text: &str, block: &str) -> Result<String, BlockAmbig
     Ok(out)
 }
 
-/// Removes the block, the line end after it and the blank line that was put before it. The
-/// text around is untouched; a profile without a block is returned unchanged.
-pub(super) fn remove_block(text: &str) -> Result<String, BlockAmbiguous> {
-    let Some(r) = find_block(text)? else {
+/// Puts `block` (lines separated by `\n`) into the profile: in place of the existing block, or
+/// appended after a blank line. Every other byte of `text` stays as it is; the new lines use the
+/// line ending of the file.
+pub(super) fn upsert_block(text: &str, block: &str) -> Result<String, BlockAmbiguous> {
+    upsert_marked_block(text, block, ZASTAVA_RC_START, ZASTAVA_RC_END)
+}
+
+pub(crate) fn remove_marked_block(
+    text: &str,
+    start_marker: &str,
+    end_marker: &str,
+) -> Result<String, BlockAmbiguous> {
+    let Some(r) = find_marked_block(text, start_marker, end_marker)? else {
         return Ok(text.to_string());
     };
     let (mut start, mut end) = (r.start, r.end);
@@ -220,6 +239,12 @@ pub(super) fn remove_block(text: &str) -> Result<String, BlockAmbiguous> {
         start -= if open_last_line { 2 } else { 1 };
     }
     Ok(format!("{}{}", &text[..start], &text[end..]))
+}
+
+/// Removes the block, the line end after it and the blank line that was put before it. The
+/// text around is untouched; a profile without a block is returned unchanged.
+pub(super) fn remove_block(text: &str) -> Result<String, BlockAmbiguous> {
+    remove_marked_block(text, ZASTAVA_RC_START, ZASTAVA_RC_END)
 }
 
 /// The exact line an old build put into the `else` branch of the PowerShell block.

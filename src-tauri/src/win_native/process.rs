@@ -13,15 +13,17 @@ pub struct ProcessEntry {
 mod win {
     use super::ProcessEntry;
     use crate::win_native::decode_utf16_nul_slice;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, MAX_PATH, STILL_ACTIVE, WAIT_TIMEOUT};
+    use windows::Win32::Foundation::{
+        CloseHandle, FILETIME, HANDLE, MAX_PATH, STILL_ACTIVE, WAIT_TIMEOUT,
+    };
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
-        WaitForSingleObject,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
     };
     use windows::core::PWSTR;
 
@@ -86,6 +88,22 @@ mod win {
         }
         .map_err(|e| format!("QueryFullProcessImageNameW({pid}) failed: {e}"))?;
         Ok(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    pub fn query_process_start_unix(pid: u32) -> Result<u64, String> {
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
+        let _guard = HandleGuard(handle);
+        let (mut created, mut exit, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        unsafe { GetProcessTimes(handle, &mut created, &mut exit, &mut kernel, &mut user) }
+            .map_err(|e| format!("GetProcessTimes({pid}) failed: {e}"))?;
+        super::filetime_to_unix_secs(created.dwLowDateTime, created.dwHighDateTime)
+            .ok_or_else(|| format!("Invalid FILETIME for pid {pid}"))
     }
 
     pub fn terminate_process_by_pid(pid: u32, exit_code: u32) -> Result<(), String> {
@@ -173,6 +191,28 @@ pub fn query_process_image_path(pid: u32) -> Result<String, String> {
     {
         let _ = pid;
         Err("query_process_image_path is only supported on Windows".to_string())
+    }
+}
+
+/// Converts a Win32 `FILETIME` (100ns intervals since 1601-01-01 UTC) to Unix epoch seconds.
+pub fn filetime_to_unix_secs(low: u32, high: u32) -> Option<u64> {
+    const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
+    let ticks = ((high as u64) << 32) | (low as u64);
+    ticks
+        .checked_sub(WINDOWS_TO_UNIX_EPOCH_100NS)
+        .map(|d| d / 10_000_000)
+}
+
+/// Returns the process creation time as Unix epoch seconds via native Win32 `GetProcessTimes`.
+pub fn query_process_start_unix(pid: u32) -> Result<u64, String> {
+    #[cfg(target_os = "windows")]
+    {
+        win::query_process_start_unix(pid)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        Err("query_process_start_unix is only supported on Windows".to_string())
     }
 }
 

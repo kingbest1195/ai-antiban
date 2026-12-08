@@ -32,12 +32,15 @@ impl ProxyServer {
         let matrix_guard = self.auditor.rules.provider_matrix.read().await;
         let matrix = runtime_snap.as_deref().unwrap_or(&matrix_guard);
         let st = self.state.get_data().await;
-        let domains = crate::proxy::pac::get_all_ai_domains_filtered_with_oauth_options(
+        let domains = crate::proxy::pac::get_all_ai_domains_filtered_with_pac_options(
             matrix,
             &st.custom_ai_domains,
             &st.disabled_providers,
-            st.proxy_github_oauth,
-            st.proxy_x_oauth,
+            crate::proxy::pac_options::PacFilterOptions {
+                proxy_github_oauth: st.proxy_github_oauth,
+                proxy_x_oauth: st.proxy_x_oauth,
+                proxy_perplexity: st.v4.proxy_perplexity,
+            },
         );
 
         let gateway_port = self.bound_addr.port();
@@ -179,6 +182,12 @@ impl ProxyServer {
         }
 
         let st_snapshot = self.state.get_data().await;
+        if !self
+            .check_telemetry_shield_with(client, &host, st_snapshot.v4.claude_telemetry.profile)
+            .await?
+        {
+            return Ok(());
+        }
         if let Some(provider) = resolve_ai_host_provider(&host, &st_snapshot) {
             self.state
                 .stats()
@@ -200,7 +209,10 @@ impl ProxyServer {
         if !crate::auditor::geo_matrix::is_payment_or_kyc_host(&host)
             && ProviderId::from_host(&host).is_none()
         {
-            crate::proxy::domain_drift::observe_direct_host(&host);
+            crate::proxy::domain_drift::observe_direct_host_for(
+                &host,
+                st_snapshot.v4.proxy_perplexity,
+            );
         }
         self.state.stats().record_direct_bypassed_host(&host);
         self.forward_plain_http(client, &req, &buf[head_end..])
@@ -421,7 +433,7 @@ impl ProxyServer {
                 r,
                 &req.host,
                 req.port,
-                Duration::from_secs(super::ROUTE_ENTRY_TIMEOUT_SECS),
+                super::route_retry_policy::route_entry_timeout(chained.as_deref()),
                 gw_port,
                 chained.as_deref(),
             )

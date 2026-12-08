@@ -80,6 +80,8 @@ export interface AppStateData {
   proxy_github_oauth?: boolean;
   /** Проксировать вход через X (x.com / twitter.com / api.twitter.com) для Grok / xAI. */
   proxy_x_oauth?: boolean;
+  /** Маршрутизировать Perplexity / Comet (`perplexity.ai`, `pplx.ai`) через защиту (B1-4, выключено по умолчанию). */
+  proxy_perplexity?: boolean;
   /** Независимый тумблер «Подменять часовой пояс и локаль для ИИ в терминале/IDE». */
   sync_ai_tz_enabled?: boolean;
   /** Сохранять системный часовой пояс ОС при выходе, обновлении и отключении защиты. */
@@ -176,6 +178,8 @@ export interface RiskInterceptPayload {
   /** Unix-время (мс), когда изменение сети обнаружено. */
   detected_at_ms: number;
   phase: AlertPhase;
+  /** Объединённые провайдеры, затронутые тем же инцидентом смены сети. */
+  affected_providers?: ProviderId[];
 }
 
 /** interceptor://enriched: данные, пришедшие после показа окна. */

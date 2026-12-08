@@ -21,8 +21,8 @@ import { subscription } from "./subscription";
 import { sosCopy as sos } from "./sos";
 import { toast } from "./toasts";
 import { BLACKLISTED_PROVIDERS, VIRTUAL_CARD_PROVIDERS, VPS_PROVIDERS } from "../../../features/guides/providers";
-import { TOUR_STEPS_BY_PAGE } from "../../../features/micro-tour/tourSteps";
-import { WhatsNewSheet } from "../../../features/shell-v3/WhatsNewSheet";
+import { EX_TEXTS } from "./exTexts";
+import { WhatsNewModal } from "../../../features/popups/UpdateWhatsNewModals";
 
 function serializeStrings(val: unknown): string {
   if (typeof val === "string") return val;
@@ -85,12 +85,19 @@ const BANNED_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "LC_TIME", pattern: /(?<![\p{L}\p{N}_])LC_TIME(?![\p{L}\p{N}_])/u },
   { label: "CoworkVMService", pattern: /coworkvmservice/iu },
   { label: "хвост(ы/ов)", pattern: /(?<![\p{L}\p{N}_])хвост(?:ы|ов|а|у|ом|е|ами|ах)?(?![\p{L}\p{N}_])/iu },
+  { label: "timed out", pattern: /\btimed out\b/i },
+  { label: "Connection refused", pattern: /\bConnection refused\b/i },
+  { label: "task failed", pattern: /\btask failed\b/i },
+  { label: "os error", pattern: /\bos error\b/i },
+  { label: "PermissionDenied", pattern: /\bPermissionDenied\b/i },
+  { label: "Invalid SOCKS", pattern: /\bInvalid SOCKS\b/i },
+  { label: "Failed to resolve", pattern: /\bFailed to resolve\b/i },
 ];
 
 describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
   it("не содержит технический жаргон, сленг и внутреннюю кухню §8.2 во всех пользовательских словарях и providers.ts", () => {
     const whatsNewHtml = renderToStaticMarkup(
-      createElement(WhatsNewSheet, { open: true, onAcknowledge: vi.fn(), onRestartOnboarding: vi.fn() }),
+      createElement(WhatsNewModal, { onClose: vi.fn() }),
     );
     const providersText = serializeStrings([VIRTUAL_CARD_PROVIDERS, BLACKLISTED_PROVIDERS, VPS_PROVIDERS]);
     const guidesLegacySanitized = serializeStrings({ vps: guides.vps, os: guides.os })
@@ -117,14 +124,21 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
       ["src/shared/copy/ru/shell.ts", serializeStrings({ tabs, shell, timezone, shutdown, updates, about })],
       ["src/shared/copy/ru/toasts.ts", serializeStrings(toast)],
       ["src/shared/copy/ru/onboarding.ts", serializeStrings(onboarding)],
-      ["src/features/micro-tour/tourSteps.ts", serializeStrings(TOUR_STEPS_BY_PAGE)],
-      ["src/features/shell-v3/WhatsNewSheet.tsx", whatsNewHtml],
+      ["src/shared/copy/ru/exTexts.ts", serializeStrings(EX_TEXTS)],
+      ["src/features/popups/UpdateWhatsNewModals.tsx", whatsNewHtml],
     ];
 
     for (const [name, text] of sources) {
       for (const { label, pattern } of BANNED_PATTERNS) {
         expect(text, `${name} не должен содержать «${label}»`).not.toMatch(pattern);
       }
+    }
+
+    const exKeys = Object.keys(EX_TEXTS) as Array<keyof typeof EX_TEXTS>;
+    expect(exKeys).toHaveLength(18);
+    for (const key of exKeys) {
+      expect(EX_TEXTS[key].title.trim().length).toBeGreaterThan(0);
+      expect(EX_TEXTS[key].text.trim().length).toBeGreaterThan(0);
     }
   });
 

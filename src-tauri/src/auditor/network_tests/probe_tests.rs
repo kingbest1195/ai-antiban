@@ -485,3 +485,127 @@ async fn invalidate_cache_mid_flight_discards_stale_telemetry_and_clears_check_c
     assert_eq!(hit.ip, "145.241.193.245");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn b1_2_cascade_probe_timeout_adapts_for_route_and_preserves_direct_4500ms() {
+    use super::super::cascade::effective_cascade_probe_timeout;
+
+    assert_eq!(
+        effective_cascade_probe_timeout("direct", false, false),
+        Duration::from_millis(4500)
+    );
+    assert_eq!(
+        effective_cascade_probe_timeout("route", false, false),
+        Duration::from_millis(ROUTE_REQUEST_TIMEOUT_MS)
+    );
+    assert_eq!(
+        effective_cascade_probe_timeout("direct", true, false),
+        Duration::from_millis(ROUTE_REQUEST_TIMEOUT_MS)
+    );
+    assert_eq!(
+        effective_cascade_probe_timeout("direct", false, true),
+        Duration::from_millis(ROUTE_REQUEST_TIMEOUT_MS)
+    );
+
+    // E2E: mock geo endpoint taking 4.8s (> 4500ms direct cap, < 8000ms route cap).
+    let slow_body =
+        r#"{"ip":"185.10.20.30","country_code":"NL","connection":{"asn":20473,"org":"Choopa"}}"#;
+    let slow_url = spawn_http_mock(
+        "200 OK",
+        "application/json",
+        slow_body,
+        Duration::from_millis(4800),
+    )
+    .await;
+    let dead_url = "http://127.0.0.1:1/unreachable".to_string();
+
+    let resolver = NetworkResolver::new();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let urls = [
+        slow_url.as_str(),
+        dead_url.as_str(),
+        dead_url.as_str(),
+        dead_url.as_str(),
+    ];
+
+    clear_fake_ip_tun_observed();
+    let (route_res, direct_res) = tokio::join!(
+        resolver.cascade_query_with_urls(&client, "route", urls),
+        resolver.cascade_query_with_urls(&client, "direct", urls),
+    );
+    let route_ok = match route_res {
+        Ok(ok) => ok,
+        Err(e) => panic!(
+            "scope == \"route\" must tolerate 4.8s nested tunnel response: {}",
+            e.message
+        ),
+    };
+    assert_eq!(route_ok.telemetry.ip, "185.10.20.30");
+    assert!(
+        direct_res.is_err(),
+        "scope == \"direct\" without VPN/chained must still enforce 4500ms probe cap"
+    );
+}
+
+#[tokio::test]
+async fn force_refresh_busts_fresh_cache_but_coalesces_concurrent_inflight() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let sample = |ip: &str| NetworkTelemetry {
+        ip: ip.to_string(),
+        country_code: "US".to_string(),
+        hostname: None,
+        asn: Some(1234),
+        org: Some("Test Org".to_string()),
+        isp: Some("Test ISP".to_string()),
+        timezone: Some("America/New_York".to_string()),
+        resolved_at: current_timestamp(),
+    };
+    let resolver = NetworkResolver::new();
+    resolver.set_cached(sample("1.1.1.1")).await;
+
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let cached = resolver
+        .resolve_cached_or_fetch_meta(None, None, false, || {
+            let f = Arc::clone(&fetches);
+            async move {
+                f.fetch_add(1, Ordering::SeqCst);
+                Ok((sample("2.2.2.2"), false))
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(cached.ip, "1.1.1.1");
+    assert_eq!(fetches.load(Ordering::SeqCst), 0);
+
+    let r1 = resolver.clone();
+    let r2 = resolver.clone();
+    let f1 = Arc::clone(&fetches);
+    let f2 = Arc::clone(&fetches);
+    let (a, b) = tokio::join!(
+        r1.resolve_cached_or_fetch_meta(None, None, true, move || async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            f1.fetch_add(1, Ordering::SeqCst);
+            Ok((sample("8.8.8.8"), false))
+        }),
+        r2.resolve_cached_or_fetch_meta(None, None, true, move || async move {
+            f2.fetch_add(1, Ordering::SeqCst);
+            Ok((sample("9.9.9.9"), false))
+        }),
+    );
+    assert_eq!(a.unwrap().ip, "8.8.8.8");
+    assert_eq!(b.unwrap().ip, "8.8.8.8");
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+
+    let after = resolver
+        .resolve_cached_or_fetch_meta(None, None, true, || {
+            let f = Arc::clone(&fetches);
+            async move {
+                f.fetch_add(1, Ordering::SeqCst);
+                Ok((sample("4.4.4.4"), false))
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(after.ip, "4.4.4.4");
+    assert_eq!(fetches.load(Ordering::SeqCst), 2);
+}

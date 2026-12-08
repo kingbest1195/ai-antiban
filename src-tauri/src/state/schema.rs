@@ -5,6 +5,7 @@ pub use super::schema_v3::{
     DEFAULT_BUNKER_INTERVAL_HOURS, DEFAULT_BUNKER_RETENTION_COUNT, PersonaSelfCheck,
     PostPaymentQuarantine,
 };
+use super::schema_v4::V4State;
 use super::schema_v33::V33State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -146,10 +147,18 @@ pub enum CliMode {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PopupPosition {
-    /// Top-right corner of the primary screen (default per user request #8)
+    /// Top-right corner of the primary screen (default)
     #[default]
+    #[serde(alias = "topRight")]
     TopRight,
-    /// Top-center under the notch
+    #[serde(alias = "topLeft")]
+    TopLeft,
+    #[serde(alias = "bottomRight")]
+    BottomRight,
+    #[serde(alias = "bottomLeft")]
+    BottomLeft,
+    /// Legacy v3 top-center under the notch (kept for backwards compatibility)
+    #[serde(alias = "topCenter")]
     TopCenter,
 }
 
@@ -323,6 +332,8 @@ pub struct AppStateData {
     pub bin_radar_opt_in: bool,
     #[serde(default)]
     pub v33: V33State,
+    #[serde(flatten, default)]
+    pub v4: V4State,
 }
 
 impl std::fmt::Debug for AppStateData {
@@ -373,6 +384,7 @@ impl std::fmt::Debug for AppStateData {
             .field("dismissed_hints", &self.dismissed_hints)
             .field("bin_radar_opt_in", &self.bin_radar_opt_in)
             .field("v33", &self.v33)
+            .field("v4", &self.v4)
             .field(
                 "skipped_routes",
                 &format_args!("<{} not shown>", self.skipped_routes.len()),
@@ -469,6 +481,7 @@ impl Default for AppStateData {
             dismissed_hints: Vec::new(),
             bin_radar_opt_in: false,
             v33: V33State::default(),
+            v4: V4State::default(),
         }
     }
 }

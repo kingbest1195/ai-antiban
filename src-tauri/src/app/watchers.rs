@@ -15,6 +15,7 @@ struct SiblingRefreshCtx<'a> {
     state: &'a state::AppState,
     guard: &'a proxy::NetworkGuard,
     st: &'a state::AppStateData,
+    primary_pid: auditor::ProviderId,
     enabled_pids: &'a [auditor::ProviderId],
     has_blocked: bool,
     protection: auditor::AuditProtectionFlags,
@@ -24,9 +25,13 @@ async fn refresh_sibling_unrouted_providers(
     ctx: &SiblingRefreshCtx<'_>,
     tray_report: &mut auditor::RiskReport,
     tray_is_pinned: &mut bool,
+    unrouted_ip: &mut Option<String>,
     update_tray_on_worse: bool,
 ) {
-    for &other_pid in ctx.enabled_pids.iter().skip(1) {
+    for &other_pid in ctx.enabled_pids {
+        if other_pid == ctx.primary_pid {
+            continue;
+        }
         if ctx.guard.any_provider_gate_pending() {
             break;
         }
@@ -38,6 +43,9 @@ async fn refresh_sibling_unrouted_providers(
             .evaluate_all_with_protection(other_pid, ctx.state, false, ctx.protection)
             .await
         {
+            if unrouted_ip.is_none() {
+                *unrouted_ip = Some(other_report.telemetry.ip.clone());
+            }
             let other_pinned = commands::audit::is_ip_pinned_for_state(
                 ctx.st,
                 other_pid,
@@ -110,8 +118,13 @@ pub(super) fn spawn_tray_status_watcher(
             watcher_guard.subscribe_killswitch(),
         );
         let (mut initial_synced, mut failures) = (false, 0u32);
-        let (mut last_checked, mut last_synced_ip, mut last_synced_status, mut last_observed_ip) =
-            (None, None, None, None);
+        let (
+            mut last_checked,
+            mut last_synced_ip,
+            mut last_synced_unrouted_ip,
+            mut last_synced_status,
+            mut last_observed_ip,
+        ) = (None, None, None, None, None);
         loop {
             if sync_tray_if_guard_active(&watcher_handle, &watcher_guard) {
                 if let Some(protection) = flags::lazy_paused_protection_flags(
@@ -145,7 +158,7 @@ pub(super) fn spawn_tray_status_watcher(
                 .into_iter()
                 .filter_map(auditor::ProviderId::from_id)
                 .collect();
-            let Some(&pid) = enabled_pids.first() else {
+            let Some(pid) = flags::select_tray_watch_provider(&st_pre) else {
                 if !sync_tray_if_guard_active(&watcher_handle, &watcher_guard) {
                     let startup_ready = watcher_handle
                         .try_state::<Arc<crate::startup::StartupState>>()
@@ -202,6 +215,9 @@ pub(super) fn spawn_tray_status_watcher(
                     let mut tray_is_pinned = is_pinned;
                     let _ = watcher_handle.emit_to("main", "audit://refreshed", &report);
 
+                    let mut unrouted_report_ip =
+                        (crate::routing::select_route_id(&st, pid.as_str()).is_none())
+                            .then(|| report.telemetry.ip.clone());
                     let cur_observed_ip = watcher_guard.current_observed_ip().await;
                     let ip_changed = last_synced_ip
                         .as_deref()
@@ -215,15 +231,22 @@ pub(super) fn spawn_tray_status_watcher(
                         state: &watcher_state,
                         guard: &watcher_guard,
                         st: &st,
+                        primary_pid: pid,
                         enabled_pids: &enabled_pids,
                         has_blocked,
                         protection,
                     };
-                    if !initial_synced || ip_changed || observed_changed || has_blocked {
+                    if !initial_synced
+                        || ip_changed
+                        || observed_changed
+                        || has_blocked
+                        || unrouted_report_ip.is_none()
+                    {
                         refresh_sibling_unrouted_providers(
                             &sibling_ctx,
                             &mut tray_report,
                             &mut tray_is_pinned,
+                            &mut unrouted_report_ip,
                             true,
                         )
                         .await;
@@ -260,6 +283,7 @@ pub(super) fn spawn_tray_status_watcher(
                             &sibling_ctx,
                             &mut tray_report,
                             &mut tray_is_pinned,
+                            &mut unrouted_report_ip,
                             false,
                         )
                         .await;
@@ -274,20 +298,32 @@ pub(super) fn spawn_tray_status_watcher(
                         }
                     }
 
+                    let unrouted_ip_changed = unrouted_report_ip.as_deref().is_some_and(|ip| {
+                        last_synced_unrouted_ip
+                            .as_deref()
+                            .is_some_and(|prev| prev != ip)
+                    });
                     last_synced_ip = Some(report.telemetry.ip.clone());
+                    if let Some(ref uip) = unrouted_report_ip {
+                        last_synced_unrouted_ip = Some(uip.clone());
+                    }
                     last_synced_status = Some(cur_status);
                     last_observed_ip = cur_observed_ip;
 
                     if !initial_synced {
                         initial_synced = true;
                         let _ = watcher_handle.emit_to("main", "network://changed", &report);
-                    } else if (ip_changed || status_changed || observed_changed)
+                    } else if (ip_changed
+                        || unrouted_ip_changed
+                        || status_changed
+                        || observed_changed)
                         && !watcher_guard.is_paused()
                         && !watcher_guard.any_provider_gate_pending()
                     {
-                        if ip_changed
+                        if let Some(ref unrouted_ip) = unrouted_report_ip
+                            && unrouted_ip_changed
                             && watcher_guard.current_observed_ip().await.as_deref()
-                                != Some(report.telemetry.ip.as_str())
+                                != Some(unrouted_ip.as_str())
                         {
                             watcher_guard.wake_immediate_probe().await;
                         }
@@ -311,7 +347,12 @@ pub(super) fn spawn_tray_status_watcher(
                     let has_blocked = !st.blocked_providers.is_empty()
                         || watcher_guard.any_provider_gate_closed();
                     failures += 1;
-                    if !has_blocked {
+                    if has_blocked {
+                        crate::tray::update_tray_from_guard_status(
+                            &watcher_handle,
+                            &watcher_guard.pause_status(),
+                        );
+                    } else {
                         let startup_ready = watcher_handle
                             .try_state::<Arc<crate::startup::StartupState>>()
                             .is_none_or(|s| s.is_ready());
@@ -404,41 +445,6 @@ pub(super) fn spawn_bunker_scheduler(app: &tauri::App, app_state: &state::AppSta
     });
 }
 
-/// Non-blocking startup refresh for routes that carry a `sub_url` subscription metadata link.
-pub(super) fn spawn_route_subscription_refresher(
-    app: &tauri::App,
-    risk_auditor: &auditor::Auditor,
-    app_state: &state::AppState,
-) {
-    let handle = app.handle().clone();
-    let auditor = risk_auditor.clone();
-    let state = app_state.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        if commands::routes_sub::refresh_all_route_subscriptions_bg(&state, &auditor).await {
-            let _ = handle.emit_to("main", "routes://updated", ());
-        }
-    });
-}
-
-/// Non-blocking background refresh for `provider_matrix.json` (25s post-startup, then every 6h).
-pub(super) fn spawn_provider_matrix_refresher(app: &tauri::App, risk_auditor: &auditor::Auditor) {
-    let handle = app.handle().clone();
-    let rules = risk_auditor.rules.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(25)).await;
-        loop {
-            if !crate::startup::is_shutting_down_global() {
-                let data_dir = handle.path().app_data_dir().ok();
-                let _ =
-                    auditor::matrix_sync::refresh_provider_matrix_bg(data_dir.as_deref(), &rules)
-                        .await;
-            }
-            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
-        }
-    });
-}
-
 pub(super) fn spawn_background_watchers(
     app: &tauri::App,
     risk_auditor: &auditor::Auditor,
@@ -448,14 +454,16 @@ pub(super) fn spawn_background_watchers(
     spawn_tray_status_watcher(app, risk_auditor, app_state, guard);
     spawn_update_checker(app, app_state);
     spawn_bunker_scheduler(app, app_state);
-    spawn_route_subscription_refresher(app, risk_auditor, app_state);
-    spawn_provider_matrix_refresher(app, risk_auditor);
+    refreshers::spawn_route_subscription_refresher(app, risk_auditor, app_state);
+    refreshers::spawn_provider_matrix_refresher(app, risk_auditor);
 }
 
 #[path = "watchers_flags.rs"]
 mod flags;
 #[path = "watchers_paused.rs"]
 mod paused;
+#[path = "watchers_refreshers.rs"]
+mod refreshers;
 #[cfg(any(test, feature = "test-support"))]
 pub use paused::try_silent_paused_recovery;
 

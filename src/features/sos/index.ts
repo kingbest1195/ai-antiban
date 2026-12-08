@@ -1,5 +1,7 @@
 export { SosScreen } from "./SosScreen";
 export type { SosBranchId, SosScreenProps } from "./SosScreen";
+export { SosV4Screen } from "./SosV4Screen";
+export type { SosV4ScreenProps } from "./SosV4Screen";
 export { PersonaBranch } from "./PersonaBranch";
 export type { PersonaBranchProps, PersonaDocChoice } from "./PersonaBranch";
 export { SmsBranch } from "./SmsBranch";

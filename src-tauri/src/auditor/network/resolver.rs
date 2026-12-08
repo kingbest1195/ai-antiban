@@ -24,6 +24,7 @@ struct CachedTelemetry {
     telemetry: NetworkTelemetry,
     route_fp: Option<u64>,
     meta_blocked_by_tls_mitm: bool,
+    inserted_at: std::time::Instant,
 }
 
 #[derive(Clone)]
@@ -207,6 +208,21 @@ impl NetworkResolver {
         Some(entry.telemetry.clone())
     }
 
+    /// Returns `true` when direct-path telemetry is present in cache and still within TTL.
+    pub async fn has_fresh_direct_cache(&self) -> bool {
+        let r = self.cache.read().await;
+        r.get(&None)
+            .is_some_and(|entry| entry.telemetry.is_fresh(CACHE_TTL_SECONDS))
+    }
+
+    /// Returns the timezone from the most recent direct telemetry cache entry (if any).
+    pub async fn cached_direct_timezone(&self) -> Option<String> {
+        let r = self.cache.read().await;
+        r.get(&None)
+            .and_then(|entry| entry.telemetry.timezone.clone())
+            .filter(|tz| !tz.trim().is_empty())
+    }
+
     /// Returns the cached direct-path country code when direct telemetry is fresh and matches `ip`.
     pub async fn cached_direct_country(&self, ip: &str) -> Option<String> {
         let target = ip.trim();
@@ -262,6 +278,7 @@ impl NetworkResolver {
                 telemetry,
                 route_fp: None,
                 meta_blocked_by_tls_mitm: false,
+                inserted_at: std::time::Instant::now(),
             },
         );
     }
@@ -278,6 +295,7 @@ impl NetworkResolver {
                 telemetry,
                 route_fp: None,
                 meta_blocked_by_tls_mitm: false,
+                inserted_at: std::time::Instant::now(),
             },
         );
     }
@@ -310,31 +328,32 @@ impl NetworkResolver {
         key: &CacheKey,
         force_refresh: bool,
         locked: bool,
-        route_fp: Option<u64>,
+        fp: Option<u64>,
+        call_started_at: Option<std::time::Instant>,
     ) -> Option<NetworkTelemetry> {
         let r = self.cache.read().await;
         let entry = r.get(key)?;
         // The route was re-imported with different nodes / credentials: the entry is stale.
-        if let (Some(cached_fp), Some(fp)) = (entry.route_fp, route_fp)
-            && cached_fp != fp
+        if let (Some(cached_fp), Some(fp_val)) = (entry.route_fp, fp)
+            && cached_fp != fp_val
         {
             return None;
         }
         let telemetry = &entry.telemetry;
-        let ttl = if !telemetry.has_provider_metadata() && !entry.meta_blocked_by_tls_mitm {
-            2
-        } else if force_refresh {
-            8
+        let usable = if force_refresh {
+            // `force_refresh` busts any cached entry (ttl = 0), coalescing only onto a
+            // concurrent in-flight refresh that finished after this call started.
+            locked
+                && call_started_at.is_some_and(|t0| entry.inserted_at >= t0)
+                && (telemetry.has_provider_metadata() || entry.meta_blocked_by_tls_mitm)
         } else {
-            CACHE_TTL_SECONDS
-        };
-        let usable = telemetry.is_fresh(ttl)
-            && if force_refresh {
-                // Inside the lock a concurrent forced refresh may just have filled the cache.
-                locked && (telemetry.has_provider_metadata() || entry.meta_blocked_by_tls_mitm)
+            let ttl = if !telemetry.has_provider_metadata() && !entry.meta_blocked_by_tls_mitm {
+                2
             } else {
-                true
+                CACHE_TTL_SECONDS
             };
+            telemetry.is_fresh(ttl)
+        };
         usable.then(|| telemetry.clone())
     }
 
@@ -349,15 +368,19 @@ impl NetworkResolver {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<(NetworkTelemetry, bool), String>>,
     {
-        if !force_refresh && let Some(t) = self.cached(&key, false, false, fp).await {
+        if !force_refresh && let Some(t) = self.cached(&key, false, false, fp, None).await {
             return Ok(t);
         }
 
+        let call_started_at = std::time::Instant::now();
         // Coalesce concurrent cold-start / multi-provider probes so we don't fire 4 simultaneous
         // requests to ipwho.is / ipinfo.io and trigger rate limits or timeouts on startup.
         let _guard = self.resolve_lock.lock().await;
         let generation = self.cache_generation.load(Ordering::SeqCst);
-        if let Some(t) = self.cached(&key, force_refresh, true, fp).await {
+        if let Some(t) = self
+            .cached(&key, force_refresh, true, fp, Some(call_started_at))
+            .await
+        {
             return Ok(t);
         }
 
@@ -371,6 +394,7 @@ impl NetworkResolver {
                     telemetry: telemetry.clone(),
                     route_fp: fp,
                     meta_blocked_by_tls_mitm,
+                    inserted_at: std::time::Instant::now(),
                 },
             );
         }

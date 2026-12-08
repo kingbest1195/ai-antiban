@@ -5,6 +5,7 @@ import { Badge, Banner, Button, Card, ConfirmModal, Progress, Row, Rows, Section
 import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
 import { coverage as copy } from "../../shared/copy/ru";
 import type { ProtectionActions, ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
 import { useCopy } from "../guides/useCopy";
 import {
@@ -138,7 +139,7 @@ export function CoverageSection({
       onToast?.(copy.vpn.actions.policyToastTitle, undefined, "success");
       await recheck();
     } catch (err: unknown) {
-      onToast?.(copy.vpn.actions.policyToastError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.vpn.actions.policyToastError, humanizeErrorText(err), "error");
     } finally {
       setLinkingBrowsers(false);
     }
@@ -155,7 +156,7 @@ export function CoverageSection({
       setResult(out);
       onToast?.(out.title, out.text, out.tone === "ok" ? "success" : out.tone === "warn" ? "warning" : "error");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       const out: ProtectionResult = { tone: "danger", title: copy.vpn.restartNeeded.relaunchErrorTitle, text: msg };
       setResult(out);
       onToast?.(out.title, msg, "error");

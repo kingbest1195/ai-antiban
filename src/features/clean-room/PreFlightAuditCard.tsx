@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import type {
   CleanRoomAuditReport,
   CleanRoomFinding,
@@ -140,7 +141,7 @@ export function PreFlightAuditCard({
       onAuditUpdated?.(next);
     } catch (err) {
       if (seq !== scanSeqRef.current) return;
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       setError(msg);
       toast?.(copy.audit.toast.error, msg, "error");
     } finally {
@@ -170,7 +171,7 @@ export function PreFlightAuditCard({
       await onStateUpdated?.();
       await runScan();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       toast?.(copy.audit.toast.error, msg, "error");
     } finally {
       setUntainting(false);
@@ -220,7 +221,7 @@ export function PreFlightAuditCard({
         toast?.(copy.audit.toast.isolationAck, copy.audit.toast.isolationAckText, "info");
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       toast?.(copy.audit.toast.error, msg, "error");
     } finally {
       setFixingId(null);

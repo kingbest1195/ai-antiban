@@ -14,6 +14,8 @@ pub mod tz_guard;
 #[cfg(test)]
 mod cdp_tz_tests;
 #[cfg(test)]
+mod collision_tests;
+#[cfg(test)]
 mod quarantine_tests;
 #[cfg(test)]
 mod tests;
@@ -51,6 +53,49 @@ pub struct CleanRoomFinding {
     pub severity: TraceSeverity,
     pub path_hint: Option<String>,
     pub fix_action: Option<CleanRoomFixAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_profile_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_profile_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_opened_at: Option<u64>,
+}
+
+impl CleanRoomFinding {
+    pub fn simple(
+        id: impl Into<String>,
+        category: impl Into<String>,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        severity: TraceSeverity,
+        path_hint: Option<String>,
+        fix_action: Option<CleanRoomFixAction>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            category: category.into(),
+            title: title.into(),
+            detail: detail.into(),
+            severity,
+            path_hint,
+            fix_action,
+            conflict_profile_id: None,
+            conflict_profile_label: None,
+            last_opened_at: None,
+        }
+    }
+
+    pub fn with_conflict(
+        mut self,
+        profile_id: impl Into<String>,
+        profile_label: impl Into<String>,
+        last_opened_at: Option<u64>,
+    ) -> Self {
+        self.conflict_profile_id = Some(profile_id.into());
+        self.conflict_profile_label = Some(profile_label.into());
+        self.last_opened_at = last_opened_at;
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

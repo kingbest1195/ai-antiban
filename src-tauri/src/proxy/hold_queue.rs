@@ -74,6 +74,9 @@ pub struct RiskInterceptPayload {
     /// Populated when `scope == "checkout"` by Zero-MITM `checkout_guard`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout_risk: Option<CheckoutRiskAlert>,
+    /// Coalesced providers affected by the same outage/IP episode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_providers: Vec<ProviderId>,
 }
 
 /// PayShield checkout risk summary attached to `RiskInterceptPayload` when `scope == "checkout"`.
@@ -152,7 +155,7 @@ pub fn build_gate_reason(
                     .find(|c| c.status.is_unknown() && !c.is_not_applicable())
             });
         if let Some(c) = top_issue {
-            return format!("{}: {}", c.code, c.message);
+            return c.message.clone();
         }
         if r.incomplete {
             return "Часть проверок безопасности не завершилась — соединение удержано".to_string();
@@ -263,15 +266,46 @@ impl HoldQueue {
         rx
     }
 
+    /// Coalesces `provider` into the currently active non-checkout, non-simulation alert (if any),
+    /// returning the updated payload only when `affected_providers` actually changed.
+    pub fn coalesce_into_active_unrouted_alert(
+        &self,
+        provider: ProviderId,
+    ) -> Option<RiskInterceptPayload> {
+        let mut slot = self.alert_slot();
+        let cur = slot
+            .as_mut()
+            .filter(|a| !a.is_simulation && a.scope != "checkout" && !a.id.starts_with("sim-"))?;
+        if cur.provider == provider && cur.affected_providers.is_empty() {
+            return None;
+        }
+        if cur.affected_providers.is_empty() {
+            cur.affected_providers.push(cur.provider);
+        }
+        if !cur.affected_providers.contains(&provider) {
+            cur.affected_providers.push(provider);
+            return Some(cur.clone());
+        }
+        None
+    }
+
     /// Registers a critical provider hold or coalesces onto an already active non-simulation hold
-    /// for `provider`. Returns `(hold_id, rx, is_leader)` where `is_leader == true` only for the
-    /// connection that created the hold (so callers emit/show the popup once per active hold).
+    /// for `provider` (or an active non-checkout, non-simulation alert). Returns `(hold_id, rx, is_leader)`
+    /// where `is_leader == true` only for the connection that created the hold.
     pub async fn register_or_coalesce_provider(
         &self,
         id: String,
         provider: &str,
     ) -> (String, oneshot::Receiver<HoldResolution>, bool) {
         let (tx, rx) = oneshot::channel();
+        let active_alert_id = if !provider.starts_with("checkout:") && !id.starts_with("sim-") {
+            self.alert_slot()
+                .as_ref()
+                .filter(|a| !a.is_simulation && a.scope != "checkout" && !a.id.starts_with("sim-"))
+                .map(|a| a.id.clone())
+        } else {
+            None
+        };
         let mut w = self.entries.write().await;
         if let Some((existing_id, entry)) = w
             .iter_mut()
@@ -279,6 +313,12 @@ impl HoldQueue {
         {
             entry.senders.push(tx);
             return (existing_id.clone(), rx, false);
+        }
+        if let Some(ref alert_id) = active_alert_id
+            && let Some(entry) = w.get_mut(alert_id)
+        {
+            entry.senders.push(tx);
+            return (alert_id.clone(), rx, false);
         }
         w.insert(
             id.clone(),

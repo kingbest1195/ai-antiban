@@ -5,6 +5,7 @@ import { setWarmupTimer } from "../../utils/api";
 import { Badge, Button, Card, Progress, Row, Rows, Section, Stat, Stats, Steps } from "../../ui";
 import { subscription } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 
 const copy = subscription.warmup;
 const list = subscription.checklist;
@@ -65,7 +66,7 @@ export function Warmup({
       onToast?.(copy.toast.started, copy.toast.startedText, "success");
       onStateChange?.();
     } catch (err: unknown) {
-      onToast?.(copy.toast.errorTitle, err instanceof Error && err.message ? err.message : copy.toast.startError, "error");
+      onToast?.(copy.toast.errorTitle, humanizeErrorText(err), "error");
     }
   };
 
@@ -79,7 +80,7 @@ export function Warmup({
       onToast?.(copy.toast.reset, copy.toast.resetText, "info");
       onStateChange?.();
     } catch (err: unknown) {
-      onToast?.(copy.toast.errorTitle, err instanceof Error && err.message ? err.message : copy.toast.resetError, "error");
+      onToast?.(copy.toast.errorTitle, humanizeErrorText(err), "error");
     }
   };
 

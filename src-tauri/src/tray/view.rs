@@ -99,6 +99,16 @@ pub(crate) struct TrayView {
     /// Cleared (`Some(false)`) by Red/Gray/Checking/NoData/ProtectionOff so `from_guard_status`
     /// only emits bare `" Защита"` when recovering from non-report states.
     pub report_backed: Option<bool>,
+    /// Whether the OS timezone is currently synced to the VPN exit timezone (`os_tz_baseline.json`).
+    pub tz_synced: bool,
+    /// Real time in `home_tz` (`"17:19"`), populated strictly when `tz_synced == true`.
+    pub time_title: Option<String>,
+    /// Russian city label for `home_tz` (`"Москва"`), populated strictly when `tz_synced == true`.
+    pub home_tz_label: Option<String>,
+    /// Current hour (`0..=23`) in `home_tz`, populated strictly when `tz_synced == true`.
+    pub hour: Option<u8>,
+    /// Marks explicit time updates so non-time partial merges preserve `tz_synced` & `time_title`.
+    pub(crate) time_update: bool,
 }
 
 impl TrayView {
@@ -172,6 +182,7 @@ impl TrayView {
             )),
             killswitch: Some(killswitch),
             report_backed,
+            ..Default::default()
         }
     }
 
@@ -451,6 +462,34 @@ impl TrayView {
         take!(header);
         take!(killswitch);
         take!(report_backed);
+        if newer.time_update {
+            self.tz_synced = newer.tz_synced;
+            self.time_title = if newer.tz_synced {
+                newer.time_title
+            } else {
+                None
+            };
+            self.home_tz_label = if newer.tz_synced {
+                newer.home_tz_label
+            } else {
+                None
+            };
+            self.hour = if newer.tz_synced {
+                newer.hour.filter(|&h| h < 24)
+            } else {
+                None
+            };
+            self.time_update = true;
+        } else {
+            if newer.tz_synced {
+                self.tz_synced = true;
+            }
+            take!(time_title);
+            take!(home_tz_label);
+            if let Some(h) = newer.hour.filter(|&h| h < 24) {
+                self.hour = Some(h);
+            }
+        }
         self
     }
 }

@@ -30,6 +30,9 @@ export interface CleanRoomFinding {
   severity: TraceSeverity;
   path_hint: string | null;
   fix_action: CleanRoomFixAction | null;
+  conflict_profile_id?: string | null;
+  conflict_profile_label?: string | null;
+  last_opened_at?: number | null;
 }
 
 export interface CleanRoomAuditReport {

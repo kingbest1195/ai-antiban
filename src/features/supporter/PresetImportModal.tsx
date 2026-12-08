@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Card, Modal } from "../../ui";
+import { humanizeErrorText } from "../../shared/errors";
 import { applyPresetDeepLink, previewPresetDeepLink, type SafePresetV1 } from "../../utils/api/supporter";
 import "./supporter.css";
 
@@ -40,7 +41,7 @@ export function PresetImportModal({ deepLinkUrl, onClose, onApply, onPreview }: 
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(humanizeErrorText(err));
           onPreview?.(null);
         }
       })
@@ -66,7 +67,7 @@ export function PresetImportModal({ deepLinkUrl, onClose, onApply, onPreview }: 
       }
       onClose();
     } catch (err) {
-      setApplyError(err instanceof Error ? err.message : String(err));
+      setApplyError(humanizeErrorText(err));
     } finally {
       setApplying(false);
     }

@@ -512,3 +512,175 @@ async fn f5_route_alerts_shared_with_alias_and_preserved_across_intermittent_rec
             .await
     );
 }
+
+static RETRY_POLICY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+async fn spawn_slow_socks5_server(delay: Duration) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_bg = Arc::clone(&attempts);
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            attempts_bg.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut g = [0u8; 3];
+                if sock.read_exact(&mut g).await.is_err() {
+                    return;
+                }
+                let _ = sock.write_all(&[0x05, 0x00]).await;
+                let mut head = [0u8; 4];
+                if sock.read_exact(&mut head).await.is_err() {
+                    return;
+                }
+                if head[3] == 0x03 {
+                    let mut len = [0u8; 1];
+                    if sock.read_exact(&mut len).await.is_err() {
+                        return;
+                    }
+                    let mut rest = vec![0u8; len[0] as usize + 2];
+                    if sock.read_exact(&mut rest).await.is_err() {
+                        return;
+                    }
+                }
+                tokio::time::sleep(delay).await;
+                let _ = sock
+                    .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                    .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            });
+        }
+    });
+    (port, attempts)
+}
+
+#[test]
+fn b1_2_adaptive_first_attempt_cap_and_selective_dns_policy() {
+    use super::super::route_retry_policy::{
+        RetryDnsAction, classify_retry_dns_action, clear_third_party_vpn_hint_for_test,
+        first_attempt_cap, is_double_tunnel_active, record_third_party_vpn_hint,
+        route_entry_timeout,
+    };
+    let _lock = RETRY_POLICY_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    clear_third_party_vpn_hint_for_test();
+    crate::auditor::network::clear_fake_ip_tun_observed();
+
+    let mut zastava_route = socks5_route("zst-pub", 443);
+    zastava_route.raw_key = "zastava://entry.example.com:443".to_string();
+    zastava_route.entries[0].proto = EntryProto::Https;
+    zastava_route.entries[0].host = "entry.example.com".to_string();
+
+    let custom_socks = socks5_route("custom-socks", 1080);
+
+    // Direct mode (no VPN, no chained proxy, no FakeIP): 5s cap (8s for custom socks5), 12s total.
+    assert!(!is_double_tunnel_active(None));
+    assert_eq!(
+        first_attempt_cap(&zastava_route, false),
+        Duration::from_secs(5)
+    );
+    assert_eq!(
+        first_attempt_cap(&custom_socks, false),
+        Duration::from_secs(8)
+    );
+    assert_eq!(route_entry_timeout(None), Duration::from_secs(12));
+
+    // Chained proxy / FakeIP TUN / cached 3rd-party VPN: 9s cap and 15s total (non-blocking).
+    assert!(is_double_tunnel_active(Some("127.0.0.1:10808")));
+    assert_eq!(
+        first_attempt_cap(&zastava_route, true),
+        Duration::from_secs(9)
+    );
+    assert_eq!(
+        route_entry_timeout(Some("127.0.0.1:10808")),
+        Duration::from_secs(15)
+    );
+
+    crate::auditor::network::record_fake_ip_tun_observed();
+    assert!(is_double_tunnel_active(None));
+    crate::auditor::network::clear_fake_ip_tun_observed();
+
+    record_third_party_vpn_hint(true);
+    assert!(is_double_tunnel_active(None));
+    clear_third_party_vpn_hint_for_test();
+
+    // Slow nested tunnel timeout must NEVER wipe global DNS cache.
+    let timeout_err = std::io::Error::new(std::io::ErrorKind::TimedOut, "TLS handshake timed out");
+    let dns_err = std::io::Error::new(std::io::ErrorKind::TimedOut, "entry DNS lookup timed out");
+    let refused_err = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused");
+    assert_eq!(
+        classify_retry_dns_action(&zastava_route, &timeout_err, true),
+        RetryDnsAction::None
+    );
+    assert_eq!(
+        classify_retry_dns_action(&zastava_route, &dns_err, true),
+        RetryDnsAction::ClearFakeIpOnly
+    );
+    assert_eq!(
+        classify_retry_dns_action(&zastava_route, &refused_err, false),
+        RetryDnsAction::ClearAll
+    );
+    // IP literal routes never touch DNS cache.
+    assert_eq!(
+        classify_retry_dns_action(&custom_socks, &refused_err, false),
+        RetryDnsAction::None
+    );
+}
+
+#[tokio::test]
+async fn b1_2_slow_nested_tunnel_succeeds_attempt_1_without_5s_cutoff() {
+    use super::super::route_retry_policy::{
+        clear_third_party_vpn_hint_for_test, record_third_party_vpn_hint, route_entry_timeout,
+    };
+    crate::sysproxy::force_os_dry_run();
+    let _lock = RETRY_POLICY_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    clear_third_party_vpn_hint_for_test();
+    crate::auditor::network::clear_fake_ip_tun_observed();
+
+    let (port, attempts) = spawn_slow_socks5_server(Duration::from_millis(5500)).await;
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(
+            offline_test_auditor(),
+            AppState::new_in_memory(),
+            Arc::new(HoldQueue::new()),
+            None,
+        )
+        .await
+        .unwrap(),
+    );
+    let mut route = socks5_route("slow-nested-tunnel", port);
+    // Two entries => `is_single_entry_custom_socks5 == false`, so direct cap would be 5s and fail.
+    // Second entry is unreachable port 1 so only entry #1 hits `spawn_slow_socks5_server`.
+    let mut dead_entry = route.entries[0].clone();
+    dead_entry.port = 1;
+    route.entries.push(dead_entry);
+    assert!(!super::super::route_retry_policy::is_single_entry_custom_socks5(&route));
+    // Simulate a 3rd-party VPN / FakeIP TUN without chained proxy; 5.5s handshake must pass Attempt #1.
+    record_third_party_vpn_hint(true);
+    let started = std::time::Instant::now();
+    let res = server
+        .connect_route_with_wake_retry(
+            &route,
+            "api.anthropic.com",
+            443,
+            route_entry_timeout(None),
+            0,
+            None,
+        )
+        .await;
+    let elapsed = started.elapsed();
+    clear_third_party_vpn_hint_for_test();
+    assert!(
+        res.is_ok(),
+        "5.5s nested tunnel must succeed on Attempt #1 without 5s abort: {:?}",
+        res.err()
+    );
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    assert!(
+        elapsed >= Duration::from_millis(5400) && elapsed < Duration::from_secs(9),
+        "expected single 5.5s attempt, got {elapsed:?}"
+    );
+}

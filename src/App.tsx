@@ -3,9 +3,10 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isTauri } from "@tauri-apps/api/core";
 import { AppShell } from "./app/AppShell";
 import { AlertWindowPage } from "./features/alert";
+import { TrayPopoverPage } from "./features/popups";
 import "./App.css";
 
-/** Окно alert-popup по URL известно сразу: главное окно в нём даже не монтируем. */
+/** Окна alert-popup и tray-popover по URL известны сразу: главное окно в них не монтируем. */
 function labelFromUrl(): string {
   const winParam = new URLSearchParams(window.location.search).get("window");
   const isAlert =
@@ -13,14 +14,16 @@ function labelFromUrl(): string {
     winParam === "alert" ||
     window.location.hash === "#alert-popup" ||
     window.location.hash === "#alert";
-  return isAlert ? "alert-popup" : "main";
+  if (isAlert) return "alert-popup";
+  const isTray = winParam === "tray-popover" || window.location.hash === "#tray-popover";
+  return isTray ? "tray-popover" : "main";
 }
 
 function App() {
   const [windowLabel, setWindowLabel] = useState<string>(labelFromUrl);
 
   useEffect(() => {
-    // 1. Параметры URL / hash (например, ?window=alert-popup или #alert, #alert-popup)
+    // 1. Параметры URL / hash (например, ?window=alert-popup, ?window=tray-popover)
     const params = new URLSearchParams(window.location.search);
     const winParam = params.get("window");
     if (
@@ -30,6 +33,10 @@ function App() {
       window.location.hash === "#alert"
     ) {
       setWindowLabel("alert-popup");
+      return;
+    }
+    if (winParam === "tray-popover" || window.location.hash === "#tray-popover") {
+      setWindowLabel("tray-popover");
       return;
     }
 
@@ -52,18 +59,23 @@ function App() {
       windowLabel === "alert-popup" ||
       window.location.hash === "#alert" ||
       window.location.hash === "#alert-popup";
-    if (isAlert) {
-      document.documentElement.classList.add("is-alert-popup");
-      document.body.classList.add("is-alert-popup");
-    } else {
-      document.documentElement.classList.remove("is-alert-popup");
-      document.body.classList.remove("is-alert-popup");
-    }
+    const isTray =
+      windowLabel === "tray-popover" || window.location.hash === "#tray-popover";
+    const isTransparent = isAlert || isTray;
+    document.documentElement.classList.toggle("za-transparent-win", isTransparent);
+    document.body.classList.toggle("za-transparent-win", isTransparent);
+    document.documentElement.classList.toggle("is-alert-popup", isAlert);
+    document.body.classList.toggle("is-alert-popup", isAlert);
   }, [windowLabel]);
 
   // Окно alert-popup: диалог обрыва VPN на прозрачном фоне
   if (windowLabel === "alert-popup") {
     return <AlertWindowPage />;
+  }
+
+  // Окно tray-popover: компактное меню в трее
+  if (windowLabel === "tray-popover") {
+    return <TrayPopoverPage />;
   }
 
   return <AppShell />;

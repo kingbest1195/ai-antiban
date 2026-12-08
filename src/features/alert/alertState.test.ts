@@ -7,6 +7,7 @@ import { formatCountryWithCode } from "../../shared/lib/country";
 import { Dialog } from "../../ui";
 import { AlertWindow } from "./AlertWindow";
 import { alertReducer, allowErrorText, canAllow, classifyAllowError, initialAlertState, isFailed, isHighRiskAlert } from "./alertState";
+import { isRedundantAlertReason, sanitizeGateReason } from "./alertReason";
 
 function detecting(id = "a1"): RiskInterceptPayload {
   return {
@@ -253,9 +254,12 @@ describe("Dialog & AlertWindow (Было → Стало, 2 кнопки)", () =>
     expect(htmlDetecting).toContain("zs-route-diff");
     expect(htmlDetecting).toContain("185.212.102.40");
     expect(htmlDetecting).toContain("Нидерланды (NL)");
-    expect(htmlDetecting).toContain("zs-skeleton");
+    expect(htmlDetecting).toContain("zp-shimmer");
+    expect(htmlDetecting).toContain(alertDialog.detectingIp);
+    expect(htmlDetecting).toContain(alertDialog.detectingBadge);
     expect(htmlDetecting).not.toContain(alertDialog.unknownIp);
-    expect(htmlDetecting).toContain(alertDialog.detectingHint);
+    expect(htmlDetecting).toContain(alertDialog.textDetecting);
+    expect(htmlDetecting).toContain(alertDialog.secondaryDisabledNote);
     expect(htmlDetecting).toContain("disabled");
 
     // Enriched ready fills in new_ip, new_country, report and enables Allow.
@@ -427,5 +431,72 @@ describe("Dialog & AlertWindow (Было → Стало, 2 кнопки)", () =>
     expect(hookSrc).toBeTruthy();
     expect(alertSrc).not.toContain("pauseUntilNetworkChange");
     expect(hookSrc).not.toContain("pauseUntilNetworkChange");
+  });
+
+  it("санитизирует gate_reason (убирает КОД: и жаргон Strict Pinning / VPS), но сохраняет raw в ErrorDetailsSpoiler", () => {
+    expect(sanitizeGateReason("PIN_MISMATCH: Strict Pinning для VPS")).toBe("строгий режим IP для VPN-сервер");
+    expect(isRedundantAlertReason(alertDialog.textDrop, alertDialog.textDrop)).toBe(true);
+
+    const html = renderToStaticMarkup(
+      createElement(AlertWindow, {
+        hideIpMode: false,
+        initialPayload: {
+          ...detecting(),
+          phase: "ready",
+          gate_reason: "PIN_MISMATCH: Strict Pinning сработал для VPS 1.2.3.4",
+          network_change: { old_ip: "5.6.7.8", old_country: "NL", new_ip: "1.2.3.4", new_country: "DE" },
+        },
+      }),
+    );
+
+    expect(html).toContain("строгий режим IP сработал для VPN-сервер");
+    expect(html).not.toContain("PIN_MISMATCH: строгий режим");
+    // Спойлер деталей присутствует (сырое значение gate_reason передаётся в ErrorDetailsSpoiler)
+    expect(html).toContain("Детали для поддержки");
+  });
+
+  it("не дублирует gate_reason, если он по смыслу совпадает с textBody", () => {
+    const html = renderToStaticMarkup(
+      createElement(AlertWindow, {
+        hideIpMode: false,
+        initialPayload: {
+          ...detecting(),
+          phase: "ready",
+          gate_reason: alertDialog.textRegion,
+          network_change: { new_ip: "1.2.3.4", new_country: "RU" },
+        },
+      }),
+    );
+
+    expect(html).not.toContain("zs-alert-reason");
+    expect(html).toContain(alertDialog.textRegion);
+  });
+
+  it("отображает объединённые сервисы affected_providers (2 и >=3 провайдера)", () => {
+    const twoHtml = renderToStaticMarkup(
+      createElement(AlertWindow, {
+        hideIpMode: false,
+        initialPayload: {
+          ...detecting(),
+          provider: "openai",
+          affected_providers: ["openai", "anthropic"],
+          phase: "ready",
+        },
+      }),
+    );
+    expect(twoHtml).toContain("ChatGPT, Claude");
+
+    const threeHtml = renderToStaticMarkup(
+      createElement(AlertWindow, {
+        hideIpMode: false,
+        initialPayload: {
+          ...detecting(),
+          provider: "openai",
+          affected_providers: ["openai", "anthropic", "gemini"],
+          phase: "ready",
+        },
+      }),
+    );
+    expect(threeHtml).toContain("ChatGPT, Claude и ещё 1");
   });
 });

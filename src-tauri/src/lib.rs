@@ -3,6 +3,7 @@ pub mod auditor;
 pub mod autostart;
 pub mod bin_checker;
 pub mod bunker;
+pub mod claude_telemetry;
 pub mod clean_room;
 pub mod commands;
 pub mod core;

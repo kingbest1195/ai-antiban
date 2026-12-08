@@ -3,6 +3,7 @@ import { Banner, Button, Card, Select } from "../../ui";
 import { bunkerCopy } from "../../shared/copy/ru/bunker";
 import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import type { TeleportTarget } from "../../types";
 import { runContextTeleport } from "../../utils/api/bunker";
@@ -77,7 +78,7 @@ export function BannedBranch({
     } catch (err) {
       onToast?.(
         bunkerCopy.actions.teleport.errTitle,
-        err instanceof Error ? err.message : String(err),
+        humanizeErrorText(err),
         "error",
       );
     } finally {

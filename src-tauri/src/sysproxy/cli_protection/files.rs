@@ -269,6 +269,9 @@ pub(crate) fn disable_cli_files() -> RecoveryReport {
     state().set_cli_tz(None);
     let mode = state().cli_mode();
     match with_journal("cli_files:restore", |j, p| {
+        let lock_dir =
+            super::super::orchestrator::data_dir().map(|d| super::super::journal_base_dir(&d));
+        let _guard = super::super::acquire_claude_settings_lock(&*j.fs(), lock_dir.as_deref());
         match FileCtx::real_with_fs(j.fs()) {
             Some(ctx) => disable_files(j, p, Some(&ctx), mode),
             None => disable_files(j, p, None, mode),

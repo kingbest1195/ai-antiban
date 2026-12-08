@@ -25,8 +25,10 @@ use crate::core::net_safety::{
     DEFAULT_PROXY_PORT, FALLBACK_PROXY_PORT, embedded_ipv4, is_alias_port, is_forbidden_ip,
     is_tun_fake_ip,
 };
-pub use cache::clear_entry_dns_cache;
 use cache::{EntryCacheKey, EntryDnsCache, global_entry_dns_cache};
+pub use cache::{clear_entry_dns_cache, clear_fake_ip_entry_dns_cache};
+#[cfg(test)]
+pub(crate) use cache::{has_global_entry_cache_for_test, seed_global_entry_cache_for_test};
 use dns::parallel_fallback_resolve_addrs;
 
 /// DNS lookup limit for entry hosts.
@@ -286,7 +288,7 @@ async fn resolve_entry_checked_with(
         gateway_port,
     };
 
-    if let Some(cached) = cache.get_within(&key, ENTRY_DNS_CACHE_TTL)
+    if let Some(cached) = cache.get_fresh_within(&key, ENTRY_DNS_CACHE_TTL)
         && validate_entry_addrs(&cached, true, allow_local, gateway_port).is_ok()
     {
         return Ok(cached);

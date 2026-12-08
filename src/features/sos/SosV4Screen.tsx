@@ -1,0 +1,88 @@
+import { useEffect, useState } from "react";
+import { Segmented } from "../../ui";
+import type { SegmentedOption } from "../../ui";
+import type { ShowToast } from "../../shared/hooks";
+import { BannedBranch } from "./BannedBranch";
+import { Gemini403Card } from "./Gemini403Card";
+import { PaymentBranch } from "./PaymentBranch";
+import { PersonaBranch } from "./PersonaBranch";
+import { SmsBranch } from "./SmsBranch";
+import type { SosBranchId } from "./SosScreen";
+import "./sos.css";
+
+const SOS_V4_TABS: SegmentedOption<SosBranchId>[] = [
+  { value: "persona", label: "Проверка личности" },
+  { value: "sms", label: "СМС" },
+  { value: "payment", label: "Оплата" },
+  { value: "banned", label: "Бан" },
+];
+
+export interface SosV4ScreenProps {
+  initialBranch?: SosBranchId;
+  navKey?: number;
+  currentCountry?: string;
+  onNavigateToCleanRoom?: (step?: number) => void;
+  onNavigateToPaymentGuide?: () => void;
+  onNavigateToBunker?: () => void;
+  onBackupCreated?: () => void;
+  onToast?: ShowToast;
+}
+
+/** Экран DS v4 «Помощь при бане»: 4 сценария через Segmented + 100% Zero-Regression (§11.5 #23). */
+export function SosV4Screen({
+  initialBranch = "persona",
+  navKey,
+  currentCountry,
+  onNavigateToCleanRoom,
+  onNavigateToPaymentGuide,
+  onNavigateToBunker,
+  onBackupCreated,
+  onToast,
+}: SosV4ScreenProps) {
+  const [branch, setBranch] = useState<SosBranchId>(initialBranch);
+
+  useEffect(() => {
+    setBranch(initialBranch);
+  }, [initialBranch, navKey]);
+
+  return (
+    <div className="za-page">
+      <Segmented<SosBranchId>
+        aria-label="Что случилось"
+        options={SOS_V4_TABS}
+        value={branch}
+        onChange={setBranch}
+      />
+
+      {branch === "persona" && (
+        <PersonaBranch
+          ctaVariant="primary"
+          onToast={onToast}
+          onBackupCreated={onBackupCreated}
+          onNavigateToBunker={onNavigateToBunker}
+        />
+      )}
+
+      {branch === "sms" && <SmsBranch />}
+
+      {branch === "payment" && (
+        <PaymentBranch
+          currentCountry={currentCountry}
+          ctaVariant="primary"
+          onToast={onToast}
+          onNavigateToPaymentGuide={onNavigateToPaymentGuide}
+        />
+      )}
+
+      {branch === "banned" && (
+        <BannedBranch
+          ctaVariant="primary"
+          onToast={onToast}
+          onNavigateToCleanRoom={onNavigateToCleanRoom}
+        />
+      )}
+
+      <Gemini403Card onToast={onToast} />
+    </div>
+  );
+}

@@ -82,13 +82,12 @@ vi.mock("../../utils/api", async (importOriginal) => {
     onAuditRefreshed: vi.fn(noop), onGuardPauseStatusChanged: vi.fn(noop), onStartupChanged: vi.fn(noop),
   };
 });
-import { HomeHub, resolveMascotState } from "../../features/shell-v3/HomeHub";
-import { ServicesPage } from "../../features/shell-v3/ServicesPage";
-import type { OverviewView } from "../../features/shell-v3/types";
+import { OverviewV4Screen } from "../../features/overview/OverviewV4Screen";
+import { ProgramsV4Screen } from "../../features/coverage/ProgramsV4Screen";
 import type { OverviewScreenProps } from "../../features/overview/OverviewScreen";
 import { ServiceRow } from "../../features/overview/ServiceRow";
 import { useOverviewModel } from "../../features/overview/useOverviewModel";
-import { progressOf, buildPendingChecks } from "../../features/checks/checksModel";
+
 import {
   invalidateStaleReports,
   mergeProviderReport,
@@ -385,7 +384,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
     expect(merged.gemini).toBe(geminiOld);
   });
 
-  it("симуляция цикла runFullAudit при частичной блокировке (gemini blocked, anthropic в trusted_exceptions, openai green): нет прыжка HomeHub/AlertStrip/ServicesPage", async () => {
+  it("симуляция цикла runFullAudit при частичной блокировке (gemini blocked, anthropic в trusted_exceptions, openai green): нет прыжка OverviewV4Screen/ProgramsV4Screen", async () => {
     const travelCrit: CheckResult = {
       status: "critical",
       code: "IMPOSSIBLE_TRAVEL_CRITICAL",
@@ -452,12 +451,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
       };
       renderToStaticMarkup(createElement(Probe));
 
-      const view: OverviewView = {
-        loading: !activeReport,
-        failed: false,
-        progress: progressOf(buildPendingChecks(null, appState)),
-        model,
-      };
+      const loading = !activeReport;
 
       const overview: OverviewScreenProps = {
         reports,
@@ -495,43 +489,9 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
         onOpenCrashTest: vi.fn(),
       };
 
-      const coworkGuard = {
-        status: null,
-        needsRepair: false,
-        repairing: false,
-        error: null,
-        repair: vi.fn(async () => null),
-        refresh: vi.fn(async () => null),
-      };
+      const homeHtml = renderToStaticMarkup(createElement(OverviewV4Screen, overview));
 
-      const homeHtml = renderToStaticMarkup(
-        createElement(HomeHub, {
-          overview,
-          view,
-          togglingSysproxy: false,
-          coworkGuard,
-          osTz: {
-            osTzStatus: null,
-            osTzLoading: false,
-            syncOsTimezone: vi.fn(),
-            restoreOsTimezone: vi.fn(),
-          },
-          personaRisk: null,
-          gatewayStats: null,
-          state: appState,
-          routeUnavailableBanner: null,
-          onPushRoute: vi.fn(),
-          onDismissRouteUnavailable: vi.fn(),
-          onRefreshRoutes: vi.fn(async () => {}),
-          onRefreshState: vi.fn(async () => {}),
-          onAuditRefresh: vi.fn(),
-          version: "3.2.1",
-        }),
-      );
-
-      const servicesHtml = renderToStaticMarkup(
-        createElement(ServicesPage, { overview, view }),
-      );
+      const servicesHtml = renderToStaticMarkup(createElement(ProgramsV4Screen, { overview }));
 
       const geminiSvc = model.services.find((s) => s.id === "gemini")!;
       const geminiRowHtml = renderToStaticMarkup(
@@ -546,7 +506,7 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
         }),
       );
 
-      return { activeReport, model, view, homeHtml, servicesHtml, geminiRowHtml };
+      return { activeReport, model, loading, homeHtml, servicesHtml, geminiRowHtml };
     };
 
     let reports: Partial<Record<ProviderId, RiskReport>> = {
@@ -566,21 +526,10 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
     );
 
     const midFlight = renderCycle(reports, true);
-    expect(midFlight.view.loading).toBe(false);
+    expect(midFlight.loading).toBe(false);
     expect(midFlight.homeHtml).not.toContain("Проверяем сеть и защиту");
-    expect(midFlight.homeHtml).toContain("Сторожевой пёс Заставы: обнаружена угроза или перехват");
-    expect(midFlight.homeHtml).not.toContain("Сторожевой пёс Заставы: проверка среды");
-    expect(
-      resolveMascotState({
-        refreshing: true,
-        sysproxyActive: true,
-        killswitchFrozen: false,
-        overallStatus: midFlight.model.tone === "danger" ? "red" : midFlight.activeReport?.overall_status,
-      }),
-    ).toBe("alert");
-    // AlertStrip не исчезает во время фонового обновления.
-    expect(midFlight.homeHtml).toContain("Запросы к ИИ удерживаются");
-    // На ServicesPage ChatGPT не прыгает в «Проверяем…», а Gemini сохраняет причину + кнопку «Что исправить».
+    expect(midFlight.model.verdict).toBe("Доступ к ИИ остановлен");
+    // На ProgramsV4Screen ChatGPT не прыгает в «Проверяем…», а Gemini сохраняет причину + кнопку «Что исправить».
     expect(midFlight.servicesHtml).not.toContain("Проверяем…");
     expect(midFlight.servicesHtml).toContain("ChatGPT");
     expect(midFlight.servicesHtml).toContain("Доступен");
@@ -598,9 +547,8 @@ describe("Баг #4 (UI-шторм): конкурентный runFullAudit и с
     reports = mergeBatchReports(reports, completed.updates);
 
     const after = renderCycle(reports, false);
-    expect(after.view.loading).toBe(false);
-    expect(after.homeHtml).toContain("Запросы к ИИ удерживаются");
-    expect(after.homeHtml).toContain("Сторожевой пёс Заставы: обнаружена угроза или перехват");
+    expect(after.loading).toBe(false);
+    expect(after.model.verdict).toBe("Доступ к ИИ остановлен");
     expect(after.geminiRowHtml).toContain("Смена страны за 4 часа");
     expect(after.geminiRowHtml).toContain("Что исправить");
   });

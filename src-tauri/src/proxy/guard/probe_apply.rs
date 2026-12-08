@@ -169,24 +169,23 @@ impl NetworkGuard {
                 let country_ok = baseline_country.is_some_and(|c| !is_blocked_geo_code(c));
                 let st_check = env.state.get_data().await;
                 let enabled_unrouted = st_check.enabled_unrouted_providers();
-                let explicit_reaudit = self.force_reaudit.load(Ordering::SeqCst);
-                let already_settled_same_ip = !needs_reaudit
-                    && !explicit_reaudit
-                    && !returning_from_other_ip
-                    && inner.pending.is_none()
-                    && !self.any_provider_gate_pending()
-                    && inner.handled_ip.as_deref() == Some(ip);
-                if already_settled_same_ip
-                    && (self.is_manual_killswitch()
-                        || !any_blocked_pinned_or_excepted_for(&st_check, &enabled_unrouted, ip))
-                {
-                    self.sync_gates_with_state_and_pending_inner(&st_check, None, false);
+                if self.try_sync_settled_same_ip_locked(
+                    &inner,
+                    &st_check,
+                    &enabled_unrouted,
+                    ip,
+                    needs_reaudit,
+                    returning_from_other_ip,
+                ) {
                     return true;
                 }
+                let explicit_reaudit = self.force_reaudit.load(Ordering::SeqCst);
                 let all_pinned_match = all_pinned_or_excepted_for(&st_check, &enabled_unrouted, ip);
                 let has_explicit_pin_mismatch =
                     was_blocked && st_check.strict_pinning_enabled && !all_pinned_match;
-                if returning_from_other_ip
+                if !was_blocked
+                    && !self.is_paused()
+                    && returning_from_other_ip
                     && (!needs_reaudit || (all_pinned_match && !explicit_reaudit))
                     && country_ok
                     && !has_explicit_pin_mismatch
@@ -217,15 +216,37 @@ impl NetworkGuard {
             if let Some(b) = inner.baseline.as_mut() {
                 b.trusted = true;
             }
-            inner.handled_ip = None;
             if self.any_provider_gate_closed() || inner.pending.is_some() || was_blocked {
                 if self.probe_is_stale(&inner, planned_fp) {
                     inner.last_probe = None;
                     inner.route_dirty = true;
                     return true;
                 }
-                self.restore_locked(env, &mut inner).await;
+                if was_blocked || self.is_paused() {
+                    self.spawn_verify_and_restore_baseline(
+                        env,
+                        &mut inner,
+                        ip.to_string(),
+                        was_blocked,
+                    );
+                } else {
+                    inner.handled_ip = None;
+                    self.restore_locked(env, &mut inner).await;
+                }
+            } else {
+                inner.handled_ip = None;
             }
+            return true;
+        }
+
+        if self.try_sync_settled_same_ip_locked(
+            &inner,
+            &st,
+            &enabled_unrouted,
+            ip,
+            needs_reaudit,
+            returning_from_other_ip,
+        ) {
             return true;
         }
 
@@ -356,9 +377,9 @@ impl NetworkGuard {
             .as_ref()
             .map(|b| (b.ip.clone(), b.trusted, b.country.clone()))
         else {
-            // Startup baseline initialization: NEVER fire alert_first before auditing;
-            // silently clear any stale persisted `blocked_providers` that now satisfy
-            // `no_critical_and_geo_ok`, pinned IP, or `trusted_exceptions`.
+            // Startup baseline initialization: drop `inner` before `resolve_direct` so network
+            // I/O never stalls `mark_paused_until_network_change` or other guard lock callers.
+            drop(inner);
             let st = env.state.get_data().await;
             self.unblock_disabled_and_routed(env, &st).await;
             let enabled_unrouted = st.enabled_unrouted_providers();
@@ -370,6 +391,10 @@ impl NetworkGuard {
                 .await
                 .ok()
                 .map(|t| t.country_code);
+            let mut inner = self.inner.lock().await;
+            if inner.baseline.is_some() || inner.probe_in_flight || self.is_manual_killswitch() {
+                return;
+            }
             let country_ok = country.as_deref().is_some_and(|c| !is_blocked_geo_code(c));
             let trusted = matches_pinned_or_excepted || country_ok;
             inner.baseline = Some(Baseline {
@@ -443,19 +468,26 @@ impl NetworkGuard {
             .handled_ip
             .as_deref()
             .is_some_and(|h| ips_equal(h, &ip));
-        let has_blocked_pin_match =
-            if same_handled_ip && !needs_reaudit && !self.is_manual_killswitch() {
-                let st_check = env.state.get_data().await;
-                let unrouted_check = st_check.enabled_unrouted_providers();
-                if any_blocked_pinned_or_excepted_for(&st_check, &unrouted_check, &ip) {
-                    inner.handled_ip = None;
-                    true
-                } else {
-                    false
-                }
+        let backoff_expired = inner.transient_pinned_backoff_expired();
+        let has_blocked_pin_match = if same_handled_ip
+            && !needs_reaudit
+            && !self.is_manual_killswitch()
+            && (!inner.is_transient_pinned_backoff_active()
+                || self.force_reaudit.load(Ordering::SeqCst))
+        {
+            let st_check = env.state.get_data().await;
+            let unrouted_check = st_check.enabled_unrouted_providers();
+            if backoff_expired
+                || any_blocked_pinned_or_excepted_for(&st_check, &unrouted_check, &ip)
+            {
+                inner.handled_ip = None;
+                true
             } else {
                 false
-            };
+            }
+        } else {
+            false
+        };
         if same_handled_ip && !needs_reaudit && !has_blocked_pin_match {
             return; // user already decided about this network
         }

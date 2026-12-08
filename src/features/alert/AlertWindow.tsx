@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
-import type { EnrichedPayload, GuardPauseStatus, InterceptionAction, RiskInterceptPayload } from "../../types";
+import type { EnrichedPayload, GuardPauseStatus, GuardRecoveredPayload, InterceptionAction, RiskInterceptPayload } from "../../types";
 import {
   MOCK_ALERT_DETECTED_EVENT,
   MOCK_ALERT_ENRICHED_EVENT,
@@ -12,12 +12,13 @@ import {
   takePendingAlert,
 } from "../../utils/api";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
-import { Button, Dialog, Skeleton } from "../../ui";
+import { Banner, Button, Dialog } from "../../ui";
 import {
   alertReducer,
   allowErrorText,
   canAllow,
   classifyAllowError,
+  formatAffectedServices,
   initialAlertState,
   isDetecting,
   isFailed,
@@ -26,8 +27,12 @@ import {
 import type { AlertEvent, AlertState } from "./alertState";
 import { alertDialog as copy, providers as providerCopy } from "../../shared/copy/ru";
 import { formatCountryWithCode } from "../../shared/lib/country";
+import { ErrorDetailsSpoiler } from "../../shared/errors";
+import { WatchdogMascot } from "../mascot";
 import { CheckoutAlertView } from "./CheckoutAlertView";
 import type { CheckoutResolutionAction } from "./CheckoutAlertView";
+import { RecoveryToastView } from "./RecoveryToastView";
+import { isRedundantAlertReason, sanitizeGateReason } from "./alertReason";
 import "./alert.css";
 
 type GuardPauseStatusPayload = GuardPauseStatus & { has_active_risk_alert?: boolean };
@@ -57,10 +62,13 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   const [confirmForce, setConfirmForce] = useState<boolean>(false);
   const [persistException, setPersistException] = useState<boolean>(false);
   const [stateHideIpMode, setStateHideIpMode] = useState<boolean | null>(null);
+  const [openSeq, setOpenSeq] = useState(0);
+  const [recoveryToast, setRecoveryToast] = useState<GuardRecoveredPayload | null>(null);
   const guardPausedRef = useRef<boolean>(false);
+  const interactionLockRef = useRef<boolean>(false);
+  interactionLockRef.current = confirmForce || resolving;
 
   const { payload } = state;
-  const generation = state.generation;
   const currentAlertIdRef = useRef<string | null>(payload?.id ?? null);
   currentAlertIdRef.current = payload?.id ?? null;
   const dispatchAlert = useCallback((event: AlertEvent) => {
@@ -116,13 +124,14 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     };
 
     const syncPauseAndPendingAlert = () => {
+      if (interactionLockRef.current) return;
       if (!isTauri()) {
         syncPendingAlert();
         return;
       }
       getGuardPauseStatus()
         .then((status) => {
-          if (cancelled) return;
+          if (cancelled || interactionLockRef.current) return;
           guardPausedRef.current = Boolean(status?.paused);
           if (guardPausedRef.current) {
             dispatchAlert({ type: "cleared" });
@@ -131,21 +140,17 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           syncPendingAlert();
         })
         .catch(() => {
-          syncPendingAlert();
+          if (!interactionLockRef.current) syncPendingAlert();
         });
     };
 
     if (isTauri()) {
-      track(
-        listen<GuardPauseStatusPayload>("guard://pause-status-changed", (event) => {
-          const paused = Boolean(event.payload?.paused);
-          guardPausedRef.current = paused;
-          if (paused) dispatchAlert({ type: "cleared" });
-          if (event.payload?.has_active_risk_alert) {
-            syncPauseAndPendingAlert();
-          }
-        }),
-      );
+      track(listen<GuardPauseStatusPayload>("guard://pause-status-changed", (event) => {
+        const paused = Boolean(event.payload?.paused);
+        guardPausedRef.current = paused;
+        if (paused) dispatchAlert({ type: "cleared" });
+        if (event.payload?.has_active_risk_alert) syncPauseAndPendingAlert();
+      }));
       getGuardPauseStatus()
         .then((status) => {
           if (cancelled) return;
@@ -153,30 +158,24 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           if (guardPausedRef.current) dispatchAlert({ type: "cleared" });
         })
         .catch(() => {});
-      track(
-        listen<RiskInterceptPayload>("interceptor://risk-detected", (event) => {
-          applyRiskDetected(event.payload);
-        }),
-      );
-      track(
-        listen<EnrichedPayload>("interceptor://enriched", (event) => {
-          const matchesCurrentAlert =
-            currentAlertIdRef.current !== null && currentAlertIdRef.current === event.payload.id;
-          if (guardPausedRef.current && !matchesCurrentAlert) return;
-          if (matchesCurrentAlert) {
-            guardPausedRef.current = false;
-          }
-          dispatchAlert({ type: "enriched", payload: event.payload });
-        }),
-      );
-      track(
-        listen("system://wake", () => {
-          if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
-            window.dispatchEvent(new CustomEvent("zastava:system-wake"));
-          }
-          syncPauseAndPendingAlert();
-        }),
-      );
+      track(listen<RiskInterceptPayload>("interceptor://risk-detected", (event) => {
+        setRecoveryToast(null);
+        applyRiskDetected(event.payload);
+      }));
+      track(listen<GuardRecoveredPayload>("guard://recovered-to-trusted", (e) => setRecoveryToast(e.payload)));
+      track(listen<EnrichedPayload>("interceptor://enriched", (event) => {
+        const matchesCurrentAlert = currentAlertIdRef.current !== null && currentAlertIdRef.current === event.payload.id;
+        if (guardPausedRef.current && !matchesCurrentAlert) return;
+        if (matchesCurrentAlert) guardPausedRef.current = false;
+        dispatchAlert({ type: "enriched", payload: event.payload });
+      }));
+      track(listen("popup://shown", () => setOpenSeq((n) => n + 1)));
+      track(listen("system://wake", () => {
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("zastava:system-wake"));
+        }
+        syncPauseAndPendingAlert();
+      }));
     }
 
     // Холодный старт окна и пробуждение скрытого WebView при показе: берём актуальный снимок у бэкенда.
@@ -189,12 +188,10 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     if (hasDoc) document.addEventListener("visibilitychange", onWakeSync);
 
     // Мок в браузере (без Tauri): те же события, что шлёт бэкенд.
-    const onMockDetected = (e: Event) => {
+    const onMockDetected = (e: Event) =>
       dispatchAlert({ type: "detected", payload: (e as CustomEvent<RiskInterceptPayload>).detail });
-    };
-    const onMockEnriched = (e: Event) => {
+    const onMockEnriched = (e: Event) =>
       dispatchAlert({ type: "enriched", payload: (e as CustomEvent<EnrichedPayload>).detail });
-    };
     window.addEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
     window.addEventListener(MOCK_ALERT_ENRICHED_EVENT, onMockEnriched);
 
@@ -209,13 +206,19 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     };
   }, [dispatchAlert]);
 
-  // Новый алерт: сбрасываем ошибку, подтверждение и демо-подпись предыдущего.
+  const dismissRecoveryToast = useCallback(() => {
+    setRecoveryToast(null);
+    if (isTauri()) {
+      import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().hide()).catch(() => {});
+    }
+    onResolved?.();
+  }, [onResolved]);
   useEffect(() => {
     setAllowError(null);
     setDemoFeedback(null);
     setConfirmForce(false);
     setPersistException(false);
-  }, [generation]);
+  }, [state.generation]);
 
   const isDemo = Boolean(payload && (payload.is_simulation || payload.id.startsWith("sim-")));
   const ttl = payload?.ttl_seconds || 60;
@@ -254,7 +257,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       }
 
       try {
-        await resolveInterception(
+        const applied = await resolveInterception(
           payload.id,
           action,
           payload.provider,
@@ -262,25 +265,33 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           action === "AllowSession" ? persistException : false,
         );
         if (action === "BlockUntilNetworkChange") {
-          if (payload.scope === "network") {
-            guardPausedRef.current = true;
+          if (!applied && payload.id) {
+            await resolveInterception("", action, payload.provider, payload.scope, false).catch(() => false);
           }
+          guardPausedRef.current = true;
+          dispatchAlert({ type: "cleared" });
+        } else if (action === "AllowSession") {
           dispatchAlert({ type: "cleared" });
         }
-        if (onResolved) onResolved(action);
+        onResolved?.(action);
       } catch (err) {
         console.error("Failed to resolve interception:", err);
         if (action === "AllowSession") {
           // Бэкенд отказал (алерт устарел или проверка не завершена): окно остаётся, запросы остановлены.
           setAllowError(allowErrorText(classifyAllowError(err)));
-        } else if (onResolved) {
-          onResolved(action);
+        } else {
+          if (action === "BlockUntilNetworkChange") {
+            if (payload.id) await resolveInterception("", action, payload.provider, payload.scope, false).catch(() => false);
+            guardPausedRef.current = true;
+            dispatchAlert({ type: "cleared" });
+          }
+          onResolved?.(action);
         }
       } finally {
         setResolving(false);
       }
     },
-    [resolving, isDemo, payload, allowEnabled, persistException, onResolved],
+    [resolving, isDemo, payload, allowEnabled, persistException, onResolved, dispatchAlert],
   );
 
   // Таймер дошёл до нуля: блокируем до смены сети.
@@ -311,6 +322,9 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   }, [resolving, payload, handleAction]);
 
   // До первого события нечего показывать: ни демо-данных, ни пустого диалога.
+  if (!payload && recoveryToast) {
+    return <RecoveryToastView payload={recoveryToast} hideIpMode={effectiveHideIpMode} onDismiss={dismissRecoveryToast} />;
+  }
   if (!payload) return null;
 
   if (payload.scope === "checkout" || payload.checkout_risk) {
@@ -330,24 +344,19 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   const previousIpRaw = network_change?.old_ip;
   const previousCountry = formatCountryWithCode(network_change?.old_country) || copy.unknownCountry;
   const currentIpRaw = network_change?.new_ip || report?.telemetry?.ip;
-  const currentIpNode: ReactNode = currentIpRaw ? (
-    formatIp(currentIpRaw, effectiveHideIpMode)
-  ) : detecting ? (
-    <Skeleton width={96} height={12} />
-  ) : (
-    copy.unknownIp
-  );
+  const currentIpNode: ReactNode = currentIpRaw
+    ? formatIp(currentIpRaw, effectiveHideIpMode)
+    : detecting
+      ? <span className="zp-shimmer">{copy.detectingIp}</span>
+      : copy.unknownIp;
   const previousIp = previousIpRaw ? formatIp(previousIpRaw, effectiveHideIpMode) : null;
   const currentCountryCode = network_change?.new_country || report?.telemetry?.country_code || null;
-  const service = providerCopy[payload.provider]?.name ?? payload.provider;
-
-  const countryNode: ReactNode = currentCountryCode ? (
-    formatCountryWithCode(currentCountryCode) || currentCountryCode
-  ) : detecting ? (
-    <Skeleton width={72} height={12} />
-  ) : (
-    copy.unknownCountry
-  );
+  const service = formatAffectedServices(payload, providerCopy);
+  const countryNode: ReactNode = currentCountryCode
+    ? formatCountryWithCode(currentCountryCode) || currentCountryCode
+    : detecting
+      ? copy.detectingBadge
+      : copy.unknownCountry;
 
   const reason = isDemo
     ? copy.textDemo
@@ -358,13 +367,14 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         : copy.textRisk;
 
   const incomplete = !detecting && !failed && Boolean(report?.incomplete);
-  const base = failed ? copy.failedText : detecting ? `${reason} ${copy.detectingHint}` : reason;
+  const base = failed ? copy.failedText : detecting ? copy.textDetecting : reason;
   const textBody = incomplete ? `${base} ${copy.textIncomplete}` : base;
-  const gateReasonRaw = !failed && payload.gate_reason?.trim() ? payload.gate_reason.trim() : null;
-  const gateReason = gateReasonRaw ? maskIpsInText(gateReasonRaw, effectiveHideIpMode) : null;
+  const gateReasonRaw = !failed && !detecting && payload.gate_reason?.trim() ? payload.gate_reason.trim() : null;
+  const gateReasonSanitized = gateReasonRaw ? sanitizeGateReason(maskIpsInText(gateReasonRaw, effectiveHideIpMode)) : null;
+  const gateReason =
+    gateReasonSanitized && !isRedundantAlertReason(gateReasonSanitized, textBody) ? gateReasonSanitized : null;
   const text: ReactNode =
     demoFeedback ??
-    allowError ??
     (gateReason ? (
       <>
         <span className="zs-alert-reason">
@@ -377,6 +387,13 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     ));
 
   const locked = resolving || Boolean(demoFeedback);
+  const rawDetailLines = [
+    `provider: ${payload.provider} (${payload.scope})`,
+    previousIpRaw ? `prev: ${previousIpRaw} (${network_change?.old_country ?? "?"})` : null,
+    currentIpRaw ? `now: ${currentIpRaw} (${currentCountryCode ?? "?"})` : null,
+    gateReasonRaw ? `gate: ${gateReasonRaw}` : null,
+    allowError ? `error: ${allowError}` : null,
+  ].filter(Boolean).join("\n");
 
   const inlineConfirm = confirmForce ? (
     <>
@@ -411,9 +428,18 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
 
   return (
     <Dialog
-      key={`${payload.id}:${generation}`}
+      key={`${payload.id}:${openSeq}`}
+      className="za-pop"
+      mascot={<WatchdogMascot state={detecting ? "scanning" : "alert"} reactions={detecting ? ["scan"] : highRisk ? ["alert"] : ["warn"]} size={40} variant="v4" decorative />}
       title={copy.title}
       text={text}
+      banner={
+        allowError ? (
+          <Banner tone="danger" role="alert" title={copy.allowRefused}>
+            {allowError}
+          </Banner>
+        ) : undefined
+      }
       service={service}
       ip={currentIpNode}
       country={countryNode}
@@ -428,6 +454,9 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       onClose={handleClose}
       closeLabel={copy.closeLabel}
       inlineConfirm={inlineConfirm}
+      details={rawDetailLines ? <ErrorDetailsSpoiler rawDetail={rawDetailLines} hideIpMode={effectiveHideIpMode} title={copy.title} /> : undefined}
+      footerNote={<><span>Esc — закрыть, запросы останутся на паузе</span><span>{service}</span></>}
+      secondaryDisabledNote={detecting ? copy.secondaryDisabledNote : undefined}
       actions={[
         { label: copy.block, disabled: locked, onSelect: () => handleAction("BlockUntilNetworkChange") },
         {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChangeEvent, ClipboardEvent, FormEvent } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import type {
   AiPaymentService,
   BinRadarLookupStats,
@@ -195,7 +196,7 @@ export function CardCheck({
     } catch (err: unknown) {
       onToast?.(
         copy.radar.label,
-        err instanceof Error ? err.message : String(err),
+        humanizeErrorText(err),
         "error",
       );
     } finally {
@@ -223,7 +224,7 @@ export function CardCheck({
     } catch (err: unknown) {
       onToast?.(
         copy.radar.submitLabel,
-        err instanceof Error ? err.message : String(err),
+        humanizeErrorText(err),
         "error",
       );
     } finally {
@@ -289,7 +290,7 @@ export function CardCheck({
         }
       }
     } catch (err: unknown) {
-      setError(typeof err === "string" ? err : err instanceof Error && err.message ? err.message : copy.errors.generic);
+      setError(humanizeErrorText(err));
     } finally {
       setLoading(false);
     }

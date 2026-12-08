@@ -63,3 +63,14 @@
 @media (prefers-reduced-motion:reduce){.guides-nuances__chev{transition:none}}
 .guides-nuances__list{margin:0;padding:0 var(--space-3) var(--space-3) var(--space-6);display:flex;flex-direction:column;gap:var(--space-2);font-size:12px;line-height:17px;color:var(--ink-2)}
 .guides-nuances__list strong{color:var(--ink);font-weight:600}
+
+/* Гайды DS v4: блочные подписи, отступы шагов и раскрывающийся чёрный список */
+.zs-guides-v4__block{display:block}
+.zs-guides-v4__lead{margin-top:var(--space-3)}
+.zs-guides-v4__step-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.zs-guides-v4__step-title{margin:0}
+.zs-guides-v4__actions{margin-top:var(--space-3)}
+.zs-guides-v4__tip-detail{margin-top:var(--space-2)}
+.zs-guides-v4__chev{color:var(--ink-3);flex:none;transition:transform .25s var(--ease)}
+.zs-guides-v4__chev--open{transform:rotate(90deg)}
+.zs-guides-v4__black-list{margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--line)}

@@ -198,6 +198,8 @@ fn finish_enable(
 pub fn disable_cli_and_ide_runtime_settings() {
     let mode = state().cli_mode();
     let _ = with_files("cli_settings:restore", |j, p, ctx| {
+        let lock_dir = super::orchestrator::data_dir().map(|d| super::journal_base_dir(&d));
+        let _guard = super::acquire_claude_settings_lock(&*ctx.fs, lock_dir.as_deref());
         migrate_legacy_files(j, p, ctx, mode);
         j.restore_where(p, |r| {
             matches!(r, Resource::JsonKey { .. } | Resource::JsonObject { .. })

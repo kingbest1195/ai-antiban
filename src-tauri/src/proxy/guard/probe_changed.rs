@@ -330,7 +330,9 @@ impl NetworkGuard {
                     .is_some_and(|c| !is_blocked_geo_code(c));
                 let all_pinned_match = all_pinned_or_excepted_for(&st, &enabled_unrouted, &new_ip);
                 let explicit_reaudit = self.force_reaudit.load(Ordering::SeqCst);
-                if ((!was_blocked && !needs_reaudit) || (all_pinned_match && !explicit_reaudit))
+                if !was_blocked
+                    && !self.is_paused()
+                    && ((!needs_reaudit) || (all_pinned_match && !explicit_reaudit))
                     && (cc_ok || returning_from_other)
                 {
                     self.restore_locked(&env, &mut inner).await;
@@ -342,7 +344,10 @@ impl NetworkGuard {
                 }
                 return;
             }
-            if all_unrouted_session_or_excepted(&enabled_unrouted, &st, &new_ip) {
+            if all_unrouted_session_or_excepted(&enabled_unrouted, &st, &new_ip)
+                && !was_blocked
+                && !self.is_paused()
+            {
                 if let Some(b) = inner.baseline.as_mut() {
                     b.trusted = true;
                 }

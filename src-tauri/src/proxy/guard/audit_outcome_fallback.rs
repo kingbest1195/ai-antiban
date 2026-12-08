@@ -57,8 +57,7 @@ impl NetworkGuard {
             if let Some(p) = inner.invalidate_alert() {
                 env.hold_queue.remove(&p.id).await;
             }
-            inner.handled_ip = None;
-            inner.needs_reaudit = true;
+            inner.arm_transient_pinned_reaudit(&new_ip);
             self.sync_gates_with_state_and_pending(st, None);
             if existing_alert_emitted {
                 self.hide_popup(env);
@@ -89,32 +88,36 @@ impl NetworkGuard {
                 let _ = env.state.block_provider(p).await;
             }
         }
+        let paused_until_change =
+            self.pause_mode() == PauseMode::UntilNetworkChange && !self.is_manual_killswitch();
         let ip_changed =
             ip_changed_since_baseline_or_pause(old_baseline, inner.paused_ip.as_deref(), &new_ip);
         let ask_popup_unpause = st.interception_behavior
             == crate::state::InterceptionBehavior::AskPopup
             && !self.is_manual_killswitch()
-            && ip_changed;
+            && ip_changed
+            && !paused_until_change;
         if unpinned_newly_failed.is_empty() {
             if let Some(p) = inner.invalidate_alert() {
                 env.hold_queue.remove(&p.id).await;
             }
             if any_pinned {
-                inner.handled_ip = None;
-                inner.needs_reaudit = true;
+                inner.arm_transient_pinned_reaudit(&new_ip);
             } else {
+                inner.reset_transient_pinned_backoff();
                 inner.handled_ip = Some(new_ip.clone());
                 inner.needs_reaudit = false;
                 if !self.is_manual_killswitch() {
                     self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
                     inner.paused_ip = Some(new_ip);
+                    inner.paused_route_fp = inner.last_route_fp.clone();
                 }
             }
             let st_after = env.state.get_data().await;
             self.sync_gates_with_state_and_pending(&st_after, None);
             self.hide_popup(env);
         } else if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
-            && (self.pause_mode() != PauseMode::UntilNetworkChange || ask_popup_unpause)
+            && (!paused_until_change || ask_popup_unpause)
         {
             if !self.is_manual_killswitch() {
                 self.clear_until_network_change_locked(inner);
@@ -162,14 +165,14 @@ impl NetworkGuard {
                 .iter()
                 .all(|p| st_after.blocked_providers.contains(*p));
             if any_pinned {
-                inner.handled_ip = None;
-                inner.needs_reaudit = true;
+                inner.arm_transient_pinned_reaudit(&new_ip);
             } else {
+                inner.reset_transient_pinned_backoff();
                 if all_blocked && !self.is_manual_killswitch() {
                     self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
                     inner.paused_ip = Some(new_ip.clone());
                     inner.paused_route_fp = inner.last_route_fp.clone();
-                } else if self.pause_mode() == PauseMode::UntilNetworkChange {
+                } else if paused_until_change {
                     inner.paused_ip = Some(new_ip.clone());
                     inner.paused_route_fp = inner.last_route_fp.clone();
                 }

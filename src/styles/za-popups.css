@@ -1,0 +1,158 @@
+/* Застава DS v4 — попапы, трей, тосты и экраны ошибок. Все цвета из tokens.css. */
+
+/* ======================= попапы и оверлеи ======================= */
+.zp-desk { position: relative; overflow: hidden; background: var(--desk-bg); font-family: var(--font-sans); color: var(--ink); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+.zp-desk *, .zp-desk *::before, .zp-desk *::after { box-sizing: border-box; }
+:where(.zp-desk) :where(p, h1, h2, h3, ul, ol, li) { margin: 0; padding: 0; list-style: none; }
+.zp-desk :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.zp-win { position: absolute; border-radius: 16px; background: var(--bg-1); box-shadow: var(--shadow-pop), 0 0 0 1px var(--pop-border); animation: zp-in 0.35s var(--spring); }
+@keyframes zp-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+.zp-pad { padding: 18px; }
+.zp-head { position: relative; display: flex; align-items: flex-start; gap: 12px; }
+.zp-head .za-mascot, .zp-head .za-mascot svg { width: 40px; height: 40px; cursor: default; }
+.zp-title { font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.zp-head .zp-title { padding-right: 36px; }
+.zp-reason { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.zp-tools { position: absolute; right: -6px; top: -4px; display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+
+.zp-timer { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--bg-3); font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.zp-timer i { width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--warn) var(--p), var(--bg-2) 0); }
+
+.zp-fact { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); }
+.zp-route { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.zp-route b { font-weight: 600; }
+.zp-route .zs-mono { color: var(--ink-2); font-size: 12.5px; }
+.zp-route .zi { color: var(--ink-3); }
+.zp-fact__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.zp-btns { display: flex; gap: 8px; margin-top: 14px; }
+.zp-btns .zs-btn { flex: 1 1 0; }
+.zp-kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; border: 1px solid currentColor; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; opacity: 0.8; }
+
+.zp-confirm { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--danger-soft); }
+.zp-confirm p { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+
+.zp-check { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.zp-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.zp-check .za-box { border-color: var(--line-strong); }
+.zp-check--on .za-box { background: var(--brand); border-color: var(--brand); }
+.zp-check--on .za-box .zi { opacity: 1; transform: none; color: var(--on-brand); }
+
+.zp-details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.zp-details__btn { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 12.5px; cursor: pointer; }
+.zp-details__btn .zi { transition: transform 0.25s var(--ease-out); }
+.zp-details__btn[aria-expanded="true"] .zi { transform: rotate(90deg); }
+.zp-log { margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-0); font-family: var(--font-mono); font-size: 11.5px; line-height: 17px; color: var(--ink-2); white-space: pre-wrap; word-break: break-all; }
+
+.zp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--ink-3); }
+.zp-foot span { display: inline-flex; align-items: center; gap: 5px; }
+
+.zp-shimmer { color: transparent !important; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--bg-3), var(--line), var(--bg-3)); background-size: 200% 100%; animation: zp-sh 1.2s linear infinite; }
+@keyframes zp-sh { to { background-position: -200% 0; } }
+
+/* ======================= трей macOS и поповер ======================= */
+.zp-bar { position: absolute; left: 0; right: 0; top: 0; height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 14px; background: var(--tray-bar-mac); font-size: 12.5px; color: var(--ink-2); }
+.zp-bar__item { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--radius-sm); }
+.zp-bar__item--on { background: var(--tray-bar-active); color: var(--ink); }
+.zp-bar__item .zi { width: 15px; height: 15px; }
+.zp-bar__clock { font-variant-numeric: tabular-nums; }
+
+.zp-tray { width: 340px; border-radius: var(--radius-lg); }
+.zp-tray__head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px; }
+.zp-tray__head .za-mascot, .zp-tray__head .za-mascot svg { width: 32px; height: 32px; cursor: default; }
+.zp-tray__st { flex: 1; min-width: 0; }
+.zp-tray__st b { display: block; font-size: 14px; line-height: 18px; font-weight: 600; }
+.zp-tray__st span { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+.zp-time { margin: 0 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); display: flex; align-items: center; gap: 12px; }
+.zp-time__big { font-family: var(--font-sans); font-size: 30px; line-height: 34px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.zp-time__big em { font-style: normal; animation: zp-blink 1s steps(1) infinite; }
+@keyframes zp-blink { 50% { opacity: 0.25; } }
+.zp-time__meta { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.zp-time__meta b { display: block; color: var(--ink-2); font-weight: 600; font-size: 12.5px; }
+
+.zp-rows { padding: 4px 14px; }
+.zp-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.zp-row:first-child { border-top: 0; }
+.zp-row__b { flex: 1; min-width: 0; }
+.zp-row__t { font-size: 13.5px; line-height: 18px; font-weight: 500; }
+.zp-row__s { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+.zp-tray__foot { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.zp-tray__foot .zs-btn { flex: 1 1 0; }
+.zp-mini-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg-3); border-top-color: var(--brand); animation: za-spin 0.7s linear infinite; }
+
+/* ======================= обновление и «что нового» ======================= */
+.zp-rel { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.zp-rel li { display: flex; gap: 10px; font-size: 13.5px; line-height: 19px; color: var(--ink-2); }
+.zp-rel li .zi { margin-top: 2px; color: var(--brand-text); }
+.zp-rel li b { color: var(--ink); font-weight: 600; }
+
+.zp-prog { height: 6px; border-radius: var(--radius-pill); background: var(--bg-3); overflow: hidden; margin-top: 14px; }
+.zp-prog i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 0.4s var(--ease-out); }
+
+.zp-new { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.zp-new__card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 12px; background: var(--bg-2); }
+.zp-new__card .za-offer__icon { width: 32px; height: 32px; }
+
+.zp-map { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 13px; }
+.zp-map span:nth-child(3n + 1) { color: var(--ink-3); }
+.zp-map .zi { color: var(--ink-3); }
+
+/* ======================= тосты ======================= */
+.zp-toasts { position: fixed; right: 16px; bottom: 16px; top: auto; width: min(360px, calc(100vw - 32px)); height: auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; z-index: 40; pointer-events: none; }
+.zp-toasts > * { pointer-events: auto; }
+.zp-toasts__clear { align-self: flex-end; background: var(--bg-2) !important; border: 1px solid var(--line); box-shadow: var(--shadow-pop); }
+.zp-toast { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--bg-3); box-shadow: var(--shadow-pop); transition: transform 0.38s var(--spring), opacity 0.3s ease; overflow: hidden; }
+.zp-toast__row { display: flex; align-items: center; gap: 10px; }
+.zp-toast__row .zi { flex: none; }
+.zp-toast__t { flex: 1; min-width: 0; font-size: 13.5px; line-height: 18px; font-weight: 500; color: var(--ink); }
+.zp-toast__s { padding-left: 26px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.zp-toast__n { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--bg-2); font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--ink-2); animation: za-pop 0.3s var(--spring); }
+.zp-toast__bar { position: absolute; left: 0; bottom: 0; height: 2px; background: currentColor; opacity: 0.45; animation: zp-life 5s linear forwards; }
+@keyframes zp-life { from { width: 100%; } to { width: 0; } }
+
+.zp-toast--ok, .zp-toast--ok .zi { color: var(--brand-text); }
+.zp-toast--warn, .zp-toast--warn .zi { color: var(--warn-text); }
+.zp-toast--err, .zp-toast--err .zi { color: var(--danger-text); }
+.zp-toast--info, .zp-toast--info .zi { color: var(--info-text); }
+.zp-toast .zs-btn { color: var(--ink); }
+.zp-ctl { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.zp-toast--a { animation: zp-tin 0.4s var(--spring); }
+.zp-toast--b { animation: zp-tin2 0.4s var(--spring); }
+@keyframes zp-tin { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes zp-tin2 { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+
+/* ======================= уровни ошибок ======================= */
+.zp-levels { display: flex; flex-direction: column; gap: 14px; }
+.zp-level { display: flex; flex-direction: column; gap: 8px; }
+.zp-strip { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; height: 30px; padding: 0 12px; border-radius: var(--radius-pill); background: var(--bg-2); font-size: 13px; color: var(--ink-2); }
+.zp-note { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.zp-rule { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--info-soft); font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.zp-rule .zi { color: var(--info-text); margin-top: 1px; }
+.zp-rule b { color: var(--ink); }
+.za-text-danger { color: var(--danger-text) !important; }
+
+/* ======================= трей Windows ======================= */
+.zp-task { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--tray-task-win); border-top: 1px solid var(--tray-border); color: var(--ink-2); }
+.zp-task__start { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); color: var(--info-text); }
+.zp-task__tray { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px; }
+.zp-task__our { position: relative; display: grid; place-items: center; width: 30px; height: 32px; border-radius: var(--radius-sm); background: var(--tray-icon-active); }
+.zp-task__our .zi { width: 17px; height: 17px; }
+.zp-task__badge { position: absolute; right: -2px; bottom: 1px; min-width: 16px; height: 13px; padding: 0 3px; border-radius: 4px; background: var(--brand); color: var(--on-brand); font-family: var(--font-mono); font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; }
+.zp-task__clock { display: flex; flex-direction: column; align-items: flex-end; font-size: 11.5px; line-height: 15px; color: var(--ink); padding: 0 4px; font-variant-numeric: tabular-nums; }
+.zp-task__clock b { font-weight: 500; }
+.zp-task__clock span { color: var(--ink-2); }
+.zp-wintip { position: absolute; right: 58px; bottom: 52px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--tray-tip-bg); border: 1px solid var(--tray-tip-border); box-shadow: var(--shadow-pop); font-size: 12px; line-height: 17px; color: var(--ink); z-index: 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zp-shimmer,
+  .zp-time__big em,
+  .zp-mini-spin,
+  .zp-toast__bar { animation: none !important; }
+  .zp-toast--a,
+  .zp-toast--b { animation: za-fade 0.15s ease !important; }
+}

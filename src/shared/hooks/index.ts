@@ -16,3 +16,4 @@ export type { ClaudeBackup } from "./useClaudeBackup";
 export { useTrayEvents } from "./useTrayEvents";
 export { useNavigation, pushRoute, popRoute, resetRouteStack, TAB_ORDER, DEFAULT_GUIDE } from "./useNavigation";
 export type { TabId, Route, ShellPage } from "./useNavigation";
+export { useAnimatedNumber } from "./useAnimatedNumber";

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Modal, Mono, Skeleton } from "../../ui";
 import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
+import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
 import { executeBunkerRestore, previewBunkerRestore } from "../../utils/api/bunker";
 import type {
@@ -52,7 +53,7 @@ export function BunkerRestoreModal({
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError(humanizeErrorText(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -87,7 +88,7 @@ export function BunkerRestoreModal({
       );
       onRestored();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       setError(msg);
       onToast?.(t.errTitle, msg, "error");
     } finally {

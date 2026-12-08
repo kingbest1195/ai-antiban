@@ -262,7 +262,7 @@ fn offline_auditor_protected() -> Auditor {
     auditor
 }
 
-async fn send_connect_head(addr: std::net::SocketAddr, host: &str) -> String {
+pub(super) async fn send_connect_head(addr: std::net::SocketAddr, host: &str) -> String {
     let mut c = TcpStream::connect(addr).await.unwrap();
     let req = format!("CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n");
     c.write_all(req.as_bytes()).await.unwrap();
@@ -384,7 +384,7 @@ type KeyProxyEnv = (
     tokio::task::JoinHandle<()>,
 );
 
-async fn spawn_key_proxy_env(route_id: &str) -> KeyProxyEnv {
+pub(super) async fn spawn_key_proxy_env(route_id: &str) -> KeyProxyEnv {
     crate::sysproxy::force_os_dry_run();
     let direct_addr = spawn_sink_upstream().await;
     let (port, key_attempts) = spawn_flaky_socks5_server(0).await;

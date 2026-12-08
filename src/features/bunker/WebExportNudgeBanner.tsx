@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Row, Rows } from "../../ui";
 import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
+import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import { importDetectedWebExport } from "../../utils/api/bunker";
+import { fetchAppState } from "../../utils/api/gateway";
+import { dismissHint } from "../../utils/api/state";
 import { openExternal } from "../../utils/opener";
 import type { DetectedWebExport, TeleportTarget, WebExportNudge } from "../../types";
 import { formatBytesCompact } from "./bunkerFormat";
@@ -17,6 +20,7 @@ export interface WebExportNudgeBannerProps {
 }
 
 const DEFAULT_CLAUDE_EXPORT_URL = "https://claude.ai/settings/data-privacy-controls";
+export const WEB_EXPORT_NUDGE_HINT_ID = "bunker_web_export_nudge";
 
 /** Проактивное напоминание о веб-экспорте и 1-клик импорт свежих архивов из «Загрузок». */
 export function WebExportNudgeBanner({
@@ -28,6 +32,28 @@ export function WebExportNudgeBanner({
 }: WebExportNudgeBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   const [importingPath, setImportingPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof fetchAppState !== "function") return;
+    Promise.resolve(fetchAppState())
+      .then((st) => {
+        if (!cancelled && st?.dismissed_hints?.includes(WEB_EXPORT_NUDGE_HINT_ID)) {
+          setDismissed(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    if (typeof dismissHint === "function") {
+      Promise.resolve(dismissHint(WEB_EXPORT_NUDGE_HINT_ID)).catch(() => {});
+    }
+  };
 
   const handleOpenExportUrl = () => {
     const targetUrl = nudge?.recommended_url || DEFAULT_CLAUDE_EXPORT_URL;
@@ -52,7 +78,7 @@ export function WebExportNudgeBanner({
       );
       onImported();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       onToast?.(copy.downloadsDetect.importErrTitle, msg, "error");
     } finally {
       setImportingPath(null);
@@ -84,7 +110,7 @@ export function WebExportNudgeBanner({
                 variant="quiet"
                 icon="x"
                 aria-label={copy.webNudge.dismissLabel}
-                onClick={() => setDismissed(true)}
+                onClick={handleDismiss}
               >
                 {copy.webNudge.dismissLabel}
               </Button>

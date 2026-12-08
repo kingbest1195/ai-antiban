@@ -9,6 +9,8 @@ import {
 } from "../../utils/api";
 import { maskIpsInText } from "../../shared/lib/format";
 import { alertDialog as copy } from "../../shared/copy/ru";
+import { ErrorDetailsSpoiler } from "../../shared/errors";
+import { WatchdogMascot } from "../mascot";
 import { Badge, Button, Icon, Kbd } from "../../ui";
 import type { BadgeTone } from "../../ui";
 
@@ -199,9 +201,12 @@ export function CheckoutAlertView({
       aria-modal="true"
       aria-labelledby="checkout-alert-title"
       aria-describedby="checkout-alert-reason"
-      className="zs-dialog"
+      className="zs-dialog za-pop"
     >
       <div className="zs-dialog__head">
+        <div className="zs-dialog__mascot">
+          <WatchdogMascot state="alert" reactions={["warn"]} size={40} variant="v4" decorative />
+        </div>
         <h2 className="zs-dialog__title" id="checkout-alert-title">
           {copy.checkout.title}
         </h2>
@@ -265,6 +270,21 @@ export function CheckoutAlertView({
           {copy.checkout.allow15m}
           <Kbd>2</Kbd>
         </Button>
+      </div>
+
+      <ErrorDetailsSpoiler
+        rawDetail={[
+          `service: ${domain}`,
+          `score: ${score}/100 (${tier})`,
+          radarStats ? `bin: ${radarStats.binPrefix} (${radarStats.status})` : null,
+          rawReason ? `reason: ${rawReason}` : null,
+        ].filter(Boolean).join("\n")}
+        hideIpMode={hideIpMode}
+        title={copy.checkout.title}
+      />
+
+      <div className="zs-dialog__foot">
+        <span>«Продолжить на свой риск» откроет страницу оплаты на 15 минут, потом снова проверим</span>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { Banner, Button, Card, Segmented } from "../../ui";
 import { bunkerCopy } from "../../shared/copy/ru/bunker";
 import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import { generateBunkerRestorePrompt, runBunkerBackupNow } from "../../utils/api/bunker";
 import "./sos.css";
@@ -14,6 +15,7 @@ export interface PersonaBranchProps {
   ctaVariant?: "primary" | "secondary";
   onToast?: ShowToast;
   onBackupCreated?: () => void;
+  onNavigateToBunker?: () => void;
 }
 
 /**
@@ -26,6 +28,7 @@ export function PersonaBranch({
   ctaVariant = "primary",
   onToast,
   onBackupCreated,
+  onNavigateToBunker,
 }: PersonaBranchProps) {
   const t = copy.persona;
   const [choice, setChoice] = useState<PersonaDocChoice>(initialChoice);
@@ -47,7 +50,7 @@ export function PersonaBranch({
       );
       onBackupCreated?.();
     } catch (err) {
-      onToast?.(bunkerCopy.toasts.backupErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(bunkerCopy.toasts.backupErrTitle, humanizeErrorText(err), "error");
     } finally {
       setBackingUp(false);
     }
@@ -62,7 +65,7 @@ export function PersonaBranch({
         onToast?.(bunkerCopy.toasts.promptCopiedTitle, bunkerCopy.toasts.promptCopiedText, "success");
       }
     } catch (err) {
-      onToast?.(bunkerCopy.toasts.promptErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(bunkerCopy.toasts.promptErrTitle, humanizeErrorText(err), "error");
     }
   };
 
@@ -105,6 +108,17 @@ export function PersonaBranch({
               >
                 {backingUp ? t.step1Busy : t.step1Btn}
               </Button>
+              {onNavigateToBunker && (
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  icon="arrow"
+                  className="zs-sos__block"
+                  onClick={onNavigateToBunker}
+                >
+                  Открыть Бункер
+                </Button>
+              )}
               {backupFilesCount !== null && (
                 <Banner tone="ok" icon="check" title={t.step1Done(backupFilesCount)} className="zs-sos__block" />
               )}

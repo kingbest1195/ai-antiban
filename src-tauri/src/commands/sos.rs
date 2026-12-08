@@ -3,6 +3,7 @@
 use tauri::Manager;
 
 use super::AppContext;
+use super::error_fmt::{cmd_err, cmd_task_err};
 use crate::auditor::Auditor;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::auditor::network::current_timestamp;
@@ -78,7 +79,10 @@ pub async fn update_persona_self_check(
         let mut w = state.write().await;
         patch.apply_to(&mut w.persona_self_check);
     }
-    state.save_async().await.map_err(|e| e.to_string())?;
+    state
+        .save_async()
+        .await
+        .map_err(|e| cmd_err("UNKNOWN_ERROR", e))?;
     Ok(build_persona_risk_report(&app, &state, &auditor).await)
 }
 
@@ -87,5 +91,5 @@ pub async fn clean_antigravity_auth_cache()
 -> Result<crate::auditor::cache_cleaner::CleanResult, String> {
     tokio::task::spawn_blocking(crate::auditor::cache_cleaner::clean_antigravity_auth_cache)
         .await
-        .map_err(|e| format!("Clean Antigravity auth cache task failed: {e}"))
+        .map_err(|e| cmd_task_err("Clean Antigravity auth cache", e))
 }

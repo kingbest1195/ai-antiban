@@ -1,0 +1,228 @@
+import { Badge, Button, Icon, Menu, Switch, cx } from "../../ui";
+import type { ExplainTargetProps } from "../mascot";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
+import { formatCountryWithCode } from "../../shared/lib/country";
+import { formatIp } from "../../shared/lib/format";
+import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
+import { useOffConfirm } from "./useOffConfirm";
+
+export interface OverviewHeroV4Props {
+  protectionOn: boolean;
+  startupPending?: boolean;
+  toggling?: boolean;
+  stopped: boolean;
+  alert: boolean;
+  currentIp: string;
+  countryCode?: string | null;
+  countryName?: string | null;
+  trustScore: number;
+  riskLabel?: string;
+  riskTone?: "ok" | "warn" | "danger";
+  pinned: boolean;
+  strictPin: boolean;
+  hideIpMode: boolean;
+  onToggleHideIp: () => void;
+  onCopyIp: () => void;
+  onTogglePin: () => void;
+  onToggleStrictPin: () => void;
+  onEnableProtection: () => void;
+  onDisableProtection: () => void;
+  onFirstOffClick?: () => void;
+  onStopTraffic: () => void;
+  onResumeTraffic: () => void;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+}
+
+function explainAttrs(
+  key: ExplainKey,
+  getExplainProps?: (k: ExplainKey) => ExplainTargetProps,
+): Partial<ExplainTargetProps> {
+  return getExplainProps ? getExplainProps(key) : { "data-explain": key };
+}
+
+/**
+ * Герой «Обзора» DS v4 (`.za-hero`):
+ * - 2-клик fool-proofing выключения (1-й клик: янтарный `.za-hero--confirm`, отсчёт 4 → 1 с; 2-й клик: выкл)
+ * - Включение в 1 клик
+ * - Меню адреса `⋯` (строгий режим строго при `pinned`) + глаз (`hideIpMode`) + бейдж статуса пина
+ * - Кнопка «Остановить ИИ» (`StopNetwork`) / «Возобновить трафик к ИИ»
+ */
+export function OverviewHeroV4(props: OverviewHeroV4Props) {
+  const {
+    protectionOn,
+    startupPending = false,
+    toggling = false,
+    stopped,
+    alert,
+    currentIp,
+    countryCode,
+    countryName,
+    trustScore,
+    riskLabel = "Риск блокировки: низкий",
+    riskTone = "ok",
+    pinned,
+    strictPin,
+    hideIpMode,
+    onToggleHideIp,
+    onCopyIp,
+    onTogglePin,
+    onToggleStrictPin,
+    onEnableProtection,
+    onDisableProtection,
+    onFirstOffClick,
+    onStopTraffic,
+    onResumeTraffic,
+    getExplainProps,
+  } = props;
+
+  const locked = Boolean(startupPending || toggling);
+  const { offConfirm, offLeft, handleToggle } = useOffConfirm({
+    on: protectionOn,
+    locked,
+    onEnable: onEnableProtection,
+    onDisable: onDisableProtection,
+    onFirstClick: onFirstOffClick,
+  });
+
+  const pinBadge = formatHeroPinBadge(pinned, strictPin);
+  const canStop = protectionOn && !stopped && !alert;
+  const heroFacts = protectionOn && !stopped;
+  const showStoppedAction = protectionOn && stopped;
+
+  const countryLabel =
+    countryName?.trim() ||
+    (countryCode ? formatCountryWithCode(countryCode) : "") ||
+    "Адрес выхода";
+
+  const heroCls = cx(
+    "za-hero",
+    offConfirm && protectionOn && "za-hero--confirm za-hero--warn",
+    (!protectionOn || alert || stopped) && !offConfirm && "za-hero--danger",
+  );
+
+  const heroTitle = startupPending
+    ? "Запуск защиты…"
+    : !protectionOn
+      ? "Защита выключена"
+      : alert
+        ? "Запросы к ИИ остановлены"
+        : stopped
+          ? "Трафик к ИИ остановлен вручную"
+          : "Вы защищены";
+
+  const heroMetaCountry = !protectionOn
+    ? "Запросы к ИИ идут напрямую"
+    : stopped
+      ? "Запросы ждут"
+      : countryLabel;
+
+  const displayIp = formatIp(currentIp, hideIpMode);
+  const menuItems = buildOverviewIpMenuItems({
+    pinned,
+    strictPin,
+    canPin: Boolean(currentIp && currentIp !== "--" && currentIp !== "—"),
+    onCopyIp,
+    onTogglePin,
+    onToggleStrictPin,
+  });
+
+  const switchLabel = offConfirm && protectionOn ? "Точно выключить?" : "Защита";
+
+  return (
+    <section className={heroCls} aria-label="Состояние защиты">
+      <div className="za-hero__body">
+        <h2 className="za-hero__title">{heroTitle}</h2>
+        <div className="za-hero__meta">
+          <span className="za-hero__ip">
+            <span>{heroMetaCountry}</span>
+            {currentIp && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="zs-mono">{displayIp}</span>
+              </>
+            )}
+            <button
+              className="za-iconbtn"
+              type="button"
+              aria-label={hideIpMode ? "Показать адрес" : "Скрыть адрес для скриншотов"}
+              aria-pressed={hideIpMode}
+              onClick={onToggleHideIp}
+            >
+              <Icon name={hideIpMode ? "eyeOff" : "eye"} size={14} />
+            </button>
+            <span {...explainAttrs(pinned ? "unpin" : "pin", getExplainProps)}>
+              <Menu items={menuItems} label="Действия с адресом" align="end" />
+            </span>
+          </span>
+        </div>
+
+        {heroFacts && (
+          <div className="za-hero__facts">
+            <Badge tone={trustScore >= 70 ? "ok" : trustScore >= 40 ? "warn" : "danger"} icon="shield">
+              Доверие к адресу {trustScore} из 100
+            </Badge>
+            <Badge tone={pinBadge.tone} icon={pinBadge.icon}>
+              {pinBadge.label}
+            </Badge>
+            <Badge tone={riskTone}>{riskLabel}</Badge>
+          </div>
+        )}
+
+        {!protectionOn && !startupPending && (
+          <div className="za-hero__facts">
+            <Button variant="primary" icon="shield" disabled={locked} onClick={onEnableProtection}>
+              Включить защиту
+            </Button>
+            <span className="zs-row__sub" style={{ alignSelf: "center" }}>
+              Обычные сайты работают как прежде
+            </span>
+          </div>
+        )}
+
+        {showStoppedAction && (
+          <div className="za-hero__facts">
+            <Button variant="primary" icon="power" onClick={onResumeTraffic}>
+              Возобновить трафик к ИИ
+            </Button>
+            <span className="zs-row__sub" style={{ alignSelf: "center" }}>
+              Обычные сайты работают
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="za-hero__side">
+        <label
+          className={cx("za-hero__switch", offConfirm && protectionOn && "za-hero__switch--confirm")}
+          {...explainAttrs("protection", getExplainProps)}
+        >
+          <span>{switchLabel}</span>
+          <Switch
+            checked={protectionOn}
+            disabled={locked}
+            aria-label="Защита"
+            onChange={handleToggle}
+          />
+        </label>
+
+        {offConfirm && protectionOn && (
+          <p className="za-hero__confirm" role="status" aria-live="polite">
+            Нажмите ещё раз · отмена через {offLeft} с
+          </p>
+        )}
+
+        {canStop && (
+          <Button
+            variant="danger"
+            size="sm"
+            icon="power"
+            onClick={onStopTraffic}
+            {...explainAttrs("stop", getExplainProps)}
+          >
+            <span>Остановить ИИ</span>
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}

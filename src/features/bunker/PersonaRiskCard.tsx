@@ -3,6 +3,7 @@ import { Badge, Banner, Button, Card, Icon, InfoTip, Section, Skeleton, Switch, 
 import type { Tone } from "../../ui";
 import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { runBunkerBackupNow } from "../../utils/api/bunker";
 import { getPersonaRiskReport, updatePersonaSelfCheck } from "../../utils/api/sos";
 import { AntiKycWarningCard } from "../subscription/AntiKycWarningCard";
@@ -59,7 +60,7 @@ export function PersonaRiskCard({
       const next = await getPersonaRiskReport();
       setReport(next);
     } catch (err) {
-      onToast?.(copy.loadError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.loadError, humanizeErrorText(err), "error");
     } finally {
       setLoading(false);
     }
@@ -76,7 +77,7 @@ export function PersonaRiskCard({
       const updated = await updatePersonaSelfCheck({ [key]: value });
       setReport(updated);
     } catch (err) {
-      onToast?.(copy.toasts.settingsErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.settingsErrTitle, humanizeErrorText(err), "error");
     } finally {
       setUpdatingKey(null);
     }
@@ -94,7 +95,7 @@ export function PersonaRiskCard({
       );
       onBackupCreated?.();
     } catch (err) {
-      onToast?.(copy.toasts.backupErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.backupErrTitle, humanizeErrorText(err), "error");
     } finally {
       setBackingUp(false);
     }

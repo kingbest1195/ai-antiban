@@ -1,3 +1,4 @@
+export * from "./api/antigravityShield";
 export * from "./api/audit";
 export * from "./api/bunker";
 export * from "./api/cleanRoom";
@@ -7,6 +8,7 @@ export * from "./api/events";
 export * from "./api/gateway";
 export * from "./api/interception";
 export * from "./api/payment";
+export * from "./api/preflight";
 export * from "./api/profiles";
 export * from "./api/routes";
 export * from "./api/sos";

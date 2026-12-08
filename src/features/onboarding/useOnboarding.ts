@@ -72,7 +72,7 @@ function readInitial(): Initial {
   const forcedParam = params.get("onboarding");
   const forced = forcedParam === "1" || forcedParam === "0";
 
-  let open = !readDoneFromStorage();
+  let open = isTauri() ? false : !readDoneFromStorage();
   if (forcedParam === "1") open = true;
   if (forcedParam === "0") open = false;
   if (isAlertWindow) open = false;

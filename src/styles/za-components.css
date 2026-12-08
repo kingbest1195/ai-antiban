@@ -1,0 +1,363 @@
+/* Застава DS v4 — сегменты, шаги, кольцо риска, чипы, чекбоксы, тост. */
+
+/* ---------- общие паттерны строк и кнопок внутри .za-win ---------- */
+.za-win .zs-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.za-win .zs-card {
+  min-width: 0;
+}
+
+/* ---------- сегментированный переключатель ---------- */
+.za-seg {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+
+.za-seg button,
+.za-seg__opt {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s;
+}
+
+.za-seg button:hover,
+.za-seg__opt:hover {
+  color: var(--ink);
+}
+
+.za-seg button[aria-checked="true"],
+.za-seg__opt[aria-checked="true"] {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.za-seg button:disabled,
+.za-seg__opt:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
+/* ---------- маршрут и шаги ---------- */
+.za-route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.za-route b { color: var(--ink-2); font-weight: 500; }
+
+.za-steps {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+}
+
+.za-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.za-step:first-child { border-top: 0; }
+
+.za-step__mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--ink-3);
+}
+
+.za-step__mark .zs-ic { width: 13px; height: 13px; stroke-width: 2.5; }
+.za-step--ok .za-step__mark { background: var(--brand-soft); color: var(--brand-text); animation: za-pop 0.3s var(--ease); }
+.za-step--warn .za-step__mark { background: var(--warn-soft); color: var(--warn-text); animation: za-pop 0.3s var(--ease); }
+.za-step--run .za-step__mark { border: 2px solid var(--bg-3); border-top-color: var(--brand); background: none; animation: za-spin 0.7s linear infinite; }
+.za-step--todo .za-step__mark { background: var(--bg-3); color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+.za-step__body { flex: 1; min-width: 0; }
+.za-step__title { font-weight: 500; }
+.za-step--wait .za-step__title { color: var(--ink-3); }
+.za-step__sub { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+.za-progress {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-3);
+  overflow: hidden;
+  margin-top: var(--space-3);
+}
+
+.za-progress i {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  border-radius: inherit;
+  transition: width 0.35s var(--ease);
+}
+
+/* ---------- кольцо риска ---------- */
+.za-ring {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  flex: none;
+}
+
+.za-ring svg {
+  display: block;
+  width: 72px;
+  height: 72px;
+  transform: rotate(-90deg);
+}
+
+.za-ring circle {
+  fill: none;
+  stroke-width: 6;
+}
+
+.za-ring__track { stroke: var(--bg-3); }
+.za-ring__val { stroke: var(--brand); stroke-linecap: round; }
+.za-ring--warn .za-ring__val { stroke: var(--warn); }
+.za-ring--danger .za-ring__val { stroke: var(--danger); }
+
+.za-ring__num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- чипы, чекбокс, теги, тост ---------- */
+.za-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.za-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: var(--radius-pill); background: var(--bg-2); font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); animation: za-pop 0.25s var(--ease); }
+.za-chip button { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--ink-3); cursor: pointer; }
+.za-chip button:hover { background: var(--bg-3); color: var(--ink); }
+.za-chip .zs-ic { width: 12px; height: 12px; }
+.za-addrow { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+
+.za-check { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.za-check:first-child { border-top: 0; }
+.za-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.za-box { width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1.5px solid var(--line-strong); display: grid; place-items: center; transition: background 0.2s, border-color 0.2s; }
+.za-box .zi { width: 12px; height: 12px; color: var(--on-brand); opacity: 0; transform: scale(0.4); transition: opacity 0.2s, transform 0.25s var(--spring); }
+.za-check--on .za-box { background: var(--warn); border-color: var(--warn); }
+.za-check--on .za-box .zi { opacity: 1; transform: none; color: var(--on-warn); }
+.za-pts { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); }
+.za-check--on .za-pts { color: var(--warn-text); }
+
+.za-svc { display: flex; gap: 6px; flex-wrap: wrap; }
+.za-tag { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: none; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
+.za-tag[aria-pressed="true"] { background: var(--bg-3); border-color: var(--bg-3); color: var(--ink); }
+
+.za-toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 14px; border-radius: var(--radius-md); background: var(--bg-3); color: var(--ink); font-size: 13px; box-shadow: var(--shadow-pop); z-index: 4; animation: za-toast 0.3s var(--ease); white-space: nowrap; }
+.za-toast .zs-ic { color: var(--brand-text); }
+
+.za-reconnect { background: var(--warn-soft) !important; }
+.za-spin { width: 14px; height: 14px; flex: none; margin-top: 3px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--warn-text) 30%, transparent); border-top-color: var(--warn-text); animation: za-spin 0.7s linear infinite; }
+
+/* ---------- подложка, листы, палитра команд ⌘K и меню ---------- */
+.za-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 72px;
+  z-index: 45;
+  animation: za-fade 0.15s ease;
+}
+
+.za-scrim--center {
+  align-items: center;
+  padding-top: 0;
+}
+
+.za-sheet {
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 64px);
+  overflow: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  animation: za-drop 0.3s var(--spring);
+}
+
+.za-sheet:focus {
+  outline: none;
+}
+
+.za-sheet--wide {
+  width: min(720px, calc(100% - 32px));
+}
+
+.za-palette {
+  width: min(520px, calc(100% - 32px));
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: za-drop 0.2s var(--ease);
+}
+
+.za-palette__input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  height: 48px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+}
+
+.za-palette__input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.za-palette__list {
+  padding: 6px;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.za-palette__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.za-palette__item:hover,
+.za-palette__item:focus-visible,
+.za-palette__item--active {
+  background: var(--bg-3);
+}
+
+.za-palette__item .zs-ic {
+  color: var(--ink-3);
+}
+
+.za-palette__where {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.za-palette__empty {
+  padding: 16px 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.za-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.za-scn {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, transform 0.2s var(--spring);
+}
+
+.za-scn:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-3);
+  transform: translateX(2px);
+}
+
+.za-goal {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-3);
+  overflow: hidden;
+}
+
+.za-goal i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+
+.za-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+}
+
+.za-menu {
+  animation: za-drop 0.18s var(--ease-out);
+}
+
+.za-menu__item .zi {
+  color: var(--ink-3);
+}

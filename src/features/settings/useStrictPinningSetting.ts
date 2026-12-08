@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { toast as toastCopy } from "../../shared/copy/ru";
 import { toggleStrictPinning } from "../../utils/api";
 
@@ -12,7 +13,7 @@ interface Params {
   onToast?: ShowToast;
 }
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errText = (err: unknown) => humanizeErrorText(err);
 
 /** Управляет переключателем строгого режима закреплённого IP в окне настроек. */
 export function useStrictPinningSetting({

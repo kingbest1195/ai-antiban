@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from "react";
+import type { ProviderId } from "../../types";
+import { Badge, Banner, Button, Card, EmptyState, Icon, Rows, cx } from "../../ui";
+import { checks as copy, providers as providerCopy } from "../../shared/copy/ru";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
+import { useAnimatedNumber } from "../../shared/hooks/useAnimatedNumber";
+import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
+import { resolvePinnedIp } from "../../shared/lib/format";
+import { CoverageSection } from "../coverage/CoverageSection";
+import type { ExplainTargetProps } from "../mascot";
+import { useShellV4Explain } from "../shell-v4";
+import { CheckRow, needsLook, statusOf } from "./CheckRow";
+import type { ChecksScreenProps } from "./ChecksScreen";
+import {
+  PROVIDER_ORDER,
+  buildChecks,
+  buildPendingChecks,
+  partitionChecksForProvider,
+  pickWorstProvider,
+  progressOf,
+} from "./checksModel";
+import type { CheckItem } from "./checksModel";
+import { ChecksV4TestsCard } from "./ChecksV4TestsCard";
+import { PreFlightHeroCard } from "./PreFlightHeroCard";
+import "./checks.css";
+
+export interface ChecksV4ScreenProps extends ChecksScreenProps {
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+}
+
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+
+const SVC_LABELS: Record<ProviderId, string> = {
+  anthropic: "Claude",
+  openai: "ChatGPT",
+  gemini: "Gemini",
+  antigravity: "Antigravity",
+};
+
+/** Экран «Проверки» DS v4: 1-клик Pre-Flight Guard, 14 автопроверок, покрытие и тест обрыва. */
+export function ChecksV4Screen({
+  report,
+  reports,
+  partial,
+  auditError,
+  startupPending,
+  provider,
+  state,
+  coverageSnapshot,
+  onCoverageSnapshot,
+  hideIpMode = false,
+  protection,
+  onToast,
+  onNavigateToGuide,
+  onSimulate,
+  onPinCurrentIp,
+  onUnpinIp,
+  onToggleStrict,
+  onSyncTimezone,
+  onOpenCrashTest,
+  onRecheck,
+  rechecking,
+  dataAgeMinutes,
+  showCoverage = true,
+  syncingTimezone,
+  osTzStatus: propOsTzStatus,
+  osTzLoading: propOsTzLoading,
+  osTzError: propOsTzError,
+  onSyncOsTimezone,
+  onRestoreOsTimezone,
+  getExplainProps,
+}: ChecksV4ScreenProps) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [passedOpen, setPassedOpen] = useState(false);
+  const [manualProvider, setManualProvider] = useState<ProviderId | null>(null);
+  const autoStartedRef = useRef(false);
+
+  useEffect(() => {
+    setManualProvider(null);
+  }, [provider]);
+
+  const resolvedReports = reports ?? (report ? { [report.provider]: report } : undefined);
+  const defaultProvider =
+    provider ??
+    (resolvedReports ? pickWorstProvider(resolvedReports, state?.disabled_providers) : undefined) ??
+    report?.provider ??
+    "anthropic";
+  const activeProvider: ProviderId = manualProvider ?? defaultProvider;
+  const activeReport = resolvedReports
+    ? (resolvedReports[activeProvider] ?? (report?.provider === activeProvider ? report : null))
+    : (report ?? null);
+
+  useEffect(() => {
+    if (autoStartedRef.current) return;
+    if (!activeReport && !rechecking && !startupPending && !auditError && onRecheck) {
+      autoStartedRef.current = true;
+      onRecheck();
+    }
+  }, [activeReport, rechecking, startupPending, auditError, onRecheck]);
+
+  const isProviderDisabled = Boolean(
+    state?.disabled_providers?.some((p) => p.toLowerCase() === activeProvider),
+  );
+  const providerName = providerCopy[activeProvider].name;
+  const targetTz = activeReport?.telemetry?.timezone ?? null;
+  const sharedOsTz = useOsTimezoneSync(targetTz ?? undefined);
+  const resolvedOsTzStatus = propOsTzStatus !== undefined ? propOsTzStatus : sharedOsTz.osTzStatus;
+  const resolvedOsTzLoading = propOsTzLoading ?? sharedOsTz.osTzLoading;
+  const resolvedOsTzError = propOsTzError !== undefined ? propOsTzError : sharedOsTz.osTzError;
+  const handleSyncOsTz = () => {
+    if (onSyncOsTimezone) void onSyncOsTimezone();
+    else void sharedOsTz.syncOsTimezone(targetTz ?? undefined);
+  };
+  const handleRestoreOsTz = () => {
+    if (onRestoreOsTimezone) void onRestoreOsTimezone();
+    else void sharedOsTz.restoreOsTimezone();
+  };
+
+  const serviceFilter = (
+    <div className="za-svc" role="group" aria-label={copy.providerSwitchLabel}>
+      {PROVIDER_ORDER.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className="za-tag"
+          aria-pressed={activeProvider === id}
+          onClick={() => setManualProvider(id)}
+        >
+          {SVC_LABELS[id]}
+        </button>
+      ))}
+    </div>
+  );
+
+  const activePartial = partial?.provider === activeProvider ? partial : null;
+  const built = activeReport ? buildChecks(activeReport, state) : buildPendingChecks(activePartial, state);
+  const { items, counts, total } = built;
+  const { actionItems: rawActionItems, passedItems: rawPassedItems } = partitionChecksForProvider(items, activeProvider);
+  const hideWifiGeo = (item: CheckItem) =>
+    IS_MAC && item.id === "wifi_geo" && item.result.code === "OS_LOCATION_NOT_APPLICABLE";
+  const actionItems = rawActionItems.filter((i) => !hideWifiGeo(i));
+  const passedItems = rawPassedItems.filter((i) => !hideWifiGeo(i));
+  const waiting = counts.pending > 0;
+  const progress = progressOf(built);
+  const failed = counts.warn + counts.crit;
+  const unknown = counts.unknown;
+  const ratioPassed = waiting ? progress.done : counts.ok;
+  const ratioTotal = waiting ? progress.total : total;
+  const animRatioPassed = useAnimatedNumber(ratioPassed, 360);
+  const animRatioTotal = useAnimatedNumber(ratioTotal, 240);
+  const ip = activeReport?.telemetry.ip ?? activePartial?.telemetry?.ip ?? "";
+  const ipv6Exit = activeReport ? Boolean(activeReport.ipv6_exit) : ip.includes(":");
+  const checksBusy = Boolean(rechecking || waiting);
+
+  const runAction = (item: CheckItem) => {
+    if (item.action === "pin") onPinCurrentIp(ip, activeProvider);
+    else if (item.action === "sync-timezone" || item.id === "timezone") onSyncTimezone();
+    else if (item.action === "guide") onNavigateToGuide(item.result.guide_ref || undefined);
+  };
+
+  const isPinned = Boolean(resolvePinnedIp(state, activeProvider));
+  const strictPinningEnabled = Boolean(state?.strict_pinning_enabled);
+  const handleUnpin = onUnpinIp
+    ? () => onUnpinIp(state?.pinned_ips?.[activeProvider] ? activeProvider : undefined)
+    : undefined;
+  const cliTzSynced =
+    state?.sync_ai_tz_enabled === false
+      ? false
+      : Boolean(
+          state?.synced_ai_timezone ||
+            activeReport?.timezone_result?.code === "TIMEZONE_SYNCED_CLI_ONLY" ||
+            activeReport?.timezone_result?.code === "TIMEZONE_SYNCED_AI",
+        );
+
+  const checksTitle = checksBusy
+    ? "Проверяем…"
+    : failed === 0 && unknown === 0
+      ? "Чисто"
+      : failed > 0
+        ? copy.fixHeadline(failed)
+        : "Почти чисто";
+
+  const shellExplain = useShellV4Explain();
+  const resolvedExplainProps = getExplainProps ?? shellExplain?.getExplainProps;
+  const crashExplain = resolvedExplainProps?.("crash") ?? { "data-explain": "crash" as const };
+  const sharedRowProps = {
+    providerName,
+    hideIpMode,
+    onRetry: onRecheck,
+    retrying: rechecking,
+    targetTz,
+    cliTzSynced,
+    cliSyncedZone: state?.synced_ai_timezone,
+    syncingCliTz: syncingTimezone,
+    osTzStatus: resolvedOsTzStatus,
+    osTzLoading: resolvedOsTzLoading,
+    osTzError: resolvedOsTzError,
+    onSyncOsTimezone: handleSyncOsTz,
+    onRestoreOsTimezone: handleRestoreOsTz,
+    isPinned,
+    strictPinningEnabled,
+    onToggleStrict,
+    onUnpinIp: handleUnpin,
+  };
+
+  return (
+    <div className="za-page">
+      <PreFlightHeroCard onToast={onToast} onPreflightDone={() => onRecheck?.()} />
+
+      <Card className={cx(checksBusy && "za-shimmer")}>
+        <div className="zs-card__head">
+          {serviceFilter}
+          {onRecheck && (
+            <Button size="sm" variant="quiet" icon="refresh" disabled={checksBusy} onClick={onRecheck}>
+              {checksBusy ? "Проверяем…" : "Перепроверить"}
+            </Button>
+          )}
+        </div>
+
+        {isProviderDisabled ? (
+          <EmptyState icon="shield" title="Мониторинг отключён">
+            Перехват, проверки и уведомления для {providerName} отключены в Настройках.
+          </EmptyState>
+        ) : !activeReport && !checksBusy && !startupPending && auditError ? (
+          <EmptyState
+            icon="alert"
+            title={copy.failed.title}
+            action={
+              onRecheck && (
+                <Button variant="primary" icon="refresh" onClick={onRecheck}>
+                  {copy.recheck}
+                </Button>
+              )
+            }
+          >
+            {copy.failed.text}
+          </EmptyState>
+        ) : (
+          <>
+            <div className="zs-checks-v4__summary">
+              <h2 className="za-hero__title">{checksTitle}</h2>
+              <span className="zs-mono zs-checks-v4__count">
+                {animRatioPassed} из {animRatioTotal}
+              </span>
+            </div>
+            <p className="zs-row__sub">
+              Неприменимые проверки не считаем. Это не гарантия, что аккаунт не ограничат, но риск заметно ниже.
+            </p>
+            {dataAgeMinutes != null && (
+              <p className="zs-row__sub zs-checks-v4__age">{copy.dataAge(dataAgeMinutes, Boolean(auditError))}</p>
+            )}
+
+            {ipv6Exit && (
+              <div className="zs-checks-v4__banner">
+                <Banner tone="info" title={copy.ipv6Exit.title}>
+                  {copy.ipv6Exit.text}
+                </Banner>
+              </div>
+            )}
+
+            <div className={cx("zs-checks-v4__rows", checksBusy && "zs-checks-v4__rows--busy")}>
+              <Rows>
+                {actionItems.map((item) => (
+                  <CheckRow
+                    key={item.id}
+                    item={item}
+                    showPriority
+                    view={statusOf(item, state, activeProvider)}
+                    open={expanded[item.id] ?? needsLook(item)}
+                    onToggle={() =>
+                      setExpanded((prev) => ({ ...prev, [item.id]: !(prev[item.id] ?? needsLook(item)) }))
+                    }
+                    onAction={() => runAction(item)}
+                    onGuide={() => onNavigateToGuide(item.result.guide_ref || undefined)}
+                    {...sharedRowProps}
+                  />
+                ))}
+              </Rows>
+
+              {passedItems.length > 0 && (
+                <div className="zs-checks-v4__passed">
+                  <button
+                    type="button"
+                    className="za-row-toggle"
+                    aria-expanded={passedOpen}
+                    onClick={() => setPassedOpen((prev) => !prev)}
+                  >
+                    <span className="zs-row__icon zs-row__icon--ok">
+                      <Icon name="check" />
+                    </span>
+                    <span className="zs-row__body">
+                      <span className="zs-row__title zs-checks-v4__block">{copy.passedGroup.title}</span>
+                      <span className="zs-row__sub zs-checks-v4__block">
+                        {copy.passedGroup.badge(counts.ok, passedItems.length)}
+                      </span>
+                    </span>
+                    <Badge tone="ok" icon="check">
+                      {counts.ok}
+                    </Badge>
+                    <Icon
+                      name="chev"
+                      className={cx("zs-checks-v4__chev", passedOpen && "zs-checks-v4__chev--open")}
+                    />
+                  </button>
+                  <div className={cx("za-collapse", passedOpen && "za-collapse--open")}>
+                    <div>
+                      <Rows className="zs-checks__passed-list">
+                        {passedItems.map((item) => (
+                          <CheckRow
+                            key={item.id}
+                            item={item}
+                            showPriority={false}
+                            view={statusOf(item, state, activeProvider)}
+                            open={Boolean(expanded[item.id])}
+                            onToggle={() => setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                            onAction={() => runAction(item)}
+                            onGuide={() => onNavigateToGuide(item.result.guide_ref || undefined)}
+                            {...sharedRowProps}
+                          />
+                        ))}
+                      </Rows>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </Card>
+
+      {showCoverage && (
+        <CoverageSection
+          variant="checks"
+          initialSnapshot={coverageSnapshot}
+          pending={startupPending}
+          protection={protection}
+          onToast={onToast}
+          onSnapshotChange={onCoverageSnapshot}
+        />
+      )}
+
+      <ChecksV4TestsCard
+        onOpenCrashTest={onOpenCrashTest}
+        onSimulate={onSimulate}
+        crashExplain={crashExplain}
+      />
+    </div>
+  );
+}

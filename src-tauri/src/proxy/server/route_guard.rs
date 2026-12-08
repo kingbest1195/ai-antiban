@@ -12,18 +12,14 @@ use super::responses::{
     killswitch_stopped, send_bad_gateway, send_canary_intercepted, send_canary_protected,
     send_forbidden,
 };
-use super::{
-    CANARY_PROBE_HOST, CANARY_PROBE_TIMEOUT_MS, ProxyServer, ROUTE_ALERT_THROTTLE_SECS,
-    RouteRecoveredPayload, RouteUnavailablePayload, VERDICT_ROUTE_DOWN,
+use super::route_retry_policy::{
+    apply_retry_dns_invalidation, first_attempt_cap, is_double_tunnel_active,
+    record_third_party_vpn_hint,
 };
-
-/// Returns `true` for a user-supplied single-entry SOCKS5 route whose Attempt #1 budget
-/// is relaxed from 5s to 8s to accommodate slower residential SOCKS5 handshakes.
-pub(super) fn is_single_entry_custom_socks5(route: &Route) -> bool {
-    route.allows_local_entries()
-        && route.entries.len() == 1
-        && route.entries[0].proto == crate::routing::EntryProto::Socks5
-}
+use super::{
+    CANARY_PROBE_HOST, CANARY_PROBE_TIMEOUT_MS, ProxyServer, RouteRecoveredPayload,
+    RouteUnavailablePayload, VERDICT_ROUTE_DOWN,
+};
 
 impl ProxyServer {
     pub(super) fn try_silent_recovery_on_startup<'a>(
@@ -154,11 +150,8 @@ impl ProxyServer {
         } else {
             2
         };
-        let first_attempt_cap = if is_single_entry_custom_socks5(route) {
-            Duration::from_secs(8)
-        } else {
-            Duration::from_secs(5)
-        };
+        let double_tunnel = is_double_tunnel_active(chained_proxy);
+        let first_attempt_cap = first_attempt_cap(route, double_tunnel);
         let started = tokio::time::Instant::now();
         let mut attempt = 1u32;
         loop {
@@ -201,7 +194,7 @@ impl ProxyServer {
                     } else {
                         Duration::from_millis(250)
                     };
-                    crate::routing::net::clear_entry_dns_cache();
+                    apply_retry_dns_invalidation(route, &err, double_tunnel);
                     sig.race_kill(tokio::time::sleep(backoff))
                         .await
                         .map_err(|_| killswitch_stopped())?;
@@ -218,8 +211,14 @@ impl ProxyServer {
     /// an unreachable state.
     /// Does NOT erase the 30s `route_alerts` throttle window so intermittent flapping
     /// cannot re-trigger `route://unavailable` toast spam.
-    pub(super) fn mark_route_reachable(&self, route_id: &str) {
-        if self.state.route_health().mark_reachable(route_id) {
+    pub(crate) fn mark_route_reachable(&self, route_id: &str) {
+        let health_recovered = self.state.route_health().mark_reachable(route_id);
+        let alert_recovered = self
+            .route_alerts
+            .lock()
+            .map(|mut alerts| alerts.mark_reachable(route_id))
+            .unwrap_or(false);
+        if health_recovered || alert_recovered {
             #[cfg(any(test, feature = "test-support"))]
             if let Some(hook) = &self.route_recovered_hook {
                 hook(route_id);
@@ -400,29 +399,28 @@ impl ProxyServer {
         reason: RouteDownReason,
         detail: Option<&str>,
     ) -> bool {
+        if reason == RouteDownReason::Unreachable && self.started_at.elapsed() < self.startup_grace
+        {
+            return false;
+        }
         let now = Instant::now();
         {
             let Ok(mut alerts) = self.route_alerts.lock() else {
                 return false;
             };
-            if alerts.get(route_id).is_some_and(|last| {
-                now.duration_since(*last) < Duration::from_secs(ROUTE_ALERT_THROTTLE_SECS)
-            }) {
+            if !alerts.should_emit(route_id, reason, detail, now) {
                 return false;
             }
-            alerts.insert(route_id.to_string(), now);
         }
         let Some(app) = &self.app_handle else {
             return true;
         };
         let payload = self
-            .build_route_unavailable_payload_with(
-                route_id,
-                provider_label,
-                reason,
-                detail,
-                super::vpn_conflict::detect_active_third_party_vpn,
-            )
+            .build_route_unavailable_payload_with(route_id, provider_label, reason, detail, || {
+                let v = super::vpn_conflict::detect_active_third_party_vpn();
+                record_third_party_vpn_hint(v.is_some());
+                v
+            })
             .await;
         let _ = app.emit("route://unavailable", &payload);
         true

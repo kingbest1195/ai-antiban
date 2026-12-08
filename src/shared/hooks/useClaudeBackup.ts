@@ -3,6 +3,7 @@ import type { ClaudeExportResult, ClaudeLocalDataSummary, ProviderId } from "../
 import { cleanAppCache, exportClaudeLocalData, scanClaudeLocalData } from "../../utils/api";
 import { writeClipboard } from "../lib/clipboard";
 import { backup as backupCopy, common, toast as t } from "../copy/ru";
+import { humanizeErrorText } from "../errors";
 import type { ShowToast } from "./useToasts";
 
 /** Бэкап и очистка данных Claude для вкладки «Бэкап». Выгрузка запускается и из трея, поэтому хук живёт в оболочке. */
@@ -37,7 +38,7 @@ export function useClaudeBackup(showToast: ShowToast) {
       setClaudeExportResult(res);
       showToast(t.backup.exported, t.backup.exportedText(res.zip_archive_path || res.export_dir_path), "success");
     } catch (err: any) {
-      showToast(t.backup.exportError, err?.message || String(err), "error");
+      showToast(t.backup.exportError, humanizeErrorText(err), "error");
     } finally {
       setClaudeExporting(false);
     }
@@ -66,7 +67,7 @@ export function useClaudeBackup(showToast: ShowToast) {
       }
     } catch (err: any) {
       setClaudeExporting(false);
-      showToast(t.backup.promptError, err?.message || String(err), "error");
+      showToast(t.backup.promptError, humanizeErrorText(err), "error");
     }
   }, [claudeExportResult, showToast]);
 
@@ -105,7 +106,7 @@ export function useClaudeBackup(showToast: ShowToast) {
           showToast(t.backup.cacheCleaned(clientName), t.backup.cacheCleanedText(totalFiles, mbFreed), "success");
         }
       } catch (err: any) {
-        showToast(t.backup.cacheError, err?.message || String(err), "error");
+        showToast(t.backup.cacheError, humanizeErrorText(err), "error");
       } finally {
         if (isClaude) setCleaningClaude(false);
         else setCleaningGpt(false);

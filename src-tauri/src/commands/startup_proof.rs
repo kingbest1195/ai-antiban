@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::error_fmt::{cmd_err, cmd_task_err};
 use crate::cowork_guard::proc_start::{AiAppStart, running_ai_app_starts};
 use crate::diagnostics::{StartupTimeline, startup_log_path, timeline_snapshot};
 
@@ -82,7 +83,7 @@ pub async fn get_startup_proof() -> Result<StartupProof, String> {
     let apps = if crate::sysproxy::os_effects_enabled() {
         tokio::task::spawn_blocking(running_ai_app_starts)
             .await
-            .map_err(|e| format!("Startup proof task failed: {e}"))?
+            .map_err(|e| cmd_task_err("Startup proof", e))?
     } else {
         Vec::new()
     };
@@ -94,7 +95,12 @@ fn log_folder(log: &Path) -> Result<PathBuf, String> {
     let dir = log
         .parent()
         .ok_or_else(|| "Некорректный путь к журналу запуска.".to_string())?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать папку журнала: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        cmd_err(
+            "OS_PERMISSION_DENIED",
+            format!("Не удалось создать папку журнала: {e}"),
+        )
+    })?;
     Ok(dir.to_path_buf())
 }
 
@@ -124,9 +130,12 @@ pub async fn open_startup_log() -> Result<(), String> {
         } else {
             cmd.arg(&folder);
         }
-        cmd.spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Не удалось открыть журнал запуска: {e}"))
+        cmd.spawn().map(|_| ()).map_err(|e| {
+            cmd_err(
+                "OS_SETTINGS_OPEN_FAILED",
+                format!("Не удалось открыть журнал запуска: {e}"),
+            )
+        })
     }
 }
 

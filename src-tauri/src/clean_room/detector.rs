@@ -68,16 +68,15 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
     );
 
     if input.state_data.manual_killswitch {
-        findings.push(CleanRoomFinding {
-            id: "manual_killswitch_active".to_string(),
-            category: "network_leak".to_string(),
-            title: "Включена ручная блокировка сети".to_string(),
-            detail: "Выключите ручную блокировку сети перед запуском изолированного окна браузера."
-                .to_string(),
-            severity: TraceSeverity::Critical,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        });
+        findings.push(CleanRoomFinding::simple(
+            "manual_killswitch_active",
+            "network_leak",
+            "Включена ручная блокировка сети",
+            "Выключите ручную блокировку сети перед запуском изолированного окна браузера.",
+            TraceSeverity::Critical,
+            None,
+            Some(CleanRoomFixAction::SwitchRouteOrVpn),
+        ));
     }
 
     let critical_count = findings
@@ -131,15 +130,15 @@ fn check_browser_traces<E: DetectorEnv>(
                 found.join(", ")
             )
         };
-        findings.push(CleanRoomFinding {
-            id: "personal_browsers_present".to_string(),
-            category: "browser".to_string(),
-            title: "Обнаружены обычные браузеры".to_string(),
+        findings.push(CleanRoomFinding::simple(
+            "personal_browsers_present",
+            "browser",
+            "Обнаружены обычные браузеры",
             detail,
-            severity: TraceSeverity::Warning,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::AcknowledgeSandboxIsolation),
-        });
+            TraceSeverity::Warning,
+            None,
+            Some(CleanRoomFixAction::AcknowledgeSandboxIsolation),
+        ));
     }
 }
 
@@ -163,17 +162,17 @@ fn check_desktop_app_traces<E: DetectorEnv>(
         } else {
             TraceSeverity::Warning
         };
-        findings.push(CleanRoomFinding {
-            id: "claude_desktop_traces".to_string(),
-            category: "desktop_traces".to_string(),
-            title: "Найдены следы прошлой сессии в приложении Claude".to_string(),
-            detail: "В папке приложения Claude Desktop сохранились куки, локальное хранилище или идентификатор устройства.".to_string(),
+        findings.push(CleanRoomFinding::simple(
+            "claude_desktop_traces",
+            "desktop_traces",
+            "Найдены следы прошлой сессии в приложении Claude",
+            "В папке приложения Claude Desktop сохранились куки, локальное хранилище или идентификатор устройства.",
             severity,
-            path_hint: Some(mask_path_hint(&claude_hits[0])),
-            fix_action: Some(CleanRoomFixAction::CleanAppCache {
+            Some(mask_path_hint(&claude_hits[0])),
+            Some(CleanRoomFixAction::CleanAppCache {
                 provider: "anthropic".to_string(),
             }),
-        });
+        ));
     }
 
     let chatgpt_hits: Vec<PathBuf> = env
@@ -191,18 +190,17 @@ fn check_desktop_app_traces<E: DetectorEnv>(
         } else {
             TraceSeverity::Warning
         };
-        findings.push(CleanRoomFinding {
-            id: "chatgpt_desktop_traces".to_string(),
-            category: "desktop_traces".to_string(),
-            title: "Найдены следы прошлой сессии в приложении ChatGPT".to_string(),
-            detail: "В папке приложения ChatGPT Desktop сохранились куки или локальное хранилище."
-                .to_string(),
+        findings.push(CleanRoomFinding::simple(
+            "chatgpt_desktop_traces",
+            "desktop_traces",
+            "Найдены следы прошлой сессии в приложении ChatGPT",
+            "В папке приложения ChatGPT Desktop сохранились куки или локальное хранилище.",
             severity,
-            path_hint: Some(mask_path_hint(&chatgpt_hits[0])),
-            fix_action: Some(CleanRoomFixAction::CleanAppCache {
+            Some(mask_path_hint(&chatgpt_hits[0])),
+            Some(CleanRoomFixAction::CleanAppCache {
                 provider: "openai".to_string(),
             }),
-        });
+        ));
     }
 }
 
@@ -212,16 +210,14 @@ fn check_cursor_traces<E: DetectorEnv>(env: &E, findings: &mut Vec<CleanRoomFind
         .into_iter()
         .find(|d| env.path_exists(d))
     {
-        findings.push(CleanRoomFinding {
-            id: "cursor_ide_present".to_string(),
-            category: "desktop_traces".to_string(),
-            title: "Обнаружен профиль редактора Cursor".to_string(),
-            detail:
-                "Закройте Cursor или повторно войдите в нужный аккаунт перед сменой профиля ИИ."
-                    .to_string(),
-            severity: TraceSeverity::Warning,
-            path_hint: Some(mask_path_hint(&dir)),
-            fix_action: Some(CleanRoomFixAction::CloseRunningApp {
+        findings.push(CleanRoomFinding::simple(
+            "cursor_ide_present",
+            "desktop_traces",
+            "Обнаружен профиль редактора Cursor",
+            "Закройте Cursor или повторно войдите в нужный аккаунт перед сменой профиля ИИ.",
+            TraceSeverity::Warning,
+            Some(mask_path_hint(&dir)),
+            Some(CleanRoomFixAction::CloseRunningApp {
                 process_name: if env.is_windows() {
                     "Cursor.exe"
                 } else {
@@ -229,22 +225,22 @@ fn check_cursor_traces<E: DetectorEnv>(env: &E, findings: &mut Vec<CleanRoomFind
                 }
                 .to_string(),
             }),
-        });
+        ));
     }
 
     if let Some((ide_name, storage_path)) = super::detector_env::detect_ide_machine_id_storage(env)
     {
-        findings.push(CleanRoomFinding {
-            id: "ide_machine_id_note".to_string(),
-            category: "desktop_traces".to_string(),
-            title: format!("Редактор {ide_name} хранит идентификатор устройства локально"),
-            detail: format!(
+        findings.push(CleanRoomFinding::simple(
+            "ide_machine_id_note",
+            "desktop_traces",
+            format!("Редактор {ide_name} хранит идентификатор устройства локально"),
+            format!(
                 "В {ide_name} обнаружен файл storage.json с telemetry.machineId / devDeviceId (Застава не изменяет чужие файлы). Частая смена пробных аккаунтов на одном компьютере приводит к блокировке."
             ),
-            severity: TraceSeverity::Warning,
-            path_hint: Some(mask_path_hint(&storage_path)),
-            fix_action: None,
-        });
+            TraceSeverity::Warning,
+            Some(mask_path_hint(&storage_path)),
+            None,
+        ));
     }
 }
 
@@ -265,18 +261,17 @@ fn check_running_processes<E: DetectorEnv>(
         } else {
             TraceSeverity::Warning
         };
-        findings.push(CleanRoomFinding {
-            id: format!("running_app_{}", lower.replace(".exe", "")),
-            category: "desktop_traces".to_string(),
-            title: format!("Сейчас запущено приложение {proc_name}"),
-            detail: "Открытое приложение удерживает блокировку файлов и активную сессию."
-                .to_string(),
+        findings.push(CleanRoomFinding::simple(
+            format!("running_app_{}", lower.replace(".exe", "")),
+            "desktop_traces",
+            format!("Сейчас запущено приложение {proc_name}"),
+            "Открытое приложение удерживает блокировку файлов и активную сессию.",
             severity,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::CloseRunningApp {
+            None,
+            Some(CleanRoomFixAction::CloseRunningApp {
                 process_name: proc_name,
             }),
-        });
+        ));
     }
 }
 
@@ -291,29 +286,29 @@ fn check_ip_collision(
     let mut tainted = false;
     if input.state_data.clean_room.tainted_ips.contains_key(ip) {
         tainted = true;
-        findings.push(CleanRoomFinding {
-            id: "exit_ip_tainted".to_string(),
-            category: "ip_collision".to_string(),
-            title: "Выходной IP помечен после блокировки".to_string(),
-            detail: format!(
+        findings.push(CleanRoomFinding::simple(
+            "exit_ip_tainted",
+            "ip_collision",
+            "Выходной IP помечен после блокировки",
+            format!(
                 "Адрес {ip} ранее был отмечен после бана или проверки личности. Смените ключ или снимите отметку, если это ошибка."
             ),
-            severity: TraceSeverity::Critical,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        });
+            TraceSeverity::Critical,
+            None,
+            Some(CleanRoomFixAction::SwitchRouteOrVpn),
+        ));
     }
 
     let cutoff = input.now_secs.saturating_sub(IP_COLLISION_WINDOW_SECS);
-    let used_by_other_clean = input.state_data.clean_room.profiles.iter().any(|p| {
+    let conflicting_clean = input.state_data.clean_room.profiles.iter().find(|p| {
         Some(p.id.as_str()) != input.target_profile_id
             && p.last_exit_ip.as_deref() == Some(ip)
             && p.last_opened_at.unwrap_or(p.created_at) >= cutoff
     });
-    let used_by_claude_profile = input
+    let conflicting_claude = input
         .claude_profiles
         .iter()
-        .any(|p| !p.is_active && p.bound_ip.as_deref() == Some(ip) && p.last_used_at >= cutoff);
+        .find(|p| !p.is_active && p.bound_ip.as_deref() == Some(ip) && p.last_used_at >= cutoff);
     let used_in_history = input
         .state_data
         .ip_history
@@ -321,28 +316,56 @@ fn check_ip_collision(
         .flatten()
         .any(|entry| entry.ip == ip && entry.timestamp >= cutoff);
 
-    if used_by_other_clean || used_by_claude_profile {
-        findings.push(CleanRoomFinding {
-            id: "ip_used_by_other_profile".to_string(),
-            category: "ip_collision".to_string(),
-            title: "Этот IP уже использовался другим аккаунтом".to_string(),
-            detail: format!(
-                "Адрес {ip} применялся в другом профиле за последние 30 дней. Для нового аккаунта используйте отдельный адрес."
+    if let Some(conflict) = conflicting_clean {
+        findings.push(
+            CleanRoomFinding::simple(
+                "ip_used_by_other_profile",
+                "ip_collision",
+                "Этот IP уже использовался другим аккаунтом",
+                format!(
+                    "Адрес {ip} уже закреплён за комнатой «{}» за последние 30 дней (в ней работают все ИИ сразу). Откройте её или выберите другой маршрут.",
+                    conflict.label
+                ),
+                TraceSeverity::Critical,
+                None,
+                Some(CleanRoomFixAction::SwitchRouteOrVpn),
+            )
+            .with_conflict(
+                conflict.id.clone(),
+                conflict.label.clone(),
+                conflict.last_opened_at,
             ),
-            severity: TraceSeverity::Critical,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        });
+        );
+    } else if let Some(conflict) = conflicting_claude {
+        findings.push(
+            CleanRoomFinding::simple(
+                "ip_used_by_other_profile",
+                "ip_collision",
+                "Этот IP уже использовался другим аккаунтом",
+                format!(
+                    "Адрес {ip} применялся в профиле «{}» за последние 30 дней. Для нового аккаунта используйте отдельный адрес.",
+                    conflict.name
+                ),
+                TraceSeverity::Critical,
+                None,
+                Some(CleanRoomFixAction::SwitchRouteOrVpn),
+            )
+            .with_conflict(
+                conflict.id.clone(),
+                conflict.name.clone(),
+                Some(conflict.last_used_at),
+            ),
+        );
     } else if used_in_history && !tainted {
-        findings.push(CleanRoomFinding {
-            id: "ip_seen_in_history".to_string(),
-            category: "ip_collision".to_string(),
-            title: "Этот IP уже встречался в истории подключений".to_string(),
-            detail: format!("Адрес {ip} зафиксирован в истории подключений за последние 30 дней."),
-            severity: TraceSeverity::Warning,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        });
+        findings.push(CleanRoomFinding::simple(
+            "ip_seen_in_history",
+            "ip_collision",
+            "Этот IP уже встречался в истории подключений",
+            format!("Адрес {ip} зафиксирован в истории подключений за последние 30 дней."),
+            TraceSeverity::Warning,
+            None,
+            Some(CleanRoomFixAction::SwitchRouteOrVpn),
+        ));
     }
 
     tainted
@@ -357,15 +380,15 @@ fn check_network_and_os_hygiene(
     if let Some(r) = report {
         let mut add_if_critical = |id: &str, title: &str, check: &crate::auditor::CheckResult| {
             if check.status == CheckStatus::Critical {
-                findings.push(CleanRoomFinding {
-                    id: id.to_string(),
-                    category: "network_leak".to_string(),
-                    title: title.to_string(),
-                    detail: check.message.clone(),
-                    severity: TraceSeverity::Critical,
-                    path_hint: None,
-                    fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-                });
+                findings.push(CleanRoomFinding::simple(
+                    id,
+                    "network_leak",
+                    title,
+                    check.message.clone(),
+                    TraceSeverity::Critical,
+                    None,
+                    Some(CleanRoomFixAction::SwitchRouteOrVpn),
+                ));
             }
         };
         add_if_critical(
@@ -384,15 +407,15 @@ fn check_network_and_os_hygiene(
             if c.status == CheckStatus::Critical
                 && (lower.contains("dns") || lower.contains("stun") || lower.contains("udp"))
             {
-                findings.push(CleanRoomFinding {
-                    id: format!("net_check_{lower}"),
-                    category: "network_leak".to_string(),
-                    title: format!("Нарушена защита сети ({})", c.code),
-                    detail: c.message.clone(),
-                    severity: TraceSeverity::Critical,
-                    path_hint: None,
-                    fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-                });
+                findings.push(CleanRoomFinding::simple(
+                    format!("net_check_{lower}"),
+                    "network_leak",
+                    format!("Нарушена защита сети ({})", c.code),
+                    c.message.clone(),
+                    TraceSeverity::Critical,
+                    None,
+                    Some(CleanRoomFixAction::SwitchRouteOrVpn),
+                ));
             }
         }
     } else {
@@ -404,15 +427,15 @@ fn check_network_and_os_hygiene(
                 "Проверка сети не смогла подтвердить чистый выходной IP; запуск заблокирован до успешной проверки маршрута."
                     .to_string()
             });
-        findings.push(CleanRoomFinding {
-            id: "network_audit_failed".to_string(),
-            category: "network_leak".to_string(),
-            title: "Не удалось проверить выходной IP или выбранный маршрут".to_string(),
+        findings.push(CleanRoomFinding::simple(
+            "network_audit_failed",
+            "network_leak",
+            "Не удалось проверить выходной IP или выбранный маршрут",
             detail,
-            severity: TraceSeverity::Critical,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        });
+            TraceSeverity::Critical,
+            None,
+            Some(CleanRoomFixAction::SwitchRouteOrVpn),
+        ));
     }
 
     if tz_eval.requires_os_sync {
@@ -420,16 +443,15 @@ fn check_network_and_os_hygiene(
             .target_iana
             .clone()
             .unwrap_or_else(|| "America/New_York".to_string());
-        findings.push(CleanRoomFinding {
-            id: "windows_os_tz_mismatch".to_string(),
-            category: "os_tz_locale".to_string(),
-            title: "Часовой пояс Windows отличается от региона выхода".to_string(),
-            detail: "Браузер на Windows берёт часовой пояс из настроек системы. Запуск песочницы не заблокирован, но для нового аккаунта лучше синхронизировать время Windows в 1 клик."
-                .to_string(),
-            severity: TraceSeverity::Warning,
-            path_hint: None,
-            fix_action: Some(CleanRoomFixAction::SyncOsTimezone { target_iana }),
-        });
+        findings.push(CleanRoomFinding::simple(
+            "windows_os_tz_mismatch",
+            "os_tz_locale",
+            "Часовой пояс Windows отличается от региона выхода",
+            "Браузер на Windows берёт часовой пояс из настроек системы. Запуск песочницы не заблокирован, но для нового аккаунта лучше синхронизировать время Windows в 1 клик.",
+            TraceSeverity::Warning,
+            None,
+            Some(CleanRoomFixAction::SyncOsTimezone { target_iana }),
+        ));
     }
 }
 

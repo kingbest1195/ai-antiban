@@ -6,7 +6,8 @@ use crate::auditor::RiskReport;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::Gate;
 use crate::proxy::hold_queue::{
-    DEFAULT_HOLD_TTL_SECS, HoldResolution, PHASE_READY, RiskInterceptPayload, build_gate_reason,
+    DEFAULT_HOLD_TTL_SECS, EnrichedPayload, HoldResolution, NetworkChange, PHASE_READY,
+    RiskInterceptPayload, build_gate_reason,
 };
 use crate::routing::{Route, RouteSelection};
 use crate::state::IpHistoryEntry;
@@ -15,6 +16,7 @@ use super::ProxyServer;
 use super::responses::{send_forbidden, send_routing_changed};
 
 impl ProxyServer {
+    #[cfg_attr(not(test), allow(dead_code))]
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn handle_connect_hold(
         &self,
@@ -26,6 +28,44 @@ impl ProxyServer {
         selection: &RouteSelection,
         report: &RiskReport,
     ) -> Result<(), std::io::Error> {
+        self.handle_connect_hold_with_detecting(
+            client, host, port, provider, route, selection, report, None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn handle_connect_hold_with_detecting(
+        &self,
+        client: &mut TcpStream,
+        host: &str,
+        port: u16,
+        provider: ProviderId,
+        route: Option<&Route>,
+        selection: &RouteSelection,
+        report: &RiskReport,
+        pre_hold: Option<super::cancel::DetectingHold>,
+    ) -> Result<(), std::io::Error> {
+        if route.is_none()
+            && (self.guard.pause_mode() == crate::proxy::guard::PauseMode::UntilNetworkChange
+                || self.state.is_provider_blocked(provider.as_str()).await)
+        {
+            if let Some(dh) = pre_hold {
+                self.dismiss_detecting_hold(dh).await;
+            }
+            self.state.stats().record_intercepted(
+                host,
+                provider.as_str(),
+                "BLOCKED",
+                &report.telemetry.country_code,
+            );
+            self.ai_dna.record_intercepted_leak(host);
+            return send_forbidden(
+                client,
+                "Connection blocked: Zastava is paused until network change.",
+            )
+            .await;
+        }
         self.state.stats().record_intercepted(
             host,
             provider.as_str(),
@@ -34,12 +74,18 @@ impl ProxyServer {
         );
         self.ai_dna.record_intercepted_leak(host);
         let hold_epoch = self.guard.restore_epoch();
-        let (hold_id, rx, is_leader) = self
-            .hold_queue
-            .register_or_coalesce_provider(Uuid::new_v4().to_string(), provider.as_str())
-            .await;
+        let from_detecting = pre_hold.is_some();
+        let (hold_id, rx, is_leader) = match pre_hold {
+            Some(dh) => (dh.id, dh.rx, dh.is_leader),
+            None => {
+                self.hold_queue
+                    .register_or_coalesce_provider(Uuid::new_v4().to_string(), provider.as_str())
+                    .await
+            }
+        };
 
         if is_leader {
+            let reason = build_gate_reason(Some(report), None, false);
             let payload = RiskInterceptPayload {
                 id: hold_id.clone(),
                 provider,
@@ -54,17 +100,41 @@ impl ProxyServer {
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0),
                 phase: PHASE_READY.to_string(),
-                gate_reason: Some(build_gate_reason(Some(report), None, false)),
+                gate_reason: Some(reason.clone()),
                 checkout_risk: None,
+                affected_providers: vec![provider],
             };
 
             // Emit event to UI and bring emergency modal to front once per active provider hold.
             self.hold_queue.set_alert(payload.clone());
             self.guard.notify_pause_status();
             if let Some(app) = &self.app_handle {
-                let _ = app.emit("interceptor://risk-detected", &payload);
-                crate::show_and_position_alert_popup(app);
+                if from_detecting {
+                    let enriched = EnrichedPayload {
+                        id: hold_id.clone(),
+                        epoch: hold_epoch,
+                        phase: PHASE_READY.to_string(),
+                        report: Some(report.clone()),
+                        network_change: NetworkChange {
+                            old_ip: None,
+                            old_country: None,
+                            new_ip: Some(report.telemetry.ip.clone()),
+                            new_country: Some(report.telemetry.country_code.clone()),
+                        },
+                        gate_reason: Some(reason),
+                    };
+                    let _ = app.emit("interceptor://enriched", &enriched);
+                } else {
+                    let _ = app.emit("interceptor://risk-detected", &payload);
+                    crate::show_and_position_alert_popup(app);
+                }
             }
+        } else if let Some(updated_payload) = self
+            .hold_queue
+            .coalesce_into_active_unrouted_alert(provider)
+            && let Some(app) = &self.app_handle
+        {
+            let _ = app.emit("interceptor://risk-detected", &updated_payload);
         }
 
         // Wait up to hold_ttl (default 60s) for user action

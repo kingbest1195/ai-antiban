@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 #[test]
 fn cli_settings_has_the_four_fields_the_interface_reads_in_snake_case() {

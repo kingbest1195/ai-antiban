@@ -314,6 +314,85 @@ impl AppState {
         self.save_async().await
     }
 
+    pub async fn is_proxy_perplexity(&self) -> bool {
+        self.inner.read().await.v4.proxy_perplexity
+    }
+
+    pub async fn set_proxy_perplexity(&self, enabled: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v4.proxy_perplexity = enabled;
+        }
+        self.save_async().await
+    }
+
+    pub async fn claude_telemetry_state(&self) -> super::ClaudeTelemetryState {
+        self.inner.read().await.v4.claude_telemetry.clone()
+    }
+
+    pub async fn set_claude_telemetry_state(
+        &self,
+        next: super::ClaudeTelemetryState,
+    ) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v4.claude_telemetry = next;
+        }
+        self.save_async().await
+    }
+
+    pub async fn get_home_tz(&self) -> Option<String> {
+        self.inner.read().await.v4.home_tz.clone()
+    }
+
+    pub async fn set_home_tz(&self, tz: Option<String>) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v4.home_tz = tz;
+        }
+        self.save_async().await
+    }
+
+    pub async fn get_bunker_disk_limit_mb(&self) -> Option<u64> {
+        self.inner.read().await.v4.bunker_disk_limit_mb
+    }
+
+    pub async fn set_bunker_disk_limit_mb(&self, limit_mb: Option<u64>) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            let normalized = limit_mb.map(|mb| mb.max(50));
+            w.v4.bunker_disk_limit_mb = normalized;
+            if let Some(mb) = normalized {
+                w.bunker.max_total_mb = mb;
+            }
+        }
+        self.save_async().await
+    }
+
+    pub async fn is_editor_tz(&self) -> bool {
+        self.inner.read().await.v4.editor_tz
+    }
+
+    pub async fn set_editor_tz(&self, enabled: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v4.editor_tz = enabled;
+        }
+        self.save_async().await
+    }
+
+    pub async fn is_split_vpn(&self) -> bool {
+        self.inner.read().await.v4.split_vpn
+    }
+
+    pub async fn set_split_vpn(&self, enabled: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v4.split_vpn = enabled;
+        }
+        self.save_async().await
+    }
+
     // --- Post-Logout IP-Change Cooldown ---
 
     /// Starts the IP-change cooldown for `secs` seconds (defaults to 4h / 14400s if `0`).

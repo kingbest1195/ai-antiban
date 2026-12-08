@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import {
   checkWebExportNudge,
@@ -55,7 +56,7 @@ export function useBunkerCardState(
       setNudge(nextNudge);
       setDetectedExports(nextDetected);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
+      setLoadError(humanizeErrorText(err));
     } finally {
       setLoading(false);
     }
@@ -70,7 +71,7 @@ export function useBunkerCardState(
       const updated = await updateBunkerSettings(patch);
       setStatus((prev) => (prev ? { ...prev, settings: updated } : prev));
     } catch (err) {
-      onToast?.(copy.toasts.settingsErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.settingsErrTitle, humanizeErrorText(err), "error");
     }
   };
 
@@ -83,7 +84,7 @@ export function useBunkerCardState(
       setSnapshots(await listBunkerSnapshots());
       onToast?.(copy.toasts.clearedTitle, copy.toasts.clearedText, "success");
     } catch (err) {
-      onToast?.(copy.toasts.clearErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.clearErrTitle, humanizeErrorText(err), "error");
     } finally {
       setClearing(false);
     }
@@ -97,7 +98,7 @@ export function useBunkerCardState(
       onToast?.(copy.toasts.backupOkTitle, copy.toasts.backupOkText(res.snapshot.files_count), "success");
       await loadAll();
     } catch (err) {
-      onToast?.(copy.toasts.backupErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.backupErrTitle, humanizeErrorText(err), "error");
     } finally {
       setBackingUp(false);
     }
@@ -107,7 +108,7 @@ export function useBunkerCardState(
     try {
       await openBunkerFolder();
     } catch (err) {
-      onToast?.(copy.toasts.folderErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.folderErrTitle, humanizeErrorText(err), "error");
     }
   };
 
@@ -119,7 +120,7 @@ export function useBunkerCardState(
         onToast?.(copy.toasts.promptCopiedTitle, copy.toasts.promptCopiedText, "success");
       }
     } catch (err) {
-      onToast?.(copy.toasts.promptErrTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toasts.promptErrTitle, humanizeErrorText(err), "error");
     }
   };
 
@@ -136,7 +137,7 @@ export function useBunkerCardState(
         "success",
       );
     } catch (err) {
-      onToast?.(copy.actions.teleport.errTitle, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.actions.teleport.errTitle, humanizeErrorText(err), "error");
     } finally {
       setTeleporting(false);
     }

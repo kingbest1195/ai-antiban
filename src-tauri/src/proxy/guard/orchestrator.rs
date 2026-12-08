@@ -30,6 +30,33 @@ impl NetworkGuard {
         self.compute_route_fp(chained.as_deref())
     }
 
+    /// Fast synchronous check (<0.1ms, zero subprocesses) returning `true` when the local
+    /// route/DNS/interface fingerprint differs from `last_route_fp` or `route_dirty` is set.
+    pub fn has_route_fingerprint_changed(&self) -> bool {
+        let Ok(g) = self.inner.try_lock() else {
+            return false;
+        };
+        if g.route_dirty {
+            return true;
+        }
+        let Some(ref last_fp) = g.last_route_fp else {
+            return false;
+        };
+        self.current_local_route_fingerprint() != *last_fp
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn seed_route_fingerprint_for_test(&self, fp: String) {
+        let mut g = self.inner.lock().await;
+        g.last_route_fp = Some(fp);
+        g.route_dirty = false;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_local_route_fingerprint_for_test(&self) -> String {
+        self.current_local_route_fingerprint()
+    }
+
     /// True when the route moved (or a CONNECT flagged it) while a probe was in flight. Such a
     /// probe may have travelled over the old route, so it must never open the gate: the gate is
     /// kept closed and the next tick (fingerprint differs / `route_dirty`) handles the change.
@@ -150,6 +177,13 @@ impl NetworkGuard {
         t0: Instant,
     ) {
         self.drain_pending_route_sync_locked(Some(env), inner).await;
+        if inner
+            .observed_ip
+            .as_deref()
+            .is_some_and(|obs| !ips_equal(obs, &new_ip))
+        {
+            inner.reset_transient_pinned_backoff();
+        }
         let st = env.state.get_data().await;
         self.unblock_disabled_and_routed(env, &st).await;
         let enabled_unrouted = st.enabled_unrouted_providers();

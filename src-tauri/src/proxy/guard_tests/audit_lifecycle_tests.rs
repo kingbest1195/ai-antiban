@@ -29,8 +29,8 @@ async fn test_window_shown_before_slow_audit_and_events_are_ordered() {
     assert_eq!(detected["network_change"]["old_country"], "DE");
     assert_eq!(detected["network_change"]["new_ip"], "9.9.9.9");
     assert!(detected["network_change"]["new_country"].is_null());
-    // Popup is deferred during `phase == "detecting"` until `ready` (or held CONNECT > 1200ms).
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    // Window First, Payload Async: popup is shown immediately during `phase == "detecting"`.
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
     assert_eq!(
         h.env.hold_queue.current_alert().expect("snapshot").phase,
         "detecting"

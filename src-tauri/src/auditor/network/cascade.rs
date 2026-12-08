@@ -197,6 +197,20 @@ pub(super) async fn build_entry_client_with_root(
 
 const CASCADE_STAGGER: Duration = Duration::from_millis(900);
 const CASCADE_PROBE_TIMEOUT: Duration = Duration::from_millis(4500);
+const ROUTE_CASCADE_PROBE_TIMEOUT: Duration =
+    Duration::from_millis(super::ROUTE_CASCADE_PROBE_TIMEOUT_MS);
+
+pub(super) fn effective_cascade_probe_timeout(
+    scope: &str,
+    has_chained_proxy: bool,
+    fake_ip_tun_active: bool,
+) -> Duration {
+    if scope == "route" || has_chained_proxy || fake_ip_tun_active {
+        ROUTE_CASCADE_PROBE_TIMEOUT
+    } else {
+        CASCADE_PROBE_TIMEOUT
+    }
+}
 
 impl NetworkResolver {
     fn active_chained_fp(&self) -> u64 {
@@ -272,6 +286,11 @@ impl NetworkResolver {
         let mut set: tokio::task::JoinSet<(&'static str, Result<NetworkTelemetry, GeoQueryError>)> =
             tokio::task::JoinSet::new();
 
+        let probe_timeout = effective_cascade_probe_timeout(
+            scope,
+            self.active_chained_fp() != 0,
+            super::is_fake_ip_tun_observed(),
+        );
         let spawn_source = |set: &mut tokio::task::JoinSet<_>, idx: usize| {
             let c = client.clone();
             let sc = scope.to_string();
@@ -283,17 +302,9 @@ impl NetworkResolver {
                     _ => "freeipapi.com",
                 };
                 let res = match idx {
-                    0 => {
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_ipwhois(&c, &sc, &u))
-                            .await
-                    }
-                    1 => {
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_ipinfo(&c, &sc, &u)).await
-                    }
-                    _ => {
-                        tokio::time::timeout(CASCADE_PROBE_TIMEOUT, query_freeipapi(&c, &sc, &u))
-                            .await
-                    }
+                    0 => tokio::time::timeout(probe_timeout, query_ipwhois(&c, &sc, &u)).await,
+                    1 => tokio::time::timeout(probe_timeout, query_ipinfo(&c, &sc, &u)).await,
+                    _ => tokio::time::timeout(probe_timeout, query_freeipapi(&c, &sc, &u)).await,
                 };
                 (
                     name,
@@ -372,7 +383,7 @@ impl NetworkResolver {
         // 4. Last resort (no ASN/ISP/org): 1.1.1.1/cdn-cgi/trace
         let mut cf_was_tls_mitm = false;
         match tokio::time::timeout(
-            CASCADE_PROBE_TIMEOUT,
+            probe_timeout,
             query_cloudflare_trace(client, scope, urls[3]),
         )
         .await

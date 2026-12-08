@@ -28,9 +28,9 @@ pub use mapping::{
     windows_to_iana_tz, zones_equivalent,
 };
 pub use sync::{
-    get_os_timezone_sync_status, get_os_timezone_sync_status_for_target,
+    OsTzTrayInfo, get_os_timezone_sync_status, get_os_timezone_sync_status_for_target,
     get_os_timezone_sync_status_with, get_os_timezone_sync_status_with_keep,
-    get_os_timezone_sync_status_with_keep_and_target, recover_baseline_on_start,
+    get_os_timezone_sync_status_with_keep_and_target, read_tray_tz_info, recover_baseline_on_start,
     recover_baseline_on_start_with, recover_baseline_on_start_with_keep,
     restore_if_synced_on_disable, restore_if_synced_on_disable_with,
     restore_if_synced_on_disable_with_keep, restore_on_exit_once, restore_on_exit_once_with_keep,

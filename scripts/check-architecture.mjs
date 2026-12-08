@@ -235,7 +235,7 @@ export function analyzeArchitecture({ rustSrcFiles, rustIntegrationFiles, fronte
       for (let i = 0; i < split.prodEndIdx; i++) {
         const clean = stripLineComment(lines[i]);
         if (layer === 0) {
-          if (/\btauri::/.test(clean) || /\bcrate::(commands|app|tray|popup|startup|autostart|proxy|auditor|sysproxy|updater|cowork_guard|os_tz|diagnostics|bin_checker|win_reg|state|routing)\b/.test(clean)) {
+          if (/\btauri::/.test(clean) || /\bcrate::(commands|app|tray|popup|startup|autostart|proxy|auditor|sysproxy|updater|cowork_guard|os_tz|diagnostics|bin_checker|win_reg|state|routing|claude_telemetry|bunker|clean_room)\b/.test(clean)) {
             forbiddenHits.push(`${i + 1}: ${clean.trim()}`);
           }
         } else if (layer <= 2) {

@@ -45,3 +45,6 @@
 .zs-bunker__restore-badges { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .zs-bunker__restore-diff { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-2); word-break: break-word; }
 .zs-bunker__safety-id { margin: var(--space-2) 0 0; color: var(--ink-2); }
+.zs-bunker__teleport-seg .zs-seg__opt { padding: 0 4px; font-size: 12px; }
+.zs-bunker__sources-row .zs-row__title { font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-wrap: normal; }
+.zs-bunker__web-export-sep { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }

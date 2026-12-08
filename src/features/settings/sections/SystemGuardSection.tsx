@@ -1,10 +1,8 @@
 import { useState } from "react";
 import type { CoworkGuardStatus, ProtectionChangePreviewItem } from "../../../types";
-import type { ShowToast } from "../../../shared/hooks";
 import { openExternal } from "../../../utils/opener";
-import { Badge, Banner, Button, ExpandRow, Link, Mono, Row, Rows, Section } from "../../../ui";
+import { Badge, Banner, Button, ExpandRow, Link, Mono, Rows, Section } from "../../../ui";
 import { settings as copy } from "../../../shared/copy/ru";
-import { StartupProofBlock } from "./StartupProofBlock";
 
 const SOURCE_URL = "https://github.com/kingbest1195/ai-antiban";
 
@@ -33,14 +31,9 @@ interface SystemGuardSectionProps {
   previewError: string | null;
   previewOpen: boolean;
   onTogglePreview: () => void;
-  cleaningProxy: boolean;
-  proxyResult: { ok: boolean; text: string } | null;
-  onRequestCleanProxy: () => void;
   hintsResetBusy?: boolean;
   onResetDismissedHints?: () => Promise<void>;
-  onResetMicroTours?: () => void;
   onReplayOnboarding?: () => void;
-  onToast?: ShowToast;
 }
 
 export function SystemGuardSection({
@@ -57,14 +50,9 @@ export function SystemGuardSection({
   previewError,
   previewOpen,
   onTogglePreview,
-  cleaningProxy,
-  proxyResult,
-  onRequestCleanProxy,
   hintsResetBusy = false,
   onResetDismissedHints,
-  onResetMicroTours,
   onReplayOnboarding,
-  onToast,
 }: SystemGuardSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -136,27 +124,6 @@ export function SystemGuardSection({
               </div>
             )}
 
-            {coworkStatus.detected_ai_apps.length > 0 && (
-              <>
-                <p className="zs-settings__sub">{copy.coworkGuard.macosDetectedTitle}</p>
-                <Rows>
-                  {coworkStatus.detected_ai_apps.map((item) => (
-                    <Row
-                      key={`${item.kind}:${item.name}:${item.detail}`}
-                      icon="shield"
-                      title={item.name}
-                      sub={
-                        <Mono className="zs-settings__path" title={item.detail}>
-                          {item.detail}
-                        </Mono>
-                      }
-                      trail={<Badge tone="info">{item.kind === "process" ? "Процесс" : "Автозапуск"}</Badge>}
-                    />
-                  ))}
-                </Rows>
-              </>
-            )}
-
             <div className="zs-settings__form">
               {coworkStatus.platform === "windows" && coworkStatus.supported && (
                 <Button
@@ -168,7 +135,7 @@ export function SystemGuardSection({
                   {coworkBusy ? copy.coworkGuard.actionRepairing : copy.coworkGuard.actionInstall}
                 </Button>
               )}
-              <Button variant="quiet" size="sm" disabled={coworkBusy} onClick={onRefreshCoworkGuard}>
+              <Button variant="secondary" size="sm" disabled={coworkBusy} onClick={onRefreshCoworkGuard}>
                 {copy.coworkGuard.actionRecheck}
               </Button>
             </div>
@@ -184,10 +151,9 @@ export function SystemGuardSection({
             )}
           </>
         )}
-        <StartupProofBlock onToast={onToast} />
       </Section>
 
-      {(onResetDismissedHints || onResetMicroTours || onReplayOnboarding) && (
+      {(onResetDismissedHints || onReplayOnboarding) && (
         <Section title="Подсказки и обучение">
           <p className="zs-t-body zs-settings__lead">
             Вернуть закрытые подсказки в разделах или пройти знакомство заново.
@@ -198,11 +164,6 @@ export function SystemGuardSection({
                 {hintsResetBusy ? "Сбрасываем…" : "Показать все подсказки снова"}
               </Button>
             )}
-            {onResetMicroTours && (
-              <Button variant="secondary" onClick={onResetMicroTours}>
-                Показать подсказки на вкладках снова
-              </Button>
-            )}
             {onReplayOnboarding && (
               <Button variant="secondary" onClick={onReplayOnboarding}>
                 Пройти знакомство заново
@@ -211,25 +172,6 @@ export function SystemGuardSection({
           </div>
         </Section>
       )}
-
-      <Section title={copy.proxy.section}>
-        <p className="zs-t-body zs-settings__lead">{copy.proxy.text}</p>
-        <div className="zs-settings__danger">
-          <Button variant="danger" icon="power" disabled={cleaningProxy} onClick={onRequestCleanProxy}>
-            {cleaningProxy ? copy.proxy.working : copy.proxy.action}
-          </Button>
-        </div>
-        {proxyResult && (
-          <Banner
-            className="zs-settings__result"
-            tone={proxyResult.ok ? "ok" : "danger"}
-            role={proxyResult.ok ? "status" : "alert"}
-            title={proxyResult.ok ? copy.proxy.done : copy.proxy.failed}
-          >
-            {proxyResult.text}
-          </Banner>
-        )}
-      </Section>
 
       <Section title={copy.advanced.section}>
         <Rows className="zs-settings__rows">

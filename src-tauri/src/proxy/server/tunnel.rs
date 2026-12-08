@@ -22,8 +22,7 @@ use super::tunnel_relay::pump;
 use super::tunnel_relay::pump_with_drain;
 use super::tunnel_relay::tunnel_stalled;
 use super::{
-    CHAINED_CONNECT_TIMEOUT_SECS, ProxyServer, ROUTE_ENTRY_TIMEOUT_SECS, TunnelPolicy,
-    UPSTREAM_CONNECT_TIMEOUT_SECS,
+    CHAINED_CONNECT_TIMEOUT_SECS, ProxyServer, TunnelPolicy, UPSTREAM_CONNECT_TIMEOUT_SECS,
 };
 
 impl ProxyServer {
@@ -248,7 +247,7 @@ impl ProxyServer {
                         r,
                         host,
                         port,
-                        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS),
+                        super::route_retry_policy::route_entry_timeout(chained.as_deref()),
                         self.bound_addr.port(),
                         chained.as_deref(),
                     )),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CoworkGuardStatus } from "../../types";
 import { onCoworkGuardStatus } from "../../utils/api/events";
 import { getCoworkGuardStatus, installOrRepairCoworkGuard } from "../../utils/api/sysproxy";
+import { humanizeErrorText } from "../errors";
 
 export interface CoworkGuardRepairResult {
   status: CoworkGuardStatus | null;
@@ -142,7 +143,7 @@ export function useCoworkGuardWatcher(): CoworkGuardWatcherState {
       return next;
     } catch (err: unknown) {
       if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(humanizeErrorText(err));
       }
       return null;
     }

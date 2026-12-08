@@ -80,7 +80,6 @@ async fn resolve_provider_telemetry_for_allow(
 async fn expand_risky_block_targets(
     base_targets: &[String],
     state: &state::AppState,
-    auditor: &auditor::Auditor,
     proxy_manager: &proxy::ProxyManager,
 ) -> Vec<String> {
     let st = state.get_data().await;
@@ -90,23 +89,13 @@ async fn expand_risky_block_targets(
         if out.iter().any(|t| t == p) || st.blocked_providers.contains(p) {
             continue;
         }
-        if cur_ip
-            .as_deref()
-            .is_some_and(|ip| st.is_ip_trusted_for_provider(p, ip))
-            || st.session_allowed_providers.contains(p)
+        if cur_ip.as_deref().is_some_and(|ip| {
+            st.is_ip_trusted_for_provider(p, ip) || st.is_ip_pinned_for_provider(p, false, ip)
+        }) || st.session_allowed_providers.contains(p)
         {
             continue;
         }
-        let is_risky = match auditor::ProviderId::from_id(p) {
-            Some(pid) => match Box::pin(auditor.evaluate_all(pid, state, false)).await {
-                Ok(r) => !proxy::guard::report_allowed_for_state(&r, &st, false),
-                Err(_) => true,
-            },
-            None => true,
-        };
-        if is_risky {
-            out.push(p.to_string());
-        }
+        out.push(p.to_string());
     }
     out
 }
@@ -190,7 +179,21 @@ pub(super) async fn resolve_interception_with_params(
         let canonical = auditor::ProviderId::from_id(provider)
             .map(|p| p.as_str().to_string())
             .unwrap_or_else(|| provider.to_string());
-        vec![canonical]
+        let mut list: Vec<String> = proxy_manager
+            .hold_queue
+            .current_alert()
+            .filter(|a| a.id == id && !a.affected_providers.is_empty())
+            .map(|a| {
+                a.affected_providers
+                    .into_iter()
+                    .map(|p| p.as_str().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !canonical.is_empty() && !list.iter().any(|p| p == &canonical) {
+            list.push(canonical);
+        }
+        list
     };
 
     let mut open_guide = false;
@@ -256,26 +259,98 @@ pub(super) async fn resolve_interception_with_params(
                     .current_alert()
                     .and_then(|alert| alert.gate_reason)
             });
-            let block_targets = if is_network_scope {
-                targets.clone()
+            let is_id_active = !id.is_empty() && proxy_manager.hold_queue.is_active(id).await;
+            let exact_match = is_id_active
+                && (!is_network_scope
+                    || !proxy_manager.guard.is_env_installed()
+                    || network_alert_active)
+                && proxy_manager.guard.restore_epoch() == epoch_before;
+            let adopted_pending = if exact_match {
+                None
             } else {
-                expand_risky_block_targets(&targets, state, auditor, proxy_manager).await
+                let cur_pending = proxy_manager.guard.current_pending_alert_snapshot().await;
+                let cur_alert = proxy_manager.hold_queue.current_alert();
+                if let Some((pid, affected)) = cur_pending {
+                    Some((pid, affected))
+                } else if let Some(alert) = cur_alert.filter(|a| !a.is_simulation) {
+                    let adopted = alert
+                        .affected_providers
+                        .into_iter()
+                        .map(|p| p.as_str().to_string())
+                        .collect::<Vec<_>>();
+                    Some((alert.id, adopted))
+                } else if proxy_manager.guard.any_provider_gate_pending() {
+                    Some((String::new(), Vec::new()))
+                } else {
+                    None
+                }
             };
-            if !claim_and_block_targets_if_active(
-                id,
-                &block_targets,
-                is_network_scope,
-                network_alert_active,
-                epoch_before,
-                true,
-                proxy_manager,
-                state,
-            )
-            .await?
-            {
+            let fallback_targets: Vec<String> = if !exact_match && adopted_pending.is_none() {
+                if !is_network_scope && !provider.trim().is_empty() {
+                    targets.clone()
+                } else {
+                    state
+                        .enabled_unrouted_providers()
+                        .await
+                        .into_iter()
+                        .map(|p| p.to_string())
+                        .collect()
+                }
+            } else {
+                Vec::new()
+            };
+            if !exact_match && adopted_pending.is_none() && fallback_targets.is_empty() {
+                return Ok(ResolveInterceptionOutcome::noop());
+            }
+            let base_targets = if let Some((_, ref adopted)) = adopted_pending {
+                if adopted.is_empty() {
+                    state
+                        .enabled_unrouted_providers()
+                        .await
+                        .into_iter()
+                        .map(|p| p.to_string())
+                        .collect()
+                } else {
+                    adopted.clone()
+                }
+            } else if !exact_match {
+                fallback_targets
+            } else {
+                targets.clone()
+            };
+            let block_targets = if is_network_scope || adopted_pending.is_some() {
+                base_targets
+            } else {
+                expand_risky_block_targets(&base_targets, state, proxy_manager).await
+            };
+            if exact_match && proxy_manager.guard.restore_epoch() != epoch_before {
+                return Ok(ResolveInterceptionOutcome::noop());
+            }
+            for p in &block_targets {
+                state.block_provider(p).await.map_err(|e| e.to_string())?;
+            }
+            if exact_match && proxy_manager.guard.restore_epoch() != epoch_before {
+                if !proxy_manager.guard.is_manual_killswitch() {
+                    for p in &block_targets {
+                        let _ = state.unblock_provider(p).await;
+                    }
+                }
+                proxy_manager.guard.sync_gates_with_state(state).await;
                 return Ok(ResolveInterceptionOutcome::noop());
             }
             if !block_targets.is_empty() && !proxy_manager.guard.is_manual_killswitch() {
+                if proxy_manager.guard.current_observed_ip().await.is_none()
+                    && let Some(alert_ip) = proxy_manager
+                        .hold_queue
+                        .current_alert()
+                        .and_then(|a| a.report.map(|r| r.telemetry.ip))
+                        .filter(|ip| !ip.trim().is_empty())
+                {
+                    proxy_manager
+                        .guard
+                        .seed_observed_ip_if_none(&alert_ip)
+                        .await;
+                }
                 proxy_manager
                     .guard
                     .mark_paused_until_network_change(pause_reason)
@@ -286,6 +361,21 @@ pub(super) async fn resolve_interception_with_params(
                 pause_status = Some(proxy_manager.guard.pause_status());
             } else {
                 proxy_manager.guard.sync_gates_with_state(state).await;
+            }
+            if !id.is_empty() {
+                proxy_manager
+                    .hold_queue
+                    .resolve(id, proxy::HoldResolution::Block)
+                    .await;
+            }
+            if let Some((ref eff_id, _)) = adopted_pending
+                && !eff_id.is_empty()
+                && eff_id != id
+            {
+                proxy_manager
+                    .hold_queue
+                    .resolve(eff_id, proxy::HoldResolution::Block)
+                    .await;
             }
             for p in block_targets
                 .iter()
@@ -382,42 +472,4 @@ pub(crate) async fn resolve_interception_core_with(
         },
     ))
     .await
-}
-
-pub(crate) async fn toggle_or_clear_stop_core(
-    freeze: Option<bool>,
-    guard: &std::sync::Arc<proxy::NetworkGuard>,
-    state: &state::AppState,
-) -> (bool, bool) {
-    let is_manual = guard.is_manual_killswitch();
-    match freeze {
-        Some(true) => (guard.set_manual_killswitch(true, state).await, false),
-        Some(false) => {
-            if is_manual {
-                let frozen = guard.set_manual_killswitch(false, state).await;
-                guard.kick_reaudit();
-                (frozen, true)
-            } else {
-                guard.clear_stop_and_reaudit(state).await;
-                (false, true)
-            }
-        }
-        None => {
-            let st = state.get_data().await;
-            let has_any_stop =
-                is_manual || guard.any_provider_gate_closed() || !st.blocked_providers.is_empty();
-            if has_any_stop {
-                if is_manual {
-                    let frozen = guard.set_manual_killswitch(false, state).await;
-                    guard.kick_reaudit();
-                    (frozen, true)
-                } else {
-                    guard.clear_stop_and_reaudit(state).await;
-                    (false, true)
-                }
-            } else {
-                (guard.set_manual_killswitch(true, state).await, false)
-            }
-        }
-    }
 }

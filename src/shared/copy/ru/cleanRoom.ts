@@ -61,7 +61,7 @@ export const cleanRoom = {
     honestyNote:
       "Песочница изолирует прокси, DNS, WebRTC, cookies и язык интерфейса. Аппаратные параметры видеокарты и устройства (Canvas, WebGL) не подменяются.",
     proxyDnsNote:
-      "Если проверка на 2ip.io/privacy/ при резидентском ключе Заставы показывает DNS Cloudflare (1.1.1.1) или Google (8.8.8.8) — это внешний DNS выходного узла прокси, а не утечка DNS с вашего устройства (при активном флаге --host-resolver-rules и зелёной проверке сети).",
+      "Если проверка на 2ip.io/privacy/ при резидентском ключе Заставы показывает DNS Cloudflare (1.1.1.1) или Google (8.8.8.8) — это внешний DNS выходного узла прокси, а не утечка DNS с вашего устройства (при включённой защите DNS в песочнице и зелёной проверке сети).",
     fix: {
       cleanCache: (provider: string) => `Очистить локальные данные (${provider})`,
       syncTz: (tz: string) => `Синхронизировать пояс (${tz})`,
@@ -101,10 +101,10 @@ export const cleanRoom = {
 
   sandbox: {
     title: "Браузерная песочница (для веба)",
-    subtitle: "Изолированное окно Chromium — отдельно от профилей Claude Desktop и терминала.",
-    tipTitle: "Веб-песочница vs Claude Desktop",
+    subtitle: "Изолированное окно браузера — отдельно от профилей Claude Desktop и терминала.",
+    tipTitle: "Веб-песочница и Claude Desktop",
     tipText:
-      "Здесь создаются изолированные окна браузера (Chrome / Edge / Brave) для регистрации и веб-версий Claude / ChatGPT / Gemini. Профили локального Claude Desktop, редакторов и терминала настраиваются отдельно в «Аккаунты, Бункер и SOS».",
+      "Здесь создаются изолированные окна браузера (Chrome / Edge / Brave) для регистрации и веб-версий Claude / ChatGPT / Gemini. Профили локального Claude Desktop, редакторов и терминала настраиваются отдельно в разделе «Аккаунты и риск».",
     createBtn: "Создать профиль",
     cancelBtn: "Отмена",
     noBrowsers: {
@@ -127,7 +127,7 @@ export const cleanRoom = {
       labelField: "Название профиля",
       labelPlaceholder: "Claude · Работа US",
       providerField: "Сервис ИИ",
-      browserField: "Движок браузера",
+      browserField: "Браузер",
       routeField: "Привязка маршрута",
       routeTipTitle: "Ключ Заставы и ваш VPN",
       routeTipText:

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Badge, Banner, Button, Card, Segmented } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import {
   openOsDatetimeSettings,
   openOsNetworkSettings,
@@ -58,7 +59,7 @@ function TimezoneCard() {
       setSynced(true);
       onToast?.(copy.toast.tzDone, res, "success");
     } catch (err: unknown) {
-      onToast?.(copy.toast.tzError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toast.tzError, humanizeErrorText(err), "error");
     } finally {
       setSyncing(false);
     }
@@ -69,7 +70,7 @@ function TimezoneCard() {
       await openOsDatetimeSettings();
       onToast?.(copy.toast.osClock, copy.toast.osClockText, "info");
     } catch (err: unknown) {
-      onToast?.(copy.toast.osClockError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toast.osClockError, humanizeErrorText(err), "error");
     }
   };
 
@@ -110,7 +111,7 @@ function GeoCards() {
       await openOsNetworkSettings();
       onToast?.(copy.toast.osNetwork, copy.toast.osNetworkText, "info");
     } catch (err: unknown) {
-      onToast?.(copy.toast.osNetworkError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.toast.osNetworkError, humanizeErrorText(err), "error");
     }
   };
 

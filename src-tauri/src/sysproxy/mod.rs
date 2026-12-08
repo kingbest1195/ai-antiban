@@ -20,7 +20,7 @@ mod exit_notice;
 pub mod fs;
 mod ide;
 pub mod journal;
-mod jsonc;
+pub(crate) mod jsonc;
 mod macos;
 pub mod platform;
 mod process_probe;
@@ -28,6 +28,7 @@ pub mod relaunch;
 mod shell_rc;
 mod windows;
 
+pub(crate) use ai_cli::acquire_claude_settings_lock;
 pub use browser_policies::PolicyApplyReport;
 pub use cleanup::{
     SHUTDOWN_PROGRESS_EVENT, SHUTDOWN_PROGRESS_TOTAL, ShutdownCleanupGuard,
@@ -54,6 +55,18 @@ pub use shell_rc::{
     remove_shell_rc_block, sanitize_timezone, upsert_powershell_profile_content_with_tz,
     upsert_shell_rc_content, upsert_shell_rc_content_with_tz,
 };
+pub(crate) use shell_rc::{find_marked_block, remove_marked_block, upsert_marked_block};
+
+/// Broadcasts `WM_SETTINGCHANGE` (`"Environment"`) on Windows (no-op on other OSes or dry-run).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn broadcast_user_env_change() {
+    if !os_effects_enabled() {
+        note_dry_run_blocked("SendMessageTimeoutW");
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    platform::windows::ffi::env_broadcast();
+}
 
 mod admin_auth;
 mod orchestrator;

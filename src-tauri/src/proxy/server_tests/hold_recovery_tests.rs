@@ -456,3 +456,72 @@ async fn manual_killswitch_blocks_even_disabled_provider_on_superseded_hold() {
     srv_task.abort();
     echo_task.abort();
 }
+
+#[tokio::test]
+async fn unchanged_route_fp_and_open_gate_does_not_start_detecting_hold() {
+    crate::sysproxy::force_os_dry_run();
+    let auditor = offline_test_auditor();
+    let state = AppState::new_in_memory();
+    let hq = Arc::new(HoldQueue::new());
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(auditor, state, Arc::clone(&hq), None)
+            .await
+            .expect("bind"),
+    );
+    server
+        .guard
+        .seed_route_fingerprint_for_test(server.guard.current_local_route_fingerprint_for_test())
+        .await;
+
+    let dh = server
+        .start_unrouted_detecting_hold_if_needed("api.anthropic.com", ProviderId::Anthropic, false)
+        .await;
+    assert!(
+        dh.is_none(),
+        "unchanged route fingerprint + open gate (cache-TTL refresh) must NOT start detecting hold"
+    );
+    assert!(hq.current_alert().is_none());
+}
+
+#[tokio::test]
+async fn changed_route_fp_or_pending_gate_starts_detecting_hold_before_enrichment() {
+    crate::sysproxy::force_os_dry_run();
+    let auditor = offline_test_auditor();
+    let state = AppState::new_in_memory();
+    let hq = Arc::new(HoldQueue::new());
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(auditor, state, Arc::clone(&hq), None)
+            .await
+            .expect("bind"),
+    );
+
+    // (a) Changed route fingerprint starts PHASE_DETECTING hold immediately.
+    server
+        .guard
+        .seed_route_fingerprint_for_test("stale-route-fp-before-vpn-drop".to_string())
+        .await;
+    let dh = server
+        .start_unrouted_detecting_hold_if_needed("api.anthropic.com", ProviderId::Anthropic, false)
+        .await
+        .expect("changed route fp must start detecting hold");
+    let alert = hq.current_alert().expect("detecting alert in hold_queue");
+    assert_eq!(alert.phase, crate::proxy::hold_queue::PHASE_DETECTING);
+    server.dismiss_detecting_hold(dh).await;
+    assert!(hq.current_alert().is_none());
+
+    // (b) Unchanged route fingerprint + pending gate also starts PHASE_DETECTING hold.
+    server
+        .guard
+        .seed_route_fingerprint_for_test(server.guard.current_local_route_fingerprint_for_test())
+        .await;
+    server.guard.set_gate_for_test(Gate::Pending);
+    let dh2 = server
+        .start_unrouted_detecting_hold_if_needed("api.openai.com", ProviderId::Openai, false)
+        .await
+        .expect("pending gate must start detecting hold");
+    let alert2 = hq
+        .current_alert()
+        .expect("detecting alert for pending gate");
+    assert_eq!(alert2.phase, crate::proxy::hold_queue::PHASE_DETECTING);
+    server.dismiss_detecting_hold(dh2).await;
+}

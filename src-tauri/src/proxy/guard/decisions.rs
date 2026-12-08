@@ -28,6 +28,7 @@ impl NetworkGuard {
         });
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        inner.reset_transient_pinned_backoff();
         self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);
         if !self.is_manual_killswitch() {
@@ -210,6 +211,8 @@ impl NetworkGuard {
 
     /// The previous (trusted) or fully healthy/excepted network is active: resume traffic.
     pub(super) async fn restore_locked(self: &Arc<Self>, env: &Env, inner: &mut Inner) {
+        let was_paused_or_closed = self.is_paused() || self.any_provider_gate_closed();
+        let blocked_before = env.state.get_data().await.blocked_providers.len();
         self.restore_epoch.fetch_add(1, Ordering::SeqCst);
         if let Some(p) = inner.invalidate_alert() {
             env.hold_queue.remove(&p.id).await;
@@ -217,20 +220,36 @@ impl NetworkGuard {
         env.hold_queue.cancel_all_superseded().await;
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        inner.reset_transient_pinned_backoff();
         self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);
         if !self.is_manual_killswitch() {
             self.set_gate_reason(None);
         }
         env.auditor.resolver.invalidate_direct_cache().await;
+        let mut recovered_state = None;
         if !self.is_manual_killswitch() {
             let _ = env.state.clear_blocked_providers().await;
             let st_after = env.state.get_data().await;
             self.sync_gates_with_state_and_pending(&st_after, None);
+            recovered_state = Some(st_after);
         } else {
             self.set_gate(Gate::Blocked);
         }
         self.hide_popup(env);
+        if (was_paused_or_closed || blocked_before > 0)
+            && let Some(ref st_after) = recovered_state
+            && let Some(ref b) = inner.baseline
+            && b.trusted
+        {
+            self.notify_recovered_to_trusted(
+                env,
+                st_after,
+                &b.ip,
+                b.country.as_deref(),
+                blocked_before.max(usize::from(was_paused_or_closed)),
+            );
+        }
         env.emit("network://changed", &());
         self.spawn_refresh_tray(env);
     }
@@ -295,7 +314,24 @@ impl NetworkGuard {
         }
         let mut inner = self.inner.lock().await;
         let epoch = inner.epoch;
-        if !inner.is_current(id, epoch) {
+        let same_ip_epoch_advanced = inner.pending.as_ref().is_some_and(|p| {
+            let target_ip = p.target_ip.trim();
+            let observed_matches = !target_ip.is_empty()
+                && inner
+                    .observed_ip
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(|obs| obs == target_ip);
+            let alert_matches = p.id == id
+                || env.hold_queue.current_alert().is_some_and(|a| {
+                    a.id == id
+                        && a.report
+                            .as_ref()
+                            .is_some_and(|r| r.telemetry.ip.trim() == target_ip)
+                });
+            observed_matches && alert_matches && p.alert_emitted && p.tel.is_some()
+        });
+        if !inner.is_current(id, epoch) && !same_ip_epoch_advanced {
             return Err(AllowError::new(
                 AllowErrorCode::AlertStale,
                 "this alert is no longer current",
@@ -423,6 +459,18 @@ impl NetworkGuard {
             self.spawn_refresh_tray(env);
         }
         Ok(())
+    }
+    /// Seeds `observed_ip` when it is currently `None` so `PauseMode::UntilNetworkChange`
+    /// can bind `paused_ip` from alert telemetry instead of clearing immediately on the next tick.
+    pub async fn seed_observed_ip_if_none(&self, ip: &str) {
+        let trimmed = ip.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut inner = self.inner.lock().await;
+        if inner.observed_ip.is_none() {
+            inner.observed_ip = Some(trimmed.to_string());
+        }
     }
 }
 

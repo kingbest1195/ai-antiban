@@ -40,6 +40,17 @@ export function applyEnriched(
   };
 }
 
+export function formatAffectedServices(
+  payload: RiskInterceptPayload,
+  names: Record<string, { name: string }>,
+): string {
+  const list = payload.affected_providers?.length ? payload.affected_providers : [payload.provider];
+  const unique = Array.from(new Set(list));
+  const labels = unique.map((p) => names[p]?.name ?? p);
+  if (labels.length <= 2) return labels.join(", ");
+  return `${labels[0]}, ${labels[1]} и ещё ${labels.length - 2}`;
+}
+
 export function alertReducer(state: AlertState, event: AlertEvent): AlertState {
   switch (event.type) {
     case "detected": {

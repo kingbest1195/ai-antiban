@@ -34,7 +34,7 @@ fn evaluate_ip_pinning_slice(
             CheckResult::critical(
                 "PINNED_IP_MISMATCH",
                 format!(
-                    "Нарушение Strict Pinning: текущий IP ({current_raw}) не совпадает с вашим закрепленным VPS ({joined}). Запрос заблокирован для защиты аккаунта.",
+                    "Текущий адрес ({current_raw}) отличается от закреплённого ({joined}). Запрос приостановлен для защиты аккаунта.",
                 ),
                 Some(GUIDE_PERSONAL_VPN.to_string()),
             )

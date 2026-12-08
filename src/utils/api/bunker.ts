@@ -1,4 +1,5 @@
 import type {
+  BidirectionalTeleportResult,
   BunkerBackupResult,
   BunkerRestoreCategory,
   BunkerRestorePreview,
@@ -7,14 +8,21 @@ import type {
   BunkerSettingsPatch,
   BunkerSnapshotMeta,
   BunkerStatus,
+  BunkerZipExportResult,
+  ContextDirection,
   ContextTeleportResult,
   DetectedWebExport,
+  ProjectRestoreBackupResult,
   RestoreCategoryPreview,
   TeleportTarget,
   WebExportConvertResult,
   WebExportImportResult,
   WebExportNudge,
 } from "../../types";
+import {
+  restoreProjectContextBackup,
+  teleportProjectContext,
+} from "./antigravityShield";
 import { isTauri, tauriInvoke } from "./client";
 import {
   mockClearBunkerSnapshots,
@@ -288,3 +296,32 @@ export async function importDetectedWebExport(
   mockImportedExportPaths.add(sourcePath);
   return { convert, teleport };
 }
+
+/** Экспортировать выбранный (или последний) снапшот Бункера в ZIP-архив. */
+export async function exportBunkerZip(
+  snapshotId?: string,
+  outputPath?: string,
+): Promise<BunkerZipExportResult> {
+  if (isTauri()) {
+    return await tauriInvoke<BunkerZipExportResult>("export_bunker_zip", {
+      snapshotId: snapshotId ?? null,
+      outputPath: outputPath ?? null,
+    });
+  }
+  const latest = mockListBunkerSnapshots()[0];
+  const id = snapshotId ?? latest?.id ?? "2026-11-20_053000";
+  return {
+    zipPath: outputPath ?? `~/Downloads/Zastava_Bunker_${id}.zip`,
+    snapshotId: id,
+    filesCount: latest?.files_count ?? 12,
+    totalBytes: latest?.total_bytes ?? 512_000,
+  };
+}
+
+export {
+  restoreProjectContextBackup,
+  teleportProjectContext,
+  type BidirectionalTeleportResult,
+  type ContextDirection,
+  type ProjectRestoreBackupResult,
+};

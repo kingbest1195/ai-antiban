@@ -349,3 +349,46 @@ async fn confirm_provider_session_anchors_ipv6_telemetry_to_ipv4_probe_family() 
     assert_eq!(baseline.ip, "198.51.100.10");
     assert!(baseline.trusted);
 }
+
+#[tokio::test]
+async fn default_route_moved_evicts_fake_ip_from_entry_dns_cache() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let guard = NetworkGuard::new();
+    let moved = Arc::new(AtomicBool::new(false));
+    let moved_fp = Arc::clone(&moved);
+    *guard.test_fp_fn.lock().unwrap() = Some(Arc::new(move |_| {
+        if moved_fp.load(Ordering::SeqCst) {
+            "none|none|none|dns:1.1.1.1|if:none|upstream:".to_string()
+        } else {
+            "192.168.1.10|192.168.1.10|none|dns:1.1.1.1|if:en0=192.168.1.10|upstream:".to_string()
+        }
+    }));
+    {
+        let mut inner = guard.inner.lock().await;
+        inner.baseline = Some(Baseline {
+            ip: "1.2.3.4".to_string(),
+            country: Some("NL".to_string()),
+            trusted: true,
+        });
+        inner.last_route_fp = Some(guard.compute_route_fp(None));
+    }
+
+    let host = "gates-default-moved-fake.example.test";
+    crate::routing::net::seed_global_entry_cache_for_test(
+        host,
+        443,
+        vec!["198.18.0.77:443".parse().unwrap()],
+    );
+    assert!(crate::routing::net::has_global_entry_cache_for_test(
+        host, 443
+    ));
+
+    moved.store(true, Ordering::SeqCst);
+    assert!(guard.check_route_fingerprint_sync(None));
+    assert!(guard.inner.lock().await.default_route_moved);
+    assert!(!crate::routing::net::has_global_entry_cache_for_test(
+        host, 443
+    ));
+}

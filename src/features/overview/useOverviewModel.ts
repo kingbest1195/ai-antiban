@@ -88,6 +88,10 @@ interface Input {
   routeUnavailable?: RouteUnavailablePayload | null;
   /** OS PAC остался активен после выключения из-за временного DNS активного VPN (`TEMP_DNS_DEFERRED`). */
   osPacDeferred?: boolean;
+  /** Глобальная ошибка последнего аудита. */
+  auditError?: string | null;
+  /** Провайдеры, чей последний аудит завершился ошибкой (сброс зелёного статуса до перепроверки). */
+  staleOnError?: Partial<Record<ProviderId, string>>;
 }
 
 /** Вывод показателей «Обзора» из сырых данных: вердикт, бейджи, баннер и статусы сервисов. Тут нет побочных эффектов. */
@@ -104,6 +108,8 @@ export function useOverviewModel({
   guardPauseStatus = null,
   routeUnavailable = null,
   osPacDeferred,
+  auditError = null,
+  staleOnError,
 }: Input): OverviewModel {
   const effectiveOsPacDeferred = osPacDeferred ?? getOsPacDeferredState();
   return useMemo(() => {
@@ -184,6 +190,9 @@ export function useOverviewModel({
     const counts = countChecks(checks);
     const incomplete =
       Boolean(effectiveActiveReport?.incomplete) || nonDnsUnknownCount(effectiveActiveReport, checks) > 0;
+    const anyStaleError =
+      !refreshing &&
+      (Boolean(auditError) || enabledProviderIds.some((id) => Boolean(staleOnError?.[id])));
 
     let verdict: string = copy.verdict.ok;
     let tone: HeroTone = "ok";
@@ -212,7 +221,7 @@ export function useOverviewModel({
     } else if (!effectiveActiveReport) {
       verdict = refreshing ? copy.verdict.checking : copy.verdict.partial;
       tone = "warn";
-    } else if (incomplete) {
+    } else if (anyStaleError || incomplete) {
       verdict = copy.verdict.partial;
       tone = "warn";
     }
@@ -225,7 +234,7 @@ export function useOverviewModel({
     else if (ipv6Leak) banner = "leak";
     else if (tzMismatch) banner = "timezone";
     else if (anyYellow || dnsblBad) banner = "review";
-    else if (incomplete) banner = "incomplete";
+    else if (anyStaleError || incomplete) banner = "incomplete";
     else if (updateInfo?.update_available) banner = "update";
 
     const checksPassed = counts.ok;
@@ -258,6 +267,7 @@ export function useOverviewModel({
       const routeBroken = isProviderRouteBroken(id);
       if (killswitchFrozen || isBlocked || guardBlocked || routeBroken) status = "critical";
       else if (startupPending || guardPending) status = "checking";
+      else if (!refreshing && (Boolean(auditError) || Boolean(staleOnError?.[id]))) status = "missing";
       else if (!report) status = refreshing ? "checking" : "missing";
       else if (isAllowed) status = "allowed";
       else if (report.overall_status === "red" || hasCritical) status = "critical";

@@ -1,10 +1,11 @@
 mod domains;
 
 pub use domains::{
-    AI_STUDIO_DOMAINS, GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, SHARED_COMPANION_DOMAINS,
-    SHARED_GOOGLE_AUTH_DOMAINS, X_OAUTH_DOMAINS, is_ai_studio_host, is_custom_ai_host,
-    is_github_oauth_host, is_payment_or_kyc_host, is_regional_aiplatform_googleapis,
-    is_shared_companion_host, is_shared_google_auth_host, is_x_oauth_host,
+    AI_STUDIO_DOMAINS, GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, PERPLEXITY_DOMAINS,
+    SHARED_COMPANION_DOMAINS, SHARED_GOOGLE_AUTH_DOMAINS, X_OAUTH_DOMAINS, is_ai_studio_host,
+    is_custom_ai_host, is_github_oauth_host, is_payment_or_kyc_host, is_perplexity_host,
+    is_regional_aiplatform_googleapis, is_shared_companion_host, is_shared_google_auth_host,
+    is_x_oauth_host,
 };
 
 #[cfg(test)]

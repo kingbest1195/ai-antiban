@@ -489,4 +489,29 @@ describe("§7.7 Fail-closed UI: проверка, инвалидация и rout
     });
     expect(cleanOff.verdict).toBe(copy.verdict.off);
   });
+
+  it("сбрасывает зелёный статус при auditError или per-provider staleOnError (B1B-6b)", () => {
+    const r = report();
+    const partialFail = model({
+      reports: { anthropic: r, openai: r, gemini: r, antigravity: r },
+      activeReport: r,
+      sysproxyActive: true,
+      staleOnError: { openai: "timeout" },
+    });
+    expect(partialFail.tone).toBe("warn");
+    expect(partialFail.verdict).toBe(copy.verdict.partial);
+    expect(partialFail.banner).toBe("incomplete");
+    expect(partialFail.services.find((s) => s.id === "anthropic")?.status).toBe("ok");
+    expect(partialFail.services.find((s) => s.id === "openai")?.status).toBe("missing");
+
+    const globalFail = model({
+      reports: { anthropic: r, openai: r },
+      activeReport: r,
+      sysproxyActive: true,
+      auditError: "network offline",
+    });
+    expect(globalFail.tone).toBe("warn");
+    expect(globalFail.verdict).toBe(copy.verdict.partial);
+    expect(globalFail.services.find((s) => s.id === "anthropic")?.status).toBe("missing");
+  });
 });

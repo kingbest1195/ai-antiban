@@ -293,7 +293,6 @@ vi.mock("../../shared/hooks/useCoworkGuardWatcher", () => ({
 
 vi.mock("../../features/onboarding", () => ({
   useOnboarding: () => ({ open: false, run: 0, initialStep: 0, start: vi.fn(), finish: vi.fn() }),
-  OnboardingFlow: () => null,
 }));
 
 import { useAppShellController } from "../useAppShellController";

@@ -8,6 +8,7 @@ import {
 import { openExternal } from "../../utils/opener";
 import { Badge, Button, Card, ConfirmModal, EmptyState, ExpandRow, Field, HintCard, InfoTip, Mono, Rows, Select } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
 import { countryName } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
@@ -103,7 +104,7 @@ export function SandboxProfilesCard({
     try {
       await fn();
     } catch (err) {
-      toast?.(copy.sandbox.toast.error, err instanceof Error ? err.message : String(err), "error");
+      toast?.(copy.sandbox.toast.error, humanizeErrorText(err), "error");
     } finally {
       setBusyId(null);
     }

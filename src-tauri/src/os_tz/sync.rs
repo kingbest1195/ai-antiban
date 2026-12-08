@@ -334,6 +334,26 @@ pub fn restore_on_exit_once(app: Option<&tauri::AppHandle>) {
     }
 }
 
+/// Lightweight snapshot of `os_tz_baseline.json` for the system tray & UI without spawning OS tools.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OsTzTrayInfo {
+    pub tz_synced: bool,
+    pub home_tz: Option<String>,
+    pub synced_target_tz: Option<String>,
+}
+
+/// Reads `os_tz_baseline.json` without spawning any external OS process or touching `OS_TZ_OPS`.
+pub fn read_tray_tz_info(data_dir: &Path) -> OsTzTrayInfo {
+    match read_baseline(data_dir) {
+        Ok(Some(b)) => OsTzTrayInfo {
+            tz_synced: true,
+            home_tz: Some(b.original_iana),
+            synced_target_tz: Some(b.synced_iana),
+        },
+        _ => OsTzTrayInfo::default(),
+    }
+}
+
 /// Testable exit-restore seam respecting explicit `keep_on_exit` without touching the global
 /// `EXIT_RESTORE_RAN` flag.
 pub fn restore_on_exit_once_with_keep(

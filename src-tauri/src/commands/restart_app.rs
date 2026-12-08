@@ -8,6 +8,7 @@
 //! Programs run with separate arguments, never through a shell. The OS is reached only through
 //! the [`SystemProbe`] (process list) and [`AppLauncher`] (`osascript`, `open`) seams.
 
+use super::error_fmt::cmd_task_err;
 use crate::proxy::ProxyManager;
 use crate::proxy::coverage::{Os, RealProbe, SystemProbe, antigravity_app_path};
 use crate::state::AppState;
@@ -188,7 +189,7 @@ pub async fn restart_app_with_gateway(
         )
     })
     .await
-    .map_err(|e| format!("restart task failed: {e}"))??;
+    .map_err(|e| cmd_task_err("restart", e))??;
     if outcome == RestartOutcome::Restarted {
         crate::sysproxy::record_gateway_launched_app("Antigravity");
         // The status should follow the new process; a failed re-read is not a failed restart.

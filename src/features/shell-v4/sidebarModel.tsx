@@ -1,0 +1,228 @@
+import {
+  Activity,
+  Archive,
+  BookOpen,
+  DoorOpen,
+  Home,
+  Layers,
+  LifeBuoy,
+  Plug,
+  Settings,
+  Users,
+} from "lucide-react";
+import { V4_MASCOT_COPY, V4_SHELL_COPY } from "../../shared/copy/ru/v4ShellCopy";
+import type { MascotBadgeTone, MascotReaction, MascotState } from "../mascot";
+import type { NavDotTone, ShellV4SectionId, ShellV4Status } from "./types";
+
+export const SIDEBAR_HOVER_LEAVE_MS = 140;
+export const NAV_STEP_FULL_PX = 34;
+export const NAV_STEP_COMPACT_PX = 40;
+
+export type SidebarHoverKey = ShellV4SectionId | "search" | "support" | "github";
+
+export interface SidebarHoverController {
+  getHovered: () => SidebarHoverKey | null;
+  enter: (key: SidebarHoverKey) => void;
+  scheduleLeave: () => void;
+  destroy: () => void;
+}
+
+/** Чистый контроллер hover сайдбара: сброс через 140 мс только при уходе курсора со всего сайдбара. */
+export function createSidebarHoverController(
+  onChange: (hovered: SidebarHoverKey | null) => void,
+  leaveDelayMs = SIDEBAR_HOVER_LEAVE_MS,
+): SidebarHoverController {
+  let hovered: SidebarHoverKey | null = null;
+  let leaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
+
+  const cancelLeave = () => {
+    if (leaveTimer !== null) {
+      globalThis.clearTimeout(leaveTimer);
+      leaveTimer = null;
+    }
+  };
+
+  return {
+    getHovered: () => hovered,
+    enter(key: SidebarHoverKey) {
+      if (destroyed) return;
+      cancelLeave();
+      if (hovered !== key) {
+        hovered = key;
+        onChange(key);
+      }
+    },
+    scheduleLeave() {
+      if (destroyed) return;
+      cancelLeave();
+      leaveTimer = globalThis.setTimeout(() => {
+        leaveTimer = null;
+        if (!destroyed && hovered !== null) {
+          hovered = null;
+          onChange(null);
+        }
+      }, leaveDelayMs);
+    },
+    destroy() {
+      destroyed = true;
+      cancelLeave();
+    },
+  };
+}
+
+/** Все 12 разделов в порядке отображения (основной блок с деревом + Настройки + Гайды и Помощь). */
+export const MAIN_NAV_SECTIONS: readonly ShellV4SectionId[] = [
+  "overview",
+  "apps",
+  "claude",
+  "antigravity",
+  "connect",
+  "cleanroom",
+  "accounts",
+  "bunker",
+  "checks",
+] as const;
+
+export const FOOTER_NAV_SECTIONS: readonly ShellV4SectionId[] = ["guides", "sos"] as const;
+
+export const ALL_12_SECTIONS: readonly ShellV4SectionId[] = [
+  ...MAIN_NAV_SECTIONS,
+  "settings",
+  ...FOOTER_NAV_SECTIONS,
+] as const;
+
+export function getNavIndicatorY(section: ShellV4SectionId, isCompact: boolean): { y: number; visible: boolean } {
+  const idx = MAIN_NAV_SECTIONS.indexOf(section);
+  if (idx < 0) return { y: 0, visible: false };
+  const step = isCompact ? NAV_STEP_COMPACT_PX : NAV_STEP_FULL_PX;
+  return { y: idx * step, visible: true };
+}
+
+function BrandedAppGlyph({ kind }: { kind: "claude" | "antigravity" }) {
+  if (kind === "claude") {
+    return (
+      <svg className="zs-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: "var(--warn-text)" }}>
+        <path d="M12 3v18M5.6 5.6l12.8 12.8M3 12h18M18.4 5.6 5.6 18.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="zs-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: "var(--info-text)" }}>
+      <path d="M12 3 4.5 19h3.6l1.7-3.8h4.4l1.7 3.8h3.6L12 3Zm-1.1 9.2L12 9.4l1.1 2.8h-2.2Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function SectionGlyph({ id }: { id: ShellV4SectionId }) {
+  switch (id) {
+    case "overview":
+      return <Home className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "apps":
+      return <Layers className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "claude":
+      return <BrandedAppGlyph kind="claude" />;
+    case "antigravity":
+      return <BrandedAppGlyph kind="antigravity" />;
+    case "connect":
+      return <Plug className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "cleanroom":
+      return <DoorOpen className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "accounts":
+      return <Users className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "bunker":
+      return <Archive className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "checks":
+      return <Activity className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "settings":
+      return <Settings className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "guides":
+      return <BookOpen className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+    case "sos":
+      return <LifeBuoy className="zs-ic" strokeWidth={1.75} aria-hidden="true" />;
+  }
+}
+
+export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHoverKey | null, talking: boolean) {
+  const on = status.protectionOn;
+  const alert = on && !!status.vpnDropped;
+  const paused = on && !!status.aiPaused;
+  const busy = on && !!status.checksRunning;
+  const attn = status.attentionCount ?? 0;
+  const passed = status.checksPassed ?? 13;
+  const total = status.checksTotal ?? 13;
+
+  let state: MascotState = "protected";
+  let says: string = V4_MASCOT_COPY.allProtected;
+  const reactions: MascotReaction[] = [];
+
+  if (!on) {
+    state = "sleep";
+    says = V4_MASCOT_COPY.protectionOff;
+  } else if (alert) {
+    state = "alert";
+    says = V4_MASCOT_COPY.vpnDropped;
+  } else if (paused) {
+    state = "warmup";
+    says = V4_MASCOT_COPY.aiPaused;
+  } else if (busy) {
+    state = "scanning";
+    says = V4_MASCOT_COPY.scanning;
+  } else if (attn > 0) {
+    state = "warmup";
+    says = attn === 1 ? V4_MASCOT_COPY.oneAdvice : V4_MASCOT_COPY.manyAdvice(attn);
+  }
+
+  if (hovered && on && !alert) reactions.push("look");
+  if (talking) reactions.push("talk");
+
+  const badgeText = !on ? "—" : busy ? `${status.checksDone ?? 0}/${status.checksTotal ?? 14}` : `${passed}/${total}`;
+  const badgeTone: MascotBadgeTone = !on ? "danger" : busy ? "run" : passed < total ? "warn" : "ok";
+
+  return { state, says, reactions, badgeText, badgeTone };
+}
+
+export function resolveNavMeta(id: ShellV4SectionId, status: ShellV4Status, isCompact: boolean) {
+  const on = status.protectionOn;
+  const alert = on && !!status.vpnDropped;
+  const paused = on && !!status.aiPaused;
+  const passed = status.checksPassed ?? 13;
+  const total = status.checksTotal ?? 13;
+  const checksIssueCount = !status.checksRunning && passed < total ? total - passed : 0;
+
+  let dot: NavDotTone | undefined;
+  let dotLive = false;
+  let count = 0;
+  let hint = "";
+
+  if (id === "apps") {
+    const uncovered = (status.uncoveredAppsCount ?? 0) > 0;
+    if (!on || alert || paused) {
+      dot = "danger";
+    } else if (uncovered) {
+      dot = "warn";
+    } else {
+      dot = "ok";
+      dotLive = true;
+    }
+  } else if (id === "claude") {
+    count = status.claudeSilenceOn === false ? 1 : 0;
+  } else if (id === "antigravity") {
+    hint = status.antigravityConfigured ? "" : V4_SHELL_COPY.hints.notConfigured;
+  } else if (id === "connect") {
+    hint = V4_SHELL_COPY.hints.yourVpn;
+  } else if (id === "cleanroom") {
+    hint = V4_SHELL_COPY.hints.warmup;
+  } else if (id === "accounts") {
+    dot = "ok";
+  } else if (id === "bunker") {
+    hint = status.bunkerLastTime ?? "";
+  } else if (id === "checks") {
+    count = checksIssueCount;
+    if (!status.checksRunning && passed === total) dot = "ok";
+  }
+
+  const showCount = !isCompact && count > 0;
+  const effectiveDot = isCompact && count > 0 ? "warn" : dot;
+  return { showCount, count, effectiveDot, dotLive, hint: !showCount ? hint : "" };
+}

@@ -323,7 +323,7 @@ describe("§7.7 fail-closed invalidation on network/guard events", () => {
 
       vi.advanceTimersByTime(1);
       expect(runFullAudit).toHaveBeenCalledTimes(1);
-      expect(runFullAudit).toHaveBeenCalledWith(true);
+      expect(runFullAudit).toHaveBeenCalledWith(true, true);
     } finally {
       vi.useRealTimers();
     }
@@ -392,7 +392,7 @@ describe("§7.7 fail-closed invalidation on network/guard events", () => {
 
       vi.advanceTimersByTime(250);
       expect(runFullAudit).toHaveBeenCalledTimes(1);
-      expect(runFullAudit).toHaveBeenCalledWith(true);
+      expect(runFullAudit).toHaveBeenCalledWith(true, true);
     } finally {
       vi.useRealTimers();
     }

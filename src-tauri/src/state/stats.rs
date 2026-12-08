@@ -40,6 +40,7 @@ pub struct GatewayStatsTracker {
     pub intercepted_leaks: AtomicU64,
     pub direct_bypassed_requests: AtomicU64,
     pub active_ai_tunnels: AtomicU64,
+    pub telemetry_blocked_count: AtomicU64,
     pub last_protected_host: std::sync::RwLock<Option<String>>,
     pub recent_events: std::sync::RwLock<VecDeque<RecentGatewayEvent>>,
 }
@@ -71,9 +72,18 @@ impl GatewayStatsTracker {
             intercepted_leaks: AtomicU64::new(0),
             direct_bypassed_requests: AtomicU64::new(0),
             active_ai_tunnels: AtomicU64::new(0),
+            telemetry_blocked_count: AtomicU64::new(0),
             last_protected_host: std::sync::RwLock::new(None),
             recent_events: std::sync::RwLock::new(VecDeque::with_capacity(MAX_RECENT_EVENTS)),
         }
+    }
+
+    pub fn record_telemetry_blocked(&self) -> u64 {
+        self.telemetry_blocked_count.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub fn telemetry_blocked_count(&self) -> u64 {
+        self.telemetry_blocked_count.load(Ordering::Relaxed)
     }
 
     pub fn record_protected(&self, host: &str, provider: &str, country: &str) {

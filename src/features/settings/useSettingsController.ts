@@ -36,12 +36,13 @@ import {
   setSyncAiTzEnabled,
 } from "../../utils/api";
 import { settings as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import { MONITORED_PROVIDERS, useSettingsExceptions } from "./useSettingsExceptions";
 import { useStrictPinningSetting } from "./useStrictPinningSetting";
 
 export { MONITORED_PROVIDERS };
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errText = (err: unknown) => humanizeErrorText(err);
 
 export interface UseSettingsControllerParams {
   open: boolean;

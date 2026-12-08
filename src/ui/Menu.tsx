@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -56,6 +56,19 @@ export function Menu({ items, label = "Ещё", align = "end", className, trigge
 
   useClickOutside(rootRef, open, () => setOpen(false));
 
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const onDocKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", onDocKeyDown);
+    return () => document.removeEventListener("keydown", onDocKeyDown);
+  }, [open]);
+
   // До отрисовки кадра: если список у стороны align выходит за край окна, берём противоположную сторону;
   // если не помещается ни с одной, прижимаем к полю окна.
   useLayoutEffect(() => {
@@ -105,6 +118,10 @@ export function Menu({ items, label = "Ещё", align = "end", className, trigge
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       openMenu("last");
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
     }
   };
 
@@ -148,13 +165,14 @@ export function Menu({ items, label = "Ещё", align = "end", className, trigge
         onKeyDown={onTriggerKey}
       />
       {triggerDot && <span className="zs-menu__dot" aria-hidden="true" />}
+      {open && <div className="za-menu-scrim" aria-hidden="true" onClick={() => close(false)} />}
       {open && (
         <ul
           ref={listRef}
           id={listId}
           role="menu"
           aria-label={label}
-          className="zs-menu__list"
+          className={cx("zs-menu__list", "za-menu")}
           style={shift ? { transform: `translateX(${shift}px)` } : undefined}
           onKeyDown={onListKey}
         >
@@ -168,7 +186,7 @@ export function Menu({ items, label = "Ещё", align = "end", className, trigge
                   role="menuitem"
                   tabIndex={-1}
                   disabled={entry.disabled}
-                  className={cx("zs-menu__item", entry.tone === "danger" && "zs-menu__item--danger")}
+                  className={cx("zs-menu__item", "za-menu__item", entry.tone === "danger" && "zs-menu__item--danger")}
                   onClick={() => {
                     close(true);
                     entry.onSelect();

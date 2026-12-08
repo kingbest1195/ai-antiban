@@ -1,4 +1,5 @@
 import { connect as connectCopy } from "../shared/copy/ru";
+import { humanizeAppError, shouldSuppressEpisodeNotification } from "../shared/errors";
 import type { RouteUnavailablePayload } from "../types";
 
 export const ROUTE_UNAVAILABLE_TOAST_COOLDOWN_MS = 30_000;
@@ -22,11 +23,11 @@ export function processRouteUnavailableEvent(
   const scopedInfo = isCustomRoute && info.vpn_conflict ? { ...info, vpn_conflict: null } : info;
 
   const dedupKey = `${info.route_id}:${info.provider}:${info.reason}`;
-  const lastAt = lastShownMap.get(dedupKey);
-  if (lastAt !== undefined && now - lastAt < ROUTE_UNAVAILABLE_TOAST_COOLDOWN_MS) {
+  if (shouldSuppressEpisodeNotification(dedupKey, lastShownMap, ROUTE_UNAVAILABLE_TOAST_COOLDOWN_MS, now)) {
     return { scopedInfo, toast: null };
   }
-  lastShownMap.set(dedupKey, now);
+
+  const calmText = info.message ? humanizeAppError(info.message).description : connectCopy.routes.unavailableFallback;
 
   return {
     scopedInfo,
@@ -35,9 +36,7 @@ export function processRouteUnavailableEvent(
         info.provider === "clean_room"
           ? "Маршрут Чистой комнаты недоступен"
           : `Маршрут недоступен (${info.provider.toUpperCase()})`,
-      text: hasVpnConflict
-        ? connectCopy.routes.vpnConflictGuidance
-        : info.message || connectCopy.routes.unavailableFallback,
+      text: hasVpnConflict ? connectCopy.routes.vpnConflictGuidance : calmText,
     },
   };
 }

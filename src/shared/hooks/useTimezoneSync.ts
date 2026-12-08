@@ -9,6 +9,7 @@ import {
   syncOsTimezone as apiSyncOsTimezone,
 } from "../../utils/api";
 import { timezone as timezoneCopy, toast as t } from "../copy/ru";
+import { humanizeErrorText } from "../errors";
 import type { ShowToast } from "./useToasts";
 
 export function formatOsTzError(err: unknown): string {
@@ -194,7 +195,7 @@ export function useTimezoneSync({ activeReport, runFullAudit, showToast }: Optio
         showToast(t.timezone.done, res, "success");
         await runFullAudit(true, true);
       } catch (err: unknown) {
-        showToast(t.timezone.error, err instanceof Error ? err.message : String(err), "error");
+        showToast(t.timezone.error, humanizeErrorText(err), "error");
       } finally {
         setSyncingTz(false);
       }

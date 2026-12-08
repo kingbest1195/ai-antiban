@@ -2,12 +2,16 @@
 
 use super::update_tray_status;
 use crate::{auditor, proxy, state, sysproxy};
+use std::sync::Mutex;
+use std::time::Instant;
 use tauri::{
     Emitter, Manager,
     menu::IconMenuItem,
     tray::{MouseButton, MouseButtonState, TrayIconEvent},
 };
 use tauri_plugin_opener::OpenerExt;
+
+static LAST_POPOVER_BLUR_HIDE_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Dispatches a tray menu item click by its id.
 pub fn handle_menu_event(
@@ -17,40 +21,9 @@ pub fn handle_menu_event(
 ) {
     match id {
         "quit" => {
-            // What cannot be put back now stays in the ownership journal and is finished at the
-            // next start (or after the VPN lets go of its temporary DNS). Quit does not wait for a
-            // VPN with temporary DNS settings; the user is told, the behaviour itself is unchanged.
-            crate::startup::note_shutdown(app);
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
-            if !sysproxy::try_claim_async_shutdown() {
-                return;
-            }
-            let _ = app.emit(
-                sysproxy::SHUTDOWN_PROGRESS_EVENT,
-                sysproxy::ShutdownProgressPayload::step("quit", 1),
-            );
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                if let Some(report) =
-                    sysproxy::cleanup_on_shutdown_after_step1(Some(&app_handle), "quit")
-                {
-                    if report.has_failures() {
-                        eprintln!(
-                            "Застава: часть настроек будет восстановлена при следующем запуске"
-                        );
-                    }
-                    if report.restore_deferred_by_vpn_dns() {
-                        sysproxy::notify_restore_deferred();
-                    } else {
-                        sysproxy::notify_amnezia_exit_warning_if_needed(false);
-                    }
-                }
-                app_handle.exit(0);
-            });
+            // Show the main window with the `quit` confirmation dialog ("Свернуть в трей" /
+            // "Выйти и отключить"). Falls back to immediate shutdown if `main` is unavailable.
+            crate::app::lifecycle::request_app_quit(app, "tray_quit");
         }
         "show" => {
             if let Some(win) = app.get_webview_window("main") {
@@ -342,25 +315,130 @@ pub fn handle_menu_event(
     }
 }
 
-/// Left click on the tray icon toggles the main window.
+fn focus_main_window_fallback(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn toggle_tray_popover_on_main(
+    app: &tauri::AppHandle,
+    click: Option<(tauri::PhysicalPosition<f64>, tauri::Rect)>,
+) -> bool {
+    let Some(win) = app.get_webview_window("tray-popover") else {
+        crate::diagnostics::record(
+            "tray:popover",
+            "tray-popover window missing; fallback to main",
+        );
+        focus_main_window_fallback(app);
+        return false;
+    };
+
+    if let Ok(mut guard) = LAST_POPOVER_BLUR_HIDE_AT.lock()
+        && let Some(ts) = *guard
+    {
+        *guard = None;
+        if ts.elapsed() < std::time::Duration::from_millis(250) {
+            return false;
+        }
+    }
+
+    if win.is_visible().unwrap_or(false) {
+        let _ = win.hide();
+        return false;
+    }
+
+    super::time_badge::position_tray_popover_on_click(&win, click);
+
+    let _ = win.unminimize();
+    let _ = win.set_always_on_top(true);
+    #[cfg(target_os = "macos")]
+    let _ = win.set_visible_on_all_workspaces(true);
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    if let Err(err) = win.show() {
+        crate::diagnostics::record(
+            "tray:popover_show_fallback",
+            &format!("show tray-popover failed: {err}"),
+        );
+        focus_main_window_fallback(app);
+        return false;
+    }
+    let _ = win.set_focus();
+    let _ = app.emit("tray://popover-opened", ());
+    true
+}
+
+/// Toggles `tray-popover` on the main thread (IPC command entry point).
+pub fn toggle_tray_popover_from_cmd(app: &tauri::AppHandle) -> Result<bool, String> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    super::with_tray_on_main(app, move |handle| {
+        let visible = toggle_tray_popover_on_main(handle, None);
+        let _ = tx.send(visible);
+    });
+    rx.recv()
+        .map_err(|e| format!("Failed to toggle tray popover on main thread: {e}"))
+}
+
+/// Hides `tray-popover` immediately on blur and notes timestamp so tray icon click won't reopen it.
+pub fn hide_tray_popover_on_blur(app: &tauri::AppHandle) {
+    if let Ok(mut guard) = LAST_POPOVER_BLUR_HIDE_AT.lock() {
+        *guard = Some(Instant::now());
+    }
+    hide_tray_popover_cmd(app);
+}
+
+/// Hides `tray-popover` on the main thread.
+pub fn hide_tray_popover_cmd(app: &tauri::AppHandle) {
+    super::with_tray_on_main(app, |handle| {
+        if let Some(win) = handle.get_webview_window("tray-popover")
+            && win.is_visible().unwrap_or(false)
+        {
+            let _ = win.hide();
+        }
+    });
+}
+
+/// Clamps requested `tray-popover` logical height to `[240.0, 480.0]`.
+pub fn clamp_tray_popover_height(height: f64) -> f64 {
+    if height.is_finite() {
+        height.clamp(240.0, 480.0)
+    } else {
+        super::time_badge::POPOVER_HEIGHT
+    }
+}
+
+/// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=480))`.
+pub fn resize_tray_popover_on_main(app: &tauri::AppHandle, height: f64) {
+    let clamped = clamp_tray_popover_height(height);
+    super::with_tray_on_main(app, move |handle| {
+        if let Some(win) = handle.get_webview_window("tray-popover") {
+            super::time_badge::resize_tray_popover_window(&win, clamped);
+        }
+    });
+}
+
+/// Returns whether `tray-popover` is currently visible.
+pub fn is_tray_popover_visible(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window("tray-popover")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// Left click on the tray icon opens/closes `tray-popover` near the tray icon (with safe fallback).
 pub fn handle_tray_icon_event(tray: &tauri::tray::TrayIcon, event: TrayIconEvent) {
     if let TrayIconEvent::Click {
         button: MouseButton::Left,
         button_state: MouseButtonState::Up,
+        position,
+        rect,
         ..
     } = event
     {
-        let app = tray.app_handle();
-        if let Some(win) = app.get_webview_window("main") {
-            let visible = win.is_visible().unwrap_or(false);
-            let minimized = win.is_minimized().unwrap_or(false);
-            if visible && !minimized {
-                let _ = win.hide();
-            } else {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
-        }
+        let app = tray.app_handle().clone();
+        super::with_tray_on_main(&app, move |handle| {
+            toggle_tray_popover_on_main(handle, Some((position, rect)));
+        });
     }
 }

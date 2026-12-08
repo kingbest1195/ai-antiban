@@ -152,9 +152,11 @@ pub async fn run_clean_room_audit_with_route_env<E: DetectorEnv>(
         Err(err) => (None, Some(err)),
     };
 
-    let os_tz = crate::os_tz::get_os_timezone_sync_status(data_dir)
-        .ok()
-        .and_then(|s| s.current_os_tz);
+    let os_tz = auditor.system_timezone().or_else(|| {
+        crate::os_tz::get_os_timezone_sync_status(data_dir)
+            .ok()
+            .and_then(|s| s.current_os_tz)
+    });
     let claude_profiles = list_claude_profiles(None)
         .map(|r| r.profiles)
         .unwrap_or_default();

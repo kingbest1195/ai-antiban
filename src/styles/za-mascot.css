@@ -1,0 +1,103 @@
+/* Застава DS v4 — живой маскот, значок проверок и 9 реакций. */
+
+.za-mascot {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+
+.za-mascot svg {
+  display: block;
+  width: 48px;
+  height: 48px;
+  overflow: visible;
+  animation: za-breathe 3.4s ease-in-out infinite;
+  transition: filter 0.3s, opacity 0.3s;
+}
+
+.za-mascot .m-head {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  transition: transform 0.35s var(--ease);
+}
+
+.za-mascot .m-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: za-blink 4.8s infinite;
+}
+
+.za-mascot .m-ear-l {
+  transform-box: fill-box;
+  transform-origin: 80% 100%;
+  animation: za-ear 7s infinite;
+}
+
+.za-mascot .m-zz { opacity: 0; }
+.m-cape { transition: fill 0.35s; }
+
+.za-mascot--warn .m-head { transform: rotate(-7deg); }
+.za-mascot--scan .m-head { animation: za-look 1.1s ease-in-out infinite; }
+.za-mascot--off svg { filter: grayscale(0.9); opacity: 0.6; animation-duration: 6s; }
+.za-mascot--off .m-eyes { animation: none; transform: scaleY(0.12); }
+.za-mascot--off .m-zz { opacity: 1; animation: za-zz 2.4s ease-in-out infinite; }
+.za-mascot:hover .m-head { transform: translateY(-2px) rotate(4deg); }
+.za-mascot--off:hover .m-head { transform: none; }
+
+.za-mascot--happy svg { animation: za-hop 0.7s var(--spring); }
+.za-mascot--perk .m-head { transform: translateY(-3px) rotate(8deg) !important; }
+.za-mascot--perk .m-ear-l { animation: none; transform: rotate(-14deg); }
+.za-mascot--alert .m-cape { fill: var(--danger); }
+.za-mascot--alert .m-head { transform: translateY(-3px); }
+.za-mascot--alert svg { animation: za-shake 0.5s ease-in-out 2; }
+.za-mascot--gold .m-cape { fill: var(--mascot-gold); }
+.za-mascot--look .m-head { transform: rotate(9deg) translateY(1px); }
+.za-mascot--talk .m-head { animation: za-talk 0.5s ease-in-out infinite; }
+
+.za-win--compact .za-mascot,
+.za-win--compact .za-mascot svg {
+  width: 44px;
+  height: 44px;
+}
+
+.za-mascot__badge {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--bg-1);
+  transition: background 0.3s, color 0.3s, transform 0.3s var(--spring);
+}
+
+.za-win--compact .za-mascot__badge { right: -8px; }
+.za-mascot__badge--warn { background: var(--warn-soft); color: var(--warn-text); }
+.za-mascot__badge--danger { background: var(--danger-soft); color: var(--danger-text); }
+.za-mascot__badge--run { background: var(--bg-3); color: var(--ink-2); }
+
+.za-mascot__badge--run::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-right: 3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  border-top-color: var(--brand);
+  animation: za-spin 0.7s linear infinite;
+}

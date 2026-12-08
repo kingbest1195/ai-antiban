@@ -1,13 +1,16 @@
+use super::pac_options::{
+    PacFilterOptions, append_matrix_payment_and_kyc_domains, append_optional_pac_domains,
+    append_payment_and_kyc_domains, append_unique_domains, normalize_matrix_domain,
+};
 use crate::auditor::geo_matrix::{
-    GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, ProviderId, SHARED_COMPANION_DOMAINS,
-    SHARED_GOOGLE_AUTH_DOMAINS, X_OAUTH_DOMAINS, is_shared_companion_host,
+    ProviderId, SHARED_COMPANION_DOMAINS, SHARED_GOOGLE_AUTH_DOMAINS, is_shared_companion_host,
     is_shared_google_auth_host,
 };
 use crate::auditor::rules::ProviderMatrix;
 use std::collections::HashSet;
 
 pub const DEFAULT_AI_DOMAINS: &[&str] = &[
-    // Anthropic / Claude / Cursor / OpenRouter / Perplexity
+    // Anthropic / Claude / Cursor / OpenRouter
     "claude.ai",
     "claude.com",
     "anthropic.com",
@@ -21,8 +24,6 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "cursor-cdn.com",
     "openrouter.ai",
     "poe.com",
-    "perplexity.ai",
-    "pplx.ai",
     "clau.de",
     "cursorapi.com",
     "statsigapi.net",
@@ -146,56 +147,6 @@ pub const DEFAULT_AI_DOMAINS: &[&str] = &[
     "securetoken.googleapis.com",
 ];
 
-fn normalize_matrix_domain(raw: &str) -> String {
-    raw.trim()
-        .trim_start_matches("*.")
-        .trim_start_matches('.')
-        .trim_end_matches('.')
-        .to_ascii_lowercase()
-}
-
-fn append_unique_domains<'a>(domains: &mut Vec<String>, extra: impl IntoIterator<Item = &'a str>) {
-    if domains.is_empty() {
-        return;
-    }
-    for raw in extra {
-        let d = normalize_matrix_domain(raw);
-        if !d.is_empty()
-            && !domains
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(&d))
-        {
-            domains.push(d);
-        }
-    }
-}
-
-fn append_payment_and_kyc_domains(domains: &mut Vec<String>) {
-    let used_runtime = crate::auditor::rules::with_runtime_provider_matrix(|matrix| {
-        if let Some(m) = matrix
-            && !m.payment_kyc_domains.is_empty()
-        {
-            append_unique_domains(domains, m.payment_kyc_domains.iter().map(String::as_str));
-            true
-        } else {
-            false
-        }
-    });
-    if !used_runtime {
-        append_unique_domains(domains, PAYMENT_AND_KYC_DOMAINS.iter().copied());
-    }
-}
-
-fn append_matrix_payment_and_kyc_domains(matrix: &ProviderMatrix, domains: &mut Vec<String>) {
-    append_unique_domains(
-        domains,
-        matrix.payment_kyc_domains.iter().map(String::as_str),
-    );
-    if matrix.payment_kyc_domains.is_empty() {
-        append_payment_and_kyc_domains(domains);
-    }
-}
-
 /// Collects all configured AI domains from the matrix.
 pub fn get_all_ai_domains(matrix: &ProviderMatrix) -> Vec<String> {
     let mut domains: Vec<String> = Vec::new();
@@ -258,6 +209,26 @@ pub fn get_all_ai_domains_filtered_with_oauth_options(
     disabled_providers: &HashSet<String>,
     proxy_github_oauth: bool,
     proxy_x_oauth: bool,
+) -> Vec<String> {
+    get_all_ai_domains_filtered_with_pac_options(
+        matrix,
+        custom_domains,
+        disabled_providers,
+        PacFilterOptions {
+            proxy_github_oauth,
+            proxy_x_oauth,
+            proxy_perplexity: false,
+        },
+    )
+}
+
+/// Same as [`get_all_ai_domains_filtered`], controlled by [`PacFilterOptions`] (GitHub OAuth,
+/// X OAuth, and opt-in Perplexity / Comet domains).
+pub fn get_all_ai_domains_filtered_with_pac_options(
+    matrix: &ProviderMatrix,
+    custom_domains: &[String],
+    disabled_providers: &HashSet<String>,
+    opts: PacFilterOptions,
 ) -> Vec<String> {
     let disabled: HashSet<String> = disabled_providers
         .iter()
@@ -336,12 +307,7 @@ pub fn get_all_ai_domains_filtered_with_oauth_options(
             domains.push(clean);
         }
     }
-    if proxy_github_oauth {
-        append_unique_domains(&mut domains, GITHUB_OAUTH_DOMAINS.iter().copied());
-    }
-    if proxy_x_oauth {
-        append_unique_domains(&mut domains, X_OAUTH_DOMAINS.iter().copied());
-    }
+    append_optional_pac_domains(&mut domains, opts);
     append_matrix_payment_and_kyc_domains(matrix, &mut domains);
     domains
 }

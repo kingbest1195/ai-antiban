@@ -1,0 +1,275 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { CleanRoomAuditReport, CleanRoomProfile, RouteView } from "../../types";
+import { ConnectV4Screen } from "../connect/ConnectV4Screen";
+import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
+import { CleanRoomV4Screen } from "./CleanRoomV4Screen";
+import {
+  findRouteConflictForCreation,
+  pickNextFreeRouteId,
+  resolveFindingCollision,
+} from "./cleanRoomCollision";
+
+const ROUTES: RouteView[] = [
+  {
+    id: "route-us-1",
+    label: "US Proxy 1",
+    country: "US",
+    exit_ip: "198.51.100.10",
+    enabled: true,
+    status: "active",
+    is_default: true,
+    is_profile_route: false,
+    added_at: 1_700_000_000,
+    bound_providers: [],
+    entries: [{ host: "198.51.100.10", port: 1080, proto: "socks5", has_password: false }],
+  },
+  {
+    id: "route-us-2",
+    label: "US Proxy 2",
+    country: "US",
+    exit_ip: "198.51.100.20",
+    enabled: true,
+    status: "active",
+    is_default: false,
+    is_profile_route: false,
+    added_at: 1_700_000_000,
+    bound_providers: [],
+    entries: [{ host: "198.51.100.20", port: 1080, proto: "socks5", has_password: false }],
+  },
+];
+
+const PROFILES: CleanRoomProfile[] = [
+  {
+    id: "cr-main",
+    label: "Основная · Работа",
+    provider: "anthropic",
+    browser_engine: "chrome",
+    bound_route_id: "route-us-1",
+    status: "ready",
+    created_at: 1_700_000_000,
+    last_opened_at: 1_700_000_100,
+    last_exit_ip: "198.51.100.10",
+    last_exit_country: "US",
+    warmup_started_at: null,
+    launchpad_step: 1,
+    completed_checklist: [],
+  },
+];
+
+describe("CleanRoomV4 collision & §11.4 mental model", () => {
+  it("detects pre-emptive route and exit_ip conflict before creation", () => {
+    const byRoute = findRouteConflictForCreation("route-us-1", PROFILES, ROUTES, "__direct__");
+    expect(byRoute?.reason).toBe("same_route");
+    expect(byRoute?.conflictProfile.id).toBe("cr-main");
+
+    const sameIpRoute: RouteView = { ...ROUTES[1], id: "route-dup-ip", exit_ip: "198.51.100.10" };
+    const byIp = findRouteConflictForCreation("route-dup-ip", PROFILES, [...ROUTES, sameIpRoute], "__direct__");
+    expect(byIp?.reason).toBe("same_exit_ip");
+
+    const free = findRouteConflictForCreation("route-us-2", PROFILES, ROUTES, "__direct__");
+    expect(free).toBeNull();
+    expect(pickNextFreeRouteId("route-us-1", PROFILES, ROUTES, "__direct__")).toBe("route-us-2");
+  });
+
+  it("resolves enriched collision finding metadata with unused duplicate detection", () => {
+    const unused = resolveFindingCollision(
+      {
+        id: "ip_used_by_other_profile",
+        category: "network",
+        severity: "critical",
+        title: "IP занят",
+        detail: "IP уже использовался",
+        path_hint: null,
+        fix_action: { kind: "switch_route_or_vpn" },
+        conflict_profile_id: "cr-unused",
+        conflict_profile_label: "Запасная 2",
+        last_opened_at: null,
+      },
+      PROFILES,
+    );
+    expect(unused).toEqual({
+      findingId: "ip_used_by_other_profile",
+      conflictProfileId: "cr-unused",
+      conflictProfileLabel: "Запасная 2",
+      lastOpenedAt: null,
+      isUnusedDuplicate: true,
+    });
+
+    const used = resolveFindingCollision(
+      {
+        id: "ip_used_by_other_profile",
+        category: "network",
+        severity: "critical",
+        title: "IP занят",
+        detail: "IP уже использовался",
+        path_hint: null,
+        fix_action: { kind: "switch_route_or_vpn" },
+        conflict_profile_id: "cr-main",
+        conflict_profile_label: "Основная · Работа",
+        last_opened_at: 1_700_000_100,
+      },
+      PROFILES,
+    );
+    expect(used?.isUnusedDuplicate).toBe(false);
+  });
+
+  it("renders §11.4 purpose selector without Claude-vs-Gemini trap and shows pre-emptive warning", () => {
+    const html = renderToStaticMarkup(
+      createElement(CleanRoomV4CreateForm, {
+        profiles: PROFILES,
+        routes: ROUTES,
+        browsers: [{ engine: "chrome", display_name: "Google Chrome", available: true, executable_path: "/Applications/Google Chrome.app" }],
+        availableBrowsers: [{ engine: "chrome", display_name: "Google Chrome", available: true, executable_path: "/Applications/Google Chrome.app" }],
+        hideIpMode: false,
+        purpose: "separate",
+        label: "",
+        provider: "anthropic",
+        engine: "chrome",
+        routeChoice: "route-us-1",
+        busy: false,
+        onPurposeChange: vi.fn(),
+        onLabelChange: vi.fn(),
+        onProviderChange: vi.fn(),
+        onEngineChange: vi.fn(),
+        onRouteChoiceChange: vi.fn(),
+        onSelectConflictProfile: vi.fn(),
+        onSubmit: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("Основная (все AI)");
+    expect(html).toContain("Отдельный аккаунт (другой IP)");
+    expect(html).toContain("Стартовый сервис (вторично)");
+    expect(html).toContain("Этот маршрут уже держит комната «Основная · Работа»");
+    expect(html).toContain("Открыть комнату «Основная · Работа»");
+    expect(html).toContain("Выбрать другой маршрут");
+    expect(html).not.toContain('aria-label="Сценарий"');
+  });
+
+  it("renders enriched audit collision card with unused duplicate deletion CTA", () => {
+    const auditWithCollision: CleanRoomAuditReport = {
+      exit_ip: "198.51.100.10",
+      exit_country: "US",
+      exit_timezone: "America/New_York",
+      ip_is_tainted: false,
+      os_tz_matches_exit: true,
+      requires_os_sync: false,
+      critical_count: 1,
+      warning_count: 0,
+      ready_to_launch: false,
+      checked_at: 1_700_000_200,
+      findings: [
+        {
+          id: "ip_used_by_other_profile",
+          category: "network",
+          severity: "critical",
+          title: "IP используется другим аккаунтом",
+          detail: "Совпадает адрес выхода",
+          path_hint: null,
+          fix_action: { kind: "switch_route_or_vpn" },
+          conflict_profile_id: "cr-unused",
+          conflict_profile_label: "Черновик US",
+          last_opened_at: null,
+        },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(CleanRoomV4Screen, {
+        initialAudit: auditWithCollision,
+        initialBrowsers: [{ engine: "chrome", display_name: "Google Chrome", available: true, executable_path: "/Applications/Google Chrome.app" }],
+        routesSnapshot: {
+          routes: ROUTES,
+          default_route_id: "route-us-1",
+          provider_routes: {},
+          effective: {},
+          dangling: [],
+          profile_route_error: null,
+        },
+        state: {
+          clean_room: {
+            profiles: PROFILES,
+            active_profile_id: "cr-main",
+            tainted_ips: {},
+          },
+        } as never,
+      }),
+    );
+
+    expect(html).toContain("Адрес уже используется комнатой «Черновик US»");
+    expect(html).toContain("Открыть комнату «Черновик US»");
+    expect(html).toContain("Привязать другой маршрут");
+    expect(html).toContain("Удалить неиспользованный дубликат");
+  });
+});
+
+describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
+  it("renders actual §11.6 tariffs and data-explain markers", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        routesSnapshot: {
+          routes: ROUTES,
+          default_route_id: "route-us-1",
+          provider_routes: {},
+          effective: {},
+          dangling: [
+            { kind: "provider", provider: "openai", route_id: "gone" },
+          ],
+          profile_route_error: null,
+        },
+        currentIp: "198.51.100.10",
+        currentCountry: "US",
+        onRefreshState: vi.fn().mockResolvedValue(undefined),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("769 ₽");
+    expect(html).toContain("1 949 ₽");
+    expect(html).toContain("790 ₽");
+    expect(html).toContain("1 790 ₽");
+    expect(html).toContain("1 390 ₽");
+    expect(html).toContain("4 990 ₽");
+    expect(html).toContain("6 990 ₽");
+    expect(html).toContain("1 490 ₽");
+    expect(html).toContain("Для команды (3–5 чел.)");
+    expect(html).toContain("Свой VPN");
+    expect(html).not.toContain("Concierge Team");
+    expect(html).not.toContain('data-explain="proxy"');
+    expect(html).toContain('data-explain="key"');
+    expect(html).toContain('data-explain="route"');
+    expect(html).toContain('data-explain="drop"');
+    expect(html).not.toContain('<div data-tour="connect-key" data-explain="key">');
+  });
+
+  it("shows free VPN status when routes exist but 0 providers use a saved key", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        routesSnapshot: {
+          routes: ROUTES,
+          default_route_id: null,
+          provider_routes: {
+            anthropic: "__direct__",
+            openai: "__direct__",
+          },
+          effective: {},
+          dangling: [],
+          profile_route_error: null,
+        },
+        currentIp: "198.51.100.10",
+        currentCountry: "US",
+        onRefreshState: vi.fn().mockResolvedValue(undefined),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("Сейчас: все ИИ идут через ваш VPN — бесплатно");
+    expect(html).toContain("Сохранённые ключи не активны — при необходимости назначьте их любому сервису выше.");
+  });
+});

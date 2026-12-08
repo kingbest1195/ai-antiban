@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import type {
   PassportChannel,
   PaymentChannel,
@@ -132,7 +133,7 @@ export function PostPaymentQuarantineCard({
     } catch (err: unknown) {
       onToast?.(
         subscription.card.errors.generic,
-        err instanceof Error ? err.message : String(err),
+        humanizeErrorText(err),
         "error",
       );
     } finally {

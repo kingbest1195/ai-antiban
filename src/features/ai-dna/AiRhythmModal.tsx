@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, Banner, Button, Icon, Modal, Segmented, Skeleton, Switch, cx } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { getAiRhythmStats, getV33State, setAiDnaHideVpn } from "../../utils/api/aiDna";
 import type { AiRhythmSummary } from "../../utils/api/aiDna";
 import { WatchdogMascot } from "../mascot";
@@ -73,7 +74,7 @@ export function AiRhythmModal({
         setHideVpn(v33.ai_dna_hide_vpn);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : String(err));
+        if (active) setError(humanizeErrorText(err));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -94,7 +95,7 @@ export function AiRhythmModal({
       setHideVpn(updated.ai_dna_hide_vpn);
     } catch (err) {
       setHideVpn(prev);
-      onToast?.("Не удалось сохранить настройку", err instanceof Error ? err.message : String(err), "error");
+      onToast?.("Не удалось сохранить настройку", humanizeErrorText(err), "error");
     }
   };
 
@@ -112,7 +113,7 @@ export function AiRhythmModal({
       setSavedNotice(notice);
       onToast?.("Карточка 4:5 сохранена", notice, "success");
     } catch (err) {
-      onToast?.("Не удалось сохранить PNG", err instanceof Error ? err.message : String(err), "error");
+      onToast?.("Не удалось сохранить PNG", humanizeErrorText(err), "error");
     } finally {
       setExporting(false);
     }
@@ -129,11 +130,11 @@ export function AiRhythmModal({
       const textCopied = await copyShareSummaryText(payload);
       onToast?.(
         textCopied ? "Скопирован текст карточки" : "Буфер обмена недоступен",
-        "WebView ограничил копирование картинки — сохраните файл кнопкой «Скачать PNG (4:5)».",
+        "Окно приложения ограничило копирование картинки — сохраните файл кнопкой «Скачать PNG (4:5)».",
         "info",
       );
     } catch (err) {
-      onToast?.("Ошибка копирования", err instanceof Error ? err.message : String(err), "error");
+      onToast?.("Ошибка копирования", humanizeErrorText(err), "error");
     } finally {
       setExporting(false);
     }

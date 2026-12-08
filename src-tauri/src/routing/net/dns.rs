@@ -261,58 +261,94 @@ pub(super) async fn doh_resolve_addrs(host: &str, port: u16) -> io::Result<Vec<S
 
 /// Races public Hickory (`1.1.1.1` / `8.8.8.8`, `use_system_conf = false`) and DoH (`A` + `AAAA`)
 /// in parallel under [`FALLBACK_DNS_TIMEOUT`]. Clean public answers win immediately; Fake-IP
-/// answers are held back until all resolvers finish so DoH can override TUN UDP-53 interception.
+/// answers are held back until all resolvers finish or the deadline expires so DoH can override
+/// TUN UDP-53 interception without discarding an already-received FakeIP on DoH timeout.
 pub(super) async fn parallel_fallback_resolve_addrs(
     host: &str,
     port: u16,
 ) -> io::Result<Vec<SocketAddr>> {
-    let race = async {
-        let mut set = tokio::task::JoinSet::new();
-        {
-            let h = host.to_string();
-            set.spawn(async move { hickory_resolve_addrs(&h, port, false).await });
-        }
-        {
-            let h = host.to_string();
-            set.spawn(async move { doh_resolve_addrs(&h, port).await });
-        }
-        let mut fake_candidate: Option<Vec<SocketAddr>> = None;
-        let mut rejected_candidate: Option<Vec<SocketAddr>> = None;
-        let mut last_err: Option<io::Error> = None;
-        while let Some(joined) = set.join_next().await {
-            match joined {
-                Ok(Ok(addrs)) if !addrs.is_empty() => {
-                    let has_non_fake_forbidden = addrs
-                        .iter()
-                        .any(|a| is_forbidden_ip(&a.ip()) && !is_tun_fake_ip(&a.ip()));
-                    let has_fake = addrs.iter().any(|a| is_tun_fake_ip(&a.ip()));
-                    if !has_non_fake_forbidden && !has_fake {
-                        return Ok(addrs);
-                    }
-                    if !has_non_fake_forbidden && fake_candidate.is_none() {
-                        fake_candidate = Some(addrs);
-                    } else if rejected_candidate.is_none() {
-                        rejected_candidate = Some(addrs);
-                    }
+    let h1 = host.to_string();
+    let h2 = host.to_string();
+    race_fallback_resolvers(
+        host,
+        async move { hickory_resolve_addrs(&h1, port, false).await },
+        async move { doh_resolve_addrs(&h2, port).await },
+        FALLBACK_DNS_TIMEOUT,
+    )
+    .await
+}
+
+pub(super) async fn race_fallback_resolvers<F1, F2>(
+    host: &str,
+    hickory_fut: F1,
+    doh_fut: F2,
+    timeout: Duration,
+) -> io::Result<Vec<SocketAddr>>
+where
+    F1: std::future::Future<Output = io::Result<Vec<SocketAddr>>> + Send + 'static,
+    F2: std::future::Future<Output = io::Result<Vec<SocketAddr>>> + Send + 'static,
+{
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut set = tokio::task::JoinSet::new();
+    set.spawn(hickory_fut);
+    set.spawn(doh_fut);
+    let mut fake_candidate: Option<Vec<SocketAddr>> = None;
+    let mut rejected_candidate: Option<Vec<SocketAddr>> = None;
+    let mut last_err: Option<io::Error> = None;
+    let mut timed_out = false;
+    loop {
+        let joined = match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(joined)) => joined,
+            Ok(None) => break,
+            Err(_) => {
+                timed_out = true;
+                break;
+            }
+        };
+        match joined {
+            Ok(Ok(addrs)) if !addrs.is_empty() => {
+                let has_non_fake_forbidden = addrs
+                    .iter()
+                    .any(|a| is_forbidden_ip(&a.ip()) && !is_tun_fake_ip(&a.ip()));
+                let has_fake = addrs.iter().any(|a| is_tun_fake_ip(&a.ip()));
+                if !has_non_fake_forbidden && !has_fake {
+                    return Ok(addrs);
                 }
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => last_err = Some(e),
-                Err(e) => {
-                    last_err = Some(io::Error::other(format!("DNS fallback task failed: {e}")))
+                if !has_non_fake_forbidden && fake_candidate.is_none() {
+                    fake_candidate = Some(addrs);
+                } else if rejected_candidate.is_none() {
+                    rejected_candidate = Some(addrs);
                 }
             }
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => last_err = Some(e),
+            Err(e) => last_err = Some(io::Error::other(format!("DNS fallback task failed: {e}"))),
         }
-        if let Some(addrs) = fake_candidate.or(rejected_candidate) {
-            return Ok(addrs);
+    }
+    if let Some(fake) = fake_candidate {
+        if timed_out {
+            crate::diagnostics::record(
+                "routing:dns",
+                &format!(
+                    "entry {host} fallback timed out waiting for DoH; using collected TUN FakeIP"
+                ),
+            );
         }
-        Err(last_err.unwrap_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "entry DNS fallback found no addresses",
-            )
-        }))
-    };
-    tokio::time::timeout(FALLBACK_DNS_TIMEOUT, race)
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "entry DNS fallback timed out"))?
+        return Ok(fake);
+    }
+    if let Some(rejected) = rejected_candidate {
+        return Ok(rejected);
+    }
+    if timed_out {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "entry DNS fallback timed out",
+        ));
+    }
+    Err(last_err.unwrap_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "entry DNS fallback found no addresses",
+        )
+    }))
 }

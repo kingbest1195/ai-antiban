@@ -201,10 +201,7 @@ import { LaunchpadSteps } from "../features/clean-room/LaunchpadSteps";
 import { GuidesScreen } from "../features/guides/GuidesScreen";
 import { SosScreen, type SosBranchId } from "../features/sos/SosScreen";
 import { PersonaRiskCard } from "../features/bunker/PersonaRiskCard";
-import { AlertStrip } from "../features/shell-v3/AlertStrip";
 import { CooldownBanner } from "../features/overview/CooldownBanner";
-import type { OverviewScreenProps } from "../features/overview/OverviewScreen";
-import type { OverviewView } from "../features/shell-v3/types";
 
 function findInTree(node: ReactNode, pred: (el: ReactElement) => boolean): ReactElement | null {
   if (!node || typeof node === "boolean" || typeof node === "string" || typeof node === "number") return null;
@@ -493,78 +490,10 @@ describe("Mounted v3 Navigation & Lifecycle Flows", () => {
     m.unmount();
   });
 
-  it("P1 #6: mounted AlertStrip keeps CooldownBanner separate from backup navigation button", () => {
-    const onPushRoute = vi.fn();
-    const overview: OverviewScreenProps = {
-      reports: {},
-      activeReport: null,
-      state: null,
-      refreshing: false,
-      auditError: null,
-      startupPending: false,
-      partial: null,
-      currentIp: "1.2.3.4",
-      trustScore: 95,
-      gatewayStats: null,
-      updateInfo: null,
-      coverageSnapshot: null,
-      routesSnapshot: null,
-      hideIpMode: false,
-      dataAgeMinutes: null,
-      sysproxyActive: true,
-      cliProtected: true,
-      killswitchFrozen: false,
-      onToggleSysproxy: vi.fn(),
-      onToggleCli: vi.fn(),
-      onToggleKillswitch: vi.fn(),
-      onCopyIp: vi.fn(),
-      onPinIp: vi.fn(),
-      onUnpinIp: vi.fn(),
-      onToggleStrict: vi.fn(),
-      onAllowProvider: vi.fn(),
-      onUnblockProvider: vi.fn(),
-      onRetry: vi.fn(),
-      onFixService: vi.fn(),
-      onOpenChecks: vi.fn(),
-      onOpenTimezone: vi.fn(),
-      onOpenUpdate: vi.fn(),
-      onOpenCrashTest: vi.fn(),
-    };
-    const view: OverviewView = {
-      loading: false,
-      failed: false,
-      progress: { done: 14, total: 14 },
-      model: {
-        verdict: "Вы защищены",
-        tone: "ok",
-        checksPassed: 14,
-        checksTotal: 14,
-        checksUnknown: 0,
-        checksLabel: "14 из 14",
-        pinState: "none",
-        providerName: "Datacenter",
-        banner: null,
-        services: [],
-      },
-    };
-    const m = mountComponent(AlertStrip, {
-      view,
-      overview,
-      coworkGuard: {
-        status: null,
-        needsRepair: false,
-        repairing: false,
-        error: null,
-        repair: vi.fn(async () => null),
-        refresh: vi.fn(async () => null),
-      },
-      ipChangeCooldownUntil: Math.floor(Date.now() / 1000) + 3600,
-      routeUnavailableBanner: null,
-      onPushRoute,
-      onDismissRouteUnavailable: vi.fn(),
-      onRefreshRoutes: vi.fn(async () => {}),
-      onRefreshState: vi.fn(async () => {}),
-      onAuditRefresh: vi.fn(),
+  it("P1 #6: mounted CooldownBanner has no div[role=button] and keeps clear separate from navigation", () => {
+    const m = mountComponent(CooldownBanner, {
+      cooldownUntil: Math.floor(Date.now() / 1000) + 3600,
+      onCleared: vi.fn(),
     });
 
     const roleButtons = findAllInTree(
@@ -572,15 +501,6 @@ describe("Mounted v3 Navigation & Lifecycle Flows", () => {
       (el) => el.type === "div" && (el.props as { role?: string }).role === "button",
     );
     expect(roleButtons).toHaveLength(0);
-
-    const cooldownEls = findAllInTree(m.result, (el) => el.type === CooldownBanner);
-    expect(cooldownEls).toHaveLength(1);
-
-    const backupBtn = findAllInTree(
-      m.result,
-      (el) => (el.props as { children?: unknown }).children === "Открыть профили и SOS",
-    );
-    expect(backupBtn).toHaveLength(0);
 
     m.unmount();
   });

@@ -13,6 +13,7 @@ import { isTauri, tauriListen } from "../../utils/api/client";
 import type { CliProtectionReport } from "../../types";
 import { writeClipboard } from "../lib/clipboard";
 import { toast as t } from "../copy/ru";
+import { humanizeErrorText } from "../errors";
 import type { ShowToast } from "./useToasts";
 
 export const ADMIN_AUTH_PREFIX = "ADMIN_AUTH_REQUIRED:";
@@ -213,7 +214,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
           onClick: () => void enableSysproxyPrivileged(),
         });
       } else {
-        showToast(t.guard.error, err?.message || String(err), "error");
+        showToast(t.guard.error, humanizeErrorText(err), "error");
       }
     } finally {
       setTogglingSysproxy(false);
@@ -274,7 +275,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
         }
       }
     } catch (err: any) {
-      showToast(t.cli.error, err?.message || String(err), "error");
+      showToast(t.cli.error, humanizeErrorText(err), "error");
     }
   }, [cliProtected, showToast]);
 
@@ -299,7 +300,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
               onClick: () => void enableSysproxyPrivileged(),
             });
           } else {
-            showToast(t.guard.error, err?.message || String(err), "error");
+            showToast(t.guard.error, humanizeErrorText(err), "error");
           }
           return false;
         } finally {
@@ -325,7 +326,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
             setAdminAuthMessage(null);
             return { deferred: deferredMsg };
           }
-          showToast(t.guard.error, err?.message || String(err), "error");
+          showToast(t.guard.error, humanizeErrorText(err), "error");
           return false;
         } finally {
           setTogglingSysproxy(false);
@@ -337,7 +338,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
           setCliProtected(true);
           return report;
         } catch (err: any) {
-          showToast(t.cli.error, err?.message || String(err), "error");
+          showToast(t.cli.error, humanizeErrorText(err), "error");
           return null;
         }
       },
@@ -347,7 +348,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
           setCliProtected(false);
           return true;
         } catch (err: any) {
-          showToast(t.cli.error, err?.message || String(err), "error");
+          showToast(t.cli.error, humanizeErrorText(err), "error");
           return false;
         }
       },
@@ -370,7 +371,7 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
         showToast(t.killswitch.offTitle, t.killswitch.offText, "success");
       }
     } catch (err: any) {
-      showToast(t.killswitch.error, err?.message || String(err), "error");
+      showToast(t.killswitch.error, humanizeErrorText(err), "error");
     }
   }, [killswitchFrozen, showToast]);
 

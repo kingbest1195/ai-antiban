@@ -14,9 +14,13 @@ use crate::core::context_teleport::{
     ContextTeleportResult, TeleportProjectInput, TeleportSourceInput, TeleportTarget,
     format_teleport_bundle,
 };
+use crate::core::context_teleport_agents::{
+    BidirectionalTeleportInput, ContextDirection, convert_bidirectional_context,
+};
 
 use super::bunker_web_exports_dir;
 use super::cursor_export::scan_cursor_data;
+use super::project_drop::{BidirectionalTeleportResult, drop_files_to_project};
 use super::sanitize::{
     ensure_private_dir, extract_mcp_server_names, is_excluded_secret_name, write_private_file,
 };
@@ -80,13 +84,75 @@ pub fn run_context_teleport_in(
     })
 }
 
+/// Runs 1-click bidirectional teleport (`CLAUDE.md <-> AGENTS.md / .gemini/GEMINI.md`)
+/// reading project-local files first and falling back to `~/.claude/CLAUDE.md`,
+/// `~/.codex/AGENTS.md`, and `~/.gemini/GEMINI.md`.
+pub fn run_bidirectional_context_teleport_in(
+    home_dir: &Path,
+    project_dir: Option<&Path>,
+    direction: ContextDirection,
+    write_to_project: bool,
+    copy_only: Option<bool>,
+) -> Result<BidirectionalTeleportResult, String> {
+    let read_first = |proj_rel: &str, home_rel: &str| -> Option<String> {
+        project_dir
+            .and_then(|dir| read_safe_text(&dir.join(proj_rel)))
+            .or_else(|| read_safe_text(&home_dir.join(home_rel)))
+    };
+
+    let claude_md = read_first("CLAUDE.md", ".claude/CLAUDE.md");
+    let agents_md = read_first("AGENTS.md", ".codex/AGENTS.md");
+    let gemini_md = read_first(".gemini/GEMINI.md", ".gemini/GEMINI.md")
+        .or_else(|| project_dir.and_then(|dir| read_safe_text(&dir.join("GEMINI.md"))));
+    let project_name = project_dir
+        .and_then(|d| d.file_name())
+        .map(|n| n.to_string_lossy().into_owned());
+
+    let bundle = convert_bidirectional_context(
+        direction,
+        &BidirectionalTeleportInput {
+            direction: Some(direction),
+            claude_md,
+            agents_md,
+            gemini_md,
+            project_name,
+        },
+    )?;
+
+    if copy_only == Some(true) || !write_to_project {
+        return Ok(BidirectionalTeleportResult {
+            direction: bundle.direction,
+            primary_markdown: bundle.primary_markdown,
+            secrets_redacted_count: bundle.secrets_redacted_count,
+            sources_used: bundle.sources_used,
+            files_written: Vec::new(),
+            backup_files: Vec::new(),
+            project_dir: project_dir.map(|p| p.to_string_lossy().into_owned()),
+        });
+    }
+
+    let target_dir = project_dir.ok_or_else(|| {
+        "Укажите папку проекта для записи AGENTS.md / .gemini/GEMINI.md / CLAUDE.md.".to_string()
+    })?;
+    let (files_written, backup_files) = drop_files_to_project(target_dir, &bundle.files)?;
+    Ok(BidirectionalTeleportResult {
+        direction: bundle.direction,
+        primary_markdown: bundle.primary_markdown,
+        secrets_redacted_count: bundle.secrets_redacted_count,
+        sources_used: bundle.sources_used,
+        files_written,
+        backup_files,
+        project_dir: Some(target_dir.to_string_lossy().into_owned()),
+    })
+}
+
 fn read_safe_text(path: &Path) -> Option<String> {
     let name = path.file_name().and_then(|n| n.to_str())?;
     if is_excluded_secret_name(name) {
         return None;
     }
-    let meta = fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_TELEPORT_FILE_BYTES {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_TELEPORT_FILE_BYTES {
         return None;
     }
     fs::read_to_string(path).ok()
@@ -167,6 +233,14 @@ fn collect_teleport_sources(
     }
     if cursor_scan.available || !cursor_rules.is_empty() {
         sources_used.push("cursor".to_string());
+    }
+    if let Some(body) = read_safe_text(&home_dir.join(".gemini").join("GEMINI.md")) {
+        cursor_rules.push(("GEMINI.md".to_string(), body));
+        sources_used.push("gemini_cli".to_string());
+    }
+    if let Some(body) = read_safe_text(&home_dir.join(".codex").join("AGENTS.md")) {
+        cursor_rules.push(("AGENTS.md".to_string(), body));
+        sources_used.push("codex_cli".to_string());
     }
 
     let web_summaries = collect_web_summaries(&bunker_web_exports_dir(app_data_dir));

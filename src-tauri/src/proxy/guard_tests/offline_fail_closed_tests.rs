@@ -123,8 +123,8 @@ async fn test_regular_probe_offline_freezes_gate_clears_session_invalidates_cach
             .expect("alert risk-detected event emitted");
     assert_eq!(det["phase"], PHASE_DETECTING);
     assert_eq!(det["scope"], "network");
-    // Popup is deferred during PHASE_DETECTING until ready/failed or held CONNECT > 1200ms.
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    // Window First, Payload Async: popup is shown immediately during PHASE_DETECTING.
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     let pause_ev =
         h.io.first("guard://pause-status-changed")
@@ -144,7 +144,7 @@ async fn test_regular_probe_offline_freezes_gate_clears_session_invalidates_cach
         inner.last_probe = None;
     }
     h.guard.check_route_and_tick(&h.env).await;
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     // Cleanly invalidate background retry task so test exits immediately.
     h.guard.inner.lock().await.invalidate_alert();

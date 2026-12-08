@@ -1,0 +1,35 @@
+export { Sidebar } from "./Sidebar";
+export type { SidebarProps } from "./Sidebar";
+export {
+  ALL_12_SECTIONS,
+  FOOTER_NAV_SECTIONS,
+  MAIN_NAV_SECTIONS,
+  NAV_STEP_COMPACT_PX,
+  NAV_STEP_FULL_PX,
+  SIDEBAR_HOVER_LEAVE_MS,
+  createSidebarHoverController,
+  getNavIndicatorY,
+} from "./sidebarModel";
+export type { SidebarHoverController, SidebarHoverKey } from "./sidebarModel";
+export { Topbar } from "./Topbar";
+export type { TopbarProps } from "./Topbar";
+export { CommandPalette, buildCommandPaletteItems } from "./CommandPalette";
+export type { BuildCommandPaletteItemsOptions, CommandPaletteProps } from "./CommandPalette";
+export {
+  COMPACT_BREAKPOINT_PX,
+  ShellV4Layout,
+  isShellCompact,
+  useCompactMode,
+  useExplainProps,
+  useShellV4Compact,
+  useShellV4Explain,
+} from "./ShellV4Layout";
+export type { ShellV4LayoutProps } from "./ShellV4Layout";
+export type {
+  ExplainBinder,
+  NavDotTone,
+  ShellV4NavBadge,
+  ShellV4QuickAction,
+  ShellV4SectionId,
+  ShellV4Status,
+} from "./types";

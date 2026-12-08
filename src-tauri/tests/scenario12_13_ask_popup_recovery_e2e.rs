@@ -344,23 +344,27 @@ async fn scenario12_e2e_ask_popup_paused_until_change_then_ip_change_and_allow_s
         .await;
     assert_eq!(server.guard.pause_mode(), PauseMode::UntilNetworkChange);
 
-    // IP switches to 203.0.113.88 (NL): AskPopup clears UntilNetworkChange & opens ready alert!
+    // IP switches to unpinned 203.0.113.88 (NL): B1B-3 silent-pause keeps UntilNetworkChange and no popup!
     *exit.lock().unwrap() = ("203.0.113.88".to_string(), "NL".to_string(), 60068);
     *probe_ip.lock().unwrap() = "203.0.113.88".to_string();
     auditor.resolver.invalidate_cache().await;
     server.guard.tick_test().await;
 
-    let alert = hold_queue
-        .current_alert()
-        .expect("AskPopup must surface alert after UntilNetworkChange + IP change");
-    assert_eq!(server.guard.pause_mode(), PauseMode::None);
+    assert!(hold_queue.current_alert().is_none());
+    assert_eq!(server.guard.pause_mode(), PauseMode::UntilNetworkChange);
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
 
-    // AllowSession opens traffic and real CONNECT succeeds.
-    server
-        .guard
-        .allow_network_alert(&alert.id, &["anthropic".to_string()])
+    // Switching to pinned 203.0.113.99 silently clears UntilNetworkChange and opens traffic for real CONNECT.
+    state
+        .set_pinned_ip_for("default", Some("203.0.113.99".to_string()))
         .await
-        .expect("allow_network_alert");
+        .unwrap();
+    *exit.lock().unwrap() = ("203.0.113.99".to_string(), "NL".to_string(), 60068);
+    *probe_ip.lock().unwrap() = "203.0.113.99".to_string();
+    auditor.resolver.invalidate_cache().await;
+    server.guard.tick_test().await;
+
+    assert_eq!(server.guard.pause_mode(), PauseMode::None);
     assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Open);
     let (mut s, resp) = send_connect(server.bound_addr, "api.anthropic.com").await;
     assert!(

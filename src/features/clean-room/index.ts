@@ -1,5 +1,7 @@
 export { CleanRoomScreen } from "./CleanRoomScreen";
 export type { CleanRoomScreenProps, CleanRoomTab } from "./CleanRoomScreen";
+export { CleanRoomV4Screen } from "./CleanRoomV4Screen";
+export type { CleanRoomV4ScreenProps } from "./CleanRoomV4Screen";
 export { PreFlightAuditCard, isCleanRoomReadyToLaunch, sortFindingsBySeverity, buildRadarLayers } from "./PreFlightAuditCard";
 export type { PreFlightAuditCardProps } from "./PreFlightAuditCard";
 export { SandboxProfilesCard, resolveSandboxBlockReason } from "./SandboxProfilesCard";

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { humanizeErrorText } from "../errors";
 import type {
   AppStateData,
   CoverageSnapshot,
@@ -27,6 +28,7 @@ import {
   CHECK_SLOTS,
   FOCUS_REFRESH_MS,
   STALE_REPORT_MS,
+  applyBatchStaleOnError,
   applyProgress,
   clearBatchPartials,
   clearProviderPartial,
@@ -56,6 +58,7 @@ export {
 
 interface Options {
   showToast: ShowToast;
+  dismissByPrefix?: (prefix: string) => void;
   refreshGatewayStats: () => Promise<void>;
   onManualKillswitchChange?: (frozen: boolean) => void;
 }
@@ -64,9 +67,10 @@ interface Options {
  * Состояние шлюза: AppStateData, отчёты аудита по трём сервисам, статус системного прокси, задержка проверки.
  * Здесь же стартовый аудит и «самолечение» — повторный опрос, пока не определились IP и провайдер.
  */
-export function useGatewayState({ showToast, refreshGatewayStats, onManualKillswitchChange }: Options) {
+export function useGatewayState({ showToast, dismissByPrefix, refreshGatewayStats, onManualKillswitchChange }: Options) {
   const [state, setState] = useState<AppStateData | null>(null);
   const [reports, setReports] = useState<Partial<Record<ProviderId, RiskReport>>>({});
+  const [staleOnError, setStaleOnError] = useState<Partial<Record<ProviderId, string>>>({});
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [scanLatencyMs, setScanLatencyMs] = useState<number>(38);
   const [sysproxyActive, setSysproxyActive] = useState<boolean>(false);
@@ -170,6 +174,7 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   const finishAuditSuccess = useCallback(
     async (latencyMs: number | null, isStale: () => boolean) => {
       setAuditError(null);
+      dismissByPrefix?.("audit-error");
       const refreshedAt = Date.now();
       reportAtRef.current = refreshedAt;
       setReportAt(refreshedAt);
@@ -180,7 +185,7 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
       } catch {}
       if (!isStale()) await refreshGatewayStats();
     },
-    [applyAppState, refreshGatewayStats],
+    [applyAppState, dismissByPrefix, refreshGatewayStats],
   );
 
   const runFullAudit = useCallback(
@@ -198,6 +203,7 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
         const sideReads = Promise.allSettled([
           fetchAppState().then((st) => { if (!isStale()) applyAppState(st); }),
           getSysproxyStatus().then((active) => { if (!isStale()) setSysproxyActive(active); }),
+          getGuardPauseStatus().then((snap) => { if (!isStale()) setGuardPauseStatus(snap); }),
           refreshRoutes(),
           refreshCoverage(),
         ]);
@@ -211,6 +217,7 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
         );
         setPartials((prev) => clearBatchPartials(prev, auditResult.runIds));
         if (isStale()) return;
+        setStaleOnError((prev) => applyBatchStaleOnError(prev, auditResult.updates, auditResult.failedProviders));
         if (auditResult.error) throw auditResult.error;
 
         // Атомарно сливаем свежие отчёты: при фоновом обновлении валидные отчёты не сбрасываются в undefined.
@@ -223,16 +230,13 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
       } catch (err: any) {
         if (isStale()) return;
         console.error("Failed to run audit:", err);
-        setAuditError(err?.message || String(err));
-        if (!silentError) showToast(t.auditError, err?.message || String(err), "error");
+        const errMsg = humanizeErrorText(err);
+        setAuditError(errMsg);
+        if (!silentError) showToast(t.auditError, errMsg, "error", undefined, "audit-error");
       } finally {
         if (resetGen === inFlightResetGenRef.current) {
           inFlight.current = Math.max(0, inFlight.current - 1);
-          // Пока идёт другой запуск, «обновление» не снимаем: экран не должен мигать готовым состоянием.
-          if (inFlight.current <= 0) {
-            inFlightSinceRef.current = null;
-            setRefreshing(false);
-          }
+          if (inFlight.current <= 0) { inFlightSinceRef.current = null; setRefreshing(false); }
         }
         refreshGatewayStats();
       }
@@ -251,9 +255,11 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
       inFlight.current += 1;
       if (inFlightSinceRef.current === null) inFlightSinceRef.current = Date.now();
       try {
+        void getGuardPauseStatus().then((snap) => { if (!isStale()) setGuardPauseStatus(snap); }).catch(() => {});
         const report = await auditConnection(providerId, forceRefresh, runId);
         setPartials((prev) => clearProviderPartial(prev, providerId, runId));
         if (isStale()) return;
+        setStaleOnError((prev) => applyBatchStaleOnError(prev, { [providerId]: report }));
         setReports((prev) => mergeProviderReport(prev, providerId, report));
         const latencyMs = isValidGatewayLatency(report.gateway_latency_ms) ? Math.round(report.gateway_latency_ms) : null;
         await finishAuditSuccess(latencyMs, isStale);
@@ -261,15 +267,14 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
         setPartials((prev) => clearProviderPartial(prev, providerId, runId));
         if (isStale()) return;
         console.error(`Failed to run audit for ${providerId}:`, err);
-        setAuditError(err?.message || String(err));
-        showToast(t.auditError, err?.message || String(err), "error");
+        const errMsg = humanizeErrorText(err);
+        setStaleOnError((prev) => ({ ...prev, [providerId]: errMsg }));
+        setAuditError(errMsg);
+        showToast(t.auditError, errMsg, "error", undefined, "audit-error");
       } finally {
         if (resetGen === inFlightResetGenRef.current) {
           inFlight.current = Math.max(0, inFlight.current - 1);
-          if (inFlight.current <= 0) {
-            inFlightSinceRef.current = null;
-            setRefreshing(false);
-          }
+          if (inFlight.current <= 0) { inFlightSinceRef.current = null; setRefreshing(false); }
         }
         refreshGatewayStats();
       }
@@ -483,7 +488,7 @@ export function useGatewayState({ showToast, refreshGatewayStats, onManualKillsw
   return {
     state, setState, reports, refreshing, scanLatencyMs,
     sysproxyActive, setSysproxyActive, autoUpdateEnabled, setAutoUpdateEnabled,
-    auditError, startupPending, partialAudit, dataAgeMinutes,
+    auditError, staleOnError, startupPending, partialAudit, dataAgeMinutes,
     activeReport, checksReport, currentIp, currentCountry, trustScore,
     routesSnapshot, setRoutesSnapshot, refreshRoutes, runFullAudit, runProviderAudit,
     refreshState, coverageSnapshot, setCoverageSnapshot, refreshCoverage,

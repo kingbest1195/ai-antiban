@@ -111,6 +111,7 @@ pub async fn reconcile_active_profile_binding_async(
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn reconcile_active_profile_on_startup(app_state: &state::AppState) {
     let binding = match auditor::profile_switcher::active_profile_binding_state() {
         Ok(Some(b)) => b,

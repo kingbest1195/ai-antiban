@@ -25,6 +25,12 @@ impl ProxyServer {
 
         let is_canary = host == "canary-test.anthropic.zastava.local";
         let st_snapshot = self.state.get_data().await;
+        if !self
+            .check_telemetry_shield_with(client, &host, st_snapshot.v4.claude_telemetry.profile)
+            .await?
+        {
+            return Ok(());
+        }
         let provider_opt = super::http_handler::resolve_connect_provider(&host, &st_snapshot);
 
         if self.is_alias {
@@ -81,7 +87,10 @@ impl ProxyServer {
                 // users to set HTTPS_PROXY cleanly without interfering with excluded providers.
                 // Do not emit domain_drift when a known provider was intentionally disabled by user.
                 if ProviderId::from_host(&host).is_none() {
-                    crate::proxy::domain_drift::observe_direct_host(&host);
+                    crate::proxy::domain_drift::observe_direct_host_for(
+                        &host,
+                        st_snapshot.v4.proxy_perplexity,
+                    );
                 }
                 self.state.stats().record_direct_bypassed_host(&host);
                 return self
@@ -288,51 +297,52 @@ impl ProxyServer {
         // Routed connections reuse a per-(provider, route) cached `RiskReport` with single-flight
         // coalescing and background refresh so concurrent Gemini/AI sockets do not block on 14-point
         // audits per CONNECT. Unrouted connections keep strict fail-closed direct refresh checks.
-        let (report, st_after_audit, report_from_cache) = if let Some(r) = route.as_ref() {
-            let Some(eval_res) = self
-                .run_routed_step3_audit(client, &host, provider, r, &selection, is_canary)
-                .await?
-            else {
-                return Ok(());
-            };
-            match eval_res {
-                Ok(out) => (out.report, out.state, out.from_cache),
-                Err(e) => {
-                    if super::route_audit::can_soft_bypass_audit(
-                        &self.auditor,
-                        &self.state,
-                        r,
-                        is_canary,
-                        &e,
-                    )
-                    .await
-                    {
+        let (report, st_after_audit, report_from_cache, mut detecting_hold) =
+            if let Some(r) = route.as_ref() {
+                let Some(eval_res) = self
+                    .run_routed_step3_audit(client, &host, provider, r, &selection, is_canary)
+                    .await?
+                else {
+                    return Ok(());
+                };
+                match eval_res {
+                    Ok(out) => (out.report, out.state, out.from_cache, None),
+                    Err(e) => {
+                        if super::route_audit::can_soft_bypass_audit(
+                            &self.auditor,
+                            &self.state,
+                            r,
+                            is_canary,
+                            &e,
+                        )
+                        .await
+                        {
+                            return self
+                                .tunnel_to_target(client, &host, port, Some(provider), &selection)
+                                .await;
+                        }
                         return self
-                            .tunnel_to_target(client, &host, port, Some(provider), &selection)
+                            .refuse_route_down(
+                                client,
+                                &host,
+                                provider,
+                                &r.id,
+                                RouteDownReason::Unreachable,
+                                Some(&e),
+                                is_canary,
+                            )
                             .await;
                     }
-                    return self
-                        .refuse_route_down(
-                            client,
-                            &host,
-                            provider,
-                            &r.id,
-                            RouteDownReason::Unreachable,
-                            Some(&e),
-                            is_canary,
-                        )
-                        .await;
                 }
-            }
-        } else {
-            let Some((r, st_now)) = self
-                .run_unrouted_step3_audit(client, &host, provider, &selection, is_canary)
-                .await?
-            else {
-                return Ok(());
+            } else {
+                let Some((r, st_now, dh)) = self
+                    .run_unrouted_step3_audit(client, &host, provider, &selection, is_canary)
+                    .await?
+                else {
+                    return Ok(());
+                };
+                (r, st_now, false, dh)
             };
-            (r, st_now, false)
-        };
 
         // Step 4: Allow silently only when guard admission permits (strict switch check for unrouted).
         let step4_allowed = self
@@ -347,6 +357,7 @@ impl ProxyServer {
             .await
             && step4_allowed
         {
+            self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
             if is_canary {
                 return self
                     .canary_protected(
@@ -394,6 +405,7 @@ impl ProxyServer {
 
         // If critical/blocked and is canary test, immediately return intercepted status (<5ms response)
         if is_canary {
+            self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
             self.state.stats().record_intercepted(
                 &host,
                 provider.as_str(),
@@ -409,6 +421,7 @@ impl ProxyServer {
         if st_after_audit.blocked_providers.contains(provider.as_str())
             || (route.is_none() && self.guard.gate_for(provider) == Gate::Blocked)
         {
+            self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
             self.state.stats().record_intercepted(
                 &host,
                 provider.as_str(),
@@ -429,6 +442,7 @@ impl ProxyServer {
             .guard
             .is_transient_pinned_report(&report, &st_after_audit, route.is_some())
         {
+            self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
             self.guard.wake_immediate_probe().await;
             return send_forbidden(client, "Pinned IP geo pending.").await;
         }
@@ -437,34 +451,15 @@ impl ProxyServer {
         match st_after_audit.interception_behavior {
             crate::state::InterceptionBehavior::AutoLockSilent
             | crate::state::InterceptionBehavior::AutoAllowTrusted => {
-                self.state.stats().record_intercepted(
-                    &host,
-                    provider.as_str(),
-                    "BLOCKED",
-                    &report.telemetry.country_code,
-                );
-                self.ai_dna.record_intercepted_leak(&host);
-                let _ = self.state.block_provider(provider.as_str()).await;
-                let reason =
-                    crate::proxy::hold_queue::build_gate_reason(Some(&report), None, false);
-                self.guard
-                    .lock_provider_with_reason(&self.state, reason)
+                return self
+                    .handle_auto_lock_connect(client, &host, provider, &report, &mut detecting_hold)
                     .await;
-                if let Some(app) = &self.app_handle {
-                    use tauri::Emitter;
-                    if !self.guard.is_env_installed() {
-                        let _ =
-                            app.emit("guard://pause-status-changed", &self.guard.pause_status());
-                    }
-                    let _ = app.emit("network://changed", &report);
-                }
-                return send_forbidden(client, "Auto-locked by Zastava rule").await;
             }
             crate::state::InterceptionBehavior::AskPopup => {
                 // proceed with hold_queue and show_and_position_alert_popup
             }
         }
-        self.handle_connect_hold(
+        self.handle_connect_hold_with_detecting(
             client,
             &host,
             port,
@@ -472,6 +467,7 @@ impl ProxyServer {
             route.as_ref(),
             &selection,
             &report,
+            detecting_hold,
         )
         .await
     }

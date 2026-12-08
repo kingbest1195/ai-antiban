@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { humanizeErrorText } from "../errors";
 import type {
   RollbackReleaseInfo,
   UpdateCheckResult,
@@ -126,7 +127,7 @@ export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
           "info",
         );
       } catch (err: any) {
-        showToast(t.updates.autoError, err?.message || String(err), "error");
+        showToast(t.updates.autoError, humanizeErrorText(err), "error");
       }
     },
     [setAutoUpdateEnabled, showToast],

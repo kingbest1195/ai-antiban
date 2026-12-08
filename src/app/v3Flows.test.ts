@@ -35,11 +35,8 @@ import { WebExportHelper } from "../features/bunker/WebExportHelper";
 import { ChecksScreen } from "../features/checks/ChecksScreen";
 import { CleanRoomScreen } from "../features/clean-room/CleanRoomScreen";
 import { ConnectScreen } from "../features/connect/ConnectScreen";
-import { SettingsModal } from "../features/settings/SettingsModal";
-import { AlertStrip } from "../features/shell-v3/AlertStrip";
-import { ServicesPage } from "../features/shell-v3/ServicesPage";
-import type { OverviewView } from "../features/shell-v3/types";
-import type { OverviewScreenProps } from "../features/overview/OverviewScreen";
+import { SettingsV4Screen } from "../features/settings/SettingsV4Screen";
+import { CooldownBanner } from "../features/overview/CooldownBanner";
 import type { ClaudeBackup } from "../shared/hooks";
 
 function makeBaseState(over: Partial<AppStateData> = {}): AppStateData {
@@ -51,69 +48,6 @@ function makeBaseState(over: Partial<AppStateData> = {}): AppStateData {
     blocked_providers: [],
     dismissed_hints: [],
     ...over,
-  };
-}
-
-function makeBaseOverview(over: Partial<OverviewScreenProps> = {}): OverviewScreenProps {
-  return {
-    reports: {},
-    activeReport: null,
-    state: makeBaseState(),
-    refreshing: false,
-    auditError: null,
-    startupPending: false,
-    partial: null,
-    currentIp: "185.212.102.40",
-    trustScore: 95,
-    gatewayStats: null,
-    updateInfo: null,
-    coverageSnapshot: null,
-    routesSnapshot: null,
-    hideIpMode: false,
-    dataAgeMinutes: null,
-    sysproxyActive: true,
-    cliProtected: true,
-    killswitchFrozen: false,
-    onToggleSysproxy: vi.fn(),
-    onToggleCli: vi.fn(),
-    onToggleKillswitch: vi.fn(),
-    onCopyIp: vi.fn(),
-    onPinIp: vi.fn(),
-    onUnpinIp: vi.fn(),
-    onToggleStrict: vi.fn(),
-    onAllowProvider: vi.fn(),
-    onUnblockProvider: vi.fn(),
-    onRetry: vi.fn(),
-    onFixService: vi.fn(),
-    onOpenChecks: vi.fn(),
-    onOpenTimezone: vi.fn(),
-    onOpenUpdate: vi.fn(),
-    onOpenCrashTest: vi.fn(),
-    ...over,
-  };
-}
-
-function makeBaseView(): OverviewView {
-  return {
-    loading: false,
-    failed: false,
-    progress: { done: 14, total: 14 },
-    model: {
-      verdict: "Вы защищены",
-      tone: "ok",
-      checksPassed: 14,
-      checksTotal: 14,
-      checksUnknown: 0,
-      checksLabel: "14 из 14",
-      pinState: "none",
-      providerName: "Datacenter",
-      banner: null,
-      services: [
-        { id: "anthropic", status: "ok" },
-        { id: "openai", status: "ok" },
-        { id: "gemini", status: "ok" },
-      ],
-    },
   };
 }
 
@@ -191,34 +125,17 @@ describe("v3 Flows: P0/P1/P2 fixes & contract verification", () => {
     expect(html).toContain(bunkerCopy.webExport.openChatgptExport);
   });
 
-  it("P1 #6: AlertStrip has no nested interactive div[role=button] around CooldownBanner and keeps clear separate from navigation", () => {
-    const onPushRoute = vi.fn();
+  it("P1 #6: CooldownBanner has no nested interactive div[role=button] and keeps clear separate from navigation", () => {
     const html = renderToStaticMarkup(
-      createElement(AlertStrip, {
-        view: makeBaseView(),
-        overview: makeBaseOverview(),
-        coworkGuard: {
-          status: null,
-          needsRepair: false,
-          repairing: false,
-          error: null,
-          repair: vi.fn(async () => null),
-          refresh: vi.fn(async () => null),
-        },
-        ipChangeCooldownUntil: Math.floor(Date.now() / 1000) + 3600,
-        routeUnavailableBanner: null,
-        onPushRoute,
-        onDismissRouteUnavailable: vi.fn(),
-        onRefreshRoutes: vi.fn(async () => {}),
-        onRefreshState: vi.fn(async () => {}),
-        onAuditRefresh: vi.fn(),
+      createElement(CooldownBanner, {
+        cooldownUntil: Math.floor(Date.now() / 1000) + 3600,
+        onCleared: vi.fn(),
       }),
     );
 
     expect(html).not.toContain('role="button"');
     expect(html).toContain(overviewCopy.banner.cooldown.title);
     expect(html).toContain(overviewCopy.banner.cooldown.clear);
-    expect(html).not.toContain("Открыть профили и SOS");
   });
 
   it("P1 #9: completeAndRefreshOnboarding awaits onboarding persistence before calling refreshState", async () => {
@@ -247,11 +164,7 @@ describe("v3 Flows: P0/P1/P2 fixes & contract verification", () => {
     expect(events).toEqual(["finish:start", "finish:done", "refreshState"]);
   });
 
-  it("P1 #11: HintCard renders in all 5 Home Hub sections and respects dismissedHints; SettingsModal includes replay button", () => {
-    const servicesHtml = renderToStaticMarkup(
-      createElement(ServicesPage, { overview: makeBaseOverview(), view: makeBaseView(), onDismissHint: vi.fn() }),
-    );
-    expect(servicesHtml).toContain('data-hint-id="services_intro"');
+  it("P1 #11: HintCard renders in V4 sections and respects dismissedHints; SettingsV4Screen includes replay button", () => {
 
     const backupHtml = renderToStaticMarkup(
       createElement(BackupScreen, {
@@ -302,14 +215,6 @@ describe("v3 Flows: P0/P1/P2 fixes & contract verification", () => {
     });
     expect(
       renderToStaticMarkup(
-        createElement(ServicesPage, {
-          overview: makeBaseOverview({ state: dismissedState }),
-          view: makeBaseView(),
-        }),
-      ),
-    ).not.toContain('data-hint-id="services_intro"');
-    expect(
-      renderToStaticMarkup(
         createElement(ConnectScreen, {
           state: dismissedState,
           currentIp: "185.212.102.40",
@@ -321,11 +226,9 @@ describe("v3 Flows: P0/P1/P2 fixes & contract verification", () => {
       ),
     ).not.toContain('data-hint-id="connect_intro"');
 
-    // SettingsModal renders «Пройти знакомство заново» next to «Показать все подсказки снова»
+    // SettingsV4Screen renders «Пройти знакомство заново» next to «Показать все подсказки снова»
     const settingsHtml = renderToStaticMarkup(
-      createElement(SettingsModal, {
-        open: true,
-        onClose: vi.fn(),
+      createElement(SettingsV4Screen, {
         autoUpdateEnabled: true,
         onToggleAutoUpdate: vi.fn(async () => {}),
         onReplayOnboarding: vi.fn(),

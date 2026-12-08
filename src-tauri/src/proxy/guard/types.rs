@@ -69,6 +69,15 @@ pub struct GuardPauseStatus {
     pub has_active_risk_alert: bool,
 }
 
+/// Payload emitted on `guard://recovered-to-trusted` when traffic recovers to a trusted/pinned IP.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuardRecoveredPayload {
+    pub ip: String,
+    pub country: Option<String>,
+    pub pinned: bool,
+    pub restored_count: usize,
+}
+
 #[derive(Clone)]
 pub struct GuardCtx {
     pub auditor: Auditor,
@@ -99,6 +108,7 @@ pub(crate) trait GuardIo: Send + Sync {
     fn emit(&self, event: &str, payload: serde_json::Value);
     /// Shows the alert popup; `timing` = `(alert id, detection instant)` for `ZASTAVA_TIMING`.
     fn show_alert_popup(&self, timing: Option<(String, Instant)>);
+    fn show_alert_popup_if_main_unfocused(&self) {}
     fn hide_alert_popup(&self);
     fn tray_report(&self, report: &RiskReport, is_pinned: bool, has_blocked: bool);
     fn tray_status(&self, color: &str, title: Option<&str>);
@@ -116,6 +126,18 @@ impl GuardIo for TauriIo {
 
     fn show_alert_popup(&self, timing: Option<(String, Instant)>) {
         crate::proxy::popup_port::show_alert_popup(&self.app, timing);
+    }
+
+    fn show_alert_popup_if_main_unfocused(&self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            let main_focused = tauri::Manager::get_webview_window(&app, "main")
+                .and_then(|w| w.is_focused().ok())
+                .unwrap_or(false);
+            if !main_focused {
+                crate::proxy::popup_port::show_alert_popup(&app, None);
+            }
+        });
     }
 
     fn hide_alert_popup(&self) {
@@ -269,6 +291,10 @@ pub(super) struct Inner {
     pub(super) popup_shown_alert_id: Option<String>,
     /// Monotonic pause epoch bumped whenever pause/manual killswitch is engaged.
     pub(super) pause_epoch: u64,
+    /// Consecutive transient pinned-provider errors on the current IP (drives backoff).
+    pub(super) transient_pinned_reaudit_streak: u32,
+    /// Earliest instant for the next re-audit after repeated transient pinned errors.
+    pub(super) transient_pinned_backoff_until: Option<tokio::time::Instant>,
 }
 
 impl Inner {
@@ -320,6 +346,42 @@ impl Inner {
             .as_ref()
             .filter(|b| b.trusted)
             .map(|b| b.ip.as_str())
+    }
+
+    pub(super) fn is_transient_pinned_backoff_active(&self) -> bool {
+        self.transient_pinned_backoff_until
+            .is_some_and(|until| tokio::time::Instant::now() < until)
+    }
+
+    pub(super) fn transient_pinned_backoff_expired(&self) -> bool {
+        self.transient_pinned_backoff_until
+            .is_some_and(|until| tokio::time::Instant::now() >= until)
+    }
+
+    pub(super) fn reset_transient_pinned_backoff(&mut self) {
+        self.transient_pinned_reaudit_streak = 0;
+        self.transient_pinned_backoff_until = None;
+    }
+
+    pub(super) fn arm_transient_pinned_reaudit(&mut self, ip: &str) {
+        self.transient_pinned_reaudit_streak =
+            self.transient_pinned_reaudit_streak.saturating_add(1);
+        let delay = match self.transient_pinned_reaudit_streak {
+            0 | 1 => Duration::ZERO,
+            2 => Duration::from_secs(2),
+            3 => Duration::from_secs(5),
+            4 => Duration::from_secs(10),
+            _ => Duration::from_secs(30),
+        };
+        if delay.is_zero() {
+            self.transient_pinned_backoff_until = None;
+            self.handled_ip = None;
+            self.needs_reaudit = true;
+        } else {
+            self.transient_pinned_backoff_until = Some(tokio::time::Instant::now() + delay);
+            self.handled_ip = Some(ip.to_string());
+            self.needs_reaudit = false;
+        }
     }
 }
 

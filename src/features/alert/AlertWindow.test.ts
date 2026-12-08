@@ -140,9 +140,19 @@ vi.mock("react", () => ({
   useCallback: hookRuntime.useCallback.bind(hookRuntime),
 }));
 
+const renderJsx = vi.hoisted(() => (type: unknown, props: Record<string, unknown>) => {
+  if (typeof type === "function") type(props);
+  return null;
+});
+
 vi.mock("react/jsx-runtime", () => ({
-  jsx: () => null,
-  jsxs: () => null,
+  jsx: renderJsx,
+  jsxs: renderJsx,
+  Fragment: "Fragment",
+}));
+
+vi.mock("react/jsx-dev-runtime", () => ({
+  jsxDEV: renderJsx,
   Fragment: "Fragment",
 }));
 
@@ -171,9 +181,19 @@ vi.mock("../../utils/api", () => ({
   takePendingAlert: apiMocks.takePendingAlert,
 }));
 
+const lastDialogProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+const lastBannerProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+
 vi.mock("../../ui", () => ({
+  Banner: (props: Record<string, unknown>) => {
+    lastBannerProps.current = props;
+    return null;
+  },
   Button: () => null,
-  Dialog: () => null,
+  Dialog: (props: Record<string, unknown>) => {
+    lastDialogProps.current = props;
+    return null;
+  },
   Skeleton: () => null,
 }));
 
@@ -195,6 +215,8 @@ function emitEvent(name: string, payload: unknown) {
 describe("AlertWindow guardPausedRef", () => {
   beforeEach(() => {
     listeners.clear();
+    lastDialogProps.current = null;
+    lastBannerProps.current = null;
     vi.clearAllMocks();
     (globalThis as unknown as { window: Record<string, unknown> }).window = {
       addEventListener: vi.fn(),
@@ -465,5 +487,52 @@ describe("AlertWindow guardPausedRef", () => {
     expect(apiMocks.getGuardPauseStatus).toHaveBeenCalledTimes(2);
     expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("alert-wake-ready");
     expect(hookRuntime.getReducerState<AlertState>().payload?.phase).toBe("ready");
+  });
+
+  it("B1B-2: при ошибке или stale-отказе BlockUntilNetworkChange повторяет без stale id, сбрасывает alert и вызывает onResolved", async () => {
+    const onResolved = vi.fn();
+    const initial: RiskInterceptPayload = {
+      id: "stale-alert-1",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: null,
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 1,
+      phase: "ready",
+    };
+
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ initialPayload: initial, hideIpMode: true, onResolved });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    apiMocks.resolveInterception.mockRejectedValueOnce(new Error("stale id"));
+    apiMocks.resolveInterception.mockResolvedValueOnce(true);
+
+    const actions = lastDialogProps.current?.actions as Array<{ onSelect: () => Promise<void> }>;
+    await actions[0].onSelect();
+
+    expect(apiMocks.resolveInterception).toHaveBeenNthCalledWith(
+      1,
+      "stale-alert-1",
+      "BlockUntilNetworkChange",
+      "anthropic",
+      "network",
+      false,
+    );
+    expect(apiMocks.resolveInterception).toHaveBeenNthCalledWith(
+      2,
+      "",
+      "BlockUntilNetworkChange",
+      "anthropic",
+      "network",
+      false,
+    );
+    expect(hookRuntime.getReducerState<AlertState>().payload).toBeNull();
+    expect(onResolved).toHaveBeenCalledWith("BlockUntilNetworkChange");
   });
 });

@@ -24,6 +24,7 @@ CONSTITUTION.md
 .gemini/
 .agent/
 .agents/
+Claude outputs/
 
 # Editor directories and files
 .vscode/*

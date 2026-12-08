@@ -19,6 +19,7 @@ export interface StartupProofBlockViewProps {
   error: boolean;
   logError: boolean;
   restartingApp?: string | null;
+  recheckBusy?: boolean;
   onOpenLog: () => void;
   onRecheck: () => void;
   onRestartApp?: (appName: string) => void;
@@ -31,12 +32,13 @@ export function StartupProofBlockView({
   error,
   logError,
   restartingApp = null,
+  recheckBusy = false,
   onOpenLog,
   onRecheck,
   onRestartApp,
 }: StartupProofBlockViewProps) {
   const view = proof ? describeStartupProof(proof) : null;
-  const busy = loading || restartingApp !== null;
+  const busy = loading || restartingApp !== null || recheckBusy;
   return (
     <div className="zs-settings__startup" data-testid="startup-proof">
       <p className="zs-settings__sub">{t.title}</p>
@@ -97,7 +99,7 @@ export function StartupProofBlockView({
         <Button variant="secondary" size="sm" disabled={busy || !view?.canOpenLog} onClick={onOpenLog}>
           {t.openLog}
         </Button>
-        <Button variant="quiet" size="sm" disabled={busy} onClick={onRecheck}>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={onRecheck}>
           {t.recheck}
         </Button>
       </div>
@@ -112,10 +114,12 @@ export function StartupProofBlockView({
 
 export interface StartupProofBlockProps {
   onToast?: ShowToast;
+  onRecheckExtra?: () => void;
+  recheckBusy?: boolean;
 }
 
 /** Контейнер: читает `get_startup_proof`, открывает журнал и перезапускает ИИ-приложения в 1 клик. */
-export function StartupProofBlock({ onToast }: StartupProofBlockProps) {
+export function StartupProofBlock({ onToast, onRecheckExtra, recheckBusy = false }: StartupProofBlockProps) {
   const [proof, setProof] = useState<StartupProof | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -190,8 +194,12 @@ export function StartupProofBlock({ onToast }: StartupProofBlockProps) {
       error={error}
       logError={logError}
       restartingApp={restartingApp}
+      recheckBusy={recheckBusy}
       onOpenLog={() => void handleOpenLog()}
-      onRecheck={() => void load()}
+      onRecheck={() => {
+        void load();
+        onRecheckExtra?.();
+      }}
       onRestartApp={(name) => void handleRestartApp(name)}
     />
   );

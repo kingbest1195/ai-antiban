@@ -98,6 +98,7 @@ async fn test_cancel_all_superseded_drains_all_holds_and_clears_alert() {
         phase: PHASE_READY.to_string(),
         gate_reason: None,
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
     assert!(queue.current_alert().is_some());
     assert_eq!(queue.active_entry_count().await, 2);
@@ -153,6 +154,7 @@ async fn test_cancel_all_superseded_preserves_checkout_holds_and_block_all_check
         phase: PHASE_READY.to_string(),
         gate_reason: Some("PayShield check".to_string()),
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
 
     // NetworkGuard recovery/transition supersedes only non-checkout holds.
@@ -194,6 +196,7 @@ async fn test_has_active_non_checkout_alerts_or_holds_ignores_checkout_scope_and
         phase: PHASE_READY.to_string(),
         gate_reason: Some("PayShield check".to_string()),
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
     assert!(queue.has_active_non_sim_holds().await);
     assert!(
@@ -205,4 +208,102 @@ async fn test_has_active_non_checkout_alerts_or_holds_ignores_checkout_scope_and
     assert!(queue.has_active_non_checkout_alerts_or_holds().await);
     queue.remove("net-hold-1").await;
     assert!(!queue.has_active_non_checkout_alerts_or_holds().await);
+}
+
+#[test]
+fn build_gate_reason_omits_english_code_prefix() {
+    use crate::auditor::{CheckResult, NetworkTelemetry, OverallStatus, RiskReport};
+    let ok = CheckResult::ok("OK", "ok");
+    let crit = CheckResult::critical(
+        "PINNED_IP_MISMATCH",
+        "Текущий адрес (1.2.3.4) отличается от закреплённого (5.6.7.8). Запрос приостановлен для защиты аккаунта.",
+        None,
+    );
+    let report = RiskReport {
+        provider: ProviderId::Anthropic,
+        overall_status: OverallStatus::Red,
+        trust_score: 20,
+        telemetry: NetworkTelemetry {
+            ip: "1.2.3.4".to_string(),
+            country_code: "RU".to_string(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: None,
+            resolved_at: 1,
+        },
+        geo_result: ok.clone(),
+        pinning_result: crit.clone(),
+        travel_result: ok.clone(),
+        dnsbl_result: ok.clone(),
+        dnsbl_clean_count: "0/0".to_string(),
+        asn_result: ok.clone(),
+        ipv6_result: ok.clone(),
+        timezone_result: ok.clone(),
+        ipv6_exit: false,
+        checks: vec![crit],
+        unknown_count: 0,
+        applicable_count: 1,
+        incomplete: false,
+        gateway_latency_ms: None,
+    };
+    let reason = build_gate_reason(Some(&report), None, false);
+    assert!(!reason.contains("PINNED_IP_MISMATCH"), "{reason}");
+    assert!(reason.starts_with("Текущий адрес"), "{reason}");
+}
+
+#[tokio::test]
+async fn test_coalesces_different_providers_into_active_unrouted_alert() {
+    let queue = HoldQueue::new();
+    let (id1, rx1, leader1) = queue
+        .register_or_coalesce_provider("hold-openai".to_string(), "openai")
+        .await;
+    assert!(leader1);
+    queue.set_alert(RiskInterceptPayload {
+        id: id1.clone(),
+        provider: ProviderId::Openai,
+        host: "api.openai.com".to_string(),
+        report: None,
+        ttl_seconds: DEFAULT_HOLD_TTL_SECS,
+        scope: "provider".to_string(),
+        network_change: None,
+        is_simulation: false,
+        detected_at_ms: 0,
+        phase: PHASE_READY.to_string(),
+        gate_reason: None,
+        checkout_risk: None,
+        affected_providers: vec![ProviderId::Openai],
+    });
+
+    let (id2, rx2, leader2) = queue
+        .register_or_coalesce_provider("hold-anthropic".to_string(), "anthropic")
+        .await;
+    assert!(!leader2);
+    assert_eq!(id2, id1);
+    assert_eq!(queue.active_entry_count().await, 1);
+
+    let updated = queue
+        .coalesce_into_active_unrouted_alert(ProviderId::Anthropic)
+        .expect("should append anthropic to active alert");
+    assert_eq!(
+        updated.affected_providers,
+        vec![ProviderId::Openai, ProviderId::Anthropic]
+    );
+    assert!(
+        queue
+            .coalesce_into_active_unrouted_alert(ProviderId::Anthropic)
+            .is_none()
+    );
+
+    // Checkout hold must NOT coalesce into provider alert.
+    let (chk_id, _rx_chk, chk_leader) = queue
+        .register_or_coalesce_provider("checkout:stripe.com".to_string(), "checkout:stripe.com")
+        .await;
+    assert!(chk_leader);
+    assert_ne!(chk_id, id1);
+
+    assert!(queue.resolve(&id1, HoldResolution::Allow).await);
+    assert_eq!(rx1.await.unwrap(), HoldResolution::Allow);
+    assert_eq!(rx2.await.unwrap(), HoldResolution::Allow);
 }

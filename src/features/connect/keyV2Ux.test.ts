@@ -4,10 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { connect as copy } from "../../shared/copy/ru";
 import { getBotRenewUrl } from "../../shared/lib/zastavaKey";
-import type { RiskInterceptPayload, RouteView, RoutesSnapshot } from "../../types";
+import type { RiskInterceptPayload, RouteView } from "../../types";
 import { AlertWindow } from "../alert/AlertWindow";
-import { AlertStrip } from "../shell-v3/AlertStrip";
-import type { AlertStripProps } from "../shell-v3/types";
+
 import { Button } from "../../ui";
 import { RouteListSection } from "./RouteListSection";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
@@ -199,50 +198,6 @@ describe("KeyV2 UX & routeExpiry", () => {
     );
     expect(soonTrialHtml).toContain("Истекает");
     expect(soonTrialHtml).toContain("zs-badge--warn");
-  });
-
-  it("AlertStrip stays silent for fresh 72h trial keys (>=12h) and warns at <12h", () => {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const makeSnap = (expiresInSec: number): RoutesSnapshot => ({
-      routes: [
-        makeRoute({
-          id: "trial-key-1",
-          tier: "trial",
-          issued_at: nowSec - (72 * 3600 - expiresInSec),
-          expires_at: nowSec + expiresInSec,
-        }),
-      ],
-      provider_routes: {},
-      effective: {},
-      dangling: [],
-    });
-
-    const baseProps = (snap: RoutesSnapshot): AlertStripProps => ({
-      view: {
-        loading: false,
-        failed: false,
-        model: { verdict: "ok", tone: "ok", banner: null, checksSummary: "14 из 14", services: [] },
-      } as unknown as AlertStripProps["view"],
-      overview: {
-        activeReport: null,
-        routesSnapshot: snap,
-      } as unknown as AlertStripProps["overview"],
-      coworkGuard: { needsRepair: false, repairing: false, error: null, status: null, repair: vi.fn(), refresh: vi.fn() },
-      ipChangeCooldownUntil: null,
-      routeUnavailableBanner: null,
-      routesSnapshot: snap,
-      onPushRoute: vi.fn(),
-      onDismissRouteUnavailable: vi.fn(),
-      onRefreshRoutes: vi.fn(async () => {}),
-      onRefreshState: vi.fn(async () => {}),
-      onAuditRefresh: vi.fn(),
-    });
-
-    expect(renderToStaticMarkup(createElement(AlertStrip, baseProps(makeSnap(72 * 3600))))).toBe("");
-    expect(renderToStaticMarkup(createElement(AlertStrip, baseProps(makeSnap(12 * 3600))))).toBe("");
-    const soonHtml = renderToStaticMarkup(createElement(AlertStrip, baseProps(makeSnap(11 * 3600))));
-    expect(soonHtml).toContain("Срок ВПН Заставы заканчивается");
-    expect(soonHtml).toContain("Оформить постоянный");
   });
 
   it("alert-popup (AlertWindow) remains clean with 0 upsells, tier badges, or bot links", () => {

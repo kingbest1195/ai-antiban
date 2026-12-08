@@ -6,6 +6,8 @@ pub mod antigravity_export;
 pub mod codex_export;
 pub mod cursor_export;
 pub mod payment_passport;
+pub mod project_discover;
+pub mod project_drop;
 pub mod restore;
 pub mod restore_prompt;
 pub mod retention;
@@ -15,6 +17,7 @@ pub mod teleport;
 pub mod vscode_export;
 pub mod web_helper;
 pub mod web_nudge;
+pub mod zip_export;
 
 mod restore_mapping;
 mod sanitize;
@@ -22,6 +25,8 @@ mod web_parsers;
 
 #[cfg(test)]
 mod payment_passport_tests;
+#[cfg(test)]
+mod teleport_v4_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

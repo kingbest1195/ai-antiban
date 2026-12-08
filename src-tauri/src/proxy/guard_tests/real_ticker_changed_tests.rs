@@ -47,8 +47,8 @@ async fn test_probe_changed_shows_window_under_150ms_before_2500ms_probe_complet
     assert!(det["network_change"]["new_country"].is_null());
     assert_eq!(
         h.io.shows.load(Ordering::SeqCst),
-        0,
-        "popup must be deferred during detecting until ready or held CONNECT > 1200ms"
+        1,
+        "popup must be shown immediately during detecting before slow probe completes"
     );
     assert_eq!(h.guard.gate(), Gate::Pending);
     assert_eq!(h.io.count("interceptor://enriched"), 0);
@@ -100,13 +100,13 @@ async fn test_probe_changed_offline_retries_and_transitions_to_failed_without_lo
         inner.last_route_fp = Some(format!("{}-old", compute_local_route_fingerprint(None)));
     }
 
-    // Offline VPN drop: risk-detected fires immediately (`phase: detecting`), popup stays deferred.
+    // Offline VPN drop: risk-detected fires immediately (`phase: detecting`) and shows popup.
     h.guard.check_route_and_tick(&h.env).await;
     let det =
         h.io.first("interceptor://risk-detected")
             .expect("immediate detecting on offline drop");
     assert_eq!(det.0["phase"], PHASE_DETECTING);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
     assert_eq!(h.guard.gate(), Gate::Pending);
 
     // Exhaust offline retries -> transitions cleanly to `phase: failed` and shows popup once.
@@ -163,16 +163,16 @@ async fn test_probe_changed_false_alarm_shows_detecting_then_hides_on_baseline_r
 
     h.guard.check_route_and_tick(&h.env).await;
     assert_eq!(h.io.count("interceptor://risk-detected"), 1);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
     assert_eq!(h.guard.gate(), Gate::Pending);
 
-    // Wait for background probe returning baseline IP -> quietly opens gate without ever flashing popup.
+    // Wait for background probe returning baseline IP -> quietly opens gate and hides popup.
     h.guard.wait_probe_settled_for_test().await;
     assert_eq!(h.guard.gate(), Gate::Open);
     assert_eq!(
         h.io.shows.load(Ordering::SeqCst),
-        0,
-        "transient false alarm must never flash alert popup"
+        1,
+        "transient false alarm must not re-show alert popup after detecting"
     );
     assert!(h.io.hides.load(Ordering::SeqCst) >= 1);
     assert!(h.io.count("interceptor://resolved") >= 1);
@@ -260,15 +260,14 @@ async fn test_pausing_or_closing_popup_in_detecting_phase_binds_new_probed_ip_wi
         inner.last_route_fp = Some(format!("{}-old", compute_local_route_fingerprint(None)));
     }
 
-    // 1. Route change emits `phase: "detecting"` immediately while 250ms probe is in flight;
-    //    popup stays deferred until ready/failed or a held CONNECT exceeds 1200ms.
+    // 1. Route change emits `phase: "detecting"` and shows popup immediately while 250ms probe is in flight.
     h.guard.check_route_and_tick(&h.env).await;
     let det =
         h.io.first("interceptor://risk-detected")
             .expect("detecting alert");
     let alert_id = det.0["id"].as_str().unwrap().to_string();
     assert_eq!(det.0["phase"], PHASE_DETECTING);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     // 2. User clicks "Пауза до смены сети" / ✕ / Esc WHILE still in `phase: "detecting"`.
     h.guard
@@ -307,14 +306,14 @@ async fn test_pausing_or_closing_popup_in_detecting_phase_binds_new_probed_ip_wi
         Some("9.9.9.9")
     );
     assert!(!h.guard.inner.lock().await.pending_pause_ip_bind);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     // 4. Subsequent 1s `ProbeRegular` on "9.9.9.9" keeps pause intact and never re-shows popup!
     h.guard.inner.lock().await.last_probe = None;
     h.guard.check_route_and_tick(&h.env).await;
     assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
     assert_eq!(h.guard.gate(), Gate::Blocked);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -339,7 +338,7 @@ async fn test_held_connect_past_1200ms_surfaces_deferred_detecting_popup() {
 
     h.guard.check_route_and_tick(&h.env).await;
     assert_eq!(h.guard.gate(), Gate::Pending);
-    assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     let guard = Arc::clone(&h.guard);
     let waiter = tokio::spawn(async move { guard.await_decision_for(ProviderId::Anthropic).await });
@@ -388,6 +387,7 @@ async fn test_route_change_when_all_providers_disabled_or_routed_never_hides_che
         phase: PHASE_READY.to_string(),
         gate_reason: Some("PayShield".to_string()),
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
 
     let hides_before = h.io.hides.load(Ordering::SeqCst);
@@ -438,8 +438,9 @@ async fn test_apply_regular_probe_never_traps_pinned_ip_in_pause_mode() {
     assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
     assert_eq!(h.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
 
-    // Next regular probe on the exact same pinned IP must untrap `paused_ip` and recover!
+    // Next regular probe on the exact same pinned IP must untrap `paused_ip` and recover via verified audit!
     h.guard.check_route_and_tick(&h.env).await;
+    h.guard.wait_probe_settled_for_test().await;
     assert_eq!(h.guard.pause_mode(), PauseMode::None);
     assert!(h.state.get_data().await.blocked_providers.is_empty());
     assert_eq!(h.guard.gate(), Gate::Open);
@@ -473,6 +474,7 @@ async fn superseded_hold_drain_emits_resolved_and_hides_popup_on_disable_and_all
         phase: PHASE_READY.to_string(),
         gate_reason: None,
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
     let hides_before = h.io.hides.load(Ordering::SeqCst);
     let resolved_before = h.io.count("interceptor://resolved");

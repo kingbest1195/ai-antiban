@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import type { FormEvent } from "react";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ClaudeProfile, RouteView, RoutesSnapshot, SafeLogoutResult } from "../../types";
+import type { ExplainTargetProps } from "../mascot";
 import {
   bindIpToClaudeProfile,
   bindRouteToClaudeProfile,
@@ -31,6 +34,7 @@ import { ProfileModals } from "./ProfileModals";
 import { SafeLogoutSummary } from "./SafeLogoutSummary";
 import { QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
+import "./backup.css";
 
 export {
   KEY_OPTION_NEW,
@@ -52,6 +56,7 @@ export interface ProfilesSectionProps {
   onRoutesUpdated?: () => Promise<unknown> | void;
   onProfileSwitched: (profileName: string, pinnedIp?: string | null) => Promise<unknown> | void;
   onToast: ShowToast;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 /** Профили Claude: строка на профиль, переключение, привязка IP и ключа, удаление с подтверждением, создание. */
@@ -65,6 +70,7 @@ export function ProfilesSection({
   onRoutesUpdated,
   onProfileSwitched,
   onToast,
+  getExplainProps,
 }: ProfilesSectionProps) {
   const [profiles, setProfiles] = useState<ClaudeProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string>("default");
@@ -91,6 +97,7 @@ export function ProfilesSection({
   const [bindKeyInput, setBindKeyInput] = useState("");
   const [savingBind, setSavingBind] = useState(false);
   const quarantine = useQuarantineGuard();
+  const cleanExplain = getExplainProps ? getExplainProps("clean") : { "data-explain": "clean" as const };
   const t = copy.profiles;
   const t_toast = copy.toast;
   const ipKnown = Boolean(currentIp) && currentIp !== "--";
@@ -137,7 +144,11 @@ export function ProfilesSection({
     if (!visible) setSafeLogoutSummary(null);
   }, [visible]);
 
-  const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  const errText = (err: unknown) => humanizeErrorText(err);
+  const syncAfterProfileMutation = async () => {
+    await refreshRoutes();
+    await onRoutesUpdated?.();
+  };
 
   const handleSafeLogout = async () => {
     if (safeLogoutBusy) return;
@@ -162,8 +173,7 @@ export function ProfilesSection({
         const res = await switchClaudeProfile(profileId);
         setActiveProfileId(res.active_profile.id);
         await fetchProfiles();
-        await refreshRoutes();
-        await onRoutesUpdated?.();
+        await syncAfterProfileMutation();
         onToast(t_toast.switched, res.message || t_toast.switchedText(res.active_profile.name), "success");
         await onProfileSwitched(res.active_profile.name, res.pinned_ip_updated);
       } catch (err) {
@@ -222,8 +232,7 @@ export function ProfilesSection({
           setProfiles(res.profiles || []);
           onToast(t_toast.keyBound, t_toast.keyBoundText(targetProfile.name), "success");
         }
-        await refreshRoutes();
-        await onRoutesUpdated?.();
+        await syncAfterProfileMutation();
         setBindingTarget(null);
         setBindKeyInput("");
       } catch (err) {
@@ -240,8 +249,7 @@ export function ProfilesSection({
       try {
         const res = await bindUpstreamToClaudeProfile(profileId, null);
         setProfiles(res.profiles || []);
-        await refreshRoutes();
-        await onRoutesUpdated?.();
+        await syncAfterProfileMutation();
         onToast(t_toast.unbound, t_toast.unboundText, "info");
       } catch (err) {
         onToast(t_toast.unbindError, errText(err), "error");
@@ -261,8 +269,7 @@ export function ProfilesSection({
       const res = await deleteClaudeProfile(removing.id);
       setProfiles(res.profiles || []);
       setActiveProfileId(res.active_profile_id || "default");
-      await refreshRoutes();
-      await onRoutesUpdated?.();
+      await syncAfterProfileMutation();
       onToast(t_toast.removed, t_toast.removedText(removing.name), "info");
     } catch (err) {
       onToast(t_toast.removeError, errText(err), "error");
@@ -304,8 +311,7 @@ export function ProfilesSection({
       setCreateKeyChoice(KEY_OPTION_NONE);
       setCreateKeyInput("");
       setCreateOpen(false);
-      await refreshRoutes();
-      await onRoutesUpdated?.();
+      await syncAfterProfileMutation();
       onToast(t_toast.created, t_toast.createdText(cleanName), "success");
     } catch (err) {
       onToast(t_toast.createError, errText(err), "error");
@@ -445,6 +451,7 @@ export function ProfilesSection({
             className="zs-backup__block"
             disabled={safeLogoutBusy}
             onClick={() => setSafeLogoutOpen(true)}
+            {...cleanExplain}
           >
             {safeLogoutBusy ? t.safeLogoutBusy : t.safeLogout}
           </Button>
@@ -453,36 +460,18 @@ export function ProfilesSection({
       </Section>
 
       <ProfileModals
-        routes={routes}
-        ipKnown={ipKnown}
-        currentIp={currentIp}
-        hideIpMode={hideIpMode}
-        createOpen={createOpen}
-        creating={creating}
-        newName={newName}
-        bindCurrentOnCreate={bindCurrentOnCreate}
-        createKeyChoice={createKeyChoice}
-        createKeyInput={createKeyInput}
-        onCloseCreate={() => setCreateOpen(false)}
-        onNewNameChange={setNewName}
-        onBindCurrentOnCreateChange={setBindCurrentOnCreate}
-        onCreateKeyChoiceChange={setCreateKeyChoice}
-        onCreateKeyInputChange={setCreateKeyInput}
-        onCreate={handleCreate}
-        bindingTarget={bindingTarget}
-        savingBind={savingBind}
-        bindChoice={bindChoice}
-        bindKeyInput={bindKeyInput}
-        onCloseBind={() => setBindingTarget(null)}
-        onBindChoiceChange={setBindChoice}
-        onBindKeyInputChange={setBindKeyInput}
-        onSaveBindKey={handleSaveBindKey}
-        removing={removing}
-        removeBusy={removeBusy}
-        onConfirmRemove={handleRemove}
-        onCancelRemove={() => setRemoving(null)}
-        safeLogoutOpen={safeLogoutOpen}
-        safeLogoutBusy={safeLogoutBusy}
+        routes={routes} ipKnown={ipKnown} currentIp={currentIp} hideIpMode={hideIpMode}
+        createOpen={createOpen} creating={creating} newName={newName}
+        bindCurrentOnCreate={bindCurrentOnCreate} createKeyChoice={createKeyChoice} createKeyInput={createKeyInput}
+        onCloseCreate={() => setCreateOpen(false)} onNewNameChange={setNewName}
+        onBindCurrentOnCreateChange={setBindCurrentOnCreate} onCreateKeyChoiceChange={setCreateKeyChoice}
+        onCreateKeyInputChange={setCreateKeyInput} onCreate={handleCreate}
+        bindingTarget={bindingTarget} savingBind={savingBind} bindChoice={bindChoice} bindKeyInput={bindKeyInput}
+        onCloseBind={() => setBindingTarget(null)} onBindChoiceChange={setBindChoice}
+        onBindKeyInputChange={setBindKeyInput} onSaveBindKey={handleSaveBindKey}
+        removing={removing} removeBusy={removeBusy}
+        onConfirmRemove={handleRemove} onCancelRemove={() => setRemoving(null)}
+        safeLogoutOpen={safeLogoutOpen} safeLogoutBusy={safeLogoutBusy}
         onConfirmSafeLogout={handleSafeLogout}
         onCancelSafeLogout={() => (safeLogoutBusy ? undefined : setSafeLogoutOpen(false))}
       />

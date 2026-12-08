@@ -2,6 +2,7 @@ import type { ProviderId, RouteView, RoutesSnapshot } from "../../types";
 import { DIRECT_ROUTE_ID } from "../../utils/api";
 import { Banner, Card, Select } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
+import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import {
   formatCountryWithCode,
   formatRouteOptionLabel,
@@ -32,9 +33,10 @@ export function ProviderRoutesSection({
   hideIpMode,
   onBindProvider,
 }: ProviderRoutesSectionProps) {
+  const routeExplain = useExplainProps("route");
   return (
     <Card title={copy.routes.title}>
-      <p className="zs-t-body mb-3 text-ink-2">{copy.routes.text}</p>
+      <p className="zs-t-body mb-3 text-ink-2" style={{ marginBottom: "var(--space-3)" }}>{copy.routes.text}</p>
       <div className="zs-stack gap-3">
         {PROVIDERS.map((p) => {
           const explicitBinding = snapshot?.provider_routes[p.id];
@@ -80,6 +82,7 @@ export function ProviderRoutesSection({
                     value={currentValue}
                     onChange={(e) => onBindProvider(p.id, e.target.value)}
                     aria-label={p.name}
+                    {...routeExplain}
                   />
                 </div>
               </div>

@@ -5,6 +5,7 @@ pub mod guard;
 pub mod hold_queue;
 pub mod http_forward;
 pub mod pac;
+pub mod pac_options;
 pub mod popup_port;
 pub mod route_watch;
 pub mod server;
@@ -30,7 +31,7 @@ pub use hold_queue::{
     CheckoutRiskAlert, HoldQueue, HoldResolution, InterceptionAction, RiskInterceptPayload,
 };
 pub use pac::generate_pac_script;
-pub use server::ProxyServer;
+pub use server::{ProxyServer, RouteRecoveredPayload};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;

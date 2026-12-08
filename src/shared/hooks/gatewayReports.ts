@@ -302,6 +302,7 @@ export function resetInvalidatedPartials(
 
 export interface ConcurrentFullAuditResult {
   updates: ReportsMap;
+  failedProviders?: ProviderId[];
   primaryLatencyMs: number | null;
   error: unknown | null;
   runIds?: Partial<Record<ProviderId, string>>;
@@ -351,10 +352,15 @@ export async function runConcurrentFullAudit(
   }
 
   const updates: ReportsMap = {};
+  const failedProviders: ProviderId[] = [];
   if (anthropicRes.status === "fulfilled") updates.anthropic = anthropicRes.value;
+  else failedProviders.push("anthropic");
   if (openaiRes.status === "fulfilled") updates.openai = openaiRes.value;
+  else failedProviders.push("openai");
   if (geminiRes.status === "fulfilled") updates.gemini = geminiRes.value;
+  else failedProviders.push("gemini");
   if (antigravityRes.status === "fulfilled") updates.antigravity = antigravityRes.value;
+  else failedProviders.push("antigravity");
 
   const primary = updates.anthropic ?? updates.openai ?? updates.gemini ?? updates.antigravity ?? null;
   if (!primary) {
@@ -368,11 +374,12 @@ export async function runConcurrentFullAudit(
             : antigravityRes.status === "rejected"
               ? antigravityRes.reason
               : new Error("Audit failed");
-    return { updates, primaryLatencyMs: null, error: reason, runIds, stale: false };
+    return { updates, failedProviders, primaryLatencyMs: null, error: reason, runIds, stale: false };
   }
 
   return {
     updates,
+    failedProviders,
     primaryLatencyMs: isValidGatewayLatency(primary.gateway_latency_ms)
       ? Math.round(primary.gateway_latency_ms)
       : null,
@@ -397,4 +404,19 @@ export function mergeBatchReports(prev: ReportsMap, updates: ReportsMap): Report
     }
   }
   return changed ? next : prev;
+}
+
+export function applyBatchStaleOnError(
+  prev: Partial<Record<ProviderId, string>>,
+  updates: ReportsMap,
+  failedProviders?: ProviderId[],
+): Partial<Record<ProviderId, string>> {
+  const next = { ...prev };
+  for (const id of Object.keys(updates) as ProviderId[]) {
+    if (updates[id]) delete next[id];
+  }
+  for (const id of failedProviders ?? []) {
+    next[id] = "audit_failed";
+  }
+  return next;
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Banner, Button, Card, Link } from "../../ui";
 import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { cleanAntigravityAuthCache } from "../../utils/api/sos";
 import { openExternal } from "../../utils/opener";
 import "./sos.css";
@@ -24,7 +25,7 @@ export function Gemini403Card({ onToast }: Gemini403CardProps) {
       setResultMsg(res.message);
       onToast?.(t.toastOkTitle, res.message, res.success ? "success" : "warning");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       onToast?.(t.toastErrTitle, msg, "error");
     } finally {
       setCleaning(false);

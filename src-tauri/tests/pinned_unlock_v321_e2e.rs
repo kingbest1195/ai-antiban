@@ -202,33 +202,17 @@ async fn e2e_pinned_offline_multihop_ru_de_return_to_pinned_recovers_without_sti
     assert!(resp_ru.contains("403"), "expected 403 on RU: {resp_ru}");
     assert_eq!(upstream_hits.load(Ordering::SeqCst), 1);
 
-    // 4. Hop to clean unpinned DE (2.2.2.2) -> AskPopup prompts for confirmation; user allows once (shifts baseline!).
+    // 4. Hop to clean unpinned DE (2.2.2.2) under active PauseMode::UntilNetworkChange:
+    // B1B-3 silent-pause invariant -> no AskPopup is opened and unrouted provider stays paused/blocked.
     *exit.lock().unwrap() = Some(("2.2.2.2".to_string(), "DE".to_string(), 12345));
     auditor.resolver.invalidate_direct_cache().await;
     server.guard.tick_test().await;
-    for _ in 0..100 {
-        if hold_queue
-            .current_alert()
-            .is_some_and(|a| a.phase == "ready")
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let alert_de = hold_queue.current_alert().expect("DE reconfirm alert");
     assert!(
-        hold_queue
-            .resolve(&alert_de.id, HoldResolution::Allow)
-            .await
+        hold_queue.current_alert().is_none(),
+        "B1B-3 silent pause must not open AskPopup on unpinned hop while UntilNetworkChange is active"
     );
-    for _ in 0..100 {
-        if server.guard.gate_for(ProviderId::Anthropic) == Gate::Open
-            && state.get_data().await.blocked_providers.is_empty()
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    assert_eq!(server.guard.pause_mode(), PauseMode::UntilNetworkChange);
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
     // Record recent DE hop into Direct ip_history to exercise travel/ASN-jump on pinned return.
     state
         .record_ip_history_for_selection(

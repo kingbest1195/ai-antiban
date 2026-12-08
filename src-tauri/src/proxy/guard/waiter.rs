@@ -209,11 +209,12 @@ impl NetworkGuard {
                     Some(target_ip.as_str()),
                     was_detecting_unresolved,
                 );
-            } else if to_block.is_empty() && !guard.is_manual_killswitch() {
+            } else if to_block.is_empty()
+                && remaining_open.len() == enabled_unrouted.len()
+                && !guard.is_manual_killswitch()
+            {
                 guard.clear_until_network_change_locked(&mut inner);
-                if remaining_open.len() == enabled_unrouted.len() {
-                    guard.set_gate_reason(None);
-                }
+                guard.set_gate_reason(None);
                 if let Some(ref tel) = tel {
                     let ip = inner.observed_ip.clone().unwrap_or_else(|| tel.ip.clone());
                     inner.baseline = Some(Baseline {
@@ -223,6 +224,16 @@ impl NetworkGuard {
                     });
                     inner.handled_ip = None;
                 }
+            } else if to_block.is_empty()
+                && remaining_open.len() < enabled_unrouted.len()
+                && guard.pause_mode() == PauseMode::UntilNetworkChange
+                && !guard.is_manual_killswitch()
+            {
+                guard.bind_pause_ip_locked(
+                    &mut inner,
+                    Some(target_ip.as_str()),
+                    was_detecting_unresolved,
+                );
             }
             guard.sync_gates_with_state_and_pending(&st_after, None);
             guard.hide_popup(&env);
@@ -282,14 +293,16 @@ impl NetworkGuard {
             if guard.is_manual_killswitch()
                 || guard.is_paused()
                 || guard.any_provider_gate_pending()
+                || guard.any_provider_gate_blocked()
             {
                 env.io.tray_guard_status(&guard.pause_status());
                 return;
             }
             let st = env.state.get_data().await;
             let Some(pid) = st
-                .enabled_providers()
+                .enabled_unrouted_providers()
                 .into_iter()
+                .chain(st.enabled_providers())
                 .find_map(ProviderId::from_id)
             else {
                 if guard.is_manual_killswitch() || guard.is_paused() {

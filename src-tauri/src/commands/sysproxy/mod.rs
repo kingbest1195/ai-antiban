@@ -1,15 +1,17 @@
 //! System proxy (PAC), CLI/IDE protection, timezone sync and forced OS cleanup commands.
 
+mod diagnostics_cmds;
 mod helpers;
 mod restore_feedback;
+pub use diagnostics_cmds::*;
 
+use super::error_fmt::{cmd_err, cmd_task_err};
 use crate::{auditor, os_tz, proxy, state, sysproxy};
 use helpers::{
     PARTIAL_RESTORE_TEXT, enable_sysproxy_with, read_cli_settings, resolve_os_tz_target,
     sync_tz_for,
 };
-use std::collections::HashMap;
-use std::time::Duration;
+use tauri::Emitter;
 
 pub use crate::diagnostics::{
     DiagnosticBundle, DiagnosticCheckSummary, DiagnosticGatewayStats, DiagnosticProviderAudit,
@@ -54,6 +56,7 @@ pub(crate) async fn toggle_sysproxy_shared(
             helpers::activate_protection_after_enable(state, proxy_manager, app).await;
         }
         auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
+        let _ = app.emit("tray://state-changed", ());
         Ok(enabled)
     } else {
         helpers::disable_protection_shared(
@@ -64,6 +67,7 @@ pub(crate) async fn toggle_sysproxy_shared(
             "cmd:toggle_sysproxy_off",
         )
         .await?;
+        let _ = app.emit("tray://state-changed", ());
         Ok(false)
     }
 }
@@ -95,11 +99,13 @@ pub async fn toggle_sysproxy_privileged(
         helpers::activate_protection_after_enable(&state, &proxy_manager, &app).await;
     }
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
+    let _ = app.emit("tray://state-changed", ());
     Ok(enabled)
 }
 
 #[tauri::command]
 pub async fn enable_cli_protection(
+    app: tauri::AppHandle,
     state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
@@ -116,6 +122,7 @@ pub async fn enable_cli_protection(
     }
     auditor.resolver.check_cache().os.clear().await;
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
+    let _ = app.emit("tray://state-changed", ());
     Ok(report)
 }
 
@@ -124,21 +131,23 @@ pub async fn enable_cli_protection(
 pub async fn check_cli_protection_status() -> Result<bool, String> {
     tokio::task::spawn_blocking(sysproxy::is_cli_protection_enabled)
         .await
-        .map_err(|e| format!("cli status task failed: {e}"))
+        .map_err(|e| cmd_task_err("cli status", e))
 }
 
 #[tauri::command]
 pub async fn disable_cli_protection(
+    app: tauri::AppHandle,
     auditor: tauri::State<'_, auditor::Auditor>,
 ) -> Result<bool, String> {
     let report = tokio::task::spawn_blocking(sysproxy::disable_cli_protection)
         .await
-        .map_err(|e| format!("cli disable task failed: {e}"))?;
+        .map_err(|e| cmd_task_err("cli disable", e))?;
     if report.has_failures() {
         return Err(PARTIAL_RESTORE_TEXT.to_string());
     }
     auditor.resolver.check_cache().os.clear().await;
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
+    let _ = app.emit("tray://state-changed", ());
     Ok(false)
 }
 
@@ -281,14 +290,25 @@ pub async fn sync_os_timezone_cmd(
     target_tz: Option<String>,
 ) -> Result<os_tz::OsTzSyncStatus, String> {
     let resolved_tz = resolve_os_tz_target(&state, &auditor, target_tz).await?;
-    let data_dir = os_tz::resolve_app_data_dir(Some(&app))
-        .ok_or_else(|| "Не удалось определить каталог данных приложения.".to_string())?;
+    let data_dir = os_tz::resolve_app_data_dir(Some(&app)).ok_or_else(|| {
+        cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Не удалось определить каталог данных приложения.",
+        )
+    })?;
 
     let status =
         tokio::task::spawn_blocking(move || os_tz::sync_os_timezone(&data_dir, &resolved_tz))
             .await
-            .map_err(|e| format!("os_tz sync task failed: {e}"))??;
+            .map_err(|e| cmd_task_err("os_tz sync", e))??;
+    if status.synced
+        && let Some(orig) = status.original_os_tz.clone()
+    {
+        let _ = state.set_home_tz(Some(orig)).await;
+    }
+    crate::tray::refresh_tray_time(&app);
     auditor.resolver.check_cache().os.clear().await;
+    let _ = app.emit("tray://state-changed", ());
 
     Ok(status)
 }
@@ -298,13 +318,19 @@ pub async fn restore_os_timezone_cmd(
     app: tauri::AppHandle,
     auditor: tauri::State<'_, auditor::Auditor>,
 ) -> Result<os_tz::OsTzSyncStatus, String> {
-    let data_dir = os_tz::resolve_app_data_dir(Some(&app))
-        .ok_or_else(|| "Не удалось определить каталог данных приложения.".to_string())?;
+    let data_dir = os_tz::resolve_app_data_dir(Some(&app)).ok_or_else(|| {
+        cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Не удалось определить каталог данных приложения.",
+        )
+    })?;
 
     let status = tokio::task::spawn_blocking(move || os_tz::restore_os_timezone(&data_dir))
         .await
-        .map_err(|e| format!("os_tz restore task failed: {e}"))??;
+        .map_err(|e| cmd_task_err("os_tz restore", e))??;
+    crate::tray::refresh_tray_time(&app);
     auditor.resolver.check_cache().os.clear().await;
+    let _ = app.emit("tray://state-changed", ());
     Ok(status)
 }
 
@@ -314,15 +340,19 @@ pub async fn get_os_timezone_sync_status_cmd(
     state: tauri::State<'_, state::AppState>,
     target_tz: Option<String>,
 ) -> Result<os_tz::OsTzSyncStatus, String> {
-    let data_dir = os_tz::resolve_app_data_dir(Some(&app))
-        .ok_or_else(|| "Не удалось определить каталог данных приложения.".to_string())?;
+    let data_dir = os_tz::resolve_app_data_dir(Some(&app)).ok_or_else(|| {
+        cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Не удалось определить каталог данных приложения.",
+        )
+    })?;
     let resolved_target = helpers::resolve_os_tz_target_cached(&state, target_tz).await;
 
     tokio::task::spawn_blocking(move || {
         os_tz::get_os_timezone_sync_status_for_target(&data_dir, resolved_target.as_deref())
     })
     .await
-    .map_err(|e| format!("os_tz status task failed: {e}"))?
+    .map_err(|e| cmd_task_err("os_tz status", e))?
 }
 
 #[tauri::command]
@@ -355,6 +385,7 @@ pub async fn force_clean_os_proxy_cmd(
         "cmd:force_clean_os_proxy",
     )
     .await?;
+    let _ = app.emit("tray://state-changed", ());
     Ok(sysproxy::cleaned_components())
 }
 
@@ -386,90 +417,6 @@ pub async fn get_error_diagnostics(
 }
 
 /// Writes diagnostic or error log text directly to the OS clipboard natively (immune to WebView async activation limits).
-#[tauri::command]
-pub async fn copy_text_to_clipboard(text: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || sysproxy::platform::write_text_to_clipboard(&text))
-        .await
-        .map_err(|e| format!("Clipboard task failed: {e}"))?
-}
-
-/// Exports a sanitized diagnostic bundle as pretty-printed JSON for support/issue reports.
-/// Masks all IPv4/IPv6 addresses and strips all proxy URLs, credentials, and `zastava://` keys.
-#[tauri::command]
-pub async fn export_diagnostic_bundle_cmd(
-    reports: Option<HashMap<String, auditor::RiskReport>>,
-    state: tauri::State<'_, state::AppState>,
-    auditor: tauri::State<'_, auditor::Auditor>,
-    proxy_manager: tauri::State<'_, proxy::ProxyManager>,
-) -> Result<String, String> {
-    let data = state.get_data().await;
-    let stats = state.get_gateway_stats().await;
-    let sysproxy_enabled = sysproxy::is_sysproxy_active();
-    let (cli_protection_enabled, os_lines) = tokio::task::spawn_blocking(|| {
-        (
-            sysproxy::is_cli_protection_enabled(),
-            sysproxy::platform::collect_os_diagnostic_snapshot(),
-        )
-    })
-    .await
-    .map_err(|e| format!("diagnostic probe task failed: {e}"))?;
-
-    let os_version = diagnostics::extract_os_version_from_snapshot(&os_lines);
-    let mut provider_reports: HashMap<String, Result<auditor::RiskReport, String>> = HashMap::new();
-
-    for provider in state::KNOWN_PROVIDERS {
-        if let Some(provided) = reports.as_ref().and_then(|m| m.get(provider)) {
-            provider_reports.insert(provider.to_string(), Ok(provided.clone()));
-            continue;
-        }
-        if let Some(pid) = auditor::ProviderId::from_id(provider) {
-            let res = match tokio::time::timeout(
-                Duration::from_millis(2500),
-                auditor.evaluate_all(pid, &state, false),
-            )
-            .await
-            {
-                Ok(inner) => inner,
-                Err(_) => Err("audit evaluation timed out".to_string()),
-            };
-            provider_reports.insert(provider.to_string(), res);
-        }
-    }
-
-    let diag_entries = diagnostics::dump();
-    let bundle = diagnostics::build_sanitized_diagnostic_bundle(
-        &data,
-        &stats,
-        &provider_reports,
-        sysproxy_enabled,
-        cli_protection_enabled,
-        proxy_manager.server.bound_addr.port(),
-        os_version,
-        &diag_entries,
-    );
-    serde_json::to_string_pretty(&bundle)
-        .map_err(|e| format!("Failed to serialize diagnostic bundle: {e}"))
-}
-
-/// Returns a structured preview of all system, browser, shell RC, CLI, and IDE settings
-/// Zastava configures or monitors (all Zastava-managed changes are journaled and reversible).
-#[tauri::command]
-pub async fn preview_protection_changes_cmd(
-    proxy_manager: tauri::State<'_, proxy::ProxyManager>,
-    state: tauri::State<'_, state::AppState>,
-) -> Result<Vec<ProtectionChangePreviewItem>, String> {
-    let data = state.get_data().await;
-    let detected_ides = tokio::task::spawn_blocking(sysproxy::candidate_ide_settings_paths)
-        .await
-        .unwrap_or_default();
-    Ok(diagnostics::build_protection_changes_preview(
-        proxy_manager.server.bound_addr.port(),
-        data.cli_mode,
-        data.sync_ai_tz_enabled,
-        &detected_ides,
-    ))
-}
-
 #[cfg(test)]
 #[path = "../sysproxy_tests.rs"]
 mod tests;

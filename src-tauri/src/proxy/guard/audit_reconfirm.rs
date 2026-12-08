@@ -44,8 +44,12 @@ pub(super) fn collect_ask_popup_reconfirm(
     summary: &AuditSummary,
     already_blocked: &[&'static str],
     ip_changed: bool,
+    paused_until_change: bool,
 ) -> Vec<&'static str> {
-    if st.interception_behavior != crate::state::InterceptionBehavior::AskPopup || !ip_changed {
+    if paused_until_change
+        || st.interception_behavior != crate::state::InterceptionBehavior::AskPopup
+        || !ip_changed
+    {
         return Vec::new();
     }
     already_blocked
@@ -109,6 +113,7 @@ impl NetworkGuard {
             inner.handled_ip = None;
             inner.last_probe = None;
             inner.needs_reaudit = true;
+            inner.reset_transient_pinned_backoff();
             cleared
         };
         if pause_cleared {
@@ -145,34 +150,32 @@ impl NetworkGuard {
         }
         let st_pause = env.state.get_data().await;
         let unrouted_pause = st_pause.enabled_unrouted_providers();
-        let ip_matches_pin = !self.is_manual_killswitch()
-            && (all_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip)
-                || super::policy::any_blocked_pinned_or_excepted_for(
-                    &st_pause,
-                    &unrouted_pause,
-                    &ip,
-                ));
+        let all_match_pin = all_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip);
+        let any_blocked_match =
+            super::policy::any_blocked_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip);
         let same_paused_ip = prev_paused_ip.is_some_and(|p| ips_equal(p, &ip));
         if same_paused_ip && !inner.needs_reaudit && !self.force_reaudit.load(Ordering::SeqCst) {
-            if !ip_matches_pin {
+            if self.is_manual_killswitch() || (!all_match_pin && !any_blocked_match) {
+                inner.observed_ip = Some(ip);
+                return RegularPauseCheck::KeepPaused;
+            }
+            if inner.is_transient_pinned_backoff_active() {
                 inner.observed_ip = Some(ip);
                 return RegularPauseCheck::KeepPaused;
             }
             inner.needs_reaudit = true;
-            self.clear_until_network_change_locked(inner);
-            inner.handled_ip = None;
             return RegularPauseCheck::ClearAndContinue {
-                pause_cleared: true,
-                paused_recheck: false,
+                pause_cleared: false,
+                paused_recheck: true,
             };
         }
-        if ip_matches_pin {
+        if !self.is_manual_killswitch() && all_match_pin {
+            // Keep `PauseMode::UntilNetworkChange` active until `verify_and_restore_baseline` /
+            // `audit_outcome` confirms the new pinned/excepted IP cleanly (zero tray flash).
             inner.needs_reaudit = true;
-            self.clear_until_network_change_locked(inner);
-            inner.handled_ip = None;
             return RegularPauseCheck::ClearAndContinue {
-                pause_cleared: true,
-                paused_recheck: false,
+                pause_cleared: false,
+                paused_recheck: true,
             };
         }
         inner.needs_reaudit = true;
@@ -180,6 +183,48 @@ impl NetworkGuard {
             pause_cleared: false,
             paused_recheck: true,
         }
+    }
+
+    /// Returns `(pending_id, affected_providers)` for the active pending network alert, if any.
+    pub(crate) async fn current_pending_alert_snapshot(&self) -> Option<(String, Vec<String>)> {
+        let inner = self.inner.lock().await;
+        inner.pending.as_ref().map(|p| {
+            (
+                p.id.clone(),
+                p.affected_providers
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+            )
+        })
+    }
+
+    pub(super) fn try_sync_settled_same_ip_locked(
+        &self,
+        inner: &Inner,
+        st: &crate::state::AppStateData,
+        enabled_unrouted: &[&'static str],
+        ip: &str,
+        needs_reaudit: bool,
+        returning_from_other_ip: bool,
+    ) -> bool {
+        let explicit_reaudit = self.force_reaudit.load(Ordering::SeqCst);
+        let already_settled_same_ip = !needs_reaudit
+            && !explicit_reaudit
+            && !returning_from_other_ip
+            && inner.pending.is_none()
+            && !self.any_provider_gate_pending()
+            && !inner.transient_pinned_backoff_expired()
+            && inner.handled_ip.as_deref() == Some(ip);
+        if already_settled_same_ip
+            && (self.is_manual_killswitch()
+                || !super::policy::any_blocked_pinned_or_excepted_for(st, enabled_unrouted, ip)
+                || inner.is_transient_pinned_backoff_active())
+        {
+            self.sync_gates_with_state_and_pending_inner(st, None, false);
+            return true;
+        }
+        false
     }
 
     /// Promotes a silent `Pending` audit into `hold_queue` (`PHASE_DETECTING`) when a real CONNECT
@@ -240,6 +285,7 @@ impl NetworkGuard {
             phase: PHASE_DETECTING.to_string(),
             gate_reason: Some(reason),
             checkout_risk: None,
+            affected_providers: Vec::new(),
         };
         env.hold_queue.set_alert(payload.clone());
         env.emit("interceptor://risk-detected", &payload);

@@ -1,5 +1,27 @@
-export { WatchdogMascot } from "./WatchdogMascot";
-export type { MascotExpressiveMood, MascotSize, MascotState, WatchdogMascotProps } from "./WatchdogMascot";
+export { WatchdogMascot, MASCOT_REACTIONS, resolveMascotReactions } from "./WatchdogMascot";
+export type {
+  MascotBadgeTone,
+  MascotExpressiveMood,
+  MascotReaction,
+  MascotSize,
+  MascotState,
+  WatchdogMascotProps,
+} from "./WatchdogMascot";
+export {
+  EXPLAIN_HIDE_DELAY_MS,
+  EXPLAIN_SHOW_DELAY_MS,
+  MascotSayBubble,
+  createExplainController,
+  useMascotExplain,
+} from "./mascotExplain";
+export type {
+  ExplainController,
+  ExplainControllerOptions,
+  ExplainTargetProps,
+  ExplainTimerApi,
+  MascotSayBubbleProps,
+  UseMascotExplainResult,
+} from "./mascotExplain";
 export { useMascotPause, shouldPauseMascot } from "./useMascotPause";
 export type { MascotPauseInput } from "./useMascotPause";
 export { SplitRoutingAnim } from "./SplitRoutingAnim";

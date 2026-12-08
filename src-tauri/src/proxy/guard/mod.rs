@@ -18,6 +18,7 @@ mod alerts;
 mod alerts_enrich;
 mod audit_outcome;
 mod audit_outcome_fallback;
+mod audit_outcome_silent;
 mod audit_reconfirm;
 mod audit_summary;
 mod baseline_restore;

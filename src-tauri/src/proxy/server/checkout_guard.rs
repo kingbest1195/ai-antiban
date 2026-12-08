@@ -430,6 +430,7 @@ impl ProxyServer {
                 phase: PHASE_READY.to_string(),
                 gate_reason: Some(alert.reason.clone()),
                 checkout_risk: Some(alert),
+                affected_providers: Vec::new(),
             };
             self.hold_queue.set_alert(payload.clone());
             if let Some(app) = &self.app_handle {

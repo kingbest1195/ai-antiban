@@ -81,6 +81,16 @@ export async function onRouteRecovered(
   return await tauriListen<RouteRecoveredPayload>("route://recovered", handler);
 }
 
+export async function onGuardRecoveredToTrusted(
+  handler: (payload: import("../../types").GuardRecoveredPayload) => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  return await tauriListen<import("../../types").GuardRecoveredPayload>(
+    "guard://recovered-to-trusted",
+    handler,
+  );
+}
+
 export async function onGuardPauseStatusChanged(
   handler: (status: GuardPauseStatus) => void,
 ): Promise<() => void> {

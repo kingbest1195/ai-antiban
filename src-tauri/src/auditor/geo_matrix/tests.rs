@@ -313,7 +313,7 @@ fn test_gemini_full_domain_coverage_and_subdomains() {
 
 #[test]
 fn test_extended_domains_and_custom_domains_matching() {
-    // Anthropic / Cursor / Perplexity
+    // Anthropic / Cursor / OpenRouter (perplexity.ai / pplx.ai decoupled in v4.0.0)
     assert_eq!(
         ProviderId::from_host("cursor.sh"),
         Some(ProviderId::Anthropic)
@@ -322,10 +322,11 @@ fn test_extended_domains_and_custom_domains_matching() {
         ProviderId::from_host("api2.cursor.sh:443"),
         Some(ProviderId::Anthropic)
     );
-    assert_eq!(
-        ProviderId::from_host("perplexity.ai"),
-        Some(ProviderId::Anthropic)
-    );
+    assert_eq!(ProviderId::from_host("perplexity.ai"), None);
+    assert_eq!(ProviderId::from_host("pplx.ai"), None);
+    assert_eq!(ProviderId::from_host("www.perplexity.ai:443"), None);
+    assert!(super::is_perplexity_host("perplexity.ai"));
+    assert!(super::is_perplexity_host("api.pplx.ai:443"));
     assert_eq!(
         ProviderId::from_host("openrouter.ai"),
         Some(ProviderId::Anthropic)

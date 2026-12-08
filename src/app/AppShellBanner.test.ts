@@ -179,12 +179,12 @@ function makeReport(ip: string, country_code: string): RiskReport {
   };
 }
 
-describe("AppShell intercept banner (§2)", () => {
+describe("AppShell intercept anchor — Single-Surface Rule (§8.1)", () => {
   beforeEach(() => {
     mockIntercept.payload = null;
   });
 
-  it("shows localized detecting status instead of 'Адрес — · —.' during phase=detecting with missing IP", () => {
+  it("does not render duplicate red Banner when AlertWindow is active (phase=detecting)", () => {
     mockIntercept.payload = {
       id: "alert-1",
       provider: "anthropic",
@@ -197,12 +197,13 @@ describe("AppShell intercept banner (§2)", () => {
     };
 
     const html = renderToStaticMarkup(createElement(AppShell));
-    expect(html).toContain(shellCopy.intercept.detectingIpText);
+    expect(html).toContain("Окно проверки открыто");
+    expect(html).toContain("Показать");
+    expect(html).not.toContain("zs-banner--danger");
     expect(html).not.toContain("Адрес —");
-    expect(html).not.toContain("— · —");
   });
 
-  it("shows localized detecting status when report IP is missing or '--' even outside detecting", () => {
+  it("renders compact anchor instead of duplicate Banner when phase=ready and IP is missing", () => {
     mockIntercept.payload = {
       id: "alert-2",
       provider: "anthropic",
@@ -215,11 +216,11 @@ describe("AppShell intercept banner (§2)", () => {
     };
 
     const html = renderToStaticMarkup(createElement(AppShell));
-    expect(html).toContain(shellCopy.intercept.detectingIpText);
-    expect(html).not.toContain("Адрес —");
+    expect(html).toContain("Окно проверки открыто");
+    expect(html).not.toContain("zs-banner--danger");
   });
 
-  it("renders resolved IP and country cleanly when phase=ready and telemetry.ip is present", () => {
+  it("renders compact anchor cleanly without duplicating AlertWindow IP banner when phase=ready", () => {
     mockIntercept.payload = {
       id: "alert-3",
       provider: "anthropic",
@@ -232,7 +233,8 @@ describe("AppShell intercept banner (§2)", () => {
     };
 
     const html = renderToStaticMarkup(createElement(AppShell));
-    expect(html).toContain("Адрес 185.212.102.40 · Нидерланды (NL).");
+    expect(html).toContain("Окно проверки открыто");
+    expect(html).not.toContain("zs-banner--danger");
     expect(html).not.toContain(shellCopy.intercept.detectingIpText);
   });
 });

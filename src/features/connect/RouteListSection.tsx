@@ -13,6 +13,7 @@ import {
 } from "../../ui";
 import type { BadgeTone, RowTone, SegmentedOption } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
+import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { formatRemainingTimeRu, isGiftRoute } from "../../shared/lib/zastavaKey";
@@ -46,6 +47,7 @@ function AddKeyForm({
   onAddKey,
   suppressPrimaryCta = false,
 }: AddKeyFormProps) {
+  const keyExplain = useExplainProps("key");
   return (
     <div className="zs-stack gap-3">
       <div className="zs-stack gap-1">
@@ -70,7 +72,7 @@ function AddKeyForm({
         help={copy.key.caption}
         error={error ?? undefined}
         action={
-          <Button onClick={onAddKey} disabled={connecting}>
+          <Button onClick={onAddKey} disabled={connecting} {...keyExplain}>
             {connecting ? copy.key.connecting : copy.key.connect}
           </Button>
         }

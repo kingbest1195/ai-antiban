@@ -1,3 +1,6 @@
+pub mod antigravity_shield;
+#[cfg(test)]
+mod antigravity_shield_tests;
 pub mod bin_radar_verify;
 pub mod cache;
 pub mod cache_cleaner;
@@ -17,6 +20,7 @@ pub mod os_env;
 pub mod payment_advisor;
 pub mod payment_readiness;
 pub mod persona_risk;
+pub mod preflight;
 pub mod probes;
 pub mod profile_switcher;
 pub mod rules;
@@ -181,6 +185,15 @@ impl Auditor {
 
     pub fn env_probe_for_routes(&self) -> Arc<dyn seams::IpProbe> {
         self.env.probe.clone()
+    }
+
+    /// Reads the host OS timezone via the injected [`AuditEnv::system`] seam.
+    pub fn system_timezone(&self) -> Option<String> {
+        self.env
+            .system
+            .system_timezone()
+            .ok()
+            .filter(|s| !s.trim().is_empty())
     }
 
     /// An auditor whose DNS, probe and host reads come from `env` (tests: no network, no processes).

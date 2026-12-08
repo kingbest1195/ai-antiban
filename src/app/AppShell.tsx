@@ -1,107 +1,68 @@
-import { Banner, Button, Segmented } from "../ui";
-import { shell as copy } from "../shared/copy/ru";
-import { formatCountryWithCode } from "../shared/lib/country";
-import { formatIp, maskIpsInText } from "../shared/lib/format";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "../ui";
 import { isTauri } from "../utils/api/client";
-import { buildPendingChecks, progressOf } from "../features/checks/checksModel";
+import { openExternal } from "../utils/opener";
+import { resolvePinnedIp } from "../shared/lib/format";
+import { AntigravityV4Screen } from "../features/antigravity";
+import { BunkerV4Screen } from "../features/bunker";
+import { AccountsRiskV4Screen, ChecksV4Screen } from "../features/checks";
+import { ClaudeV4Screen } from "../features/claude-telemetry";
+import { CleanRoomV4Screen } from "../features/clean-room";
+import { ConnectV4Screen } from "../features/connect";
+import { ProgramsV4Screen } from "../features/coverage/ProgramsV4Screen";
+import { GuidesV4Screen } from "../features/guides";
+import { OverviewV4Screen } from "../features/overview/OverviewV4Screen";
 import type { OverviewScreenProps } from "../features/overview/OverviewScreen";
-import { useOverviewModel } from "../features/overview/useOverviewModel";
-import type { OverviewView } from "../features/shell-v3/types";
-import type { PersonaRiskFixTarget } from "../types";
-import { ConnectScreen } from "../features/connect/ConnectScreen";
-import { BackupScreen } from "../features/backup";
-import { ChecksScreen } from "../features/checks";
-import { CleanRoomScreen } from "../features/clean-room";
-import { GuidesScreen } from "../features/guides";
-import { MicroTourOverlay } from "../features/micro-tour";
-import { StatsPage } from "../features/stats";
-import {
-  HeaderBar,
-  HomeHub,
-  NotificationStack,
-  PageHead,
-  ServicesPage,
-} from "../features/shell-v3";
-import "../features/shell-v3/shellV3.css";
-import "../features/shell-v3/shellV3Extras.css";
+import { ToastsOverlay } from "../features/popups";
+import { SettingsV4Screen } from "../features/settings";
+import { ShellV4Layout } from "../features/shell-v4";
+import type { ShellV4SectionId } from "../features/shell-v4";
+import { SosV4Screen } from "../features/sos";
 import { AppShellDialogs } from "./AppShellDialogs";
+import {
+  buildShellQuickActions,
+  buildShellV4Status,
+  routePersonaFixTarget,
+} from "./shellV4Status";
+
+export { routePersonaFixTarget };
 import { useAppShellController } from "./useAppShellController";
 import "./shell.css";
 
-const PAGE_TITLES: Record<string, string> = {
-  services: "Нейросети и защита",
-  "clean-room": "Чистая комната",
-  backup: "Аккаунты, Бункер и SOS",
-  connect: "VPN и ключи",
-  checks: "Проверки и гайды",
-  guides: "Гайды",
-  stats: "Статистика шлюза",
-};
+const GITHUB_REPO_URL = "https://github.com/kingbest1195/ai-antiban/releases/latest";
 
-export interface PersonaFixActions {
-  currentIp: string;
-  openCleanRoom: () => void;
-  openConnect: () => void;
-  openChecks: () => void;
-  pinIp: (ip: string) => void;
-  openTimezone: () => void;
-  scrollToElement: (...ids: string[]) => void;
-}
-
-/** Маршрутизирует все 6 значений `fix_target` из `persona_risk.rs` к реальным действиям оболочки. */
-export function routePersonaFixTarget(target: PersonaRiskFixTarget, actions: PersonaFixActions): void {
-  switch (target) {
-    case "open_clean_room":
-      actions.openCleanRoom();
-      return;
-    case "switch_route":
-      actions.openConnect();
-      return;
-    case "pin_ip":
-      if (actions.currentIp && actions.currentIp !== "--") actions.pinIp(actions.currentIp);
-      else actions.openChecks();
-      return;
-    case "sync_os_tz":
-      actions.openTimezone();
-      return;
-    case "clean_cache":
-      actions.scrollToElement("claude-cache-section", "claude-profiles-section");
-      return;
-    case "open_bunker":
-      actions.scrollToElement("bunker-section");
-      return;
-  }
-}
-
-function scrollToFirstElement(...ids: string[]): void {
-  if (typeof document === "undefined") return;
-  for (const id of ids) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView?.({ behavior: "smooth", block: "start" });
-      return;
-    }
-  }
-}
-
-/** Оболочка главного окна v3 («Разделы»): шапка, Home Hub 460×660, стек навигации и диалоги. */
+/** Главная оболочка приложения DS v4: 12 разделов с ленивым монтированием, Sidebar, Topbar, ⌘K и листы. */
 export function AppShell() {
   const ctrl = useAppShellController();
   const {
-    nav,
+    section,
+    selectSection,
+    cleanRoomTab,
+    cleanRoomStep,
+    cleanRoomNavKey,
+    sosBranch,
+    sosNavKey,
+    guideTarget,
+    guideNavKey,
+    checksProvider,
+    openCleanRoom,
+    openGuide,
+    openChecks,
+    openSos,
+    openWelcome,
     toasts,
     showToast,
     dismissToast,
+    clearAll,
     setCrashTestOpen,
     setTimezoneOpen,
+    setAboutOpen,
     routeUnavailableBanner,
-    setRouteUnavailableBanner,
     profileRefreshKey,
+    personaRisk,
     stats,
     gw,
     toggles,
-    coworkGuard,
-    personaRisk,
     pinning,
     tz,
     updater,
@@ -109,15 +70,25 @@ export function AppShell() {
     intercept,
     backup,
     version,
-    menuItems,
     v33,
     handleToggleHideIp,
     handleDismissHint,
+    handleOpenOsClock,
   } = ctrl;
 
   const { runFullAudit, refreshState } = gw;
   const payload = intercept.interceptPayload;
-  const page = nav.currentRoute.page;
+  const hasActiveAlertWindow = isTauri() && Boolean(payload);
+
+  const [visitedPages, setVisitedPages] = useState<Set<ShellV4SectionId>>(() => new Set([section]));
+  useEffect(() => {
+    setVisitedPages((prev) => {
+      if (prev.has(section)) return prev;
+      const next = new Set(prev);
+      next.add(section);
+      return next;
+    });
+  }, [section]);
 
   const overviewProps: OverviewScreenProps = {
     reports: gw.reports,
@@ -154,251 +125,225 @@ export function AppShell() {
     onUnblockProvider: pinning.handleUnblockProvider,
     onVerifyAndUnblockProvider: pinning.handleVerifyAndUnblockProvider,
     onRetry: () => runFullAudit(true),
-    onOpenChecks: () => nav.push({ page: "checks" }),
-    onFixService: (provider) => nav.push({ page: "checks", checksProvider: provider }),
+    onOpenChecks: () => openChecks(),
+    onFixService: (provider) => openChecks(provider),
     onOpenTimezone: () => setTimezoneOpen(true),
     onOpenUpdate: () => updater.setShowUpdateModal(true),
     onOpenCrashTest: () => setCrashTestOpen(true),
-    onOpenConnect: () => nav.push({ page: "connect" }),
+    onOpenConnect: () => selectSection("connect"),
   };
 
-  const model = useOverviewModel({
-    reports: gw.reports,
-    activeReport: gw.activeReport,
-    state: gw.state,
-    currentIp: gw.currentIp,
+  const shellStatus = buildShellV4Status({
     sysproxyActive: gw.sysproxyActive,
+    routeUnavailableBanner,
     killswitchFrozen: toggles.killswitchFrozen,
-    updateInfo: updater.updateInfo,
     refreshing: gw.refreshing,
-    startupPending: gw.startupPending,
-    guardPauseStatus: gw.guardPauseStatus,
-    routeUnavailable: routeUnavailableBanner,
+    activeReport: gw.activeReport,
+    partialAudit: gw.partialAudit,
+    state: gw.state,
+    isGuardian: v33.isGuardian,
+    version,
+    currentCountry: gw.currentCountry,
+    scanLatencyMs: gw.scanLatencyMs,
+    claudeSilenceOn: ctrl.claudeSilenceOn,
+    antigravityConfigured: ctrl.antigravityConfigured,
+    coverageSnapshot: gw.coverageSnapshot,
+    bunkerLastBackupAt: ctrl.bunkerLastBackupAt,
   });
 
-  const overviewView: OverviewView = {
-    loading: !gw.activeReport && !gw.auditError,
-    failed: !gw.activeReport && Boolean(gw.auditError),
-    progress: progressOf(buildPendingChecks(gw.partialAudit ?? null, gw.state)),
-    model,
-  };
+  const quickActions = useMemo(
+    () =>
+      buildShellQuickActions({
+        hideIpMode,
+        onToggleHideIp: () => void handleToggleHideIp(),
+        onOpenTimezone: () => setTimezoneOpen(true),
+        onOpenCrashTest: () => setCrashTestOpen(true),
+        onOpenWeekInAi: () => v33.setAiRhythmOpen(true),
+        onOpenAbout: () => setAboutOpen(true),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hideIpMode],
+  );
 
-  const checksSubTab = nav.currentRoute.checksSubTab ?? (page === "guides" ? "guides" : "checks");
+  const pinned = Boolean(resolvePinnedIp(gw.state));
+  const resolvedCountry =
+    gw.currentCountry && gw.currentCountry !== "--"
+      ? gw.currentCountry
+      : gw.activeReport?.telemetry?.country_code && gw.activeReport.telemetry.country_code !== "--"
+        ? gw.activeReport.telemetry.country_code
+        : undefined;
 
   return (
-    <div className="zs-root zs-shell-page">
-      <div className="zs-app zs-shell zs-v3-app">
-        <HeaderBar
-          pingMs={gw.activeReport ? gw.scanLatencyMs : null}
-          refreshing={gw.refreshing}
-          onRescan={() => void runFullAudit(true)}
-          hideIpMode={hideIpMode}
-          onToggleHideIp={() => void handleToggleHideIp()}
-          updateInfo={updater.updateInfo}
-          onOpenUpdate={() => updater.setShowUpdateModal(true)}
-          menuItems={menuItems}
-        />
-
-        {page !== "home" && (
-          <PageHead
-            title={PAGE_TITLES[page] ?? "Раздел"}
-            onBack={nav.pop}
-            onHome={nav.goHome}
-            showHome={nav.navStack.length > 2}
-          />
-        )}
-
-        {isTauri() && payload && (
-          <Banner
-            tone="danger"
-            role="alert"
-            title={copy.intercept.title(payload.provider.toUpperCase())}
-            action={
-              <div className="zs-banner__actions">
-                <Button
-                  size="sm"
-                  disabled={payload.phase !== "ready"}
-                  onClick={() => void intercept.handleAllowInterception(false)}
-                >
-                  {copy.intercept.allow}
-                </Button>
-                <Button size="sm" variant="secondary" onClick={intercept.handlePauseUntilNetworkChange}>
-                  {copy.intercept.pauseUntilNetworkChange}
-                </Button>
-                <Button size="sm" variant="quiet" onClick={() => intercept.setInterceptPayload(null)}>
-                  {copy.intercept.dismiss}
-                </Button>
-              </div>
-            }
-          >
-            {intercept.allowError ?? (
-              <>
-                {payload.gate_reason && (
-                  <strong className="zs-intercept-reason">
-                    {copy.intercept.gateReasonLabel} {maskIpsInText(payload.gate_reason, hideIpMode)}{" "}
-                  </strong>
-                )}
-                {payload.network_change?.new_country === "RU"
-                  ? copy.intercept.ruText
-                  : payload.phase === "detecting" ||
-                      !payload.report?.telemetry?.ip ||
-                      payload.report.telemetry.ip === "--"
-                    ? copy.intercept.detectingIpText
-                    : copy.intercept.ipText(
-                        formatIp(payload.report.telemetry.ip, hideIpMode),
-                        formatCountryWithCode(payload.report.telemetry.country_code) ||
-                          (payload.report.telemetry.country_code &&
-                          payload.report.telemetry.country_code !== "--"
-                            ? payload.report.telemetry.country_code
-                            : ""),
-                      )}
-              </>
-            )}
-          </Banner>
-        )}
-
-        <div className="zs-stack" hidden={page !== "home"}>
-          <HomeHub
-            overview={overviewProps}
-            view={overviewView}
-            togglingSysproxy={toggles.togglingSysproxy}
-            coworkGuard={coworkGuard}
-            personaRisk={personaRisk}
-            gatewayStats={stats.gatewayStats}
-            state={gw.state}
-            routeUnavailableBanner={routeUnavailableBanner}
-            onPushRoute={nav.push}
-            onDismissRouteUnavailable={() => setRouteUnavailableBanner(null)}
-            onRefreshRoutes={gw.refreshRoutes}
-            onRefreshState={refreshState}
-            onAuditRefresh={(providerId) =>
-              providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true)
-            }
-            version={version}
-            guardian={v33.isGuardian}
-            hasInterceptAlert={Boolean(payload)}
-            onOpenSupporter={() => v33.setSupporterOpen(true)}
-          />
-        </div>
-
-        <div className="zs-stack" hidden={page !== "services"}>
-          <ServicesPage
-            overview={overviewProps}
-            view={overviewView}
-            onDismissHint={handleDismissHint}
-            v33State={v33.v33State}
-            onStarPromptDismiss={v33.handleStarPromptDismiss}
-            hasInterceptAlert={Boolean(payload)}
-          />
-        </div>
-
-        <div className="zs-stack" hidden={page !== "clean-room"}>
-          <CleanRoomScreen
-            state={gw.state}
-            report={gw.activeReport}
-            routesSnapshot={gw.routesSnapshot}
-            hideIpMode={hideIpMode}
-            initialTab={nav.currentRoute.cleanRoomTab}
-            initialStep={nav.currentRoute.cleanRoomStep}
-            navKey={nav.cleanRoomNavKey}
-            manualKillswitch={toggles.killswitchFrozen}
-            onNavigateToGuide={(guideRef) => nav.openGuide(guideRef)}
-            onNavigateToConnect={() => nav.push({ page: "connect" })}
-            onStateUpdated={refreshState}
-            onDismissHint={handleDismissHint}
-            toast={showToast}
-          />
-        </div>
-
-        <div className="zs-stack" hidden={page !== "backup"}>
-          <BackupScreen
-            backup={backup}
-            currentIp={gw.currentIp}
-            currentCountry={gw.currentCountry}
-            hideIpMode={hideIpMode}
-            activeUpstreamKey={gw.state?.upstream_proxy?.raw_key}
-            routesSnapshot={gw.routesSnapshot}
-            profileRefreshTrigger={profileRefreshKey}
-            ipChangeCooldownUntil={gw.state?.ip_change_cooldown_until}
-            dismissedHints={gw.state?.dismissed_hints}
-            initialSosBranch={nav.currentRoute.sosBranch}
-            sosNavKey={nav.sosNavKey}
-            visible={page === "backup"}
-            personaRefreshKey={personaRisk?.evaluated_at}
-            onCooldownCleared={() => runFullAudit(false)}
-            onDismissHint={(id) => void handleDismissHint(id)}
-            onNavigateToCleanRoom={(step) =>
-              nav.push({ page: "clean-room", cleanRoomTab: "launchpad", cleanRoomStep: step })
-            }
-            onNavigateToPaymentGuide={() => nav.openGuide("02-safe-payment-cards")}
-            onPersonaFixTarget={(target) =>
-              routePersonaFixTarget(target, {
-                currentIp: gw.currentIp,
-                openCleanRoom: () => nav.push({ page: "clean-room", cleanRoomTab: "launchpad", cleanRoomStep: 1 }),
-                openConnect: () => nav.push({ page: "connect" }),
-                openChecks: () => nav.push({ page: "checks" }),
-                pinIp: (ip) => void pinning.handlePinIp(ip),
-                openTimezone: () => setTimezoneOpen(true),
-                scrollToElement: scrollToFirstElement,
-              })
-            }
-            onRoutesUpdated={() => gw.refreshRoutes()}
-            onProfileSwitched={async () => {
-              await Promise.all([refreshState(), gw.refreshRoutes()]);
-              await runFullAudit(false);
-            }}
-            onToast={showToast}
-          />
-        </div>
-
-        <div className="zs-stack" hidden={page !== "connect"}>
-          <ConnectScreen
-            state={gw.state}
-            routesSnapshot={gw.routesSnapshot}
-            currentIp={gw.currentIp}
-            currentCountry={gw.currentCountry}
-            hideIpMode={hideIpMode}
-            onRefreshState={refreshState}
-            onRefreshRoutes={gw.refreshRoutes}
-            onAuditRefresh={(providerId) =>
-              providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true)
-            }
-            onOpenGuide={nav.openGuide}
-            onToast={showToast}
-            onDismissHint={handleDismissHint}
-            layout="sales"
-          />
-        </div>
-
-        <div className="zs-stack" hidden={page !== "checks" && page !== "guides"}>
-          {page === "checks" && (
-            <Segmented
-              aria-label="Проверки и гайды"
-              value={checksSubTab}
-              onChange={(next) =>
-                nav.push({ page: "checks", checksProvider: nav.checksProvider, checksSubTab: next })
+    <div className="zs-root">
+      <ShellV4Layout
+        section={section}
+        onSelectSection={selectSection}
+        status={shellStatus}
+        explainContext={{
+          protectionOn: gw.sysproxyActive,
+          pinned,
+        }}
+        quickActions={quickActions}
+        onRefresh={() => void runFullAudit(true)}
+        refreshing={gw.refreshing}
+        onOpenSupport={() => v33.setSupporterOpen(true)}
+        onOpenGithub={() => void openExternal(GITHUB_REPO_URL)}
+      >
+        {hasActiveAlertWindow && (
+          <div className="zs-alert-anchor" role="status">
+            <span>Окно проверки открыто —</span>
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={() =>
+                void import("@tauri-apps/api/webviewWindow").then(({ WebviewWindow }) =>
+                  WebviewWindow.getByLabel("alert-popup").then((w) => w?.setFocus()),
+                )
               }
-              options={[
-                { value: "checks", label: "Проверки сети" },
-                { value: "guides", label: "Гайды" },
-              ]}
+            >
+              Показать
+            </Button>
+          </div>
+        )}
+
+        {visitedPages.has("overview") && (
+          <div hidden={section !== "overview"}>
+            <OverviewV4Screen
+              {...overviewProps}
+              hasActiveAlertWindow={hasActiveAlertWindow}
+              v33State={v33.v33State}
+              onStarPromptDismiss={v33.handleStarPromptDismiss}
+              onToggleHideIp={() => void handleToggleHideIp()}
+              onOpenClaudeSection={() => selectSection("claude")}
+              onOpenWeekSheet={() => v33.setAiRhythmOpen(true)}
             />
-          )}
-          <div className="zs-stack" hidden={checksSubTab !== "checks"}>
-            <ChecksScreen
-              report={(nav.checksProvider && gw.reports[nav.checksProvider]) || gw.checksReport}
+          </div>
+        )}
+
+        {visitedPages.has("apps") && (
+          <div hidden={section !== "apps"}>
+            <ProgramsV4Screen overview={overviewProps} />
+          </div>
+        )}
+
+        {visitedPages.has("claude") && (
+          <div hidden={section !== "claude"}>
+            <ClaudeV4Screen
+              currentIp={gw.currentIp}
+              currentCountry={gw.currentCountry}
+              hideIpMode={hideIpMode}
+              routesSnapshot={gw.routesSnapshot}
+              refreshTrigger={profileRefreshKey}
+              visible={section === "claude"}
+              onRoutesUpdated={() => gw.refreshRoutes()}
+              onProfileSwitched={async () => {
+                await Promise.all([refreshState(), gw.refreshRoutes()]);
+                await runFullAudit(false);
+              }}
+              onToast={showToast}
+            />
+          </div>
+        )}
+
+        {visitedPages.has("antigravity") && (
+          <div hidden={section !== "antigravity"}>
+            <AntigravityV4Screen onToast={showToast} />
+          </div>
+        )}
+
+        {visitedPages.has("connect") && (
+          <div hidden={section !== "connect"}>
+            <ConnectV4Screen
+              state={gw.state}
+              routesSnapshot={gw.routesSnapshot}
+              currentIp={gw.currentIp}
+              currentCountry={gw.currentCountry}
+              hideIpMode={hideIpMode}
+              onRefreshState={refreshState}
+              onRefreshRoutes={gw.refreshRoutes}
+              onAuditRefresh={(providerId) =>
+                providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true)
+              }
+              onOpenGuide={openGuide}
+              onToast={showToast}
+              onDismissHint={handleDismissHint}
+            />
+          </div>
+        )}
+
+        {visitedPages.has("cleanroom") && (
+          <div hidden={section !== "cleanroom"}>
+            <CleanRoomV4Screen
+              state={gw.state}
+              report={gw.activeReport}
+              routesSnapshot={gw.routesSnapshot}
+              hideIpMode={hideIpMode}
+              initialTab={cleanRoomTab}
+              initialStep={cleanRoomStep}
+              navKey={cleanRoomNavKey}
+              manualKillswitch={toggles.killswitchFrozen}
+              onNavigateToGuide={openGuide}
+              onNavigateToConnect={() => selectSection("connect")}
+              onStateUpdated={refreshState}
+              onDismissHint={handleDismissHint}
+              toast={showToast}
+            />
+          </div>
+        )}
+
+        {visitedPages.has("accounts") && (
+          <div hidden={section !== "accounts"}>
+            <AccountsRiskV4Screen
+              initialReport={personaRisk}
+              backup={backup}
+              visible={section === "accounts"}
+              refreshKey={personaRisk?.evaluated_at ?? 0}
+              onToast={showToast}
+              onFixTarget={(target) =>
+                routePersonaFixTarget(target, {
+                  currentIp: gw.currentIp,
+                  openCleanRoom: () => openCleanRoom("launchpad", 1),
+                  openConnect: () => selectSection("connect"),
+                  openChecks: () => openChecks(),
+                  openClaude: () => selectSection("claude"),
+                  openBunker: () => selectSection("bunker"),
+                  pinIp: (ip) => void pinning.handlePinIp(ip),
+                  openTimezone: () => setTimezoneOpen(true),
+                })
+              }
+              onNavigateToCleanRoom={(step) => openCleanRoom("launchpad", step)}
+              onNavigateToBunker={() => selectSection("bunker")}
+              onNavigateToSos={() => openSos("persona")}
+              onProfileSwitched={async () => {
+                await Promise.all([refreshState(), gw.refreshRoutes()]);
+                await runFullAudit(false);
+              }}
+            />
+          </div>
+        )}
+
+        {visitedPages.has("bunker") && (
+          <div hidden={section !== "bunker"}>
+            <BunkerV4Screen backup={backup} onToast={showToast} refreshTrigger={profileRefreshKey} />
+          </div>
+        )}
+
+        {visitedPages.has("checks") && (
+          <div hidden={section !== "checks"}>
+            <ChecksV4Screen
+              report={(checksProvider && gw.reports[checksProvider]) || gw.checksReport}
               reports={gw.reports}
               partial={gw.partialAudit}
               auditError={gw.auditError}
               startupPending={gw.startupPending}
-              provider={nav.checksProvider}
+              provider={checksProvider}
               state={gw.state}
               coverageSnapshot={gw.coverageSnapshot}
               onCoverageSnapshot={gw.setCoverageSnapshot}
               hideIpMode={hideIpMode}
               protection={toggles.protection}
               onToast={showToast}
-              onNavigateToGuide={nav.openGuide}
+              onNavigateToGuide={openGuide}
               onSimulate={intercept.handleSimulate}
               onPinCurrentIp={pinning.handlePinIp}
               onUnpinIp={pinning.handleUnpinIp}
@@ -414,39 +359,81 @@ export function AppShell() {
               onRecheck={() => runFullAudit(true)}
               rechecking={gw.refreshing}
               dataAgeMinutes={gw.dataAgeMinutes}
-              showCoverage={false}
               onDismissHint={handleDismissHint}
             />
           </div>
-          <div className="zs-stack" hidden={checksSubTab !== "guides"}>
-            <GuidesScreen
-              initialGuide={nav.guideTarget}
-              navKey={nav.guideNavKey}
-              currentIp={gw.currentIp}
+        )}
+
+        {visitedPages.has("settings") && (
+          <div hidden={section !== "settings"}>
+            <SettingsV4Screen
+              autoUpdateEnabled={gw.autoUpdateEnabled}
+              onToggleAutoUpdate={updater.handleToggleAutoUpdate}
               hideIpMode={hideIpMode}
-              currentCountry={
-                gw.currentCountry && gw.currentCountry !== "--"
-                  ? gw.currentCountry
-                  : gw.activeReport?.telemetry.country_code &&
-                      gw.activeReport.telemetry.country_code !== "--"
-                    ? gw.activeReport.telemetry.country_code
-                    : undefined
-              }
-              currentTimezone={gw.activeReport?.telemetry?.timezone}
+              onToggleHideIpMode={() => void handleToggleHideIp()}
+              interceptionBehavior={gw.state?.interception_behavior}
+              popupPosition={gw.state?.popup_position}
+              strictPinningEnabled={gw.state?.strict_pinning_enabled}
+              pinnedIp={gw.state?.pinned_ip}
+              pinnedIps={gw.state?.pinned_ips}
+              customAiDomains={gw.state?.custom_ai_domains}
+              disabledProviders={gw.state?.disabled_providers}
+              trustedExceptions={gw.state?.trusted_exceptions}
+              onStateUpdated={() => refreshState().catch(() => {})}
+              onToast={showToast}
+              appVersion={version}
+              rollbackReleases={updater.rollbackReleases}
+              rollbackLoading={updater.rollbackLoading}
+              rollbackLoaded={updater.rollbackLoaded}
+              rollbackError={updater.rollbackError}
+              rollingBackVersion={updater.rollingBackVersion}
+              installingUpdate={updater.installingUpdate}
+              updateProgress={updater.updateProgress}
+              updaterStatus={updater.updaterStatus}
+              onLoadRollbackVersions={updater.handleLoadRollbackVersions}
+              onInstallRollback={updater.handleInstallRollback}
+              onReplayOnboarding={openWelcome}
+              onOpenOsClock={handleOpenOsClock}
+              isGuardian={v33.isGuardian}
+              onOpenAiRhythm={() => v33.setAiRhythmOpen(true)}
+              onOpenSupporter={() => v33.setSupporterOpen(true)}
+              onOpenAbout={() => setAboutOpen(true)}
+            />
+          </div>
+        )}
+
+        {visitedPages.has("guides") && (
+          <div hidden={section !== "guides"}>
+            <GuidesV4Screen
+              initialGuide={guideTarget}
+              navKey={guideNavKey}
+              currentIp={gw.currentIp}
               onPinIp={pinning.handlePinIp}
-              onOpenPaymentTools={() => nav.push({ page: "clean-room", cleanRoomTab: "payment" })}
+              onSyncTimezone={() => tz.handleSyncTz()}
+              onNavigateToApps={() => selectSection("apps")}
+              onNavigateToConnect={() => selectSection("connect")}
+              onOpenPaymentTools={() => openCleanRoom("payment")}
               onToast={showToast}
             />
           </div>
-        </div>
+        )}
 
-        <div className="zs-stack" hidden={page !== "stats"}>
-          <StatsPage gatewayStats={stats.gatewayStats} hideIpMode={hideIpMode} />
-        </div>
-      </div>
+        {visitedPages.has("sos") && (
+          <div hidden={section !== "sos"}>
+            <SosV4Screen
+              initialBranch={sosBranch}
+              navKey={sosNavKey}
+              currentCountry={resolvedCountry}
+              onNavigateToCleanRoom={(step) => openCleanRoom("launchpad", step)}
+              onNavigateToPaymentGuide={() => openGuide("02-safe-payment-cards")}
+              onNavigateToBunker={() => selectSection("bunker")}
+              onToast={showToast}
+            />
+          </div>
+        )}
+      </ShellV4Layout>
 
-      <NotificationStack toasts={toasts} onDismiss={dismissToast} />
-      <MicroTourOverlay page={page === "checks" && checksSubTab === "guides" ? "guides" : page} ctrl={ctrl} />
+      <ToastsOverlay toasts={toasts} onDismiss={dismissToast} onClearAll={clearAll} />
       <AppShellDialogs ctrl={ctrl} />
     </div>
   );

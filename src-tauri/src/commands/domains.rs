@@ -85,3 +85,24 @@ pub async fn set_proxy_x_oauth(
     apply_oauth_pac_toggle(&app).await;
     Ok(enabled)
 }
+
+#[tauri::command]
+pub async fn get_proxy_perplexity(
+    state: tauri::State<'_, state::AppState>,
+) -> Result<bool, String> {
+    Ok(state.is_proxy_perplexity().await)
+}
+
+#[tauri::command]
+pub async fn set_proxy_perplexity(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, state::AppState>,
+) -> Result<bool, String> {
+    state
+        .set_proxy_perplexity(enabled)
+        .await
+        .map_err(|e| e.to_string())?;
+    apply_oauth_pac_toggle(&app).await;
+    Ok(enabled)
+}

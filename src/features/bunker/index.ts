@@ -1,5 +1,9 @@
 export { BunkerCard } from "./BunkerCard";
 export type { BunkerCardProps } from "./BunkerCard";
+export { BunkerV4Screen } from "./BunkerV4Screen";
+export type { BunkerV4ScreenProps } from "./BunkerV4Screen";
+export { BunkerV4SettingsGrid } from "./BunkerV4SettingsGrid";
+export type { BunkerV4SettingsGridProps } from "./BunkerV4SettingsGrid";
 export { BunkerControls } from "./BunkerControls";
 export type { BunkerControlsProps } from "./BunkerControls";
 export { BunkerHistory } from "./BunkerHistory";

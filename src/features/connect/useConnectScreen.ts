@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { humanizeErrorText } from "../../shared/errors";
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
 import {
   bindProviderRoute,
@@ -145,7 +146,7 @@ export function useConnectScreen({
         "info",
       );
     } catch (err: unknown) {
-      onToast(copy.key.toast.toggleError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
     } finally {
       setTogglingId(null);
     }
@@ -193,7 +194,7 @@ export function useConnectScreen({
       onToast(copy.routes.disableModal.toastDirectTitle, copy.routes.disableModal.toastDirectText, "info");
       setPendingDisable(null);
     } catch (err: unknown) {
-      onToast(copy.key.toast.toggleError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
     } finally {
       setDisablingAction(false);
     }
@@ -209,7 +210,7 @@ export function useConnectScreen({
       onToast(copy.routes.disableModal.toastDirectTitle, copy.routes.disableModal.toastDirectText, "info");
       setConfirmProfileReset(null);
     } catch (err: unknown) {
-      onToast(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
     } finally {
       setDisablingAction(false);
     }
@@ -233,7 +234,7 @@ export function useConnectScreen({
       }
       await refresh("none");
     } catch (err: unknown) {
-      onToast(copy.key.toast.testError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.key.toast.testError, humanizeErrorText(err), "error");
     } finally {
       setTestingId(null);
     }
@@ -247,7 +248,7 @@ export function useConnectScreen({
       onToast(copy.key.toast.refreshSubSuccess, copy.key.toast.refreshSubSuccessText(dateStr), "success");
       await refresh("none");
     } catch (err: unknown) {
-      onToast(copy.key.toast.refreshSubError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.key.toast.refreshSubError, humanizeErrorText(err), "error");
     } finally {
       setRefreshingId(null);
     }
@@ -265,7 +266,7 @@ export function useConnectScreen({
         await refresh(affected);
         onToast(copy.key.toast.disconnected, copy.key.toast.disconnectedText, "info");
       } catch (err: unknown) {
-        onToast(copy.key.toast.disconnectError, err instanceof Error ? err.message : String(err), "error");
+        onToast(copy.key.toast.disconnectError, humanizeErrorText(err), "error");
       } finally {
         setDeletingId(null);
       }
@@ -278,7 +279,7 @@ export function useConnectScreen({
         await setDefaultRoute(routeId);
         await refresh();
       } catch (err: unknown) {
-        onToast(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+        onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
       }
     });
   };
@@ -294,7 +295,7 @@ export function useConnectScreen({
           "success",
         );
       } catch (err: unknown) {
-        onToast(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+        onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
       }
     });
   };
@@ -308,7 +309,7 @@ export function useConnectScreen({
       await refresh(["anthropic"]);
       onToast(copy.routes.toast.resetSuccess, copy.routes.toast.resetSuccessText, "info");
     } catch (err: unknown) {
-      onToast(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
     }
   };
 
@@ -335,7 +336,7 @@ export function useConnectScreen({
       await refresh(clearedDefault ? "all" : affectedProviders.length > 0 ? affectedProviders : "none");
       onToast(copy.routes.toast.resetSuccess, copy.routes.toast.resetSuccessText, "info");
     } catch (err: unknown) {
-      onToast(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+      onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
     }
   };
 
@@ -352,7 +353,7 @@ export function useConnectScreen({
           "info",
         );
       } catch (err: unknown) {
-        onToast(copy.key.toast.toggleError, err instanceof Error ? err.message : String(err), "error");
+        onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
       }
     });
   };
@@ -364,7 +365,7 @@ export function useConnectScreen({
         await refresh();
         onToast(copy.key.toast.disconnected, copy.key.toast.disconnectedText, "info");
       } catch (err: unknown) {
-        onToast(copy.key.toast.disconnectError, err instanceof Error ? err.message : String(err), "error");
+        onToast(copy.key.toast.disconnectError, humanizeErrorText(err), "error");
       }
     });
   };

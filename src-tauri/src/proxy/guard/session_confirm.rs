@@ -22,43 +22,56 @@ impl NetworkGuard {
         let canonical = ProviderId::from_id(provider)
             .map(|p| p.as_str())
             .unwrap_or(provider);
-        let mut inner = self.inner.lock().await;
         if let Some(env) = self.env.get() {
             let st = env.state.get_data().await;
             let is_direct_enabled = !st.is_provider_disabled(canonical)
                 && crate::routing::select_route_id(&st, canonical).is_none();
             let has_enabled_unrouted = !st.enabled_unrouted_providers().is_empty();
-            // Never fall back to direct egress telemetry (or mark an untrusted direct baseline
-            // as trusted) when the confirmed provider is routed/disabled or all providers are routed.
-            if is_direct_enabled && has_enabled_unrouted {
+            // Resolve telemetry and probe OUTSIDE `self.inner.lock()` so network latency never
+            // blocks pause/interception lock callers.
+            let (resolved, probed_opt) = if is_direct_enabled && has_enabled_unrouted {
                 let resolved = match tel {
                     Some(t) => Some(t.clone()),
                     None => env.resolve_telemetry().await.ok(),
                 };
-                if let Some(t) = resolved {
+                let probed = if let Some(ref t) = resolved {
                     let is_v6 =
                         t.ip.trim()
                             .parse::<std::net::IpAddr>()
                             .is_ok_and(|a| a.is_ipv6());
-                    let probe_ip = if is_v6
-                        || inner
+                    let need_probe = is_v6 || {
+                        let inner = self.inner.lock().await;
+                        inner
                             .observed_ip
                             .as_deref()
                             .is_some_and(|obs| !super::policy::same_ip_family(obs, &t.ip))
-                    {
-                        self.probe(env)
-                            .await
-                            .or_else(|| inner.pending.as_ref().map(|p| p.target_ip.clone()))
-                            .or_else(|| inner.observed_ip.clone())
-                            .or_else(|| inner.baseline.as_ref().map(|b| b.ip.clone()))
-                            .unwrap_or_default()
-                    } else {
-                        inner
-                            .observed_ip
-                            .clone()
-                            .or_else(|| inner.pending.as_ref().map(|p| p.target_ip.clone()))
-                            .unwrap_or_default()
                     };
+                    if need_probe {
+                        self.probe(env).await
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (resolved, probed)
+            } else {
+                (None, None)
+            };
+
+            let mut inner = self.inner.lock().await;
+            if self.is_manual_killswitch() {
+                return;
+            }
+            // Never fall back to direct egress telemetry (or mark an untrusted direct baseline
+            // as trusted) when the confirmed provider is routed/disabled or all providers are routed.
+            if is_direct_enabled && has_enabled_unrouted {
+                if let Some(t) = resolved {
+                    let probe_ip = probed_opt
+                        .or_else(|| inner.observed_ip.clone())
+                        .or_else(|| inner.pending.as_ref().map(|p| p.target_ip.clone()))
+                        .or_else(|| inner.baseline.as_ref().map(|b| b.ip.clone()))
+                        .unwrap_or_default();
                     let ip = super::policy::canonical_probe_ip(&probe_ip, &t.ip);
                     inner.observed_ip = Some(ip.clone());
                     inner.baseline = Some(Baseline {
@@ -97,6 +110,7 @@ impl NetworkGuard {
             return;
         }
 
+        let mut inner = self.inner.lock().await;
         if let Some(t) = tel {
             let probe_ip = inner.observed_ip.as_deref().unwrap_or("");
             let ip = super::policy::canonical_probe_ip(probe_ip, &t.ip);
@@ -137,12 +151,15 @@ impl NetworkGuard {
         if self.is_manual_killswitch() {
             return;
         }
-        let mut inner = self.inner.lock().await;
         if let Some(env) = self.env.get() {
             let resolved = match tel {
                 Some(t) => Ok(t.clone()),
                 None => env.resolve_telemetry().await,
             };
+            let mut inner = self.inner.lock().await;
+            if self.is_manual_killswitch() {
+                return;
+            }
             match resolved {
                 Ok(t) => {
                     let ip = inner.observed_ip.clone().unwrap_or_else(|| t.ip.clone());
@@ -186,6 +203,7 @@ impl NetworkGuard {
             return;
         }
 
+        let mut inner = self.inner.lock().await;
         if let Some(t) = tel {
             inner.invalidate_alert();
             inner.baseline = Some(Baseline {

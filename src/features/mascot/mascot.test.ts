@@ -5,13 +5,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CleanRoomRadarAnim,
+  EXPLAIN_HIDE_DELAY_MS,
+  EXPLAIN_SHOW_DELAY_MS,
   KillSwitchAnim,
+  MASCOT_REACTIONS,
+  MascotSayBubble,
   SmartScreenGuide,
   SplitRoutingAnim,
   WatchdogMascot,
+  createExplainController,
   shouldPauseMascot,
   useMascotPause,
 } from "./index";
+import { EX_TEXTS } from "../../shared/copy/ru/exTexts";
 import type { MascotExpressiveMood, MascotState } from "./index";
 
 const mascotCssRaw = readFileSync(new URL("./mascot.css", import.meta.url), "utf8");
@@ -209,5 +215,79 @@ describe("Функциональные анимации Заставы", () => {
     );
     expect(collapsedHtml).toContain('aria-expanded="false"');
     expect(collapsedHtml).not.toContain("Выполнить в любом случае");
+  });
+});
+
+describe("WatchdogMascot v4, 9 реакций, бейдж проверок и .za-say", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("рендерит v4 mascot.svg на токенах --mascot-* без сырых hex и со всеми 9 реакциями", () => {
+    const html = renderToStaticMarkup(
+      createElement(WatchdogMascot, {
+        variant: "v4",
+        state: "protected",
+        size: 48,
+        reactions: MASCOT_REACTIONS,
+        badgeText: "12/13",
+        badgeTone: "warn",
+      }),
+    );
+
+    expect(html).toContain('viewBox="14 14 68 72"');
+    expect(html).toContain("m-cape");
+    expect(html).toContain("m-head");
+    expect(html).toContain("m-ear-l");
+    expect(html).toContain("m-eyes");
+    expect(html).toContain("m-zz");
+    expect(html).toContain("za-mascot__badge--warn");
+    expect(html).toContain("12/13");
+
+    for (const reaction of MASCOT_REACTIONS) {
+      expect(html).toContain(`za-mascot--${reaction}`);
+    }
+
+    expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+    expect(html).not.toMatch(/\brgba?\s*\(/i);
+  });
+
+  it("показывает облачко .za-say через >= 650ms и скрывает через 160ms", () => {
+    vi.useFakeTimers();
+    const history: Array<string | null> = [];
+    const ctrl = createExplainController({ onChange: (k) => history.push(k) });
+
+    ctrl.scheduleShow("stop");
+    vi.advanceTimersByTime(EXPLAIN_SHOW_DELAY_MS - 1);
+    expect(ctrl.getActiveKey()).toBeNull();
+
+    vi.advanceTimersByTime(1);
+    expect(ctrl.getActiveKey()).toBe("stop");
+
+    ctrl.scheduleHide();
+    vi.advanceTimersByTime(EXPLAIN_HIDE_DELAY_MS - 1);
+    expect(ctrl.getActiveKey()).toBe("stop");
+
+    vi.advanceTimersByTime(1);
+    expect(ctrl.getActiveKey()).toBeNull();
+
+    // Отмена до истечения 650ms не показывает подсказку
+    ctrl.scheduleShow("pin");
+    vi.advanceTimersByTime(300);
+    ctrl.scheduleHide();
+    vi.advanceTimersByTime(EXPLAIN_SHOW_DELAY_MS);
+    expect(ctrl.getActiveKey()).toBeNull();
+    expect(history).toEqual(["stop", null]);
+    ctrl.destroy();
+  });
+
+  it("рендерит MascotSayBubble (.za-say и .za-say--compact) для ключа exTexts", () => {
+    const html = renderToStaticMarkup(
+      createElement(MascotSayBubble, { entry: EX_TEXTS.stop, compact: true }),
+    );
+    expect(html).toContain("za-say za-say--compact");
+    expect(html).toContain("za-dot--warn");
+    expect(html).toContain(EX_TEXTS.stop.title);
+    expect(html).toContain(EX_TEXTS.stop.text);
   });
 });

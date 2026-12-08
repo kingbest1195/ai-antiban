@@ -145,16 +145,14 @@ import alertWindowRaw from "../../features/alert/AlertWindow.tsx?raw";
 import checkoutAlertRaw from "../../features/alert/CheckoutAlertView.tsx?raw";
 import type { AppStateData, RiskInterceptPayload } from "../../types";
 import type { OverviewScreenProps } from "../../features/overview/OverviewScreen";
-import type { OverviewView } from "../../features/shell-v3/types";
+import { OverviewV4Screen } from "../../features/overview/OverviewV4Screen";
 import { AlertWindow } from "../../features/alert/AlertWindow";
 import { AiRhythmModal } from "../../features/ai-dna/AiRhythmModal";
 import { ConnectSalesCards } from "../../features/connect/ConnectSalesCards";
 import { ConnectScreen } from "../../features/connect/ConnectScreen";
 import { GuidesScreen } from "../../features/guides/GuidesScreen";
 import { WatchdogMascot } from "../../features/mascot/WatchdogMascot";
-import { SettingsModal } from "../../features/settings/SettingsModal";
-import { HomeHub } from "../../features/shell-v3/HomeHub";
-import { ServicesPage } from "../../features/shell-v3/ServicesPage";
+import { SettingsV4Screen } from "../../features/settings/SettingsV4Screen";
 import {
   GIFT_72H_BOT_URL,
   StarNudgeBanner,
@@ -219,30 +217,6 @@ function makeOverview(over: Partial<OverviewScreenProps> = {}): OverviewScreenPr
   };
 }
 
-function makeView(tone: "ok" | "warn" | "danger" = "ok"): OverviewView {
-  return {
-    loading: false,
-    failed: false,
-    progress: { done: 14, total: 14 },
-    model: {
-      verdict: tone === "danger" ? "Доступ к ИИ остановлен" : "Вы защищены",
-      tone,
-      checksPassed: tone === "danger" ? 8 : 14,
-      checksTotal: 14,
-      checksUnknown: 0,
-      checksLabel: tone === "danger" ? "8 из 14" : "14 из 14",
-      pinState: "none",
-      providerName: "Datacenter",
-      banner: null,
-      services: [
-        { id: "anthropic", status: tone === "danger" ? "critical" : "ok" },
-        { id: "openai", status: "ok" },
-        { id: "gemini", status: "ok" },
-      ],
-    },
-  };
-}
-
 describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & human copy", () => {
   it("предроутит zastava://supporter и zastava://preset до DeepLinkModal, пропуская KeyV2 без изменений", () => {
     const onSupporterLink = vi.fn();
@@ -286,31 +260,28 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     const dismissedState = { star_prompt_dismissed: true, ai_dna_hide_vpn: false, supporter: null };
 
     const calmHtml = renderToStaticMarkup(
-      createElement(ServicesPage, {
-        overview: makeOverview(),
-        view: makeView("ok"),
+      createElement(OverviewV4Screen, {
+        ...makeOverview(),
         v33State: activeState,
       }),
     );
     expect(calmHtml).toContain("Поставить звезду ★");
 
     const dismissedHtml = renderToStaticMarkup(
-      createElement(ServicesPage, {
-        overview: makeOverview(),
-        view: makeView("ok"),
+      createElement(OverviewV4Screen, {
+        ...makeOverview(),
         v33State: dismissedState,
       }),
     );
     expect(dismissedHtml).not.toContain("Поставить звезду ★");
 
     for (const crisisProps of [
-      { overview: makeOverview({ killswitchFrozen: true }), view: makeView("danger") },
-      { overview: makeOverview({ sysproxyActive: false }), view: makeView("ok") },
-      { overview: makeOverview(), view: makeView("danger") },
-      { overview: makeOverview(), view: makeView("ok"), hasInterceptAlert: true },
+      makeOverview({ killswitchFrozen: true }),
+      makeOverview({ sysproxyActive: false }),
+      { ...makeOverview(), hasActiveAlertWindow: true },
     ]) {
       const crisisHtml = renderToStaticMarkup(
-        createElement(ServicesPage, { ...crisisProps, v33State: activeState }),
+        createElement(OverviewV4Screen, { ...crisisProps, v33State: activeState }),
       );
       expect(crisisHtml).not.toContain("Поставить звезду ★");
       expect(crisisHtml).not.toContain("Поддержать проект");
@@ -336,7 +307,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     }
   });
 
-  it("рендерит ночной скин в AiRhythmModal и золотой щит Стража в HomeHub / AboutModal / SettingsModal", () => {
+  it("рендерит ночной скин в AiRhythmModal и золотой щит Стража в AboutModal / SettingsV4Screen", () => {
     const aiHtml = renderToStaticMarkup(
       createElement(AiRhythmModal, {
         open: true,
@@ -367,64 +338,13 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     expect(nightGuardianHtml).toContain('data-mascot-state="night"');
     expect(nightGuardianHtml).toContain('data-mascot-guardian="true"');
 
-    const homeHtml = renderToStaticMarkup(
-      createElement(HomeHub, {
-        overview: makeOverview(),
-        view: makeView("ok"),
-        togglingSysproxy: false,
-        coworkGuard: {
-          status: null,
-          needsRepair: false,
-          repairing: false,
-          error: null,
-          repair: vi.fn(async () => null),
-          refresh: vi.fn(async () => null),
-        },
-        personaRisk: null,
-        gatewayStats: null,
-        state: null,
-        routeUnavailableBanner: null,
-        onPushRoute: vi.fn(),
-        onDismissRouteUnavailable: vi.fn(),
-        onRefreshRoutes: vi.fn(async () => {}),
-        onRefreshState: vi.fn(async () => {}),
-        onAuditRefresh: vi.fn(),
-        version: "3.3.0",
-        guardian: true,
+    const overviewCrisisHtml = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...makeOverview({ killswitchFrozen: true }),
+        v33State: { star_prompt_dismissed: false, ai_dna_hide_vpn: false, supporter: null },
       }),
     );
-    expect(homeHtml).toContain('data-mascot-guardian="true"');
-    expect(homeHtml).toContain("❤️ Поддержать");
-    expect(homeHtml).toContain("★ GitHub");
-
-    const homeCrisisHtml = renderToStaticMarkup(
-      createElement(HomeHub, {
-        overview: makeOverview({ killswitchFrozen: true }),
-        view: makeView("danger"),
-        togglingSysproxy: false,
-        coworkGuard: {
-          status: null,
-          needsRepair: false,
-          repairing: false,
-          error: null,
-          repair: vi.fn(async () => null),
-          refresh: vi.fn(async () => null),
-        },
-        personaRisk: null,
-        gatewayStats: null,
-        state: null,
-        routeUnavailableBanner: null,
-        onPushRoute: vi.fn(),
-        onDismissRouteUnavailable: vi.fn(),
-        onRefreshRoutes: vi.fn(async () => {}),
-        onRefreshState: vi.fn(async () => {}),
-        onAuditRefresh: vi.fn(),
-        version: "3.3.0",
-        guardian: true,
-      }),
-    );
-    expect(homeCrisisHtml).not.toContain("❤️ Поддержать");
-    expect(homeCrisisHtml).not.toContain("★ GitHub");
+    expect(overviewCrisisHtml).not.toContain("Поставить звезду ★");
 
     const aboutHtml = renderToStaticMarkup(
       createElement(AboutModal, {
@@ -447,9 +367,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     }
 
     const settingsHtml = renderToStaticMarkup(
-      createElement(SettingsModal, {
-        open: true,
-        onClose: vi.fn(),
+      createElement(SettingsV4Screen, {
         autoUpdateEnabled: true,
         onToggleAutoUpdate: vi.fn(async () => {}),
         isGuardian: true,
@@ -458,7 +376,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
       }),
     );
     expect(settingsHtml).toContain("Твоя неделя в ИИ / AI-ритм");
-    expect(settingsHtml).toContain("Поддержать проект ❤️");
+    expect(settingsHtml).toContain("Поддержать проект");
     expect(settingsHtml).toContain("Страж Заставы");
     expect(settingsHtml).toContain("@zastava_app_bot");
     for (const u of ZASTAVA_SITE_UTILITIES) {
@@ -475,7 +393,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     );
     expect(GIFT_72H_BOT_URL).toBe(ZASTAVA_GIFT_72H_URL);
     expect(ZASTAVA_GIFT_72H_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
-    expect(guidesHtml).toContain("3 дня VPN для ИИ бесплатно");
+    expect(guidesHtml).toContain("Прокси для ИИ — 3 дня бесплатно");
     expect(guidesHtml).toContain("IPRoyal");
     expect(guidesHtml).toContain("Gemini / Antigravity");
     expect(guidesHtml).toContain("Настройка под ключ");

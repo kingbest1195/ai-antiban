@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { RiskInterceptPayload } from "../../types";
 import { resolveInterception, simulateInterception } from "../../utils/api";
 import { toast as t } from "../copy/ru";
+import { humanizeErrorText } from "../errors/humanize";
 import { allowErrorText, classifyAllowError } from "../../features/alert/alertState";
 import type { ShowToast } from "./useToasts";
 
@@ -72,7 +73,7 @@ export function useInterception({ showToast, onSimulateInBrowser }: Options) {
         onSimulateInBrowser();
       }
     } catch (err: any) {
-      showToast(t.intercept.simulateError, err?.message || String(err), "error");
+      showToast(t.intercept.simulateError, humanizeErrorText(err), "error");
     }
   }, [onSimulateInBrowser, showToast]);
 

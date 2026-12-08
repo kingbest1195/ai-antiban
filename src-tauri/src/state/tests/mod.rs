@@ -23,5 +23,7 @@ const V131_STATE_JSON: &str = r#"{
   "custom_ai_domains": []
 }"#;
 
+mod ai_dna_r4_tests;
 mod persistence;
 mod routing_and_isolation;
+mod v343_migration_tests;

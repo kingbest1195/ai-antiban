@@ -1,6 +1,6 @@
 use crate::auditor::geo_matrix::{
-    ProviderId, is_custom_ai_host, is_github_oauth_host, is_shared_companion_host,
-    is_shared_google_auth_host, is_x_oauth_host,
+    ProviderId, is_custom_ai_host, is_github_oauth_host, is_perplexity_host,
+    is_shared_companion_host, is_shared_google_auth_host, is_x_oauth_host,
 };
 use crate::routing::{
     DIRECT_ROUTE_ID, INVALID_PROFILE_ROUTE_ID, RouteSelection, select_any_active_route,
@@ -118,6 +118,7 @@ pub(super) fn is_shared_or_custom_host(host: &str, st: &AppStateData) -> bool {
         || is_shared_companion_host(host)
         || (st.proxy_github_oauth && is_github_oauth_host(host))
         || (st.proxy_x_oauth && is_x_oauth_host(host))
+        || (st.v4.proxy_perplexity && is_perplexity_host(host))
         || (ProviderId::from_host(host).is_none() && is_custom_ai_host(host, &st.custom_ai_domains))
 }
 
@@ -166,6 +167,7 @@ pub(super) fn resolve_connect_provider(host: &str, st: &AppStateData) -> Option<
     }
     if (st.proxy_github_oauth && is_github_oauth_host(host))
         || (st.proxy_x_oauth && is_x_oauth_host(host))
+        || (st.v4.proxy_perplexity && is_perplexity_host(host))
     {
         return pick_routed_or_enabled(st, &[ProviderId::Openai], true);
     }

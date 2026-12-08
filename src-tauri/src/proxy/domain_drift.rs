@@ -49,8 +49,6 @@ const COMPANION_SUBSTRINGS: &[&str] = &[
     "windsurf",
     "codeium",
     "exafunction",
-    "perplexity",
-    "pplx",
     "grok",
     "githubcopilot",
     "statsig",
@@ -65,6 +63,8 @@ const COMPANION_SUBSTRINGS: &[&str] = &[
     "funcaptcha",
     "recaptcha",
 ];
+
+const PERPLEXITY_COMPANION_SUBSTRINGS: &[&str] = &["perplexity", "pplx"];
 
 const COMPANION_SUFFIXES: &[&str] = &[
     "-pa.googleapis.com",
@@ -135,8 +135,15 @@ fn is_benign_noise(host: &str) -> bool {
     false
 }
 
-/// Returns `true` when `raw_host` looks like an unmapped AI/payment companion host.
+/// Returns `true` when `raw_host` looks like an unmapped AI/payment companion host
+/// (excluding Perplexity unless `include_perplexity` is enabled).
 pub fn is_companion_drift_candidate(raw_host: &str) -> bool {
+    is_companion_drift_candidate_with(raw_host, false)
+}
+
+/// Same as [`is_companion_drift_candidate`], optionally including Perplexity/Comet substrings
+/// when `proxy_perplexity` is enabled.
+pub fn is_companion_drift_candidate_with(raw_host: &str, include_perplexity: bool) -> bool {
     let host = normalize_host(raw_host);
     if is_benign_noise(&host) {
         return false;
@@ -146,6 +153,10 @@ pub fn is_companion_drift_candidate(raw_host: &str) -> bool {
         .any(|lbl| lbl == "oai" || lbl.starts_with("oai-"));
     has_oai_label
         || COMPANION_SUBSTRINGS.iter().any(|p| host.contains(p))
+        || (include_perplexity
+            && PERPLEXITY_COMPANION_SUBSTRINGS
+                .iter()
+                .any(|p| host.contains(p)))
         || COMPANION_SUFFIXES
             .iter()
             .any(|s| matches_suffix_domain(&host, s))
@@ -154,8 +165,13 @@ pub fn is_companion_drift_candidate(raw_host: &str) -> bool {
 /// Observes a host on the direct pass-through path without ever blocking or delaying the connection.
 /// Deduplicates within a bounded session set (`MAX_DRIFT_HOSTS = 64`) and logs once to `diagnostics`.
 pub fn observe_direct_host(raw_host: &str) -> bool {
+    observe_direct_host_for(raw_host, false)
+}
+
+/// Same as [`observe_direct_host`], gating Perplexity drift logging on `proxy_perplexity`.
+pub fn observe_direct_host_for(raw_host: &str, proxy_perplexity: bool) -> bool {
     let host = normalize_host(raw_host);
-    if !is_companion_drift_candidate(&host) {
+    if !is_companion_drift_candidate_with(&host, proxy_perplexity) {
         return false;
     }
     let inserted = {

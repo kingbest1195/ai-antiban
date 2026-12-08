@@ -1,0 +1,146 @@
+/* Дополнение к src/styles/za-popups.css для React-окон Popups и 3 листов DS v4. Только токены. */
+
+.zp-win--inline {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+}
+
+.zp-win--wide {
+  max-width: 560px;
+}
+
+.zp-win--narrow {
+  max-width: 400px;
+}
+
+.zp-win.zp-win--tray {
+  position: relative;
+  width: 340px;
+  max-width: 340px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--pop-border);
+}
+
+.zp-win--center {
+  text-align: center;
+}
+
+.zp-win--center .zp-rel {
+  text-align: left;
+}
+
+.zp-tray-win {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  padding: 6px;
+  background: transparent;
+}
+
+.zp-toasts--static {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  max-width: 380px;
+}
+
+.zp-toasts__clear {
+  align-self: flex-end;
+}
+
+.zp-sup-tiers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.zp-sup-tier {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease);
+}
+
+.zp-sup-tier:hover {
+  border-color: var(--brand);
+  background: var(--bg-3);
+}
+
+.zp-sup-tier--active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.zp-sup-tier b {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zp-sup-tier span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.zp-sup-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.zp-sup-free {
+  margin-top: var(--space-3);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-3);
+}
+
+.zp-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-0);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--ink-2);
+  max-height: 110px;
+  overflow: hidden;
+}
+
+.zp-stream__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.zp-stream__blocked {
+  color: var(--brand-text);
+}
+
+.zp-dl-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

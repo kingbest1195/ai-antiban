@@ -496,7 +496,8 @@ describe("PresetImportModal & previewPresetDeepLink", () => {
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ name: "Чистый NL" }), presetUrl);
     expect(onClose).not.toHaveBeenCalled();
     expect(renderToStaticMarkup(tree as ReactElement)).toContain("Не удалось применить пресет");
-    expect(renderToStaticMarkup(tree as ReactElement)).toContain("save failed");
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain("Что-то пошло не так");
+    expect(renderToStaticMarkup(tree as ReactElement)).not.toContain("save failed");
 
     // Повторное применение при успехе закрывает модалку
     const retryBtns = findElements(tree, (el) => el.props.children === "Применить пресет");

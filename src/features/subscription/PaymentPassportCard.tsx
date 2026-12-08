@@ -7,6 +7,7 @@ import type {
 import { getPaymentPassport, verifyPaymentPassport } from "../../utils/api";
 import { Badge, Banner, Button, Card, Mono, Row, Rows } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
 import { countryName } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { subscription } from "../../shared/copy/ru";
@@ -82,7 +83,7 @@ export function PaymentPassportCard({
     } catch (err: unknown) {
       onToast?.(
         copy.title,
-        err instanceof Error ? err.message : String(err),
+        humanizeErrorText(err),
         "error",
       );
     } finally {

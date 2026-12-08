@@ -621,6 +621,7 @@ async fn scenario16_await_decision_for_bounds_non_popup_and_preserves_popup_and_
         phase: PHASE_READY.to_string(),
         gate_reason: Some("AskPopup active".to_string()),
         checkout_risk: None,
+        affected_providers: Vec::new(),
     });
     guard.on_os_sleep().await;
     assert_eq!(guard.gate_for(ProviderId::Anthropic), Gate::Pending);

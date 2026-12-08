@@ -43,8 +43,31 @@
   --mascot-night-cloak-shade: #1e1b4b;
   --mascot-night-shield-bg: #17153b;
   --mascot-night-shield-stroke: #818cf8;
+  --mascot-gold: #e0b44a;
+
+  /* Движение и оверлеи DS v4 */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+  --scrim: rgba(5, 6, 9, 0.6);
+  --shimmer-highlight: rgba(255, 255, 255, 0.05);
+  --pop-border: rgba(255, 255, 255, 0.04);
+
+  /* Декорации окна, поповеров, трея и попапов DS v4 */
+  --traffic-red: #ff5f57;
+  --traffic-yellow: #febc2e;
+  --traffic-green: #28c840;
+  --desk-bg: #161920;
+  --tray-bar-mac: rgba(24, 27, 34, 0.9);
+  --tray-bar-active: rgba(255, 255, 255, 0.12);
+  --tray-task-win: rgba(28, 31, 38, 0.96);
+  --tray-border: rgba(255, 255, 255, 0.06);
+  --tray-icon-active: rgba(255, 255, 255, 0.1);
+  --tray-tip-bg: #2b2f38;
+  --tray-tip-border: rgba(255, 255, 255, 0.08);
 
   --shadow-pop: 0 16px 40px rgba(0,0,0,0.55);
+  --shadow-tray: 0 8px 20px rgba(0, 0, 0, 0.45);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -68,5 +91,5 @@
 .zs-t-body { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
 .zs-t-caption { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; }
 .zs-t-overline { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.zs-t-metric { font-family: var(--font-mono); font-size: 22px; line-height: 28px; font-weight: 600; }
-.zs-t-data { font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 500; }
+.zs-t-metric { font-family: var(--font-mono); font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zs-t-data { font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }

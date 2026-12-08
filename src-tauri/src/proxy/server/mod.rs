@@ -1,5 +1,6 @@
 mod alias;
 mod cancel;
+mod cancel_detecting;
 pub mod checkout_guard;
 mod connect;
 mod connect_hold;
@@ -8,7 +9,9 @@ mod http_handler;
 mod responses;
 mod route_audit;
 mod route_guard;
+mod route_retry_policy;
 mod ssrf;
+pub mod telemetry_shield;
 mod tunnel;
 mod tunnel_relay;
 mod vpn_conflict;
@@ -24,7 +27,6 @@ pub use ssrf::{
 };
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -68,8 +70,6 @@ const ROUTE_ENTRY_TIMEOUT_SECS: u64 = 12;
 /// The crash-test canary is only reported as PROTECTED when its route really carries a tunnel.
 const CANARY_PROBE_TIMEOUT_MS: u64 = 2500;
 const CANARY_PROBE_HOST: &str = "1.1.1.1";
-/// `route://unavailable` is emitted at most once per route in this window.
-const ROUTE_ALERT_THROTTLE_SECS: u64 = 30;
 /// Stats verdict for connections refused because their route is down (fail-closed).
 pub const VERDICT_ROUTE_DOWN: &str = "ROUTE_DOWN";
 
@@ -117,12 +117,14 @@ pub struct ProxyServer {
     app_handle: Option<tauri::AppHandle>,
     pub upstream_redirect: Option<SocketAddr>,
     conn_limiter: Arc<Semaphore>,
-    route_alerts: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
+    route_alerts: Arc<std::sync::Mutex<route_retry_policy::RouteAlertThrottle>>,
     route_reports: Arc<route_audit::RouteReportCache>,
     direct_connects: AtomicU64,
     /// Outbound side for transit (non-AI) traffic: DNS cache, Happy Eyeballs, chained proxy.
     transit: Arc<Transit>,
     hold_ttl: Duration,
+    started_at: Instant,
+    startup_grace: Duration,
     is_alias: bool,
     alias_route_id: Option<String>,
     alias_provider: Option<ProviderId>,
@@ -185,11 +187,15 @@ impl ProxyServer {
             app_handle,
             upstream_redirect: None,
             conn_limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS)),
-            route_alerts: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            route_alerts: Arc::new(std::sync::Mutex::new(
+                route_retry_policy::RouteAlertThrottle::default(),
+            )),
             route_reports: Arc::new(route_audit::RouteReportCache::default()),
             direct_connects: AtomicU64::new(0),
             transit: Arc::new(Transit::system()),
             hold_ttl: Duration::from_secs(DEFAULT_HOLD_TTL_SECS),
+            started_at: Instant::now(),
+            startup_grace: Duration::from_secs(4),
             is_alias: false,
             alias_route_id: None,
             alias_provider: None,
@@ -232,11 +238,15 @@ impl ProxyServer {
             app_handle: None,
             upstream_redirect,
             conn_limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS)),
-            route_alerts: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            route_alerts: Arc::new(std::sync::Mutex::new(
+                route_retry_policy::RouteAlertThrottle::default(),
+            )),
             route_reports: Arc::new(route_audit::RouteReportCache::default()),
             direct_connects: AtomicU64::new(0),
             transit: Arc::new(Transit::system()),
             hold_ttl: Duration::from_secs(DEFAULT_HOLD_TTL_SECS),
+            started_at: Instant::now(),
+            startup_grace: Duration::ZERO,
             is_alias: false,
             alias_route_id: None,
             alias_provider: None,
@@ -253,6 +263,12 @@ impl ProxyServer {
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_hold_ttl(mut self, ttl: Duration) -> Self {
         self.hold_ttl = ttl;
+        self
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_startup_grace(mut self, grace: Duration) -> Self {
+        self.startup_grace = grace;
         self
     }
 
@@ -329,6 +345,8 @@ impl ProxyServer {
             direct_connects: AtomicU64::new(0),
             transit: Arc::clone(&self.transit),
             hold_ttl: self.hold_ttl,
+            started_at: self.started_at,
+            startup_grace: self.startup_grace,
             is_alias: true,
             alias_route_id: bound_route_id,
             alias_provider,

@@ -34,7 +34,8 @@ async fn guard_holds_and_requires_confirmation_on_same_country_asn_jump() {
     assert_eq!(ev.0["phase"], "ready");
     let gate_reason = ev.0["gate_reason"].as_str().unwrap_or("");
     assert!(
-        gate_reason.contains("TRAVEL_ASN_JUMP_SAME_COUNTRY"),
+        gate_reason.contains("Резкая смена дата-центра/ASN")
+            && gate_reason.contains("AS20473 -> AS24940"),
         "unexpected gate_reason: {gate_reason}"
     );
     assert_eq!(h.guard.gate(), Gate::Pending);
@@ -82,12 +83,9 @@ async fn guard_blocks_under_auto_lock_silent_on_same_country_asn_jump() {
     for p in KNOWN_PROVIDERS {
         assert!(h.state.is_provider_blocked(p).await);
     }
-    assert!(
-        h.guard
-            .gate_reason()
-            .as_deref()
-            .is_some_and(|r| r.contains("TRAVEL_ASN_JUMP_SAME_COUNTRY"))
-    );
+    assert!(h.guard.gate_reason().as_deref().is_some_and(|r| {
+        r.contains("Резкая смена дата-центра/ASN") && r.contains("AS20473 -> AS24940")
+    }));
 }
 
 #[tokio::test(start_paused = true)]

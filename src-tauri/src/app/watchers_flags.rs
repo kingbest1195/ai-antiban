@@ -39,3 +39,26 @@ where
     }
     Some(fetch_flags().await)
 }
+
+/// Selects the primary provider to audit for tray status:
+/// when any provider is blocked, prioritizes a blocked/enabled unrouted provider over routed
+/// providers on Zastava keys so hybrid-mode tray status never flips falsely to Green.
+pub(super) fn select_tray_watch_provider(st: &state::AppStateData) -> Option<auditor::ProviderId> {
+    if !st.blocked_providers.is_empty() {
+        let unrouted = st.enabled_unrouted_providers();
+        if let Some(pid) = unrouted
+            .iter()
+            .copied()
+            .filter(|p| st.blocked_providers.contains(*p))
+            .find_map(auditor::ProviderId::from_id)
+        {
+            return Some(pid);
+        }
+        if let Some(pid) = unrouted.into_iter().find_map(auditor::ProviderId::from_id) {
+            return Some(pid);
+        }
+    }
+    st.enabled_providers()
+        .into_iter()
+        .find_map(auditor::ProviderId::from_id)
+}

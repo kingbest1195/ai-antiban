@@ -134,6 +134,7 @@ export function CheckRow({
 
   return (
     <ExpandRow
+      className={cx("za-check-row", (item.pending || view.busy) && "za-check-row--busy za-shimmer")}
       icon={CHECK_ICONS[item.id as CheckId] ?? "pulse"}
       tone={view.tone === "ok" || view.tone === "warn" || view.tone === "danger" ? view.tone : "neutral"}
       title={item.title}
@@ -149,7 +150,7 @@ export function CheckRow({
         )
       }
       trail={
-        <Badge tone={view.tone} icon={view.icon} busy={view.busy}>
+        <Badge key={view.word} className="za-row-status" tone={view.tone} icon={view.icon} busy={view.busy}>
           {view.word}
         </Badge>
       }

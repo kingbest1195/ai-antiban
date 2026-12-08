@@ -53,8 +53,6 @@ const ANTHROPIC_DOMAINS: &[&str] = &[
     "cursor-cdn.com",
     "openrouter.ai",
     "poe.com",
-    "perplexity.ai",
-    "pplx.ai",
     "clau.de",
     "cursorapi.com",
     "statsigapi.net",
@@ -137,6 +135,8 @@ pub const SHARED_GOOGLE_AUTH_DOMAINS: &[&str] = &["accounts.google.com", "oauth2
 pub const GITHUB_OAUTH_DOMAINS: &[&str] = &["github.com", "api.github.com"];
 
 pub const X_OAUTH_DOMAINS: &[&str] = &["x.com", "twitter.com", "api.x.com", "api.twitter.com"];
+
+pub const PERPLEXITY_DOMAINS: &[&str] = &["perplexity.ai", "pplx.ai"];
 
 /// Shared telemetry, feature-flag, and support-widget domains used across multiple AI providers.
 pub const SHARED_COMPANION_DOMAINS: &[&str] = &[
@@ -295,6 +295,11 @@ pub fn is_github_oauth_host(raw_host: &str) -> bool {
 pub fn is_x_oauth_host(raw_host: &str) -> bool {
     let host = normalize_host(raw_host);
     !host.is_empty() && X_OAUTH_DOMAINS.iter().any(|d| matches_domain(&host, d))
+}
+
+pub fn is_perplexity_host(raw_host: &str) -> bool {
+    let host = normalize_host(raw_host);
+    !host.is_empty() && PERPLEXITY_DOMAINS.iter().any(|d| matches_domain(&host, d))
 }
 
 pub fn is_shared_companion_host(raw_host: &str) -> bool {

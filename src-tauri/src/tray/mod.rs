@@ -3,8 +3,16 @@
 
 mod events;
 pub mod menu;
+mod time_badge;
+#[cfg(test)]
+mod time_badge_tests;
 mod view;
+mod win_icons;
 
+pub use events::{
+    clamp_tray_popover_height, hide_tray_popover_cmd, hide_tray_popover_on_blur,
+    is_tray_popover_visible, resize_tray_popover_on_main, toggle_tray_popover_from_cmd,
+};
 pub use menu::{build_tray, refresh_profiles_submenu};
 pub(crate) use view::*;
 
@@ -55,6 +63,12 @@ pub fn with_tray_on_main(
 static PENDING: Mutex<Option<TrayView>> = Mutex::new(None);
 static LAST_APPLIED: Mutex<Option<TrayView>> = Mutex::new(None);
 static SCHEDULED: AtomicBool = AtomicBool::new(false);
+static LAST_CHECK_COUNTS: Mutex<Option<(u16, u16)>> = Mutex::new(None);
+
+/// Returns `(checks_passed, checks_total)` from the latest primary audit report, if any.
+pub fn last_check_counts() -> Option<(u16, u16)> {
+    *LAST_CHECK_COUNTS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Stores the newest state (merging with a not-yet-applied one) and schedules at most
 /// one pending main-thread task, so frequent updates never pile up in the event queue.
@@ -87,18 +101,36 @@ fn apply_view(app: &tauri::AppHandle, view: &TrayView) {
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .unwrap_or_default();
+    let merged = prev.clone().merged_with(view.clone());
 
     if let Some(tray) = app.tray_by_id(MAIN_TRAY_ID) {
-        if let Some(title) = &view.title
-            && prev.title.as_ref() != Some(title)
+        #[cfg(target_os = "macos")]
         {
-            let _ = tray.set_title(Some(title));
+            let prev_title = prev.effective_macos_title();
+            let next_title = merged.effective_macos_title();
+            if prev_title != next_title {
+                let _ = tray.set_title(next_title.as_deref());
+            }
         }
-        if let Some(tooltip) = &view.tooltip
-            && prev.tooltip.as_ref() != Some(tooltip)
+        let prev_tip = prev.effective_tooltip();
+        let next_tip = merged.effective_tooltip();
+        if prev_tip != next_tip
+            && let Some(tooltip) = next_tip.as_deref()
         {
             let _ = tray.set_tooltip(Some(tooltip));
         }
+        #[cfg(target_os = "windows")]
+        {
+            let prev_key = prev.effective_win_icon_key();
+            let next_key = merged.effective_win_icon_key();
+            if prev_key != next_key
+                && let Some((color, synced, hour)) = next_key
+                && let Some(img) = win_icons::select_win_icon(color, synced, hour)
+            {
+                let _ = tray.set_icon(Some(img));
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
         if let Some(color) = view.icon
             && prev.icon != Some(color)
             && let Some(img) = color.image()
@@ -130,7 +162,7 @@ fn apply_view(app: &tauri::AppHandle, view: &TrayView) {
     }
 
     let mut slot = LAST_APPLIED.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = Some(prev.merged_with(view.clone()));
+    *slot = Some(merged);
 }
 
 fn has_active_report_view() -> bool {
@@ -185,6 +217,16 @@ pub fn update_tray_from_report(
     is_pinned: bool,
     has_blocked: bool,
 ) {
+    if !report.checks.is_empty() {
+        let passed = report
+            .checks
+            .iter()
+            .filter(|c| c.status == auditor::CheckStatus::Ok)
+            .count() as u16;
+        let (_, applicable) = auditor::count_checks(&report.checks);
+        let total = u16::from(applicable.max(report.applicable_count));
+        *LAST_CHECK_COUNTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((passed, total));
+    }
     if let Some(priority_view) = guard_priority_view_for_app(app, has_blocked) {
         submit(app, priority_view);
         return;
@@ -288,6 +330,82 @@ pub fn update_tray_killswitch(app: &tauri::AppHandle, frozen: bool) {
 /// Updates only the tray tooltip. Safe to call from any thread.
 pub fn update_tray_tooltip(app: &tauri::AppHandle, tooltip: String) {
     submit(app, TrayView::from_tooltip(tooltip));
+}
+
+/// Computes current home-timezone clock state off the main thread and updates the tray via `apply_view`.
+pub fn refresh_tray_time(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let view = tokio::task::spawn_blocking({
+            let h = handle.clone();
+            move || time_badge::compute_tray_time_view(&h)
+        })
+        .await
+        .ok();
+        if let Some(v) = view {
+            submit(&handle, v);
+        }
+    });
+}
+
+/// Returns `(tz_synced, home_tz, home_tz_label, synced_target_tz, hh_mm, hour)`.
+pub fn read_tray_time_snapshot(
+    app: &tauri::AppHandle,
+) -> (
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<u8>,
+) {
+    time_badge::read_home_time_parts(app)
+}
+
+/// Spawns a minute-boundary `tokio::time::interval_at` loop that keeps the home-timezone
+/// tray clock (`macOS set_title` / `Windows hour badge + 2-line tooltip`) up to date.
+pub fn spawn_tray_time_ticker(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let initial = tokio::task::spawn_blocking({
+            let h = handle.clone();
+            move || time_badge::compute_tray_time_view(&h)
+        })
+        .await
+        .ok();
+        if let Some(v) = initial {
+            submit(&handle, v);
+        }
+
+        let now = chrono::Utc::now();
+        let secs_past = u64::try_from(now.timestamp().rem_euclid(60)).unwrap_or(0);
+        let nanos_past = u64::from(now.timestamp_subsec_nanos());
+        let delay = std::time::Duration::from_secs(60u64.saturating_sub(secs_past))
+            .saturating_sub(std::time::Duration::from_nanos(nanos_past))
+            + std::time::Duration::from_millis(50);
+
+        let mut interval = tokio::time::interval_at(
+            tokio::time::Instant::now() + delay,
+            std::time::Duration::from_secs(60),
+        );
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        loop {
+            interval.tick().await;
+            if crate::startup::is_shutting_down_global() {
+                break;
+            }
+            let next = tokio::task::spawn_blocking({
+                let h = handle.clone();
+                move || time_badge::compute_tray_time_view(&h)
+            })
+            .await
+            .ok();
+            if let Some(v) = next {
+                submit(&handle, v);
+            }
+        }
+    });
 }
 
 #[cfg(any(test, feature = "test-support"))]

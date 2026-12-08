@@ -529,3 +529,138 @@ fn test_parse_doh_json_addrs_supports_a_and_aaaa() {
     let err_json = r#"{"Status":2}"#;
     assert_eq!(dns::parse_doh_json_addrs(err_json), LookupOutcome::Failed);
 }
+
+struct AsyncFallbackDnsBackend {
+    fake_or_forbidden: SocketAddr,
+}
+
+impl EntryDnsBackend for AsyncFallbackDnsBackend {
+    fn system_lookup<'a>(
+        &'a self,
+        _host: &'a str,
+        _port: u16,
+        _timeout: Duration,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<SocketAddr>>> + Send + 'a>> {
+        Box::pin(async { Err(io::Error::from_raw_os_error(11001)) })
+    }
+
+    fn fallback_lookup<'a>(
+        &'a self,
+        host: &'a str,
+        _port: u16,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<SocketAddr>>> + Send + 'a>> {
+        let addr = self.fake_or_forbidden;
+        let host = host.to_string();
+        Box::pin(async move {
+            dns::race_fallback_resolvers(
+                &host,
+                async move {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    Ok(vec![addr])
+                },
+                async {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    Ok(vec!["185.10.20.50:443".parse().unwrap()])
+                },
+                Duration::from_millis(1500),
+            )
+            .await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_b1_1_fallback_preserves_fake_ip_when_doh_hangs_and_keeps_priority() {
+    let fake_addr: SocketAddr = "198.18.0.42:443".parse().unwrap();
+    let pub_addr: SocketAddr = "185.10.20.50:443".parse().unwrap();
+
+    // 1. Hickory returns FakeIP, DoH hangs >1500ms -> returns FakeIP instead of TimedOut.
+    let res = dns::race_fallback_resolvers(
+        "fake-hang.example.test",
+        async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Ok(vec![fake_addr])
+        },
+        async move {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            Ok(vec![pub_addr])
+        },
+        Duration::from_millis(1500),
+    )
+    .await
+    .unwrap();
+    assert_eq!(res, vec![fake_addr]);
+    assert!(
+        crate::diagnostics::dump()
+            .iter()
+            .any(|l| l.contains("[routing:dns]") && l.contains("fake-hang.example.test")),
+        "expected [routing:dns] diagnostic for DoH timeout fallback to FakeIP"
+    );
+
+    // 2. Clean public IP arriving before deadline still wins immediately over FakeIP.
+    let res_clean = dns::race_fallback_resolvers(
+        "clean-wins.example.test",
+        async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Ok(vec![fake_addr])
+        },
+        async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(vec![pub_addr])
+        },
+        Duration::from_millis(1500),
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_clean, vec![pub_addr]);
+
+    // 3. Both resolvers hang past deadline -> TimedOut.
+    let err = dns::race_fallback_resolvers(
+        "all-hang.example.test",
+        async move {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            Ok(vec![fake_addr])
+        },
+        async move {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            Ok(vec![pub_addr])
+        },
+        Duration::from_millis(1500),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+
+    // 4. End-to-end resolve_entry_checked_with: FakeIP + hung DoH succeeds; 127.0.0.1 is PermissionDenied.
+    let ok_backend = AsyncFallbackDnsBackend {
+        fake_or_forbidden: fake_addr,
+    };
+    let ok = resolve_entry_checked_with(
+        &entry("e2e-fake-hang.example.test", 443),
+        false,
+        8899,
+        &ok_backend,
+        &EntryDnsCache::default(),
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(ok, vec![fake_addr]);
+
+    let evil_backend = AsyncFallbackDnsBackend {
+        fake_or_forbidden: "127.0.0.1:443".parse().unwrap(),
+    };
+    let err = resolve_entry_checked_with(
+        &entry("e2e-loopback-hang.example.test", 443),
+        false,
+        8899,
+        &evil_backend,
+        &EntryDnsCache::default(),
+        false,
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+}

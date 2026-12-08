@@ -47,6 +47,7 @@ vi.mock("react", async (importOriginal) => {
 
 import { settings as copy } from "../../../shared/copy/ru";
 import { ExpandRow } from "../../../ui";
+import { AutostartV4Section } from "./AutostartV4Section";
 import { SystemGuardSection } from "./SystemGuardSection";
 import { UpdatesSection } from "./UpdatesSection";
 
@@ -105,9 +106,6 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
         previewError: null,
         previewOpen: false,
         onTogglePreview,
-        cleaningProxy: false,
-        proxyResult: null,
-        onRequestCleanProxy: vi.fn(),
       }) as ReactElement;
     };
 
@@ -166,9 +164,6 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
         previewError: null,
         previewOpen: false,
         onTogglePreview: vi.fn(),
-        cleaningProxy: false,
-        proxyResult: null,
-        onRequestCleanProxy: vi.fn(),
       }) as ReactElement;
     };
     hookRuntime.reset(render);
@@ -185,10 +180,43 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(copy.coworkGuard.statusNeedsRepair).not.toBe(copy.coworkGuard.toastOkTitle);
   });
 
-  it("на macOS рендерит заголовок «Порядок запуска и ИИ-приложения» (без «на Windows») и обрезает длинные пути с title", () => {
-    const html = renderToStaticMarkup(
+  it("на macOS рендерит заголовок «Порядок запуска и ИИ-приложения» (без «на Windows») и AutostartV4Section обрезает длинные пути с title", () => {
+    const guardHtml = renderToStaticMarkup(
       createElement(SystemGuardSection, {
         autoUpdateEnabled: true,
+        coworkStatus: {
+          platform: "macos",
+          supported: true,
+          service_present: false,
+          start_type: null,
+          service_running: false,
+          task_installed: false,
+          task_healthy: false,
+          needs_repair: false,
+          summary: "На macOS порядок запуска в порядке.",
+          detected_ai_apps: [],
+        },
+        coworkBusy: false,
+        onInstallCoworkGuard: vi.fn(),
+        onRefreshCoworkGuard: vi.fn(),
+        exportBusy: false,
+        onExportDiagnostics: vi.fn(async () => {}),
+        previewItems: [],
+        previewLoading: false,
+        previewError: null,
+        previewOpen: false,
+        onTogglePreview: vi.fn(),
+      }),
+    );
+
+    expect(guardHtml).toContain(copy.coworkGuard.sectionMacos);
+    expect(guardHtml).not.toContain("на Windows");
+
+    const autostartHtml = renderToStaticMarkup(
+      createElement(AutostartV4Section, {
+        autostartStatus: null,
+        autostartBusy: false,
+        onToggleAutostart: vi.fn(),
         coworkStatus: {
           platform: "macos",
           supported: true,
@@ -207,47 +235,18 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
             },
           ],
         },
-        coworkBusy: false,
-        onInstallCoworkGuard: vi.fn(),
-        onRefreshCoworkGuard: vi.fn(),
-        exportBusy: false,
-        onExportDiagnostics: vi.fn(async () => {}),
-        previewItems: [],
-        previewLoading: false,
-        previewError: null,
-        previewOpen: false,
-        onTogglePreview: vi.fn(),
-        cleaningProxy: false,
-        proxyResult: null,
-        onRequestCleanProxy: vi.fn(),
       }),
     );
 
-    expect(html).toContain(copy.coworkGuard.sectionMacos);
-    expect(html).not.toContain("на Windows");
-    expect(html).toContain("zs-settings__path");
-    expect(html).toContain('title="/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"');
+    expect(autostartHtml).toContain("zs-settings__path");
+    expect(autostartHtml).toContain('title="/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"');
     expect(settingsCssRaw).toContain(".zs-settings__path");
     expect(settingsCssRaw).toContain("text-overflow:ellipsis");
   });
 
-  it("UpdatesSection скрывает технический target/SMAppService в норме и показывает предупреждения при requires_approval / DMG / ошибке", () => {
+  it("AutostartV4Section скрывает технический target/SMAppService в норме и показывает предупреждения при requires_approval / DMG / ошибке", () => {
     const healthyHtml = renderToStaticMarkup(
-      createElement(UpdatesSection, {
-        appVersion: "3.3.1",
-        autoUpdateEnabled: true,
-        updatingToggle: false,
-        onToggleAutoUpdate: vi.fn(),
-        rollbackReleases: [],
-        rollbackLoading: false,
-        rollbackLoaded: false,
-        rollbackError: null,
-        rollingBackVersion: null,
-        installingUpdate: false,
-        updateProgress: null,
-        updaterStatus: null,
-        confirmRollbackVersion: null,
-        setConfirmRollbackVersion: vi.fn(),
+      createElement(AutostartV4Section, {
         autostartStatus: {
           platform: "macos",
           supported: true,
@@ -268,21 +267,7 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(healthyHtml).not.toContain("zs-banner");
 
     const approvalHtml = renderToStaticMarkup(
-      createElement(UpdatesSection, {
-        appVersion: "3.3.1",
-        autoUpdateEnabled: true,
-        updatingToggle: false,
-        onToggleAutoUpdate: vi.fn(),
-        rollbackReleases: [],
-        rollbackLoading: false,
-        rollbackLoaded: false,
-        rollbackError: null,
-        rollingBackVersion: null,
-        installingUpdate: false,
-        updateProgress: null,
-        updaterStatus: null,
-        confirmRollbackVersion: null,
-        setConfirmRollbackVersion: vi.fn(),
+      createElement(AutostartV4Section, {
         autostartStatus: {
           platform: "macos",
           supported: true,
@@ -302,21 +287,7 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(approvalHtml).toContain("Требуется разрешение в Объектах входа.");
 
     const dmgHtml = renderToStaticMarkup(
-      createElement(UpdatesSection, {
-        appVersion: "3.3.1",
-        autoUpdateEnabled: true,
-        updatingToggle: false,
-        onToggleAutoUpdate: vi.fn(),
-        rollbackReleases: [],
-        rollbackLoading: false,
-        rollbackLoaded: false,
-        rollbackError: null,
-        rollingBackVersion: null,
-        installingUpdate: false,
-        updateProgress: null,
-        updaterStatus: null,
-        confirmRollbackVersion: null,
-        setConfirmRollbackVersion: vi.fn(),
+      createElement(AutostartV4Section, {
         autostartStatus: {
           platform: "macos",
           supported: false,
@@ -333,21 +304,7 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(dmgHtml).toContain(copy.autostart.dmgText);
 
     const errorHtml = renderToStaticMarkup(
-      createElement(UpdatesSection, {
-        appVersion: "3.3.1",
-        autoUpdateEnabled: true,
-        updatingToggle: false,
-        onToggleAutoUpdate: vi.fn(),
-        rollbackReleases: [],
-        rollbackLoading: false,
-        rollbackLoaded: false,
-        rollbackError: null,
-        rollingBackVersion: null,
-        installingUpdate: false,
-        updateProgress: null,
-        updaterStatus: null,
-        confirmRollbackVersion: null,
-        setConfirmRollbackVersion: vi.fn(),
+      createElement(AutostartV4Section, {
         autostartStatus: {
           platform: "macos",
           supported: true,
@@ -362,5 +319,41 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
 
     expect(errorHtml).toContain(copy.autostart.error);
     expect(errorHtml).toContain(copy.autostart.errorText);
+  });
+
+  it("UpdatesSection не содержит автозапуск и сворачивает список отката по умолчанию", () => {
+    const html = renderToStaticMarkup(
+      createElement(UpdatesSection, {
+        appVersion: "4.0.0",
+        autoUpdateEnabled: true,
+        updatingToggle: false,
+        onToggleAutoUpdate: vi.fn(),
+        rollbackReleases: [
+          {
+            version: "3.4.3",
+            tag: "v3.4.3",
+            name: "v3.4.3",
+            published_at: "2026-11-01T00:00:00Z",
+            notes_url: null,
+          },
+        ],
+        rollbackLoading: false,
+        rollbackLoaded: true,
+        rollbackError: null,
+        rollingBackVersion: null,
+        installingUpdate: false,
+        updateProgress: null,
+        updaterStatus: null,
+        confirmRollbackVersion: null,
+        setConfirmRollbackVersion: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain(copy.updates.title);
+    expect(html).toContain("v4.0.0");
+    expect(html).toContain("Откатиться на прошлую версию");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("za-collapse--open");
+    expect(html).not.toContain(copy.autostart.title);
   });
 });

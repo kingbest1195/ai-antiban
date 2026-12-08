@@ -1,0 +1,89 @@
+use std::sync::atomic::Ordering;
+
+use super::f9_resilience_tests::{send_connect_head, spawn_key_proxy_env};
+use crate::auditor::geo_matrix::ProviderId;
+use crate::proxy::guard::Gate;
+
+#[tokio::test]
+async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_opted_in() {
+    let _drift_lock = crate::proxy::domain_drift::DRIFT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::proxy::domain_drift::clear_for_test();
+    crate::diagnostics::clear_for_test();
+
+    let (state, server, route, key_attempts, srv_task) =
+        spawn_key_proxy_env("perplexity-key").await;
+    // Bind Anthropic to a dead route AND set Gate::Blocked to simulate Anthropic outage.
+    let dead_route = super::wake_retry_and_vpn_tests::socks5_route("dead-anthropic-route", 1);
+    state.upsert_route(dead_route.clone()).await.unwrap();
+    state
+        .bind_provider_route("anthropic", Some(&dead_route.id))
+        .await
+        .unwrap();
+    server.guard.set_gate_for_test(Gate::Blocked);
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
+
+    // Scenario A (proxy_perplexity = false, default):
+    // 1. PAC excludes perplexity.ai / pplx.ai while keeping claude.ai.
+    let pac_off = server.build_pac_script().await;
+    assert!(pac_off.contains("\"claude.ai\""));
+    assert!(!pac_off.contains("\"perplexity.ai\""));
+    assert!(!pac_off.contains("\"pplx.ai\""));
+
+    // 2. CONNECT perplexity.ai / pplx.ai succeeds DIRECT without Anthropic 403/502 or drift spam.
+    for host in ["perplexity.ai", "pplx.ai"] {
+        let resp = send_connect_head(server.bound_addr, host).await;
+        assert!(
+            resp.contains("200 Connection Established"),
+            "{host} must bypass Anthropic outage: {resp}"
+        );
+    }
+    assert_eq!(server.direct_connects.load(Ordering::SeqCst), 2);
+    assert_eq!(key_attempts.load(Ordering::SeqCst), 0);
+    assert!(
+        crate::proxy::domain_drift::recorded_unmapped_companion_domains().is_empty(),
+        "perplexity.ai / pplx.ai must not pollute domain:drift when proxy_perplexity == false"
+    );
+
+    // 3. claude.ai still goes strictly through Anthropic's route and fails closed when down.
+    let claude_resp = send_connect_head(server.bound_addr, "claude.ai").await;
+    assert!(
+        claude_resp.contains("403") || claude_resp.contains("502"),
+        "claude.ai must still fail closed on missing Anthropic route: {claude_resp}"
+    );
+
+    // Scenario B (proxy_perplexity = true):
+    // Rebind default route to the live SOCKS5 key and opt in to Perplexity proxying.
+    state.bind_provider_route("anthropic", None).await.unwrap();
+    state.set_default_route(Some(&route.id)).await.unwrap();
+    state.set_proxy_perplexity(true).await.unwrap();
+
+    let pac_on = server.build_pac_script().await;
+    assert!(pac_on.contains("\"perplexity.ai\""));
+    assert!(pac_on.contains("\"pplx.ai\""));
+
+    let on_resp = send_connect_head(server.bound_addr, "perplexity.ai").await;
+    assert!(
+        on_resp.contains("200 Connection Established"),
+        "got: {on_resp}"
+    );
+    assert_eq!(server.direct_connects.load(Ordering::SeqCst), 2);
+    assert!(key_attempts.load(Ordering::SeqCst) >= 1);
+
+    // Scenario C: Comet browser policy target (`ai.perplexity.comet`) remains preserved.
+    assert!(
+        crate::sysproxy::browser_policies::CHROMIUM_BROWSERS
+            .iter()
+            .any(|b| b.id == "ai.perplexity.comet"),
+        "ai.perplexity.comet must stay managed by Chromium PAC policies"
+    );
+    assert!(
+        crate::sysproxy::browser_policies::MACOS_CHROMIUM_DOMAIN_NAMES
+            .contains(&"ai.perplexity.comet"),
+        "ai.perplexity.comet must stay in macOS Chromium policy domains"
+    );
+
+    crate::proxy::domain_drift::clear_for_test();
+    srv_task.abort();
+}

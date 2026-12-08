@@ -89,3 +89,10 @@ export interface RouteUnavailablePayload {
 export interface RouteRecoveredPayload {
   route_id: string;
 }
+
+export interface GuardRecoveredPayload {
+  ip: string;
+  country?: string | null;
+  pinned: boolean;
+  restored_count: number;
+}

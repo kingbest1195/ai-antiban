@@ -1,0 +1,167 @@
+import { useMemo } from "react";
+import { Palette } from "../../ui";
+import type { IconName, PaletteItem } from "../../ui";
+import { V4_PALETTE_COPY, V4_SECTION_TITLES, V4_NAV_TIPS } from "../../shared/copy/ru/v4ShellCopy";
+import { ALL_12_SECTIONS } from "./sidebarModel";
+import type { ShellV4QuickAction, ShellV4SectionId } from "./types";
+
+const SECTION_ICON: Record<ShellV4SectionId, IconName> = {
+  overview: "shield",
+  apps: "globe",
+  claude: "zap",
+  antigravity: "globe",
+  connect: "key",
+  cleanroom: "lock",
+  accounts: "shield",
+  bunker: "folder",
+  checks: "pulse",
+  settings: "more",
+  guides: "help",
+  sos: "alert",
+};
+
+export interface BuildCommandPaletteItemsOptions {
+  onNavigate: (section: ShellV4SectionId) => void;
+  quickActions?: readonly ShellV4QuickAction[];
+  onRecheck?: () => void;
+  onOpenSupport?: () => void;
+}
+
+/** Собирает список команд палитры: все 12 разделов + быстрые действия. */
+export function buildCommandPaletteItems({
+  onNavigate,
+  quickActions = [],
+  onRecheck,
+  onOpenSupport,
+}: BuildCommandPaletteItemsOptions): PaletteItem[] {
+  const sectionItems: PaletteItem[] = ALL_12_SECTIONS.map((id) => ({
+    id: `nav:${id}`,
+    label: V4_SECTION_TITLES[id],
+    where: "Раздел",
+    keywords: V4_NAV_TIPS[id],
+    icon: SECTION_ICON[id],
+    onSelect: () => onNavigate(id),
+  }));
+
+  const defaultQuick: PaletteItem[] = [
+    {
+      id: "quick:recheck",
+      label: V4_PALETTE_COPY.quickActions.recheck.title,
+      where: V4_PALETTE_COPY.quickActions.recheck.where,
+      icon: "pulse",
+      onSelect: () => {
+        onNavigate("checks");
+        onRecheck?.();
+      },
+    },
+    {
+      id: "quick:add-site",
+      label: V4_PALETTE_COPY.quickActions.addSite.title,
+      where: V4_PALETTE_COPY.quickActions.addSite.where,
+      icon: "globe",
+      onSelect: () => onNavigate("apps"),
+    },
+    {
+      id: "quick:claude-silence",
+      label: V4_PALETTE_COPY.quickActions.claudeSilence.title,
+      where: V4_PALETTE_COPY.quickActions.claudeSilence.where,
+      icon: "zap",
+      onSelect: () => onNavigate("claude"),
+    },
+    {
+      id: "quick:proxy-tariffs",
+      label: V4_PALETTE_COPY.quickActions.proxyTariffs.title,
+      where: V4_PALETTE_COPY.quickActions.proxyTariffs.where,
+      icon: "globe",
+      onSelect: () => onNavigate("connect"),
+    },
+    {
+      id: "quick:paste-key",
+      label: V4_PALETTE_COPY.quickActions.pasteKey.title,
+      where: V4_PALETTE_COPY.quickActions.pasteKey.where,
+      icon: "key",
+      onSelect: () => onNavigate("connect"),
+    },
+    {
+      id: "quick:open-sandbox",
+      label: V4_PALETTE_COPY.quickActions.openSandbox.title,
+      where: V4_PALETTE_COPY.quickActions.openSandbox.where,
+      icon: "lock",
+      onSelect: () => onNavigate("cleanroom"),
+    },
+    {
+      id: "quick:backup-chats",
+      label: V4_PALETTE_COPY.quickActions.backupChats.title,
+      where: V4_PALETTE_COPY.quickActions.backupChats.where,
+      icon: "folder",
+      onSelect: () => onNavigate("bunker"),
+    },
+    {
+      id: "quick:sos-ban",
+      label: V4_PALETTE_COPY.quickActions.sosBan.title,
+      where: V4_PALETTE_COPY.quickActions.sosBan.where,
+      icon: "alert",
+      onSelect: () => onNavigate("sos"),
+    },
+    ...(onOpenSupport
+      ? [
+          {
+            id: "quick:support",
+            label: V4_PALETTE_COPY.quickActions.support.title,
+            where: V4_PALETTE_COPY.quickActions.support.where,
+            icon: "info" as IconName,
+            onSelect: onOpenSupport,
+          },
+        ]
+      : []),
+  ];
+
+  const customQuick: PaletteItem[] = quickActions.map((a) => ({
+    id: a.id,
+    label: a.label,
+    where: a.where,
+    keywords: a.keywords,
+    icon: "zap",
+    onSelect: a.onSelect,
+  }));
+
+  return [...defaultQuick, ...customQuick, ...sectionItems];
+}
+
+export interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  onToggle?: () => void;
+  onNavigate: (section: ShellV4SectionId) => void;
+  quickActions?: readonly ShellV4QuickAction[];
+  onRecheck?: () => void;
+  onOpenSupport?: () => void;
+}
+
+/** Обёртка над `Palette` из `src/ui/` с навигацией по всем 12 разделам и быстрыми действиями. */
+export function CommandPalette({
+  open,
+  onClose,
+  onToggle,
+  onNavigate,
+  quickActions,
+  onRecheck,
+  onOpenSupport,
+}: CommandPaletteProps) {
+  const items = useMemo(
+    () => buildCommandPaletteItems({ onNavigate, quickActions, onRecheck, onOpenSupport }),
+    [onNavigate, quickActions, onRecheck, onOpenSupport],
+  );
+
+  return (
+    <Palette
+      open={open}
+      onClose={onClose}
+      onToggle={onToggle}
+      items={items}
+      placeholder={V4_PALETTE_COPY.placeholder}
+      emptyText={V4_PALETTE_COPY.emptyText}
+      aria-label={V4_PALETTE_COPY.ariaLabel}
+    />
+  );
+}

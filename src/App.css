@@ -5,6 +5,14 @@
 @import "./styles/tokens.css";
 @import "./styles/zastava.css";
 @import "./styles/ui-extra.css";
+@import "./styles/za-layout.css";
+@import "./styles/za-sidebar.css";
+@import "./styles/za-components.css";
+@import "./styles/za-hero.css";
+@import "./styles/za-widgets.css";
+@import "./styles/za-mascot.css";
+@import "./styles/za-popups.css";
+@import "./styles/za-motion.css";
 
 /* Токены ДС в теме Tailwind: только ссылки на var(--…), значения лежат в tokens.css.
    inline — утилиты подставляют var(--…) напрямую, без промежуточных --color-*. */
@@ -104,7 +112,14 @@
   }
 }
 
-/* Окно-попап обрыва VPN: прозрачная основа */
+/* Окна-попапы (alert-popup и tray-popover): прозрачная основа без чёрного прямоугольника */
+html.za-transparent-win,
+body.za-transparent-win,
+html.za-transparent-win body,
+html.za-transparent-win #root,
+body.za-transparent-win #root,
+html.za-transparent-win .zs-root,
+body.za-transparent-win .zs-root,
 html.is-alert-popup,
 body.is-alert-popup,
 html.is-alert-popup body,
@@ -112,5 +127,7 @@ html.is-alert-popup #root,
 body.is-alert-popup #root {
   background: transparent !important;
   background-color: transparent !important;
+  min-height: 0 !important;
+  height: auto !important;
   overflow: hidden !important;
 }

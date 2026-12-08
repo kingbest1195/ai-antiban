@@ -105,8 +105,14 @@ vi.mock("react", async () => {
 
 const spies = vi.hoisted(() => ({
   showToast: vi.fn(),
+  dismissByPrefix: vi.fn(),
   refreshRoutes: vi.fn(async () => {}),
   routeUnavailableCb: null as ((info: RouteUnavailablePayload) => void) | null,
+  gwState: {
+    activeReport: null as Record<string, unknown> | null,
+    refreshing: false,
+    auditError: null as string | null,
+  },
 }));
 
 vi.mock("../utils/api/client", () => ({
@@ -120,6 +126,7 @@ vi.mock("../utils/api", () => ({
   getPersonaRiskReport: vi.fn(async () => null),
   markWhatsNewV3Seen: vi.fn(),
   onDeepLink: vi.fn(async () => () => {}),
+  onGuardRecoveredToTrusted: vi.fn(async () => () => {}),
   onOpenPaymentCheck: vi.fn(async () => () => {}),
   onRouteRecovered: vi.fn(async () => () => {}),
   onRouteUnavailable: vi.fn(async (cb: (info: RouteUnavailablePayload) => void) => {
@@ -142,14 +149,14 @@ vi.mock("../shared/hooks", () => ({
     openGuide: vi.fn(),
     openSubscription: vi.fn(),
   }),
-  useToasts: () => ({ toasts: [], showToast: spies.showToast, dismissToast: vi.fn() }),
+  useToasts: () => ({ toasts: [], showToast: spies.showToast, dismissToast: vi.fn(), dismissByPrefix: spies.dismissByPrefix }),
   useGatewayStats: () => ({ gatewayStats: null, refreshGatewayStats: vi.fn() }),
   useGatewayState: () => ({
     reports: {},
-    activeReport: null,
+    activeReport: spies.gwState.activeReport,
     state: null,
-    refreshing: false,
-    auditError: null,
+    refreshing: spies.gwState.refreshing,
+    auditError: spies.gwState.auditError,
     startupPending: false,
     currentIp: "--",
     sysproxyActive: true,
@@ -275,5 +282,43 @@ describe("F5: route://unavailable toast 30s deduplication", () => {
     vi.advanceTimersByTime(ROUTE_UNAVAILABLE_TOAST_COOLDOWN_MS);
     spies.routeUnavailableCb!(payload());
     expect(spies.showToast).toHaveBeenCalledTimes(3);
+  });
+
+  it("useAppShellController очищает routeUnavailableBanner и route-unavailable: тосты после успешного аудита (refreshing true -> false)", async () => {
+    spies.gwState = { activeReport: null, refreshing: false, auditError: null };
+    let ctrl!: ReturnType<typeof useAppShellController>;
+    const rerender = () => {
+      hookRuntime.beginRender();
+      ctrl = useAppShellController();
+      hookRuntime.flushEffects();
+    };
+
+    rerender();
+    await Promise.resolve();
+
+    spies.routeUnavailableCb!(payload());
+    rerender();
+    expect(ctrl.routeUnavailableBanner).not.toBeNull();
+
+    // Начался аудит (refreshing: true)
+    spies.gwState = { activeReport: null, refreshing: true, auditError: null };
+    rerender();
+    expect(ctrl.routeUnavailableBanner).not.toBeNull();
+
+    // Аудит завершился с ошибкой -> баннер остаётся
+    spies.gwState = { activeReport: null, refreshing: false, auditError: "network error" };
+    rerender();
+    expect(ctrl.routeUnavailableBanner).not.toBeNull();
+    expect(spies.dismissByPrefix).not.toHaveBeenCalledWith("route-unavailable:");
+
+    // Повторный аудит (refreshing: true -> false) с валидным отчётом и auditError=null -> баннер и тосты сбрасываются
+    spies.gwState = { activeReport: null, refreshing: true, auditError: null };
+    rerender();
+    spies.gwState = { activeReport: { provider: "anthropic" }, refreshing: false, auditError: null };
+    rerender();
+    rerender();
+
+    expect(ctrl.routeUnavailableBanner).toBeNull();
+    expect(spies.dismissByPrefix).toHaveBeenCalledWith("route-unavailable:");
   });
 });

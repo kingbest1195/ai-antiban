@@ -37,3 +37,226 @@
 .zs-check__tz-title{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--ink)}
 .zs-check__tz-sub{margin:0;font-size:12px;line-height:16px;color:var(--ink-2);overflow-wrap:anywhere}
 .zs-check__tz-err{margin:0;font-size:12px;line-height:16px;color:var(--danger-text)}
+
+.zs-accounts-risk__hero {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.zs-accounts-risk__hero-body {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.zs-accounts-risk__hero-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.zs-accounts-risk__gap {
+  margin-top: var(--space-3);
+}
+
+.zs-accounts-risk__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.zs-accounts-risk__label {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-3);
+}
+
+.zs-accounts-risk__traces-list {
+  margin-top: var(--space-3);
+}
+
+.zs-accounts-risk__safe-logout {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.zs-accounts-risk__warning .zs-banner__action {
+  margin-top: var(--space-3);
+}
+
+.zs-accounts-risk__muted {
+  margin: 0;
+  color: var(--ink-3);
+}
+
+.zs-accounts-risk__factors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.zs-accounts-risk__factor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+
+.zs-accounts-risk__factor-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.zs-accounts-risk__factor-body {
+  min-width: 0;
+}
+
+.zs-accounts-risk__factor-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.zs-accounts-risk__factor-detail {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-2);
+}
+
+.zs-accounts-risk__check-title {
+  font-weight: 400;
+}
+
+.zs-accounts-risk__sos-btn {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zs-accounts-risk__sos-title {
+  display: block;
+}
+
+.zs-accounts-risk__sos-sub {
+  display: block;
+}
+
+.zs-accounts-risk__sos-chev {
+  color: var(--ink-3);
+  flex: none;
+}
+
+.zs-preflight__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+
+.zs-preflight__title-wrap {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.zs-preflight__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.zs-preflight__banner {
+  margin-top: var(--space-3);
+}
+
+.zs-preflight__hint {
+  margin: var(--space-1) 0 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.zs-preflight__steps {
+  margin-top: var(--space-3);
+}
+
+.zs-preflight__step--stagger {
+  animation: za-rise 0.35s var(--ease) both;
+}
+
+.zs-checks-v4__summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.zs-checks-v4__count {
+  color: var(--ink-3);
+}
+
+.zs-checks-v4__age {
+  margin-top: var(--space-1);
+}
+
+.zs-checks-v4__banner {
+  margin-top: var(--space-3);
+}
+
+.zs-checks-v4__rows {
+  margin-top: var(--space-3);
+}
+
+.zs-checks-v4__rows--busy .za-xrow {
+  animation: za-rise 0.32s var(--ease) both;
+}
+.zs-checks-v4__rows--busy .za-xrow:nth-child(1) { animation-delay: 0ms; }
+.zs-checks-v4__rows--busy .za-xrow:nth-child(2) { animation-delay: 50ms; }
+.zs-checks-v4__rows--busy .za-xrow:nth-child(3) { animation-delay: 100ms; }
+.zs-checks-v4__rows--busy .za-xrow:nth-child(4) { animation-delay: 150ms; }
+.zs-checks-v4__rows--busy .za-xrow:nth-child(5) { animation-delay: 200ms; }
+.zs-checks-v4__rows--busy .za-xrow:nth-child(n+6) { animation-delay: 250ms; }
+
+.zs-checks-v4__passed {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.zs-checks-v4__block {
+  display: block;
+}
+
+.zs-checks-v4__chev {
+  color: var(--ink-3);
+  flex: none;
+  transition: transform 0.25s var(--ease);
+}
+
+.zs-checks-v4__chev--open {
+  transform: rotate(90deg);
+}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Banner, Button, EmptyState, Field, Link, Mono } from "../../ui";
 import { bunkerCopy as copy } from "../../shared/copy/ru/bunker";
+import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import { convertWebExport } from "../../utils/api/bunker";
@@ -50,7 +51,7 @@ export function WebExportHelper({
       setCopied(false);
       onConverted?.(converted);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       setError(msg || t.convertError);
       onToast?.(t.convertError, msg, "error");
     } finally {

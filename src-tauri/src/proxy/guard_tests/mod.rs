@@ -10,6 +10,7 @@ struct TestIo {
     trays: std::sync::Mutex<Vec<String>>,
     guard_trays: std::sync::Mutex<Vec<GuardPauseStatus>>,
     shows: AtomicUsize,
+    unfocused_shows: AtomicUsize,
     hides: AtomicUsize,
 }
 
@@ -71,6 +72,10 @@ impl GuardIo for TestIo {
 
     fn show_alert_popup(&self, _timing: Option<(String, Instant)>) {
         self.shows.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn show_alert_popup_if_main_unfocused(&self) {
+        self.unfocused_shows.fetch_add(1, Ordering::SeqCst);
     }
 
     fn hide_alert_popup(&self) {
@@ -318,6 +323,7 @@ fn periodic_sysproxy_sync_skips_unchanged_steady_state_ticks() {
 mod allow_and_ttl_tests;
 mod asn_cooldown_tests;
 mod audit_lifecycle_tests;
+mod b1b_hybrid_and_pause_tests;
 mod f11_unblock_and_session_tests;
 mod gates_tests;
 mod offline_fail_closed_tests;

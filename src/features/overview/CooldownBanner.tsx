@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Banner, Button } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
 import { clearIpChangeCooldown } from "../../utils/api";
 import { formatCooldownHms } from "../backup/profileModel";
@@ -51,7 +52,7 @@ export function CooldownBanner({ cooldownUntil, onCleared, onToast }: CooldownBa
       onToast?.(copy.banner.cooldown.clearedTitle, copy.banner.cooldown.clearedText, "info");
       await onCleared?.();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = humanizeErrorText(err);
       onToast?.(copy.banner.cooldown.clearError, msg, "error");
     } finally {
       setClearing(false);

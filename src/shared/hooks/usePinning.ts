@@ -11,6 +11,7 @@ import {
 import { writeClipboard } from "../lib/clipboard";
 import { formatIp } from "../lib/format";
 import { common, providers, toast as t } from "../copy/ru";
+import { humanizeErrorText } from "../errors";
 import type { ShowToast } from "./useToasts";
 
 interface Options {
@@ -50,7 +51,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         showToast(t.pinned, t.pinnedText(formatIp(ip, hideIpMode)), "success");
         runFullAudit(false);
       } catch (err: any) {
-        showToast(t.pinError, err?.message || String(err), "error");
+        showToast(t.pinError, humanizeErrorText(err), "error");
       }
     },
     [hideIpMode, refreshState, runFullAudit, showToast],
@@ -64,7 +65,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         showToast(t.unpinned, t.unpinnedText, "info");
         runFullAudit(false);
       } catch (err: any) {
-        showToast(t.genericError, err?.message || String(err), "error");
+        showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
     [refreshState, runFullAudit, showToast],
@@ -83,7 +84,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
       );
       runFullAudit(false);
     } catch (err: any) {
-      showToast(t.genericError, err?.message || String(err), "error");
+      showToast(t.genericError, humanizeErrorText(err), "error");
     }
   }, [state, refreshState, runFullAudit, showToast]);
 
@@ -95,7 +96,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         showToast(t.accessAllowed, t.accessAllowedText(providers[provider].name), "success");
         await runFullAudit(false);
       } catch (err: any) {
-        showToast(t.genericError, err?.message || String(err), "error");
+        showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
     [refreshState, runFullAudit, showToast],
@@ -108,7 +109,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         await refreshState();
         await runFullAudit(false);
       } catch (err: any) {
-        showToast(t.genericError, err?.message || String(err), "error");
+        showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
     [refreshState, runFullAudit, showToast],
@@ -125,7 +126,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         await runFullAudit(false);
         return unblocked;
       } catch (err: any) {
-        showToast(t.genericError, err?.message || String(err), "error");
+        showToast(t.genericError, humanizeErrorText(err), "error");
         return false;
       }
     },

@@ -244,31 +244,12 @@ async fn resolve_interception_superseded_block_and_open_guide_are_noops_and_neve
     );
     let pm = proxy::ProxyManager::from_server(server);
 
-    // Provider hold superseded by network recovery must NOT re-block on BlockUntilNetworkChange or OpenGuideAndBlock.
+    // Provider hold superseded by network recovery must NOT re-block on OpenGuideAndBlock.
     let _rx_prov = pm
         .hold_queue
         .register("hold-prov-1".to_string(), "anthropic")
         .await;
     pm.hold_queue.cancel_all_superseded().await;
-
-    let out_block = resolve_interception_core(
-        "hold-prov-1",
-        proxy::InterceptionAction::BlockUntilNetworkChange,
-        "anthropic",
-        Some("provider"),
-        &pm,
-        &state,
-        &auditor,
-    )
-    .await
-    .unwrap();
-    assert!(!out_block.applied);
-    assert!(out_block.pause_status.is_none());
-    assert!(!state.is_provider_blocked("anthropic").await);
-    assert_eq!(
-        pm.guard.gate_for(auditor::ProviderId::Anthropic),
-        proxy::Gate::Open
-    );
 
     let out_guide = resolve_interception_core(
         "hold-prov-1",
@@ -289,26 +270,41 @@ async fn resolve_interception_superseded_block_and_open_guide_are_noops_and_neve
         proxy::Gate::Open
     );
 
-    // Network-scoped alert superseded before UI click must NOT block or enter PauseMode.
-    let _rx_net = pm
-        .hold_queue
-        .register("net-stale-1".to_string(), proxy::ALL_PROVIDERS)
-        .await;
-    pm.hold_queue.cancel_all_superseded().await;
-    let out_net = resolve_interception_core(
-        "net-stale-1",
+    // Explicit BlockUntilNetworkChange when browser closed socket (!exact_match && adopted_pending.is_none())
+    // MUST still pause and block `provider` + bind paused_ip from alert telemetry / observed_ip.
+    pm.guard.seed_observed_ip_if_none("77.88.55.1").await;
+    let out_block = resolve_interception_core(
+        "hold-closed-socket",
         proxy::InterceptionAction::BlockUntilNetworkChange,
-        proxy::ALL_PROVIDERS,
-        Some("network"),
+        "anthropic",
+        Some("provider"),
         &pm,
         &state,
         &auditor,
     )
     .await
     .unwrap();
-    assert!(!out_net.applied);
-    assert!(!pm.guard.pause_status().paused);
-    assert!(state.get_data().await.blocked_providers.is_empty());
+    assert!(out_block.applied);
+    assert!(
+        out_block
+            .pause_status
+            .as_ref()
+            .is_some_and(|s| s.mode == proxy::guard::PauseMode::UntilNetworkChange)
+    );
+    assert!(state.is_provider_blocked("anthropic").await);
+    assert_eq!(
+        pm.guard.gate_for(auditor::ProviderId::Anthropic),
+        proxy::Gate::Blocked
+    );
+    assert_eq!(
+        pm.guard.current_observed_ip().await.as_deref(),
+        Some("77.88.55.1")
+    );
+    state.unblock_provider("anthropic").await.unwrap();
+    pm.guard
+        .clear_pause_on_network_change(Some(&state), false)
+        .await;
+    pm.guard.sync_gates_with_state(&state).await;
 
     // Active provider hold still blocks as expected.
     let rx_active = pm
@@ -333,4 +329,148 @@ async fn resolve_interception_superseded_block_and_open_guide_are_noops_and_neve
         pm.guard.gate_for(auditor::ProviderId::Anthropic),
         proxy::Gate::Blocked
     );
+}
+
+#[tokio::test]
+async fn b1b_2_stale_id_block_until_network_change_adopts_active_pending_without_slow_audit() {
+    let state = state::AppState::new_in_memory();
+    let auditor = auditor::Auditor::new().unwrap();
+    let hq = Arc::new(proxy::HoldQueue::new());
+    let server = Arc::new(
+        proxy::ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), hq, None)
+            .await
+            .unwrap(),
+    );
+    let pm = proxy::ProxyManager::from_server(server);
+
+    // Active alert rotated to "new-net-2", while UI still sends stale "old-net-1".
+    let rx_new = pm
+        .hold_queue
+        .register("new-net-2".to_string(), proxy::ALL_PROVIDERS)
+        .await;
+    pm.hold_queue.set_alert(proxy::RiskInterceptPayload {
+        id: "new-net-2".to_string(),
+        provider: auditor::ProviderId::Anthropic,
+        host: "Смена сети · все ИИ-сервисы".to_string(),
+        report: None,
+        ttl_seconds: proxy::hold_queue::DEFAULT_HOLD_TTL_SECS,
+        scope: "network".to_string(),
+        network_change: None,
+        is_simulation: false,
+        detected_at_ms: 1,
+        phase: proxy::hold_queue::PHASE_DETECTING.to_string(),
+        gate_reason: Some("Проверка сети".to_string()),
+        checkout_risk: None,
+        affected_providers: Vec::new(),
+    });
+
+    let out = resolve_interception_core(
+        "old-net-1",
+        proxy::InterceptionAction::BlockUntilNetworkChange,
+        proxy::ALL_PROVIDERS,
+        Some("network"),
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .unwrap();
+    assert!(out.applied);
+    assert!(
+        out.pause_status
+            .as_ref()
+            .is_some_and(|s| s.mode == proxy::guard::PauseMode::UntilNetworkChange)
+    );
+    assert_eq!(rx_new.await.unwrap(), proxy::HoldResolution::Block);
+    assert_eq!(
+        pm.guard.pause_mode(),
+        proxy::guard::PauseMode::UntilNetworkChange
+    );
+    assert!(state.is_provider_blocked("anthropic").await);
+}
+
+#[tokio::test]
+async fn resolve_interception_applies_to_all_coalesced_affected_providers() {
+    let state = state::AppState::new_in_memory();
+    let auditor = auditor::Auditor::new().unwrap();
+    let hq = Arc::new(proxy::HoldQueue::new());
+    let server = Arc::new(
+        proxy::ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), hq, None)
+            .await
+            .unwrap(),
+    );
+    let pm = proxy::ProxyManager::from_server(server);
+    let rx_block = pm
+        .hold_queue
+        .register("coal-block".to_string(), "openai")
+        .await;
+    pm.hold_queue.set_alert(proxy::RiskInterceptPayload {
+        id: "coal-block".to_string(),
+        provider: auditor::ProviderId::Openai,
+        host: "api.openai.com:443".to_string(),
+        report: None,
+        ttl_seconds: proxy::hold_queue::DEFAULT_HOLD_TTL_SECS,
+        scope: "provider".to_string(),
+        network_change: None,
+        is_simulation: false,
+        detected_at_ms: 1,
+        phase: proxy::hold_queue::PHASE_READY.to_string(),
+        gate_reason: Some("IP changed".to_string()),
+        checkout_risk: None,
+        affected_providers: vec![auditor::ProviderId::Openai, auditor::ProviderId::Anthropic],
+    });
+
+    let out_block = resolve_interception_core(
+        "coal-block",
+        proxy::InterceptionAction::BlockUntilNetworkChange,
+        "openai",
+        Some("provider"),
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .unwrap();
+    assert!(out_block.applied);
+    assert_eq!(rx_block.await.unwrap(), proxy::HoldResolution::Block);
+    assert!(state.is_provider_blocked("openai").await);
+    assert!(state.is_provider_blocked("anthropic").await);
+
+    let rx_allow = pm
+        .hold_queue
+        .register("coal-allow".to_string(), "openai")
+        .await;
+    pm.hold_queue.set_alert(proxy::RiskInterceptPayload {
+        id: "coal-allow".to_string(),
+        provider: auditor::ProviderId::Openai,
+        host: "api.openai.com:443".to_string(),
+        report: None,
+        ttl_seconds: proxy::hold_queue::DEFAULT_HOLD_TTL_SECS,
+        scope: "provider".to_string(),
+        network_change: None,
+        is_simulation: false,
+        detected_at_ms: 2,
+        phase: proxy::hold_queue::PHASE_READY.to_string(),
+        gate_reason: Some("IP changed".to_string()),
+        checkout_risk: None,
+        affected_providers: vec![auditor::ProviderId::Openai, auditor::ProviderId::Anthropic],
+    });
+
+    let out_allow = resolve_interception_core(
+        "coal-allow",
+        proxy::InterceptionAction::AllowSession,
+        "openai",
+        Some("provider"),
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .unwrap();
+    assert!(out_allow.applied);
+    assert_eq!(rx_allow.await.unwrap(), proxy::HoldResolution::Allow);
+    assert!(state.is_provider_session_allowed("openai").await);
+    assert!(state.is_provider_session_allowed("anthropic").await);
+    assert!(!state.is_provider_blocked("openai").await);
+    assert!(!state.is_provider_blocked("anthropic").await);
 }

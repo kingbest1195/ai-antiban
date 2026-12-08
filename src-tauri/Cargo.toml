@@ -1,6 +1,6 @@
 [package]
 name = "zastava"
-version = "3.4.3"
+version = "4.0.0"
 description = "Zastava - AI Network Gateway & Privacy Guardian"
 authors = ["Zastava Team"]
 edition = "2024"

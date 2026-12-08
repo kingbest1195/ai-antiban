@@ -11,6 +11,7 @@ mod routes;
 mod schema;
 mod schema_v3;
 pub mod schema_v33;
+pub mod schema_v4;
 mod settings;
 mod stats;
 
@@ -39,6 +40,7 @@ pub use schema::{
     PROVIDER_OPENAI, PersonaSelfCheck, PopupPosition, PostPaymentQuarantine, STATE_FILE_NAME,
     STATE_V1_BACKUP_NAME, STATE_V2_BACKUP_NAME, StateError, UpstreamProxyConfig,
 };
+pub use schema_v4::{ClaudeTelemetryProfile, ClaudeTelemetryState, V4State};
 pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,

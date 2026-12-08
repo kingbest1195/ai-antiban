@@ -1,29 +1,37 @@
 //! Local Zero-MITM / Zero-Telemetry AI Rhythm (`ai_dna_stats.json`) persistence and aggregation.
 
-use super::AppState;
 use super::schema::StateError;
 use chrono::{Duration as ChronoDuration, Local, NaiveDate, Timelike};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+#[path = "ai_dna_io.rs"]
+mod io;
 
 pub const AI_DNA_STATS_FILE_NAME: &str = "ai_dna_stats.json";
 pub const AI_DNA_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_FLUSH_INTERVAL_SECS: u64 = 45;
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+pub const PRODUCT_HIT_DEBOUNCE_SECS: u64 = 30;
+
+const IGNORED_TELEMETRY_HOSTS: &[&str] = &[
+    "ab.chatgpt.com",
+    "oaistatic.com",
+    "oaiusercontent.com",
+    "statsig.anthropic.com",
+];
 
 #[rustfmt::skip]
 const PRODUCT_BUCKETS: [(&str, &[&str]); 6] = [
-    ("antigravity", &["antigravity.google", "antigravity.google.com", "daily-antigravity.sandbox.googleapis.com", "antigravity-unleash.goog", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.sandbox.googleapis.com", "preprod-daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.googleapis.com"]),
+    ("antigravity", &["antigravity.google", "antigravity.google.com", "daily-antigravity.sandbox.googleapis.com", "antigravity-unleash.goog", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.sandbox.googleapis.com", "preprod-daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.googleapis.com", "aicode.googleapis.com", "autopush-aicode.sandbox.googleapis.com", "preprod-aicode.sandbox.googleapis.com", "antigravity.googleapis.com"]),
     ("cursor", &["cursor.sh", "api2.cursor.sh", "api3.cursor.sh", "cursor.com", "cursor-cdn.com", "cursorapi.com"]),
     ("codex", &["codex.openai.com", "codex.chatgpt.com", "codex.com"]),
-    ("claude", &["claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "console.anthropic.com", "statsig.anthropic.com", "clau.de"]),
-    ("chatgpt", &["chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com", "auth0.openai.com", "platform.openai.com", "chat.openai.com", "sora.com"]),
-    ("gemini", &["gemini.google.com", "gemini.google", "clients6.google.com", "aistudio.google.com", "makersuite.google.com", "generativelanguage.googleapis.com", "aisandbox-pa.googleapis.com", "aiplatform.googleapis.com", "cloudaicompanion.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "ai.google.dev", "bard.google.com", "deepmind.google", "jules.google.com", "share.gemini.google", "notebooklm.google", "notebooklm.google.com", "idx.google.com", "opal.google.com", "labs.google", "aicode.googleapis.com", "autopush-aicode.sandbox.googleapis.com", "preprod-aicode.sandbox.googleapis.com", "alkalimakersuiteapplets.pa.googleapis.com", "stitch.withgoogle.com", "firebase.studio"]),
+    ("claude", &["claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "console.anthropic.com", "clau.de"]),
+    ("chatgpt", &["chatgpt.com", "openai.com", "auth0.openai.com", "platform.openai.com", "chat.openai.com", "sora.com"]),
+    ("gemini", &["gemini.google.com", "gemini.google", "clients6.google.com", "aistudio.google.com", "makersuite.google.com", "generativelanguage.googleapis.com", "aisandbox-pa.googleapis.com", "aiplatform.googleapis.com", "cloudaicompanion.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "ai.google.dev", "bard.google.com", "deepmind.google", "jules.google.com", "share.gemini.google", "notebooklm.google", "notebooklm.google.com", "idx.google.com", "opal.google.com", "labs.google", "alkalimakersuiteapplets.pa.googleapis.com", "stitch.withgoogle.com", "firebase.studio"]),
 ];
 
 fn default_schema_version() -> u32 {
@@ -134,7 +142,11 @@ fn matches_domain(host: &str, domain: &str) -> bool {
 /// `chatgpt`, `gemini`, `cursor`, `codex`), ignoring canary/synthetic probes.
 pub fn classify_ai_product(raw_host: &str) -> Option<&'static str> {
     let host = normalize_host(raw_host);
-    if is_synthetic_probe(&host) {
+    if is_synthetic_probe(&host)
+        || IGNORED_TELEMETRY_HOSTS
+            .iter()
+            .any(|h| matches_domain(&host, h))
+    {
         return None;
     }
     PRODUCT_BUCKETS.iter().find_map(|(bucket, domains)| {
@@ -257,6 +269,7 @@ struct AiDnaInner {
     stats: AiRhythmStats,
     dirty: bool,
     last_flush: Instant,
+    last_product_hit: HashMap<&'static str, Instant>,
 }
 
 /// Thread-safe, debounced, atomic store for `ai_dna_stats.json`.
@@ -282,6 +295,7 @@ impl AiDnaStore {
                 stats,
                 dirty: false,
                 last_flush: Instant::now(),
+                last_product_hit: HashMap::new(),
             })),
             storage_path,
             save_lock: Arc::new(Mutex::new(())),
@@ -312,10 +326,32 @@ impl AiDnaStore {
         Self::from_stats(stats, Some(storage_path))
     }
 
-    /// Hot-path in-memory counter for allowed AI domain hits. Never performs disk I/O.
+    /// Hot-path in-memory counter for allowed AI domain hits (30s per-product debounce). Never performs disk I/O.
     pub fn record_domain_hit(&self, host: &str) {
         let now = Local::now();
-        self.record_domain_hit_at(host, now.date_naive(), now.hour() as u8);
+        self.record_domain_hit_debounced(host, Instant::now(), now.date_naive(), now.hour() as u8);
+    }
+
+    pub fn record_domain_hit_debounced(
+        &self,
+        host: &str,
+        now_instant: Instant,
+        date: NaiveDate,
+        hour: u8,
+    ) {
+        let Some(product) = classify_ai_product(host) else {
+            return;
+        };
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(&prev) = guard.last_product_hit.get(product)
+                && now_instant.saturating_duration_since(prev)
+                    < Duration::from_secs(PRODUCT_HIT_DEBOUNCE_SECS)
+            {
+                return;
+            }
+            guard.last_product_hit.insert(product, now_instant);
+        }
+        self.record_domain_hit_at(host, date, hour);
     }
 
     pub fn record_domain_hit_at(&self, host: &str, date: NaiveDate, hour: u8) {
@@ -436,7 +472,7 @@ impl AiDnaStore {
             guard.last_flush = Instant::now();
             guard.stats.clone()
         };
-        if let Err(err) = write_stats_atomic(&snapshot, path) {
+        if let Err(err) = io::write_stats_atomic(&snapshot, path) {
             if let Ok(mut guard) = self.inner.lock() {
                 guard.dirty = true;
             }
@@ -444,32 +480,4 @@ impl AiDnaStore {
         }
         Ok(())
     }
-}
-
-fn write_stats_atomic(stats: &AiRhythmStats, path: &Path) -> Result<(), StateError> {
-    use std::io::Write;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let json = serde_json::to_string_pretty(stats)?;
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = path.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
-    {
-        let mut f = AppState::create_private_file(&tmp_path)?;
-        f.write_all(json.as_bytes())?;
-        f.sync_all()?;
-    }
-    if let Err(e) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        let mut f = AppState::create_private_file(path).map_err(|_| StateError::Io(e))?;
-        f.write_all(json.as_bytes())?;
-        f.sync_all()?;
-    }
-    #[cfg(unix)]
-    if let Some(parent) = path.parent()
-        && let Ok(dir) = std::fs::File::open(parent)
-    {
-        let _ = dir.sync_all();
-    }
-    Ok(())
 }

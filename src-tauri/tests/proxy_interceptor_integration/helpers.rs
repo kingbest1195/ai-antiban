@@ -76,5 +76,6 @@ pub(crate) fn detecting_payload(id: &str) -> RiskInterceptPayload {
         phase: PHASE_DETECTING.to_string(),
         gate_reason: None,
         checkout_risk: None,
+        affected_providers: Vec::new(),
     }
 }

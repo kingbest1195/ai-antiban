@@ -143,7 +143,7 @@ export function createNetworkChangedCoalescer(
         if (isRedundantNetworkAudit(latest.lastAuditRefreshed, ipToCheck, Date.now(), dedupeWindowMs)) {
           return;
         }
-        void latest.runFullAudit(true);
+        void latest.runFullAudit(true, true);
       }, delayMs);
     },
     cancel: () => {

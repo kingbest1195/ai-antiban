@@ -255,6 +255,7 @@ impl NetworkGuard {
             drop(g);
             self.freeze_open_gates_pending();
             if default_moved {
+                crate::routing::net::clear_fake_ip_entry_dns_cache();
                 diag::record_tunnel_abort("sync_default_route_moved");
                 self.abort_active_tunnels();
             }

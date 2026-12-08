@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ProviderId, RouteUnavailablePayload, RoutesSnapshot } from "../../types";
 import { Banner, Button, ConfirmModal } from "../../ui";
 import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
+import { ErrorDetailsSpoiler, humanizeAppError, humanizeErrorText } from "../../shared/errors";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import {
@@ -13,6 +14,7 @@ import {
 export interface RouteUnavailableBannerProps {
   banner: RouteUnavailablePayload;
   routesSnapshot?: RoutesSnapshot | null;
+  hideIpMode?: boolean;
   dismissLabel: string;
   onOpenConnect: () => void;
   onDismiss: () => void;
@@ -30,6 +32,7 @@ export interface RouteUnavailableBannerProps {
 export function RouteUnavailableBanner({
   banner,
   routesSnapshot,
+  hideIpMode = false,
   dismissLabel,
   onOpenConnect,
   onDismiss,
@@ -50,7 +53,19 @@ export function RouteUnavailableBanner({
       ? conflictLabel
       : `${copy.routes.vpnConflictGuidance} (${conflictLabel})`
     : null;
-  const displayMessage = banner.message || copy.routes.unavailableFallback;
+  const rawMessage = banner.message?.trim() || "";
+  const humanized = rawMessage ? humanizeAppError(rawMessage, { hideIpMode }) : null;
+  const isAlreadyCalmRussian =
+    Boolean(rawMessage) &&
+    humanized?.code === "UNKNOWN_ERROR" &&
+    /[А-Яа-яЁё]/.test(rawMessage) &&
+    !/[A-Za-z]{3,}/.test(rawMessage);
+  const displayMessage = isAlreadyCalmRussian
+    ? rawMessage
+    : humanized
+      ? humanized.description
+      : copy.routes.unavailableFallback;
+  const rawDetail = isAlreadyCalmRussian ? "" : rawMessage;
   const logMessage = conflictText ? `${conflictText}\n${displayMessage}` : displayMessage;
 
   const finalizeRefresh = async () => {
@@ -81,7 +96,7 @@ export function RouteUnavailableBanner({
       setConfirmProfileReset(false);
       await finalizeRefresh();
     } catch (err: unknown) {
-      onToast?.(copy.routes.toast.boundError, err instanceof Error ? err.message : String(err), "error");
+      onToast?.(copy.routes.toast.boundError, humanizeErrorText(err, { hideIpMode }), "error");
     } finally {
       setSwitching(false);
     }
@@ -120,11 +135,12 @@ export function RouteUnavailableBanner({
         {conflictText ? (
           <>
             <span>{conflictText}</span>
-            {banner.message ? <div className="zs-v3-alert-error">{banner.message}</div> : null}
+            {displayMessage ? <div className="zs-v3-alert-error">{displayMessage}</div> : null}
           </>
         ) : (
           displayMessage
         )}
+        {rawDetail ? <ErrorDetailsSpoiler rawDetail={rawDetail} hideIpMode={hideIpMode} title={title} /> : null}
       </Banner>
 
       <ConfirmModal

@@ -2,6 +2,7 @@ use super::*;
 use crate::sysproxy::fs::FakeFs;
 use crate::sysproxy::journal::{Value, recover_with};
 use crate::sysproxy::platform::{FakePlatform, PacState, PlatOp, ServiceId};
+use crate::sysproxy::state::dry_run_blocked_calls_on_current_thread;
 use crate::sysproxy::{
     NO_PROXY_VALUE, SysProxy, dry_run_blocked_calls, is_sysproxy_active, os_effects_enabled,
 };
@@ -34,11 +35,11 @@ fn cleanup_entry_points_run_in_dry_run_without_touching_the_os() {
 #[test]
 fn panic_hook_only_raises_the_flag() {
     register_clean_exit_guard();
-    let before = dry_run_blocked_calls();
+    let before = dry_run_blocked_calls_on_current_thread();
     let _ = std::panic::catch_unwind(|| panic!("probe"));
     assert!(journal::panic_flagged());
     assert_eq!(
-        dry_run_blocked_calls(),
+        dry_run_blocked_calls_on_current_thread(),
         before,
         "no system call from the hook"
     );

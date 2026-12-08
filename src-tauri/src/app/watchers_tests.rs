@@ -140,3 +140,26 @@ async fn lazy_paused_protection_flags_skips_fetch_unless_pinned_blocked_exists()
     assert!(res3.is_some_and(|f| f.sysproxy_active));
     assert_eq!(fetch_calls.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn b1b_1_b1b_4_select_tray_watch_provider_prioritizes_unrouted_when_blocked() {
+    let mut st = state::AppStateData::default();
+    let mut route = crate::routing::parse_route_key("socks5://1.2.3.4:1080#nl", 1).unwrap();
+    route.id = "nl-1".to_string();
+    st.routes.push(route);
+    st.provider_routes
+        .insert("anthropic".to_string(), "nl-1".to_string());
+
+    // When nothing is blocked, first enabled provider is returned.
+    assert_eq!(
+        flags::select_tray_watch_provider(&st),
+        Some(auditor::ProviderId::Anthropic)
+    );
+
+    // Hybrid mode with blocked unrouted `openai`: must prioritize `Openai` over routed `Anthropic`.
+    st.blocked_providers.insert("openai".to_string());
+    assert_eq!(
+        flags::select_tray_watch_provider(&st),
+        Some(auditor::ProviderId::Openai)
+    );
+}

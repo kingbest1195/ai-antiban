@@ -74,8 +74,6 @@ fn detects_f8_expanded_companion_patterns_without_false_positives() {
         "cdn.windsurf.example",
         "api.codeium.example",
         "proxy.exafunction.example",
-        "search.perplexity.example",
-        "cdn.pplx.example",
         "voice.grok.example",
         "us-east.x.ai",
         "telemetry.githubcopilot.example",
@@ -95,6 +93,29 @@ fn detects_f8_expanded_companion_patterns_without_false_positives() {
             "expected companion drift candidate: {candidate}"
         );
     }
+
+    // Decoupled Perplexity hosts must NOT pollute domain:drift when proxy_perplexity == false,
+    // and only register when proxy_perplexity == true.
+    for pplx in [
+        "perplexity.ai",
+        "pplx.ai",
+        "search.perplexity.example",
+        "cdn.pplx.example",
+    ] {
+        assert!(
+            !is_companion_drift_candidate(pplx),
+            "{pplx} must not trigger drift when proxy_perplexity == false"
+        );
+        assert!(
+            !observe_direct_host_for(pplx, false),
+            "{pplx} must not record drift when proxy_perplexity == false"
+        );
+        assert!(
+            is_companion_drift_candidate_with(pplx, true),
+            "{pplx} should match drift when proxy_perplexity == true"
+        );
+    }
+    assert!(recorded_unmapped_companion_domains().is_empty());
 
     for noise in [
         "box.airbnb.com",

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 use super::AppContext;
+use super::error_fmt::{cmd_err, cmd_task_err};
 use crate::auditor::claude_exporter::get_home_dir;
 use crate::auditor::network::current_timestamp;
 use crate::bunker::restore::{
@@ -28,13 +29,21 @@ use crate::core::context_teleport::{ContextTeleportResult, TeleportTarget};
 use crate::state::{AiDnaStore, BunkerSettings};
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to resolve app data dir: {e}"))
+    app.path().app_data_dir().map_err(|e| {
+        cmd_err(
+            "APP_DIR_NOT_FOUND",
+            format!("Failed to resolve app data dir: {e}"),
+        )
+    })
 }
 
 fn resolve_home_dir() -> Result<PathBuf, String> {
-    get_home_dir().ok_or_else(|| "Домашняя директория пользователя не найдена.".to_string())
+    get_home_dir().ok_or_else(|| {
+        cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Домашняя директория пользователя не найдена.",
+        )
+    })
 }
 
 #[tauri::command]
@@ -47,7 +56,7 @@ pub async fn get_bunker_status(
     let settings = state.get_data().await.bunker;
     tokio::task::spawn_blocking(move || get_bunker_status_in(&data_dir, &home_dir, &settings))
         .await
-        .map_err(|e| format!("Bunker status task failed: {e}"))
+        .map_err(|e| cmd_task_err("Bunker status", e))
 }
 
 #[tauri::command]
@@ -112,7 +121,7 @@ pub async fn run_bunker_backup_now(
         run_bunker_backup_in(&data_dir, &home_dir, &settings, "manual", dest.as_deref())
     })
     .await
-    .map_err(|e| format!("Bunker backup task failed: {e}"))??;
+    .map_err(|e| cmd_task_err("Bunker backup", e))??;
 
     {
         let mut w = state.write().await;
@@ -131,7 +140,7 @@ pub async fn list_bunker_snapshots(
     let snapshots_dir = bunker_snapshots_dir(&data_dir);
     tokio::task::spawn_blocking(move || list_snapshots(&snapshots_dir))
         .await
-        .map_err(|e| format!("List snapshots task failed: {e}"))
+        .map_err(|e| cmd_task_err("List snapshots", e))
 }
 
 #[tauri::command]
@@ -236,7 +245,7 @@ pub async fn convert_web_export(
         )
     })
     .await
-    .map_err(|e| format!("Web export conversion task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Web export conversion", e))?
 }
 
 #[tauri::command]
@@ -245,7 +254,7 @@ pub async fn generate_bunker_restore_prompt(app: tauri::AppHandle) -> Result<Str
     let home_dir = resolve_home_dir()?;
     tokio::task::spawn_blocking(move || generate_bunker_restore_prompt_in(&data_dir, &home_dir))
         .await
-        .map_err(|e| format!("Generate restore prompt task failed: {e}"))
+        .map_err(|e| cmd_task_err("Generate restore prompt", e))
 }
 
 #[tauri::command]
@@ -262,7 +271,7 @@ pub async fn clear_bunker_snapshots(
         clear_bunker_snapshots_in(&data_dir, &home_dir, &settings, keep)
     })
     .await
-    .map_err(|e| format!("Clear Bunker snapshots task failed: {e}"))??;
+    .map_err(|e| cmd_task_err("Clear Bunker snapshots", e))??;
 
     if status.snapshots_count == 0 {
         let mut w = state.write().await;
@@ -293,7 +302,7 @@ pub async fn get_payment_passport(
         crate::bunker::payment_passport::load_payment_passport_in(&data_dir, &profile_id)
     })
     .await
-    .map_err(|e| format!("Load PaymentPassport task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Load PaymentPassport", e))?
 }
 
 #[tauri::command]
@@ -306,7 +315,7 @@ pub async fn save_payment_passport(
         crate::bunker::payment_passport::save_payment_passport_in(&data_dir, passport)
     })
     .await
-    .map_err(|e| format!("Save PaymentPassport task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Save PaymentPassport", e))?
 }
 
 #[tauri::command]
@@ -325,7 +334,7 @@ pub async fn verify_payment_passport(
         Ok(crate::bunker::payment_passport::verify_renewal_against_passport(&passport, &current))
     })
     .await
-    .map_err(|e| format!("Verify PaymentPassport task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Verify PaymentPassport", e))?
 }
 
 #[tauri::command]
@@ -345,7 +354,7 @@ pub async fn run_context_teleport(
         run_context_teleport_in(&data_dir, &home_dir, target, dest.as_deref(), copy_only)
     })
     .await
-    .map_err(|e| format!("Context teleport task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Context teleport", e))?
 }
 
 #[tauri::command]
@@ -359,7 +368,7 @@ pub async fn preview_bunker_restore(
         preview_bunker_restore_in(&data_dir, &home_dir, &snapshot_id)
     })
     .await
-    .map_err(|e| format!("Preview restore task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Preview restore", e))?
 }
 
 #[tauri::command]
@@ -376,7 +385,7 @@ pub async fn execute_bunker_restore(
         execute_bunker_restore_in(&data_dir, &home_dir, &settings, &snapshot_id, &categories)
     })
     .await
-    .map_err(|e| format!("Execute restore task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Execute restore", e))?
 }
 
 #[tauri::command]
@@ -391,7 +400,7 @@ pub async fn check_web_export_nudge(
         check_web_export_nudge_with_summary(&data_dir, &summary, now_secs)
     })
     .await
-    .map_err(|e| format!("Check web export nudge task failed: {e}"))
+    .map_err(|e| cmd_task_err("Check web export nudge", e))
 }
 
 #[tauri::command]
@@ -410,7 +419,39 @@ pub async fn detect_downloads_web_exports(
         scan_downloads_web_exports_in(&data_dir, &downloads_dir, now_secs)
     })
     .await
-    .map_err(|e| format!("Detect Downloads web exports task failed: {e}"))
+    .map_err(|e| cmd_task_err("Detect Downloads web exports", e))
+}
+
+use crate::bunker::zip_export::{BunkerZipExportResult, export_bunker_zip_in};
+
+#[tauri::command]
+pub async fn export_bunker_zip(
+    snapshot_id: Option<String>,
+    output_path: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<BunkerZipExportResult, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    let default_out_dir = app
+        .path()
+        .download_dir()
+        .ok()
+        .or_else(|| resolve_home_dir().ok().map(|h| h.join("Downloads")))
+        .unwrap_or_else(|| data_dir.join("bunker").join("exports"));
+    let out = output_path
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    tokio::task::spawn_blocking(move || {
+        export_bunker_zip_in(
+            &data_dir,
+            &default_out_dir,
+            snapshot_id.as_deref(),
+            out.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| cmd_task_err("Export Bunker ZIP", e))?
+    .map_err(|e| cmd_err("OS_PERMISSION_DENIED", e))
 }
 
 #[tauri::command]
@@ -442,5 +483,5 @@ pub async fn import_detected_web_export(
         Ok(WebExportImportResult { convert, teleport })
     })
     .await
-    .map_err(|e| format!("Import detected web export task failed: {e}"))?
+    .map_err(|e| cmd_task_err("Import detected web export", e))?
 }

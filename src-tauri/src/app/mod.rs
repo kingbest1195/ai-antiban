@@ -3,6 +3,7 @@
 mod commands_registry;
 mod cowork_watcher;
 mod deep_links;
+pub mod lifecycle;
 mod power;
 mod rlimit;
 mod watchers;
@@ -21,8 +22,7 @@ use crate::startup::{self, StartupSink, StartupSnapshot, StartupState, StartupSt
 use crate::{auditor, bin_checker, os_tz, proxy, state, sysproxy, tray};
 use cowork_watcher::spawn_cowork_guard_watcher;
 use deep_links::{
-    handle_initial_deep_links, handle_single_instance_launch, reconcile_active_profile_on_startup,
-    register_deep_link_handlers,
+    handle_initial_deep_links, handle_single_instance_launch, register_deep_link_handlers,
 };
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -80,11 +80,6 @@ pub fn run() {
                 crate::tray::update_tray_from_guard_status,
             );
             let (app_state, risk_auditor, ai_dna) = init_services(app, data_dir.as_deref())?;
-            auditor::matrix_sync::init_provider_matrix_sync(
-                data_dir.as_deref(),
-                &risk_auditor.rules,
-            );
-            reconcile_active_profile_on_startup(&app_state);
             let (guard_for_watcher, pac_url) = start_proxy(app, &risk_auditor, &app_state);
             app.manage(guard_for_watcher.clone());
 
@@ -107,16 +102,8 @@ pub fn run() {
             });
             app.manage(startup_state.clone());
 
-            tray::build_tray(app)?;
-
-            spawn_background_watchers(app, &risk_auditor, &app_state, guard_for_watcher.clone());
-            spawn_cowork_guard_watcher(app);
-            power::spawn_power_event_monitor(guard_for_watcher.clone(), ai_dna.clone());
-            spawn_ai_dna_flusher(ai_dna);
-            auditor::catalog_manifest::spawn_catalog_manifest_sync(data_dir.clone());
-
-            // Window starts hidden (`visible: false` in tauri.conf.json) so `--minimized` or macOS
-            // login-item (`lgit`) keeps Zastava strictly in the tray; interactive launches always show it.
+            // Show the main window as early as possible ("window first, payload async");
+            // `--minimized` / macOS login-item (`lgit`) keeps Zastava strictly in the tray.
             let launch_mode = crate::autostart::detect_launch_mode();
             let start_minimized = launch_mode.is_minimized();
             crate::diagnostics::record_startup(
@@ -131,6 +118,34 @@ pub fn run() {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
+
+            let matrix_data_dir = data_dir.clone();
+            let matrix_rules = risk_auditor.rules.clone();
+            let profile_state = app_state.clone();
+            tauri::async_runtime::spawn(async move {
+                let binding = tokio::task::spawn_blocking(move || {
+                    auditor::matrix_sync::init_provider_matrix_sync(
+                        matrix_data_dir.as_deref(),
+                        &matrix_rules,
+                    );
+                    auditor::profile_switcher::active_profile_binding_state()
+                })
+                .await;
+                if let Ok(Ok(Some(b))) = binding {
+                    deep_links::reconcile_active_profile_binding_async(&profile_state, b).await;
+                } else if let Ok(Err(err)) = binding {
+                    crate::diagnostics::record("startup_profile", &err);
+                }
+            });
+
+            tray::build_tray(app)?;
+            tray::spawn_tray_time_ticker(app.handle());
+
+            spawn_background_watchers(app, &risk_auditor, &app_state, guard_for_watcher.clone());
+            spawn_cowork_guard_watcher(app);
+            power::spawn_power_event_monitor(guard_for_watcher.clone(), ai_dna.clone());
+            spawn_ai_dna_flusher(ai_dna);
+            auditor::catalog_manifest::spawn_catalog_manifest_sync(data_dir.clone());
 
             let autostart_state = app_state.clone();
             tauri::async_runtime::spawn(async move {
@@ -168,25 +183,7 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    let _ = window.hide();
-                    api.prevent_close();
-                } else if window.label() == "alert-popup" {
-                    let _ = window.hide();
-                    api.prevent_close();
-                    let app = window.app_handle().clone();
-                    tauri::async_runtime::spawn(async move {
-                        if let Some(pm) = app.try_state::<proxy::ProxyManager>()
-                            && pm.hold_queue.block_all_checkout_holds().await > 0
-                        {
-                            let _ = app.emit("interceptor://resolved", "");
-                        }
-                    });
-                }
-            }
-        })
+        .on_window_event(lifecycle::handle_window_event)
         .invoke_handler(commands_registry::invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -231,6 +228,15 @@ fn init_services(
         .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
     let keep_tz = tauri::async_runtime::block_on(app_state.get_keep_system_tz_on_exit());
     os_tz::set_keep_system_tz_on_exit(keep_tz);
+    if let Some(dir) = data_dir {
+        let tz_info = os_tz::read_tray_tz_info(dir);
+        if tz_info.tz_synced
+            && let Some(orig) = tz_info.home_tz
+            && tauri::async_runtime::block_on(app_state.get_home_tz()).is_none()
+        {
+            let _ = tauri::async_runtime::block_on(app_state.set_home_tz(Some(orig)));
+        }
+    }
     app.manage(app_state.clone());
 
     let ai_dna = match data_dir {

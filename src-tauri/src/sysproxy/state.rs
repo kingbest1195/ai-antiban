@@ -195,6 +195,10 @@ pub const OS_DRY_RUN_ENV: &str = "ZASTAVA_OS_DRY_RUN";
 
 static FORCE_DRY_RUN: AtomicBool = AtomicBool::new(false);
 static DRY_RUN_BLOCKED: AtomicUsize = AtomicUsize::new(0);
+#[cfg(test)]
+thread_local! {
+    static DRY_RUN_BLOCKED_LOCAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 static DRY_RUN_PROGRAMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static DRY_RUN_HOME: OnceLock<PathBuf> = OnceLock::new();
 
@@ -227,6 +231,11 @@ pub fn dry_run_blocked_calls() -> usize {
     DRY_RUN_BLOCKED.load(Ordering::SeqCst)
 }
 
+#[cfg(test)]
+pub(crate) fn dry_run_blocked_calls_on_current_thread() -> usize {
+    DRY_RUN_BLOCKED_LOCAL.with(|c| c.get())
+}
+
 /// Program names of the commands blocked so far in dry-run mode (diagnostics for tests).
 pub fn dry_run_blocked_programs() -> Vec<String> {
     DRY_RUN_PROGRAMS
@@ -237,6 +246,8 @@ pub fn dry_run_blocked_programs() -> Vec<String> {
 
 pub(crate) fn note_dry_run_blocked(what: &str) {
     DRY_RUN_BLOCKED.fetch_add(1, Ordering::SeqCst);
+    #[cfg(test)]
+    DRY_RUN_BLOCKED_LOCAL.with(|c| c.set(c.get() + 1));
     if let Ok(mut g) = DRY_RUN_PROGRAMS.lock()
         && g.len() < 512
     {

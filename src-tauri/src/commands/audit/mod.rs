@@ -25,6 +25,20 @@ pub const AUDIT_PROGRESS_EVENT: &str = "audit://progress";
 /// Canonical tray provider: first enabled provider (`Anthropic` when enabled, falling back
 /// to the next enabled provider in `KNOWN_PROVIDERS` order when `Anthropic` is disabled).
 pub(crate) fn primary_tray_provider(st: &state::AppStateData) -> Option<auditor::ProviderId> {
+    if !st.blocked_providers.is_empty() {
+        let unrouted = st.enabled_unrouted_providers();
+        if let Some(pid) = unrouted
+            .iter()
+            .copied()
+            .filter(|p| st.blocked_providers.contains(*p))
+            .find_map(auditor::ProviderId::from_id)
+        {
+            return Some(pid);
+        }
+        if let Some(pid) = unrouted.into_iter().find_map(auditor::ProviderId::from_id) {
+            return Some(pid);
+        }
+    }
     st.enabled_providers()
         .into_iter()
         .find_map(auditor::ProviderId::from_id)
@@ -35,6 +49,26 @@ pub(crate) fn should_sync_tray_for_audit(
     provider_id: auditor::ProviderId,
 ) -> bool {
     primary_tray_provider(st) == Some(provider_id)
+}
+
+fn heal_routed_health_after_audit(
+    app: &tauri::AppHandle,
+    state: &state::AppState,
+    st: &state::AppStateData,
+    provider_id: auditor::ProviderId,
+) {
+    if let crate::routing::RouteSelection::Route(route) =
+        crate::routing::select_route(st, provider_id.as_str())
+    {
+        if let Some(pm) = app.try_state::<proxy::ProxyManager>() {
+            pm.server.mark_route_reachable(&route.id);
+        } else if state.route_health().mark_reachable(&route.id) {
+            let _ = app.emit(
+                "route://recovered",
+                proxy::RouteRecoveredPayload { route_id: route.id },
+            );
+        }
+    }
 }
 
 #[tauri::command]
@@ -112,6 +146,7 @@ pub async fn audit_connection(
         let _ = app.emit("network://changed", &report);
     }
     let st = state.get_data().await;
+    heal_routed_health_after_audit(&app, &state, &st, provider_id);
     let is_pinned = finalize_audit_report_for_state(&st, provider_id, &mut report);
 
     // Sync system tray status only for the canonical primary enabled provider (matches watcher)
@@ -199,6 +234,7 @@ pub async fn unblock_provider_cmd(
     state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
     let canonical = auditor::ProviderId::from_id(&provider)
         .map(|p| p.as_str())
@@ -212,6 +248,20 @@ pub async fn unblock_provider_cmd(
     let (tel_opt, _ip_opt) =
         resolve_exit_ip_for_provider(canonical, &state, &auditor, &proxy_manager).await;
 
+    let st_now = state.get_data().await;
+    let is_routed = crate::routing::select_route_id(&st_now, canonical).is_some();
+    let non_standard_exit = !is_routed
+        && tel_opt.as_ref().is_none_or(|t| {
+            crate::core::sanctions::is_blocked_geo_code(&t.country_code)
+                || !st_now.is_ip_pinned_for_provider(canonical, false, &t.ip)
+        });
+    if non_standard_exit && !proxy_manager.guard.is_manual_killswitch() {
+        state
+            .allow_provider_for_session(canonical)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
     if !proxy_manager.guard.is_manual_killswitch() {
         proxy_manager
             .guard
@@ -220,6 +270,11 @@ pub async fn unblock_provider_cmd(
     }
 
     global_audit_coalescer().invalidate_all();
+    let _ = app.emit(
+        "guard://pause-status-changed",
+        &proxy_manager.guard.pause_status(),
+    );
+    let _ = app.emit("network://changed", &());
     Ok(())
 }
 
@@ -321,6 +376,7 @@ pub async fn verify_and_unblock_provider(
     }
 
     let st_after = state.get_data().await;
+    heal_routed_health_after_audit(&app, &state, &st_after, provider_id);
     global_audit_coalescer().invalidate_all();
     sync_tray_with_guard_priority(&app, &guard, &st_after, &report, is_pinned);
     let _ = app.emit("network://changed", &report);

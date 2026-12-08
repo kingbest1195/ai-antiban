@@ -1,29 +1,39 @@
 //! Alert popup window positioning.
 
 use crate::state;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub use crate::core::timing::{log_timing, timing_enabled};
 
-/// Must match the alert-popup width in tauri.conf.json (440x360). Only the width matters here:
-/// the window is anchored to the top edge, so the height does not affect the position.
-const POPUP_WIDTH: f64 = 440.0;
+static POPUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Logical `(origin_x, origin_y, width)` of the primary monitor (falling back to the popup's
-/// current monitor). Read on every show (inline on the main thread, so it is cheap) and never
-/// cached: a display change must move the window on-screen at once.
-fn monitor_bounds(popup: &tauri::WebviewWindow) -> Option<(f64, f64, f64)> {
+fn should_show_for_generation(expected_gen: u64, current_gen: u64) -> bool {
+    expected_gen == current_gen
+}
+
+/// Must match the alert-popup dimensions in tauri.conf.json (500x520).
+const POPUP_WIDTH: f64 = 500.0;
+const POPUP_HEIGHT: f64 = 520.0;
+const POPUP_MARGIN: f64 = 24.0;
+
+/// Logical `(origin_x, origin_y, width, height)` of the primary monitor work area (falling back
+/// to the popup's current monitor). Read on every show (inline on the main thread, so it is cheap)
+/// and never cached: a display change must move the window on-screen at once.
+fn monitor_bounds(popup: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> {
     let monitor = popup
         .primary_monitor()
         .ok()
         .flatten()
         .or_else(|| popup.current_monitor().ok().flatten())?;
     let scale = monitor.scale_factor();
-    let origin_x = monitor.position().x as f64 / scale;
-    let origin_y = monitor.position().y as f64 / scale;
-    let width = monitor.size().width as f64 / scale;
-    Some((origin_x, origin_y, width))
+    let wa = monitor.work_area();
+    let origin_x = wa.position.x as f64 / scale;
+    let origin_y = wa.position.y as f64 / scale;
+    let width = wa.size.width as f64 / scale;
+    let height = wa.size.height as f64 / scale;
+    Some((origin_x, origin_y, width, height))
 }
 
 /// Ensures `alert-popup` starts borderless, shadowless, always-on-top, and visible across Spaces.
@@ -52,8 +62,12 @@ pub fn show_and_position_alert_popup_timed(
     app: &tauri::AppHandle,
     timing: Option<(String, Instant)>,
 ) {
+    let expected_gen = POPUP_GENERATION.load(Ordering::SeqCst);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        if !should_show_for_generation(expected_gen, POPUP_GENERATION.load(Ordering::SeqCst)) {
+            return;
+        }
         show_on_main(&handle);
         if let Some((id, t0)) = timing {
             log_timing(&id, "popup_shown", t0);
@@ -68,11 +82,21 @@ fn show_on_main(app: &tauri::AppHandle) {
             .map(|s| s.get_popup_position_sync())
             .unwrap_or(state::PopupPosition::TopRight);
 
-        if let Some((origin_x, origin_y, mon_width)) = monitor_bounds(&popup) {
+        if let Some((origin_x, origin_y, mon_width, mon_height)) = monitor_bounds(&popup) {
             let (x, y) = match pos_setting {
                 state::PopupPosition::TopRight => {
-                    let right_x = origin_x + (mon_width - POPUP_WIDTH - 24.0).max(0.0);
-                    (right_x, origin_y + 24.0)
+                    let right_x = origin_x + (mon_width - POPUP_WIDTH - POPUP_MARGIN).max(0.0);
+                    (right_x, origin_y + POPUP_MARGIN)
+                }
+                state::PopupPosition::TopLeft => (origin_x + POPUP_MARGIN, origin_y + POPUP_MARGIN),
+                state::PopupPosition::BottomRight => {
+                    let right_x = origin_x + (mon_width - POPUP_WIDTH - POPUP_MARGIN).max(0.0);
+                    let bottom_y = origin_y + (mon_height - POPUP_HEIGHT - POPUP_MARGIN).max(0.0);
+                    (right_x, bottom_y)
+                }
+                state::PopupPosition::BottomLeft => {
+                    let bottom_y = origin_y + (mon_height - POPUP_HEIGHT - POPUP_MARGIN).max(0.0);
+                    (origin_x + POPUP_MARGIN, bottom_y)
                 }
                 state::PopupPosition::TopCenter => {
                     let center_x = origin_x + ((mon_width - POPUP_WIDTH) / 2.0).max(0.0);
@@ -86,6 +110,7 @@ fn show_on_main(app: &tauri::AppHandle) {
         #[cfg(target_os = "macos")]
         let _ = popup.set_visible_on_all_workspaces(true);
         let _ = popup.show();
+        let _ = app.emit("popup://shown", ());
     } else if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.unminimize();
         let _ = main_win.show();
@@ -99,6 +124,7 @@ fn should_hide_when_visible(visible: Result<bool, tauri::Error>) -> bool {
 
 /// Hides the alert popup (main thread; the caller does not wait).
 pub fn hide_alert_popup(app: &tauri::AppHandle) {
+    POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(popup) = handle.get_webview_window("alert-popup")
@@ -111,12 +137,28 @@ pub fn hide_alert_popup(app: &tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::should_hide_when_visible;
+    use super::{POPUP_GENERATION, should_hide_when_visible, should_show_for_generation};
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn hide_skips_when_already_hidden_and_hides_on_visible_or_err() {
         assert!(!should_hide_when_visible(Ok(false)));
         assert!(should_hide_when_visible(Ok(true)));
         assert!(should_hide_when_visible(Err(tauri::Error::WindowNotFound)));
+    }
+
+    #[test]
+    fn popup_generation_blocks_stale_show_queued_before_hide() {
+        let gen_before = POPUP_GENERATION.load(Ordering::SeqCst);
+        assert!(should_show_for_generation(
+            gen_before,
+            POPUP_GENERATION.load(Ordering::SeqCst)
+        ));
+        let gen_after_hide = POPUP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        assert!(!should_show_for_generation(gen_before, gen_after_hide));
+        assert!(should_show_for_generation(
+            gen_after_hide,
+            POPUP_GENERATION.load(Ordering::SeqCst)
+        ));
     }
 }

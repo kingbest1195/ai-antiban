@@ -39,6 +39,34 @@ pub const CACHE_TTL_SECONDS: u64 = 15;
 pub const REQUEST_TIMEOUT_MS: u64 = 3500;
 /// Extended timeout for routed audits (double tunnel: e.g. Zastava key over V2BOX/TUN).
 pub const ROUTE_REQUEST_TIMEOUT_MS: u64 = 8000;
+/// Extended per-probe cascade timeout synchronized with [`ROUTE_REQUEST_TIMEOUT_MS`].
+pub const ROUTE_CASCADE_PROBE_TIMEOUT_MS: u64 = ROUTE_REQUEST_TIMEOUT_MS;
+const FAKE_IP_TUN_OBSERVED_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+static FAKE_IP_TUN_OBSERVED_AT: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
+fn fake_ip_tun_slot() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
+    FAKE_IP_TUN_OBSERVED_AT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Records that a TUN FakeIP (`198.18.0.0/15` or `fc00::/18`) was recently resolved for an entry.
+pub fn record_fake_ip_tun_observed() {
+    let mut guard = fake_ip_tun_slot().lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(std::time::Instant::now());
+}
+
+/// Clears any recorded FakeIP TUN observation (e.g. in tests or on clean network reset).
+pub fn clear_fake_ip_tun_observed() {
+    let mut guard = fake_ip_tun_slot().lock().unwrap_or_else(|e| e.into_inner());
+    *guard = None;
+}
+
+/// Fast non-blocking check whether a TUN FakeIP was recently observed (`< 30s` ago).
+pub fn is_fake_ip_tun_observed() -> bool {
+    let guard = fake_ip_tun_slot().lock().unwrap_or_else(|e| e.into_inner());
+    guard.is_some_and(|at| at.elapsed() < FAKE_IP_TUN_OBSERVED_TTL)
+}
 
 /// Neutral browser-like User-Agent for telemetry and exit probes (never identifies Zastava).
 pub const NEUTRAL_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

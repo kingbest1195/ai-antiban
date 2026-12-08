@@ -6,6 +6,7 @@ import { overview as copy, status as words, toast as toastCopy } from "../../sha
 import { checkCliProtectionStatus, toggleSysproxy, toggleSysproxyPrivileged } from "../../utils/api";
 import { CoverageSection } from "../coverage/CoverageSection";
 import { executeAllowSequence, OverviewScreen } from "./OverviewScreen";
+import { OverviewV4Screen } from "./OverviewV4Screen";
 import type { OverviewScreenProps } from "./OverviewScreen";
 import { ServiceRow } from "./ServiceRow";
 
@@ -367,5 +368,78 @@ describe("WP-4 & WP-5: OverviewScreen, CoverageSection и CLI sync", () => {
     expect(blockedHtml).toContain(copy.service.unblockHint);
     expect(blockedHtml).not.toContain(copy.service.acceptWarn);
     expect(blockedHtml).not.toContain(copy.service.forceAllow);
+  });
+
+  it("ServiceRow по умолчанию раскрыт и показывает inline-кнопку «Разблокировать» при blockedByUser или status='critical'", () => {
+    const criticalReport = report({
+      provider: "anthropic",
+      overall_status: "red",
+      geo_result: { status: "critical", code: "GEO_BLOCKED", message: "blocked" },
+    });
+    criticalReport.checks[0] = { status: "critical", code: "GEO_BLOCKED", message: "blocked" };
+
+    const blockedCollapsedHtml = renderToStaticMarkup(
+      createElement(ServiceRow, {
+        service: { id: "openai", status: "warn" },
+        report: report({ provider: "openai" }),
+        state: null,
+        blockedByUser: true,
+        onFix: noop,
+        onAllow: noop,
+      }),
+    );
+    expect(blockedCollapsedHtml).toContain("Разблокировать");
+    expect(blockedCollapsedHtml).toContain(copy.service.unblockHint);
+
+    const criticalCollapsedHtml = renderToStaticMarkup(
+      createElement(ServiceRow, {
+        service: { id: "anthropic", status: "critical" },
+        report: criticalReport,
+        state: null,
+        blockedByUser: false,
+        onFix: noop,
+        onAllow: noop,
+      }),
+    );
+    expect(criticalCollapsedHtml).toContain("Разблокировать");
+    expect(criticalCollapsedHtml).toContain(copy.service.forceHint);
+  });
+
+  it("OverviewV4Screen показывает баннер с именами заблокированных провайдеров и кнопкой «Разблокировать» (но не при killswitchFrozen)", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        OverviewV4Screen,
+        baseProps({
+          state: {
+            pinned_ip: null,
+            strict_pinning_enabled: false,
+            ip_history: {},
+            session_allowed_providers: [],
+            blocked_providers: ["anthropic", "openai"],
+          },
+        }),
+      ),
+    );
+    expect(html).toContain("Claude");
+    expect(html).toContain("ChatGPT");
+    expect(html).toContain("Разблокировать");
+    expect(html).toContain("на паузе");
+
+    const frozenHtml = renderToStaticMarkup(
+      createElement(
+        OverviewV4Screen,
+        baseProps({
+          killswitchFrozen: true,
+          state: {
+            pinned_ip: null,
+            strict_pinning_enabled: false,
+            ip_history: {},
+            session_allowed_providers: [],
+            blocked_providers: ["anthropic"],
+          },
+        }),
+      ),
+    );
+    expect(frozenHtml).not.toContain("Сервис Claude на паузе");
   });
 });

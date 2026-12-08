@@ -4,6 +4,7 @@ import { Badge, Banner, Button, cx, Icon, Modal, Mono, Row, Rows, Section, Stat,
 import type { StepItem } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
 import { crashTest as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import { toStreamEntry } from "./crashTestModel";
 import type { CrashStreamEntry } from "./crashTestModel";
 import "./crash-test.css";
@@ -19,7 +20,7 @@ export interface CrashTestModalProps {
 const STEP_MS = 350;
 const STREAM_LIMIT = 5;
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errText = (err: unknown) => humanizeErrorText(err);
 
 /** Тест обрыва VPN: живой поток тестовых запросов, обрыв туннеля и реакция шлюза по шагам. */
 export function CrashTestModal({ open, onClose, onToast, compact = true }: CrashTestModalProps) {

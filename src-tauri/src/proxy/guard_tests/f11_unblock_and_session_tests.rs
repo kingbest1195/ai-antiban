@@ -26,7 +26,7 @@ fn unknown_geo_report(provider: ProviderId, ip: &str) -> RiskReport {
 }
 
 #[tokio::test(start_paused = true)]
-async fn scenario12_ask_popup_timeout_then_ip_change_unblocks_popup_for_clean_warning_unknown_and_failed()
+async fn scenario12_ask_popup_timeout_keeps_silent_pause_on_unpinned_ip_changes_and_recovers_on_pinned()
  {
     let phase = Arc::new(AtomicUsize::new(0));
     let phase_audit = Arc::clone(&phase);
@@ -43,7 +43,8 @@ async fn scenario12_ask_popup_timeout_then_ip_change_unblocks_popup_for_clean_wa
                     0 => Ok(warning_report(provider, &ip, "NL")),
                     1 => Ok(test_report(provider, OverallStatus::Green, &ip, "DE")),
                     2 => Ok(unknown_geo_report(provider, &ip)),
-                    _ => Err("audit network timeout".to_string()),
+                    3 => Err("audit network timeout".to_string()),
+                    _ => Ok(test_report(provider, OverallStatus::Green, &ip, "DE")),
                 }
             })
         }),
@@ -73,68 +74,39 @@ async fn scenario12_ask_popup_timeout_then_ip_change_unblocks_popup_for_clean_wa
     assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
     assert_eq!(h.guard.gate(), Gate::Blocked);
 
-    // 2. Switch IP to clean 3.3.3.3 (DE Green): must clear UntilNetworkChange BEFORE popup open!
-    phase.store(1, Ordering::SeqCst);
-    *cur_ip.lock().unwrap() = "3.3.3.3".to_string();
-    h.guard.inner.lock().await.last_probe = None;
-    h.guard.check_route_and_tick(&h.env).await;
-    let ready2 =
-        h.io.wait_for_count("interceptor://risk-detected", 2, 2000)
-            .await
-            .expect("AskPopup must open on clean 3.3.3.3 after 60s timeout");
-    assert_eq!(ready2.0["phase"], PHASE_READY);
-    assert_eq!(h.guard.pause_mode(), PauseMode::None);
-    assert!(h.env.hold_queue.current_alert().is_some());
-    assert!(h.io.shows.load(Ordering::SeqCst) >= 2);
+    // 2. B1B-3 silent pause invariant: switching to unpinned 3.3.3.3 (Green), 4.4.4.4 (unknown geo),
+    //    or 6.6.6.6 (failed audit) MUST NOT clear UntilNetworkChange or reopen the popup!
+    for (p, next_ip) in [(1usize, "3.3.3.3"), (2, "4.4.4.4"), (3, "6.6.6.6")] {
+        phase.store(p, Ordering::SeqCst);
+        *cur_ip.lock().unwrap() = next_ip.to_string();
+        h.guard.inner.lock().await.last_probe = None;
+        h.guard.check_route_and_tick(&h.env).await;
+        h.guard.wait_tick_settled_for_test().await;
 
-    // Re-pause via 60s timeout on 3.3.3.3, then switch to warning/unknown-geo 4.4.4.4 (NL).
-    tokio::time::advance(Duration::from_secs(DEFAULT_HOLD_TTL_SECS + 1)).await;
-    for _ in 0..20 {
-        if h.guard.pause_mode() == PauseMode::UntilNetworkChange {
-            break;
-        }
-        tokio::task::yield_now().await;
+        assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
+        assert_eq!(h.guard.gate(), Gate::Blocked);
+        assert!(h.env.hold_queue.current_alert().is_none());
+        assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
+        let inner = h.guard.inner.lock().await;
+        assert_eq!(inner.paused_ip.as_deref(), Some(next_ip));
+        assert_eq!(inner.handled_ip.as_deref(), Some(next_ip));
     }
-    assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
 
-    phase.store(2, Ordering::SeqCst);
-    *cur_ip.lock().unwrap() = "4.4.4.4".to_string();
-    h.guard.inner.lock().await.last_probe = None;
-    h.guard.check_route_and_tick(&h.env).await;
-    let ready3 =
-        h.io.wait_for_count("interceptor://risk-detected", 3, 2000)
-            .await
-            .expect("AskPopup must open on unknown-geo 4.4.4.4 after 60s timeout");
-    assert_eq!(ready3.0["phase"], PHASE_READY);
-    assert_eq!(h.guard.pause_mode(), PauseMode::None);
-    assert!(h.io.shows.load(Ordering::SeqCst) >= 3);
-
-    // AllowSession opens traffic cleanly.
-    let alert_id = ready3.0["id"].as_str().unwrap().to_string();
-    h.guard
-        .allow_network_alert(&alert_id, &all_providers())
+    // 3. Switching to pinned IP 7.7.7.7 silently clears UntilNetworkChange and restores traffic.
+    h.state
+        .set_pinned_ip_for("default", Some("7.7.7.7".to_string()))
         .await
         .unwrap();
-    assert_eq!(h.guard.gate(), Gate::Open);
-    assert!(h.state.get_data().await.blocked_providers.is_empty());
-
-    // 3. Partial UntilNetworkChange + unblocked provider switching to 6.6.6.6 where audit fails ->
-    //    audit_outcome_fallback clears UntilNetworkChange and opens PHASE_FAILED popup!
-    phase.store(3, Ordering::SeqCst);
-    h.guard.set_pause_mode_raw(PauseMode::UntilNetworkChange);
-    h.state.block_provider("openai").await.unwrap();
-    h.guard.sync_gates_with_state(&h.state).await;
-    *cur_ip.lock().unwrap() = "6.6.6.6".to_string();
-    h.guard.inner.lock().await.paused_ip = Some("4.4.4.4".to_string());
+    phase.store(4, Ordering::SeqCst);
+    *cur_ip.lock().unwrap() = "7.7.7.7".to_string();
     h.guard.inner.lock().await.last_probe = None;
     h.guard.check_route_and_tick(&h.env).await;
-    let failed =
-        h.io.wait_for_count("interceptor://enriched", 2, 2000)
-            .await
-            .expect("AskPopup must enrich PHASE_FAILED on audit failure after pause + IP change");
-    assert_eq!(failed.0["phase"], PHASE_FAILED);
+    h.guard.wait_tick_settled_for_test().await;
+
     assert_eq!(h.guard.pause_mode(), PauseMode::None);
-    assert!(h.env.hold_queue.current_alert().is_some());
+    assert_eq!(h.guard.gate(), Gate::Open);
+    assert!(h.state.get_data().await.blocked_providers.is_empty());
+    assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]

@@ -31,7 +31,7 @@ export function ServiceRow({
   onFix,
   onAllow,
 }: ServiceRowProps) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen || blockedByUser || service.status === "critical");
   const meta = providerCopy[service.id];
   const { status } = service;
 
@@ -116,13 +116,33 @@ export function ServiceRow({
       ? copy.service.blocked
       : copy.service.noReason;
 
+  const inlineTrail =
+    blockedByUser || status === "critical" ? (
+      <span className="inline-flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={verifying}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAllow(service, report, blockedByUser);
+          }}
+        >
+          Разблокировать
+        </Button>
+        {badge}
+      </span>
+    ) : (
+      badge
+    );
+
   return (
     <ExpandRow
       icon="alert"
       tone={tone}
       title={meta.name}
       sub={sub}
-      trail={badge}
+      trail={inlineTrail}
       open={open}
       onToggle={() => setOpen((v) => !v)}
       detailLabel={copy.service.detailLabel}

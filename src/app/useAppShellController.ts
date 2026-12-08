@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MenuEntry } from "../ui";
 import { shell as copy, toast as toastCopy } from "../shared/copy/ru";
+import { humanizeErrorText } from "../shared/errors";
 import { APP_VERSION } from "../shared/version";
 import { useCoworkGuardWatcher } from "../shared/hooks/useCoworkGuardWatcher";
 import {
@@ -17,49 +18,55 @@ import {
   useTrayEvents,
   useUpdater,
 } from "../shared/hooks";
+import { DEFAULT_GUIDE } from "../shared/hooks/useNavigation";
 import type {
   PersonaRiskReport,
-  RouteRecoveredPayload,
+  ProviderId,
   RouteUnavailablePayload,
   ShutdownProgressPayload,
 } from "../types";
+import type { CleanRoomTab } from "../features/clean-room";
+import type { ShellV4SectionId } from "../features/shell-v4";
+import type { SosBranchId } from "../features/sos";
 import { openTelegramSupport } from "../utils/opener";
 import {
   bindUpstreamToClaudeProfile,
   dismissHint,
-  getHideIpMode,
   getPersonaRiskReport,
   markWhatsNewV3Seen,
-  onDeepLink,
-  onOpenPaymentCheck,
-  onRouteRecovered,
-  onRouteUnavailable,
-  onShutdownProgress,
   setHideIpMode,
-  takePendingDeepLink,
   upsertRoute,
 } from "../utils/api";
 import { isTauri } from "../utils/api/client";
+import { getAntigravityShieldStatus } from "../utils/api/antigravityShield";
+import { getBunkerStatus } from "../utils/api/bunker";
+import { getClaudeTelemetryStatus } from "../utils/api/claudeTelemetry";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
-import { processRouteUnavailableEvent } from "./routeUnavailableToast";
+import { readInitialV4Section } from "./shellV4Status";
+import { applyRouteRecovered, useAppShellEvents } from "./useAppShellEvents";
 
-/** Clears `routeUnavailableBanner` when `route://recovered` matches its `route_id` (or no specific id). */
-export function applyRouteRecovered(
-  prev: RouteUnavailablePayload | null,
-  recovered?: RouteRecoveredPayload | null,
-): RouteUnavailablePayload | null {
-  if (!prev) return null;
-  if (!recovered?.route_id || prev.route_id === recovered.route_id) return null;
-  return prev;
-}
+export { applyRouteRecovered };
 
 export function useAppShellController() {
   const nav = useNavigation();
   const onboarding = useOnboarding();
-  const { toasts, showToast, dismissToast } = useToasts();
+  const { toasts, showToast, dismissToast, dismissByPrefix, clearAll } = useToasts();
+
+  const [section, setSection] = useState<ShellV4SectionId>(readInitialV4Section);
+  const [cleanRoomTab, setCleanRoomTab] = useState<CleanRoomTab>("launchpad");
+  const [cleanRoomStep, setCleanRoomStep] = useState<number | undefined>(undefined);
+  const [cleanRoomNavKey, setCleanRoomNavKey] = useState(0);
+  const [sosBranch, setSosBranch] = useState<SosBranchId>("persona");
+  const [sosNavKey, setSosNavKey] = useState(0);
+  const [guideTarget, setGuideTarget] = useState<string>(DEFAULT_GUIDE);
+  const [guideNavKey, setGuideNavKey] = useState(0);
+  const [checksProvider, setChecksProvider] = useState<ProviderId | undefined>(undefined);
+  const [quitModalOpen, setQuitModalOpen] = useState(false);
+  const [welcomeForceOpen, setWelcomeForceOpen] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [crashTestOpen, setCrashTestOpen] = useState(false);
@@ -74,12 +81,14 @@ export function useAppShellController() {
   const [hideIpPref, setHideIpPref] = useState<boolean>(false);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [personaRisk, setPersonaRisk] = useState<PersonaRiskReport | null>(null);
+  const [claudeSilenceOn, setClaudeSilenceOn] = useState<boolean | undefined>(undefined);
+  const [antigravityConfigured, setAntigravityConfigured] = useState<boolean | undefined>(undefined);
+  const [bunkerLastBackupAt, setBunkerLastBackupAt] = useState<number | null>(null);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
-  const routeToastAtRef = useRef<Map<string, number>>(new Map());
   const coworkGuard = useCoworkGuardWatcher();
-  const stats = useGatewayStats(nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
-  const gw = useGatewayState({ showToast, refreshGatewayStats: stats.refreshGatewayStats });
+  const stats = useGatewayStats(section === "overview" || nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
+  const gw = useGatewayState({ showToast, dismissByPrefix, refreshGatewayStats: stats.refreshGatewayStats });
   const { runFullAudit, refreshState } = gw;
   const v33 = useV33ShellController({
     showToast,
@@ -116,10 +125,48 @@ export function useAppShellController() {
   const backup = useClaudeBackup(showToast);
   const mock = useMockScenario(runFullAudit);
 
+  const selectSection = (next: ShellV4SectionId) => {
+    setSection(next);
+  };
+
+  const openCleanRoom = (tab: CleanRoomTab = "launchpad", step?: number) => {
+    setCleanRoomTab(tab);
+    setCleanRoomStep(step);
+    setCleanRoomNavKey((k) => k + 1);
+    setSection("cleanroom");
+  };
+
+  const openGuide = (guideId?: string) => {
+    if (guideId) setGuideTarget(guideId);
+    setGuideNavKey((k) => k + 1);
+    setSection("guides");
+  };
+
+  const openChecks = (provider?: ProviderId) => {
+    setChecksProvider(provider);
+    setSection("checks");
+  };
+
+  const openSos = (branch: SosBranchId = "persona") => {
+    setSosBranch(branch);
+    setSosNavKey((k) => k + 1);
+    setSection("sos");
+  };
+
+  const welcomeOpen = welcomeForceOpen || Boolean(gw.state && !gw.state.onboarding_v3_done && !welcomeDismissed);
+  const openWelcome = () => {
+    setWelcomeDismissed(false);
+    setWelcomeForceOpen(true);
+  };
+  const closeWelcome = () => {
+    setWelcomeForceOpen(false);
+    setWelcomeDismissed(true);
+  };
+
   useTrayEvents({
     showToast,
-    openGuide: nav.openGuide,
-    openBackup: () => nav.push({ page: "backup" }),
+    openGuide,
+    openBackup: () => selectSection("bunker"),
     runFullAudit,
     refreshState,
     refreshRoutes: gw.refreshRoutes,
@@ -143,17 +190,18 @@ export function useAppShellController() {
   });
 
   useEffect(() => {
-    if (nav.currentRoute.page === "backup" && !backup.claudeSummary) {
+    const needsSummary = section === "bunker" || section === "accounts" || section === "claude";
+    if (needsSummary && !backup.claudeSummary) {
       backup.loadClaudeSummary();
     }
-    if (nav.currentRoute.page !== "checks") {
+    if (section !== "checks") {
       checksAuditAttemptedRef.current = false;
     } else if (!gw.reports.anthropic && !gw.refreshing && !gw.auditError && !checksAuditAttemptedRef.current) {
       checksAuditAttemptedRef.current = true;
       runFullAudit(true, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav.currentRoute.page, backup.claudeSummary, gw.reports.anthropic, gw.refreshing, gw.auditError]);
+  }, [section, backup.claudeSummary, gw.reports.anthropic, gw.refreshing, gw.auditError]);
 
   useEffect(() => {
     if (gw.startupPending) return;
@@ -166,138 +214,63 @@ export function useAppShellController() {
     gw.state?.pinned_ip,
     gw.state?.sync_ai_tz_enabled,
     gw.activeReport?.telemetry?.ip,
-    nav.currentRoute.page,
+    section,
   ]);
+
+  useEffect(() => {
+    if (gw.startupPending) return;
+    let cancelled = false;
+    getClaudeTelemetryStatus()
+      .then((s) => {
+        if (!cancelled) setClaudeSilenceOn(s.profile !== "off");
+      })
+      .catch(() => {});
+    getAntigravityShieldStatus()
+      .then((r) => {
+        if (!cancelled) setAntigravityConfigured(Boolean(r.antigravityFullActive));
+      })
+      .catch(() => {});
+    getBunkerStatus()
+      .then((b) => {
+        if (!cancelled) {
+          setBunkerLastBackupAt(b.settings.last_backup_at ?? b.latest_snapshot?.created_at ?? null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [gw.startupPending, section, profileRefreshKey]);
 
   const version = (isTauri() && updater.updateInfo?.current_version) || APP_VERSION;
 
-  useEffect(() => {
-    takePendingDeepLink()
-      .then((key) => {
-        if (key) v33.handleIncomingDeepLink(key);
-      })
-      .catch((err) => {
-        console.warn("Could not check pending deep link:", err);
-      });
-
-    let unlisten: (() => void) | undefined;
-    onDeepLink((link) => {
-      if (link) v33.handleIncomingDeepLink(link);
-    })
-      .then((fn) => {
-        unlisten = fn;
-      })
-      .catch((err) => {
-        console.warn("Failed to listen for deep link events:", err);
-      });
-
-    const onHashChange = () => {
-      takePendingDeepLink()
-        .then((key) => {
-          if (key) v33.handleIncomingDeepLink(key);
-        })
-        .catch(() => {});
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("hashchange", onHashChange);
-    }
-
-    return () => {
-      unlisten?.();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("hashchange", onHashChange);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let unlistenUnavailable: (() => void) | undefined;
-    let unlistenRecovered: (() => void) | undefined;
-    onRouteUnavailable((info) => {
-      if (!active) return;
-      const { scopedInfo, toast } = processRouteUnavailableEvent(info, routeToastAtRef.current);
-      setRouteUnavailableBanner(scopedInfo);
-      if (toast) showToast(toast.title, toast.text, "error");
-      gw.refreshRoutes().catch(() => {});
-    })
-      .then((fn) => {
-        if (active) unlistenUnavailable = fn;
-        else fn();
-      })
-      .catch(() => {});
-
-    onRouteRecovered((info) => {
-      if (!active) return;
-      setRouteUnavailableBanner((prev) => applyRouteRecovered(prev, info));
-      gw.refreshRoutes().catch(() => {});
-    })
-      .then((fn) => {
-        if (active) unlistenRecovered = fn;
-        else fn();
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      unlistenUnavailable?.();
-      unlistenRecovered?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    getHideIpMode()
-      .then((enabled) => {
-        if (active) setHideIpPref(enabled);
-      })
-      .catch(() => {});
-
-    onShutdownProgress((payload) => {
-      if (active) setShutdownProgress(payload);
-    })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    onOpenPaymentCheck((domain) => {
-      if (!active) return;
-      nav.push({ page: "clean-room", cleanRoomTab: "payment" });
-      if (domain) {
-        showToast("Проверка оплаты", `Домен ${domain} приостановлен для проверки готовности.`, "info");
-      }
-    })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useAppShellEvents({
+    onIncomingDeepLink: v33.handleIncomingDeepLink,
+    showToast,
+    dismissByPrefix,
+    refreshRoutes: gw.refreshRoutes,
+    setRouteUnavailableBanner,
+    setHideIpPref,
+    setShutdownProgress,
+    setQuitModalOpen,
+    openCleanRoom,
+  });
 
   useEffect(() => {
     if (updater.updaterStatus?.stage === "failed") {
       setShutdownProgress(null);
     }
   }, [updater.updaterStatus?.stage]);
+
+  const prevRefreshingRef = useRef(gw.refreshing);
+  useEffect(() => {
+    const wasRefreshing = prevRefreshingRef.current;
+    prevRefreshingRef.current = gw.refreshing;
+    if (wasRefreshing && !gw.refreshing && gw.activeReport && gw.auditError === null) {
+      setRouteUnavailableBanner((prev) => (prev ? null : prev));
+      dismissByPrefix("route-unavailable:");
+    }
+  }, [gw.refreshing, gw.activeReport, gw.auditError, dismissByPrefix]);
 
   const handleToggleHideIp = async () => {
     const next = !hideIpMode;
@@ -308,7 +281,7 @@ export function useAppShellController() {
       showToast(next ? copy.hideIp.onToast : copy.hideIp.offToast, undefined, "info");
     } catch (err: unknown) {
       setHideIpPref(!next);
-      showToast(toastCopy.genericError, err instanceof Error ? err.message : String(err), "error");
+      showToast(toastCopy.genericError, humanizeErrorText(err), "error");
     }
   };
 
@@ -319,12 +292,12 @@ export function useAppShellController() {
     try {
       if (scope === "profile") {
         await bindUpstreamToClaudeProfile(profileId || "default", key);
-        nav.goTab("backup");
+        selectSection("claude");
         showToast("ВПН привязан к профилю", "ВПН Заставы привязан только к выбранному профилю Claude.", "success");
       } else {
         const setAsDefault = scope === "all";
         await upsertRoute(key, null, setAsDefault);
-        nav.goTab("connect");
+        selectSection("connect");
         showToast(
           "Ключ подключён",
           setAsDefault
@@ -338,7 +311,7 @@ export function useAppShellController() {
       setPendingDeepLinkKey(null);
     } catch (err: any) {
       console.error("Failed to add deep-link route:", err);
-      showToast("Ошибка подключения ключа", err?.message || String(err), "error");
+      showToast("Ошибка подключения ключа", humanizeErrorText(err), "error");
     } finally {
       setSubmittingDeepLink(false);
     }
@@ -440,44 +413,18 @@ export function useAppShellController() {
   }, [gw.refreshing, updater.checkingUpdate, updater.updateInfo, mock.scenario, runFullAudit, nav.openSubscription, onboarding.start]);
 
   return {
-    nav,
-    onboarding,
-    toasts,
-    showToast,
-    dismissToast,
-    settingsOpen,
-    setSettingsOpen,
-    crashTestOpen,
-    setCrashTestOpen,
-    timezoneOpen,
-    setTimezoneOpen,
-    aboutOpen,
-    setAboutOpen,
-    eventsOpen,
-    setEventsOpen,
-    browserSimulation,
-    setBrowserSimulation,
-    pendingDeepLinkKey,
-    submittingDeepLink,
-    routeUnavailableBanner,
-    setRouteUnavailableBanner,
-    shutdownProgress,
-    profileRefreshKey,
-    stats,
-    gw,
-    toggles,
-    coworkGuard,
-    personaRisk,
-    whatsNewBusy,
-    pinning,
-    tz,
-    updater,
-    hideIpMode,
-    intercept,
-    backup,
-    version,
-    menuItems,
-    v33,
+    nav, onboarding, toasts, showToast, dismissToast, dismissByPrefix, clearAll,
+    section, selectSection, cleanRoomTab, cleanRoomStep, cleanRoomNavKey,
+    sosBranch, sosNavKey, guideTarget, guideNavKey, checksProvider,
+    openCleanRoom, openGuide, openChecks, openSos,
+    quitModalOpen, setQuitModalOpen, welcomeOpen, openWelcome, closeWelcome,
+    settingsOpen, setSettingsOpen, crashTestOpen, setCrashTestOpen,
+    timezoneOpen, setTimezoneOpen, aboutOpen, setAboutOpen, eventsOpen, setEventsOpen,
+    browserSimulation, setBrowserSimulation, pendingDeepLinkKey, submittingDeepLink,
+    routeUnavailableBanner, setRouteUnavailableBanner, shutdownProgress, profileRefreshKey,
+    stats, gw, toggles, coworkGuard, personaRisk, whatsNewBusy, pinning, tz, updater,
+    claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt,
+    hideIpMode, intercept, backup, version, menuItems, v33,
     handleToggleHideIp,
     handleConfirmDeepLink,
     handleCancelDeepLink,

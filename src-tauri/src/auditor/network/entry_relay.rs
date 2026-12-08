@@ -205,6 +205,9 @@ async fn connect_hedged(
     let has_fake_ip = addrs
         .iter()
         .any(|a| crate::core::net_safety::is_tun_fake_ip(&a.ip()));
+    if has_fake_ip {
+        super::record_fake_ip_tun_observed();
+    }
     let direct_fut = crate::proxy::upstream::handshakes::tcp_connect_addrs_with_v4_priority(
         addrs,
         CONNECT_TIMEOUT,

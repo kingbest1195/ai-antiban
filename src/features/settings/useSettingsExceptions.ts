@@ -12,11 +12,12 @@ import {
   setProxyXOauth,
 } from "../../utils/api";
 import { providers as providerCopy, settings as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import { formatIp } from "../../shared/lib/format";
 
 export const MONITORED_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errText = (err: unknown) => humanizeErrorText(err);
 
 export function useSettingsExceptions({
   customDomains,

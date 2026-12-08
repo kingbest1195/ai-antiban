@@ -12,7 +12,7 @@ use super::audit_reconfirm::{
 use super::audit_summary::summarize_for_state;
 use super::policy::{
     all_pinned_or_excepted_for, any_blocked_pinned_or_excepted_for, any_pinned_or_excepted_for,
-    canonical_probe_ip, network_change, resolve_gate_reason_with_cooldown,
+    canonical_probe_ip,
 };
 use super::types::{AuditResults, Baseline, Env, Inner, NetworkGuard, PauseMode};
 
@@ -172,12 +172,18 @@ impl NetworkGuard {
         let ip_changed =
             ip_changed_since_baseline_or_pause(old_baseline, inner.paused_ip.as_deref(), &new_ip);
 
+        let paused_until_change =
+            self.pause_mode() == PauseMode::UntilNetworkChange && !self.is_manual_killswitch();
         if newly_affected.is_empty() {
-            // If previously-blocked providers switched onto a clean, warning, or unknown-geo IP
-            // under AskPopup, clear PauseMode::UntilNetworkChange before emitting so the user sees
-            // the decision popup instead of staying silently blocked.
-            let clean_reconfirm =
-                collect_ask_popup_reconfirm(&st, &summary, &already_blocked, ip_changed);
+            // Under active `PauseMode::UntilNetworkChange`, keep silent pause invariant (never
+            // clear pause or show popup when switching to another unpinned IP).
+            let clean_reconfirm = collect_ask_popup_reconfirm(
+                &st,
+                &summary,
+                &already_blocked,
+                ip_changed,
+                paused_until_change,
+            );
             if !clean_reconfirm.is_empty() {
                 let still_blocked: Vec<&'static str> = already_blocked
                     .iter()
@@ -233,9 +239,15 @@ impl NetworkGuard {
                     let _ = env.state.block_provider(p).await;
                 }
             }
+            let st_after = env.state.get_data().await;
+            let has_blocked_unrouted = enabled_unrouted
+                .iter()
+                .any(|p| st_after.blocked_providers.contains(*p));
             let mut pause_cleared = false;
             if !summary.healthy_providers.is_empty() && !self.is_manual_killswitch() {
-                pause_cleared = self.clear_until_network_change_locked(inner);
+                if !has_blocked_unrouted {
+                    pause_cleared = self.clear_until_network_change_locked(inner);
+                }
                 inner.baseline = Some(Baseline {
                     ip: new_ip.clone(),
                     country: Some(summary.tel.country_code.clone()),
@@ -247,7 +259,6 @@ impl NetworkGuard {
                     .healthy_providers
                     .iter()
                     .any(|p| was_blocked_set.contains(*p));
-            let st_after = env.state.get_data().await;
             let any_blocked_pinned =
                 any_blocked_pinned_or_excepted_for(&st_after, &enabled_unrouted, &new_ip);
             let transient_pinned_only = (all_pinned || any_blocked_pinned)
@@ -256,17 +267,16 @@ impl NetworkGuard {
                 || has_transient_blocked
                 || transient_pinned_only
             {
-                inner.handled_ip = None;
-                inner.needs_reaudit = true;
+                inner.arm_transient_pinned_reaudit(&new_ip);
             } else {
+                inner.reset_transient_pinned_backoff();
                 inner.handled_ip = Some(new_ip.clone());
                 inner.needs_reaudit = false;
-                if (summary.healthy_providers.is_empty()
-                    || self.pause_mode() == PauseMode::UntilNetworkChange)
+                if (summary.healthy_providers.is_empty() || paused_until_change)
                     && !self.is_manual_killswitch()
                 {
                     self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
-                    inner.paused_ip = Some(new_ip);
+                    inner.paused_ip = Some(new_ip.clone());
                     inner.paused_route_fp = inner.last_route_fp.clone();
                 }
             }
@@ -283,6 +293,15 @@ impl NetworkGuard {
                 self.hide_popup(env);
             }
             self.update_tray(env, &summary.tray).await;
+            if unblocked_any || pause_cleared {
+                self.notify_recovered_to_trusted(
+                    env,
+                    &st_after,
+                    &new_ip,
+                    Some(&summary.tel.country_code),
+                    was_blocked_set.len().max(usize::from(pause_cleared)),
+                );
+            }
             if !matches!(mode, AuditOutcomeMode::BaselineRestore { .. })
                 || unblocked_any
                 || pause_cleared
@@ -304,20 +323,22 @@ impl NetworkGuard {
             if let Some(p) = inner.invalidate_alert() {
                 env.hold_queue.remove(&p.id).await;
             }
+            let st_after = env.state.get_data().await;
+            let has_blocked_unrouted = enabled_unrouted
+                .iter()
+                .any(|p| st_after.blocked_providers.contains(*p));
             if !summary.healthy_providers.is_empty() && !self.is_manual_killswitch() {
-                self.clear_until_network_change_locked(inner);
+                if !has_blocked_unrouted && already_blocked.is_empty() {
+                    self.clear_until_network_change_locked(inner);
+                    self.set_gate_reason(None);
+                }
                 inner.baseline = Some(Baseline {
-                    ip: new_ip,
+                    ip: new_ip.clone(),
                     country: Some(summary.tel.country_code.clone()),
                     trusted: true,
                 });
-                if already_blocked.is_empty() {
-                    self.set_gate_reason(None);
-                }
             }
-            inner.handled_ip = None;
-            inner.needs_reaudit = true;
-            let st_after = env.state.get_data().await;
+            inner.arm_transient_pinned_reaudit(&new_ip);
             self.sync_gates_with_state_and_pending(&st_after, None);
             if existing_alert_emitted {
                 self.hide_popup(env);
@@ -333,75 +354,33 @@ impl NetworkGuard {
         let ask_popup_unpause = st.interception_behavior
             == crate::state::InterceptionBehavior::AskPopup
             && !self.is_manual_killswitch()
-            && ip_changed;
-        if (self.pause_mode() == PauseMode::UntilNetworkChange
-            && !existing_alert_emitted
-            && !ask_popup_unpause)
+            && ip_changed
+            && !paused_until_change;
+        if (paused_until_change && !existing_alert_emitted && !ask_popup_unpause)
             || matches!(
                 st.interception_behavior,
                 crate::state::InterceptionBehavior::AutoLockSilent
                     | crate::state::InterceptionBehavior::AutoAllowTrusted
             )
         {
-            if let Some(p) = inner.invalidate_alert() {
-                env.hold_queue.remove(&p.id).await;
-            }
-            let reason = if has_newly_report {
-                let change = network_change(
-                    old_baseline,
-                    Some(worst_newly.telemetry.ip.clone()),
-                    Some(worst_newly.telemetry.country_code.clone()),
-                );
-                resolve_gate_reason_with_cooldown(&worst_newly, &change, cooldown_reason.as_deref())
-            } else {
-                "Не удалось проверить новую сеть после смены IP — запросы временно остановлены"
-                    .to_string()
-            };
-            self.set_gate_reason(Some(reason));
-            for p in &newly_affected {
-                let _ = env.state.block_provider(p).await;
-            }
-            for p in &already_blocked {
-                if !st.blocked_providers.contains(*p) {
-                    let _ = env.state.block_provider(p).await;
-                }
-            }
-            let st_after = env.state.get_data().await;
-            let all_blocked = enabled_unrouted
-                .iter()
-                .all(|p| st_after.blocked_providers.contains(*p));
-            let any_blocked_pinned =
-                any_blocked_pinned_or_excepted_for(&st_after, &enabled_unrouted, &new_ip);
-            let transient_pinned_only = (all_pinned || any_blocked_pinned)
-                && !has_real_critical_for(&summary, &newly_affected)
-                && !has_real_critical_for(&summary, &already_blocked);
-            if (all_pinned && !summary.failed_providers.is_empty())
-                || has_transient_pinned
-                || transient_pinned_only
-            {
-                inner.handled_ip = None;
-                inner.needs_reaudit = true;
-            } else {
-                if all_blocked && !self.is_manual_killswitch() {
-                    self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
-                    inner.paused_ip = Some(new_ip.clone());
-                    inner.paused_route_fp = inner.last_route_fp.clone();
-                } else if self.pause_mode() == PauseMode::UntilNetworkChange {
-                    inner.paused_ip = Some(new_ip.clone());
-                    inner.paused_route_fp = inner.last_route_fp.clone();
-                }
-                inner.handled_ip = Some(new_ip);
-                inner.needs_reaudit = false;
-            }
-            self.sync_gates_with_state_and_pending(&st_after, None);
-            self.hide_popup(env);
-            if has_newly_report {
-                self.update_tray(env, &worst_newly).await;
-                env.emit("network://changed", &worst_newly);
-            } else {
-                self.update_tray(env, &summary.tray).await;
-                env.emit("network://changed", &summary.tray);
-            }
+            self.apply_silent_or_auto_outcome_locked(
+                env,
+                inner,
+                new_ip,
+                old_baseline,
+                &summary,
+                &st,
+                &enabled_unrouted,
+                &already_blocked,
+                &newly_affected,
+                has_newly_report,
+                &worst_newly,
+                all_pinned,
+                has_transient_pinned,
+                paused_until_change,
+                cooldown_reason.as_deref(),
+            )
+            .await;
         } else {
             if matches!(mode, AuditOutcomeMode::BaselineRestore { .. })
                 && (inner.handled_ip.as_deref() == Some(new_ip.as_str())

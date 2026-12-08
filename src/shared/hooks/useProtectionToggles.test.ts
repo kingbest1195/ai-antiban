@@ -122,9 +122,8 @@ vi.mock("../../utils/api", async (importOriginal) => {
   };
 });
 
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { PowerPill } from "../../features/shell-v3/PowerPill";
+
+
 import {
   BROWSER_RUNNING_WARNING_TITLE,
   TEMP_DNS_DEFERRED_TOAST_TITLE,
@@ -172,7 +171,7 @@ describe("useProtectionToggles ADMIN_AUTH_REQUIRED", () => {
     expect(api.protection.adminAuthMessage).toBeNull();
   });
 
-  it("при TEMP_DNS_DEFERRED не показывает «Защита выключена», выставляет osPacDeferred и обновляет PowerPill", async () => {
+  it("при TEMP_DNS_DEFERRED не показывает «Защита выключена», выставляет osPacDeferred и сбрасывает при повторном включении", async () => {
     apiMocks.toggleSysproxy.mockRejectedValueOnce(
       new Error("TEMP_DNS_DEFERRED:Системный прокси (OS PAC) остаётся активным, пока VPN удерживает временный DNS."),
     );
@@ -202,17 +201,10 @@ describe("useProtectionToggles ADMIN_AUTH_REQUIRED", () => {
     expect(desc).toContain("остаётся активным");
     expect(tone).toBe("warning");
 
-    // PowerPill при !on и osPacDeferred=true не должен показывать «Защита выключена»
-    const pillHtml = renderToStaticMarkup(createElement(PowerPill, { on: false, onToggle: vi.fn() }));
-    expect(pillHtml).not.toContain("Защита выключена");
-    expect(pillHtml).toContain("Прокси ОС ещё активен");
-
     // Повторное включение защиты сбрасывает osPacDeferred
     apiMocks.toggleSysproxy.mockResolvedValueOnce(true);
     await api.handleToggleSysproxy();
     expect(getOsPacDeferredState()).toBe(false);
-    const offHtml = renderToStaticMarkup(createElement(PowerPill, { on: false, osPacDeferred: false, onToggle: vi.fn() }));
-    expect(offHtml).toContain("Защита выключена");
   });
 
   it("handleBrowserRunningWarning выводит честное предупреждение при Outcome::Skipped(\"browser_running\")", () => {

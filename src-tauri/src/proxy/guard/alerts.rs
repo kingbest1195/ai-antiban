@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::core::timing::log_timing;
 use crate::proxy::hold_queue::{
-    DEFAULT_HOLD_TTL_SECS, PHASE_DETECTING, PHASE_FAILED, PHASE_READY, RiskInterceptPayload,
+    DEFAULT_HOLD_TTL_SECS, PHASE_FAILED, PHASE_READY, RiskInterceptPayload,
 };
 
 use super::audit_summary::AuditSummary;
@@ -92,16 +92,17 @@ impl NetworkGuard {
             phase: spec.phase.to_string(),
             gate_reason: Some(spec.gate_reason),
             checkout_risk: None,
+            affected_providers: spec
+                .affected_providers
+                .iter()
+                .filter_map(|p| ProviderId::from_id(p))
+                .collect(),
         };
 
         env.hold_queue.set_alert(payload.clone());
         env.emit("interceptor://risk-detected", &payload);
         log_timing(&id, spec.timing_label, spec.t0);
-        if spec.phase != PHASE_DETECTING {
-            self.maybe_show_popup_locked(env, inner, &id, spec.t0);
-        } else {
-            inner.popup_shown_alert_id = None;
-        }
+        self.maybe_show_popup_locked(env, inner, &id, spec.t0);
         if spec.emit_pause_status {
             self.emit_pause_status();
         }
@@ -341,5 +342,30 @@ impl NetworkGuard {
             t0,
         )
         .await;
+    }
+
+    pub(super) fn notify_recovered_to_trusted(
+        &self,
+        env: &Env,
+        st: &crate::state::AppStateData,
+        ip: &str,
+        country: Option<&str>,
+        restored_count: usize,
+    ) {
+        if self.is_manual_killswitch()
+            || self.gate() != super::types::Gate::Open
+            || self.any_provider_gate_closed()
+        {
+            return;
+        }
+        let pinned = st.pinned_ip.as_deref() == Some(ip) || st.pinned_ips.values().any(|p| p == ip);
+        let payload = super::types::GuardRecoveredPayload {
+            ip: ip.to_string(),
+            country: country.filter(|c| !c.is_empty()).map(str::to_string),
+            pinned,
+            restored_count,
+        };
+        env.emit("guard://recovered-to-trusted", &payload);
+        env.io.show_alert_popup_if_main_unfocused();
     }
 }

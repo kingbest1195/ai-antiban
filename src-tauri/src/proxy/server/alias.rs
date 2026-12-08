@@ -24,20 +24,19 @@ use super::responses::{
     KILLSWITCH_MESSAGE, is_peer_gone, killswitch_engaged, killswitch_stopped, send_bad_gateway,
     send_canary_intercepted, send_forbidden, send_routing_changed, send_status,
 };
-use super::route_guard::is_single_entry_custom_socks5;
+use super::route_retry_policy::{is_single_entry_custom_socks5, route_entry_timeout};
 use super::tunnel_relay::pump;
 use super::{
-    PLAIN_HTTP_IDLE_TIMEOUT_SECS, ProxyServer, ROUTE_ENTRY_TIMEOUT_SECS, TunnelPolicy,
-    UPSTREAM_CONNECT_TIMEOUT_SECS,
+    PLAIN_HTTP_IDLE_TIMEOUT_SECS, ProxyServer, TunnelPolicy, UPSTREAM_CONNECT_TIMEOUT_SECS,
 };
 
 const ALIAS_CUSTOM_SOCKS5_TIMEOUT_SECS: u64 = 15;
 
-fn alias_route_connect_timeout(route: &Route) -> Duration {
+fn alias_route_connect_timeout(route: &Route, chained_proxy: Option<&str>) -> Duration {
     if is_single_entry_custom_socks5(route) {
         Duration::from_secs(ALIAS_CUSTOM_SOCKS5_TIMEOUT_SECS)
     } else {
-        Duration::from_secs(ROUTE_ENTRY_TIMEOUT_SECS)
+        route_entry_timeout(chained_proxy)
     }
 }
 
@@ -74,6 +73,9 @@ impl ProxyServer {
         provider_opt: Option<ProviderId>,
         is_canary: bool,
     ) -> Result<(), std::io::Error> {
+        if !self.check_telemetry_shield(client, host).await? {
+            return Ok(());
+        }
         if self.guard.is_manual_killswitch() {
             if is_canary {
                 return send_canary_intercepted(client).await;
@@ -119,7 +121,7 @@ impl ProxyServer {
                             &r,
                             host,
                             port,
-                            alias_route_connect_timeout(&r),
+                            alias_route_connect_timeout(&r, chained.as_deref()),
                             gw_port,
                             chained.as_deref(),
                         )),
@@ -284,6 +286,9 @@ impl ProxyServer {
         req: &ParsedRequest,
         body_prefix: &[u8],
     ) -> Result<(), std::io::Error> {
+        if !self.check_telemetry_shield(client, &req.host).await? {
+            return Ok(());
+        }
         let mut kill_rx = self.guard.subscribe_killswitch();
         let mut shutdown_rx = self.guard.subscribe_shutdown_abort();
         if *kill_rx.borrow_and_update() || *shutdown_rx.borrow_and_update() {
@@ -322,7 +327,7 @@ impl ProxyServer {
                             &r,
                             &req.host,
                             req.port,
-                            alias_route_connect_timeout(&r),
+                            alias_route_connect_timeout(&r, chained.as_deref()),
                             gw_port,
                             chained.as_deref(),
                         )),

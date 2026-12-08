@@ -1,0 +1,231 @@
+import { buildChecks, buildPendingChecks, progressOf } from "../features/checks/checksModel";
+import { uncoveredAiApps } from "../features/coverage/coverageModel";
+import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "../features/shell-v4";
+import { formatCountryWithCode } from "../shared/lib/country";
+import type {
+  AppStateData,
+  CoverageSnapshot,
+  PartialAudit,
+  PersonaRiskFixTarget,
+  RiskReport,
+  RouteUnavailablePayload,
+} from "../types";
+
+const V4_SECTIONS: ReadonlySet<string> = new Set<ShellV4SectionId>([
+  "overview",
+  "apps",
+  "claude",
+  "antigravity",
+  "connect",
+  "cleanroom",
+  "accounts",
+  "bunker",
+  "checks",
+  "settings",
+  "guides",
+  "sos",
+]);
+
+/** Определяет стартовый раздел v4 из `?section=` или устаревшего `?tab=`. */
+export function readInitialV4Section(): ShellV4SectionId {
+  if (typeof window === "undefined") return "overview";
+  const params = new URLSearchParams(window.location.search);
+  const sec = params.get("section");
+  if (sec && V4_SECTIONS.has(sec)) return sec as ShellV4SectionId;
+
+  const tab = params.get("tab");
+  switch (tab) {
+    case "connect":
+    case "clean-ip":
+      return "connect";
+    case "checks":
+    case "audit":
+      return "checks";
+    case "backup":
+    case "claude_vault":
+      return "bunker";
+    case "guides":
+    case "guide":
+      return "guides";
+    case "clean-room":
+    case "bin":
+    case "subscription":
+      return "cleanroom";
+    case "services":
+      return "apps";
+    default:
+      return "overview";
+  }
+}
+
+export interface BuildShellV4StatusInput {
+  sysproxyActive: boolean;
+  routeUnavailableBanner: RouteUnavailablePayload | null;
+  killswitchFrozen: boolean;
+  refreshing: boolean;
+  activeReport: RiskReport | null;
+  partialAudit: PartialAudit | null;
+  state: AppStateData | null;
+  isGuardian: boolean;
+  version: string;
+  currentCountry: string;
+  scanLatencyMs: number | null;
+  claudeSilenceOn?: boolean;
+  antigravityConfigured?: boolean;
+  coverageSnapshot?: CoverageSnapshot | null;
+  bunkerLastBackupAt?: number | null;
+}
+
+/** Собирает сводный статус для `Sidebar` (бейдж маскота, индикаторы) и `Topbar`. */
+export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Status {
+  const {
+    sysproxyActive,
+    routeUnavailableBanner,
+    killswitchFrozen,
+    refreshing,
+    activeReport,
+    partialAudit,
+    state,
+    isGuardian,
+    version,
+    currentCountry,
+    scanLatencyMs,
+    claudeSilenceOn,
+    antigravityConfigured,
+    coverageSnapshot,
+    bunkerLastBackupAt,
+  } = input;
+
+  let checksDone: number | undefined;
+  let checksPassed: number | undefined;
+  let checksTotal: number | undefined;
+  let attentionCount: number | undefined;
+
+  if (activeReport?.checks && activeReport.checks.length > 0) {
+    const built = buildChecks(activeReport, state);
+    checksTotal = built.total;
+    checksPassed = built.counts.ok;
+    attentionCount = Math.max(0, built.total - built.counts.ok);
+  } else if (partialAudit) {
+    const prog = progressOf(buildPendingChecks(partialAudit, state));
+    checksDone = prog.done;
+    checksTotal = prog.total;
+  }
+
+  const hasCountry = Boolean(currentCountry && currentCountry !== "--" && currentCountry !== "—");
+  const uncoveredAppsCount = coverageSnapshot ? uncoveredAiApps(coverageSnapshot).length : 0;
+  const bunkerTs = bunkerLastBackupAt ?? state?.bunker?.last_backup_at ?? null;
+  const bunkerLastTime =
+    bunkerTs && bunkerTs > 0
+      ? new Date(bunkerTs * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
+      : undefined;
+
+  return {
+    protectionOn: sysproxyActive,
+    vpnDropped: Boolean(routeUnavailableBanner),
+    aiPaused: Boolean(killswitchFrozen),
+    checksRunning: refreshing,
+    checksDone,
+    checksPassed,
+    checksTotal,
+    attentionCount,
+    guardian: isGuardian,
+    version,
+    locationLabel: hasCountry ? formatCountryWithCode(currentCountry) : undefined,
+    compactLocationLabel: hasCountry ? currentCountry : undefined,
+    latencyMs: activeReport && scanLatencyMs !== null ? scanLatencyMs : undefined,
+    claudeSilenceOn,
+    antigravityConfigured,
+    uncoveredAppsCount,
+    bunkerLastTime,
+  };
+}
+
+export interface PersonaFixActions {
+  currentIp: string;
+  openCleanRoom: () => void;
+  openConnect: () => void;
+  openChecks: () => void;
+  openClaude?: () => void;
+  openBunker?: () => void;
+  pinIp: (ip: string) => void;
+  openTimezone: () => void;
+  scrollToElement?: (...ids: string[]) => void;
+}
+
+/** Маршрутизирует все 6 значений `fix_target` из `persona_risk.rs` к разделам и действиям v4. */
+export function routePersonaFixTarget(target: PersonaRiskFixTarget, actions: PersonaFixActions): void {
+  switch (target) {
+    case "open_clean_room":
+      actions.openCleanRoom();
+      return;
+    case "switch_route":
+      actions.openConnect();
+      return;
+    case "pin_ip":
+      if (actions.currentIp && actions.currentIp !== "--") actions.pinIp(actions.currentIp);
+      else actions.openChecks();
+      return;
+    case "sync_os_tz":
+      actions.openTimezone();
+      return;
+    case "clean_cache":
+      if (actions.openClaude) actions.openClaude();
+      else actions.scrollToElement?.("claude-cache-section", "claude-profiles-section");
+      return;
+    case "open_bunker":
+      if (actions.openBunker) actions.openBunker();
+      else actions.scrollToElement?.("bunker-section");
+      return;
+  }
+}
+
+export interface QuickActionsInput {
+  hideIpMode: boolean;
+  onToggleHideIp: () => void;
+  onOpenTimezone: () => void;
+  onOpenCrashTest: () => void;
+  onOpenWeekInAi: () => void;
+  onOpenAbout: () => void;
+}
+
+/** Дополнительные быстрые команды для палитры `⌘K`. */
+export function buildShellQuickActions(input: QuickActionsInput): ShellV4QuickAction[] {
+  return [
+    {
+      id: "quick:hide-ip",
+      label: input.hideIpMode ? "Показать IP в интерфейсе" : "Скрыть IP (режим стрима)",
+      where: "Вид",
+      keywords: "ip адрес скрыть стрим",
+      onSelect: input.onToggleHideIp,
+    },
+    {
+      id: "quick:timezone",
+      label: "Сверить часовой пояс",
+      where: "Защита",
+      keywords: "часовой пояс время timezone",
+      onSelect: input.onOpenTimezone,
+    },
+    {
+      id: "quick:week-ai",
+      label: "Твоя неделя в ИИ",
+      where: "Статистика",
+      keywords: "неделя ритм статистика png",
+      onSelect: input.onOpenWeekInAi,
+    },
+    {
+      id: "quick:crash-test",
+      label: "Тест обрыва VPN",
+      where: "Проверки",
+      keywords: "обрыв тест симуляция killswitch",
+      onSelect: input.onOpenCrashTest,
+    },
+    {
+      id: "quick:about",
+      label: "О программе Застава",
+      where: "Справка",
+      keywords: "версия о программе github",
+      onSelect: input.onOpenAbout,
+    },
+  ];
+}

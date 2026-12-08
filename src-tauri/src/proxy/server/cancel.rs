@@ -20,6 +20,8 @@ use super::responses::{
 };
 use super::route_audit::RoutedAuditOutcome;
 
+pub(super) use super::cancel_detecting::DetectingHold;
+
 const KILLSWITCH_CONNECT_DENIED_MSG: &str = "Network kill-switch is engaged in Zastava.";
 const GATE_ABORTED_MSG: &str =
     "Network change blocked by Zastava Risk Auditor: connection interrupted during check.";
@@ -284,7 +286,7 @@ impl ProxyServer {
         provider: ProviderId,
         selection: &RouteSelection,
         is_canary: bool,
-    ) -> Result<Option<(RiskReport, AppStateData)>, std::io::Error> {
+    ) -> Result<Option<(RiskReport, AppStateData, Option<DetectingHold>)>, std::io::Error> {
         let mut sig = CancelSignals::new(&self.guard, true, true);
         let mut watch = RouteWatch::new(&self.state, provider, selection.clone());
         let pre = sig.pre_abort().or_else(|| {
@@ -299,6 +301,10 @@ impl ProxyServer {
             send_abort_response(client, ConnectAbort::RouteChanged, is_canary, false).await?;
             return Ok(None);
         }
+        let mut detecting_hold = self
+            .start_unrouted_detecting_hold_if_needed(host, provider, is_canary)
+            .await;
+
         let force_direct_refresh = match sig
             .race(
                 watch.stale(),
@@ -309,6 +315,7 @@ impl ProxyServer {
         {
             Ok(r) => r,
             Err(abort) => {
+                self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
                 self.record_connect_abort_stats(host, provider, abort);
                 send_abort_response(client, abort, is_canary, false).await?;
                 return Ok(None);
@@ -332,6 +339,7 @@ impl ProxyServer {
             {
                 Ok(r) => r,
                 Err(abort) => {
+                    self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
                     self.record_connect_abort_stats(host, provider, abort);
                     send_abort_response(client, abort, is_canary, false).await?;
                     return Ok(None);
@@ -347,13 +355,14 @@ impl ProxyServer {
                         attempt += 1;
                         continue;
                     }
-                    return Ok(Some((r, st_now)));
+                    return Ok(Some((r, st_now, detecting_hold)));
                 }
                 Err(e) => {
                     if attempt == 0 && self.guard.restore_epoch() != pre_audit_epoch {
                         attempt += 1;
                         continue;
                     }
+                    self.dismiss_detecting_hold_opt(&mut detecting_hold).await;
                     eprintln!("Auditor evaluation failed: {e}");
                     self.guard.wake_immediate_probe().await;
                     self.state

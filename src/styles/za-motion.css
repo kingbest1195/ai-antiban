@@ -1,0 +1,356 @@
+/* Застава DS v4 — анимации движения, ключевые кадры и prefers-reduced-motion. */
+
+/* ---------- плавающий индикатор навигации ---------- */
+.za-nav__ind {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  transition: transform 0.42s var(--spring), opacity 0.2s var(--ease);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.za-nav .za-nav__item,
+.za-side__foot .za-nav__item {
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.za-nav:not(.za-nav--solo) .za-nav__item {
+  background: none !important;
+}
+
+.za-nav__item:hover {
+  color: var(--ink);
+}
+
+.za-nav__item:hover .zs-ic,
+.za-nav__item:hover .zi {
+  color: var(--ink);
+}
+
+.za-nav .za-nav__item:hover:not([aria-current="page"]),
+.za-side__foot .za-nav__item:hover:not([aria-current="page"]) {
+  background: color-mix(in oklab, var(--bg-2) 60%, transparent) !important;
+}
+
+.za-win--compact .za-nav__ind {
+  left: 50%;
+  right: auto;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+}
+
+.za-win--compact .za-nav__tip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 17px;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  transform: translate(-6px, -50%) scale(0.97);
+  transform-origin: left center;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.16s var(--ease-out);
+}
+
+.za-win--compact .za-nav__tip::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  background: var(--bg-3);
+  border-radius: 2px;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.za-win--compact .za-nav__tip strong { font-weight: 600; }
+.za-win--compact .za-nav__tip span { color: var(--ink-2); font-weight: 400; }
+
+.za-win--compact .za-nav__item:hover .za-nav__tip,
+.za-win--compact .za-nav__item:focus-visible .za-nav__tip,
+.za-win--compact .za-search:hover .za-nav__tip,
+.za-win--compact .za-search:focus-visible .za-nav__tip {
+  opacity: 1;
+  transform: translate(0, -50%) scale(1);
+}
+
+/* ---------- перетекание страницы и каскад ---------- */
+.za-page {
+  animation: za-flow 0.45s var(--ease-out);
+}
+
+.za-page > * {
+  animation: za-flow 0.5s var(--ease-out) backwards;
+}
+
+.za-page > *:nth-child(2) { animation-delay: 0.04s; }
+.za-page > *:nth-child(3) { animation-delay: 0.08s; }
+.za-page > *:nth-child(4) { animation-delay: 0.12s; }
+.za-page > *:nth-child(5) { animation-delay: 0.16s; }
+.za-page > *:nth-child(6) { animation-delay: 0.2s; }
+
+@keyframes za-flow {
+  from { opacity: 0; transform: translateY(10px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* ---------- сегмент с ползунком ---------- */
+.za-seg {
+  position: relative;
+}
+
+.za-seg__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  z-index: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-3);
+  transition: transform 0.38s var(--spring), width 0.3s var(--ease-out);
+  pointer-events: none;
+}
+
+.za-seg button,
+.za-seg__opt {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+/* ---------- морфинг: раскрытие по высоте ---------- */
+.za-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.38s var(--ease-out), opacity 0.25s ease, margin 0.3s var(--ease-out);
+}
+
+.za-collapse > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.za-collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* ---------- отклик базовых примитивов ---------- */
+.zs-card,
+.za-hero,
+.za-offer,
+.za-guide {
+  transition: background 0.25s ease, transform 0.25s var(--ease-out), box-shadow 0.25s;
+}
+
+.za-press:active {
+  transform: scale(0.985);
+}
+
+.zs-btn {
+  transition: filter 0.15s, transform 0.18s var(--spring), background 0.2s, color 0.2s;
+}
+
+.zs-btn:active {
+  transform: scale(0.96);
+}
+
+.zs-badge {
+  transition: background 0.3s, color 0.3s;
+}
+
+.zs-switch {
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.zs-switch::after {
+  transition: transform 0.18s var(--ease), background 0.18s;
+}
+
+/* ---------- лента, счётчики, кольцо, прогресс цели ---------- */
+.za-counter--bump b { animation: za-bump 0.5s var(--spring); }
+.za-counter--bump2 b { animation: za-bump2 0.5s var(--spring); }
+
+.za-ev--new { animation: za-evin 0.55s var(--ease-out); }
+.za-ev--b { animation: za-evin2 0.55s var(--ease-out); }
+
+.za-feed .za-ev:not(:first-child) {
+  transition: transform 0.4s var(--ease-out);
+}
+
+.za-ring__val {
+  transition: stroke-dasharray 0.6s var(--ease-out), stroke 0.3s;
+}
+
+.za-goal i {
+  animation: za-grow 1.2s var(--ease-out);
+}
+
+.za-dot--live {
+  animation: za-pulse 1.6s ease-in-out infinite;
+}
+
+.za-brand__sub--tip {
+  color: var(--ink);
+  animation: za-subin 0.25s var(--ease-out);
+}
+
+.za-brand__sub--tip2 {
+  color: var(--ink);
+  animation: za-subin2 0.25s var(--ease-out);
+}
+
+.za-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.za-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--shimmer-highlight), transparent);
+  animation: za-sh 1.1s infinite;
+  pointer-events: none;
+}
+
+.za-check-row {
+  animation: za-in 0.32s var(--ease-out) backwards;
+  transition: opacity 0.25s var(--ease), background-color 0.2s var(--ease);
+}
+
+.za-check-row:nth-child(2) { animation-delay: 0.02s; }
+.za-check-row:nth-child(3) { animation-delay: 0.04s; }
+.za-check-row:nth-child(4) { animation-delay: 0.06s; }
+.za-check-row:nth-child(5) { animation-delay: 0.08s; }
+.za-check-row:nth-child(6) { animation-delay: 0.10s; }
+.za-check-row:nth-child(7) { animation-delay: 0.12s; }
+.za-check-row:nth-child(8) { animation-delay: 0.14s; }
+.za-check-row:nth-child(9) { animation-delay: 0.16s; }
+.za-check-row:nth-child(10) { animation-delay: 0.18s; }
+.za-check-row:nth-child(11) { animation-delay: 0.20s; }
+.za-check-row:nth-child(12) { animation-delay: 0.22s; }
+.za-check-row:nth-child(13) { animation-delay: 0.24s; }
+.za-check-row:nth-child(14) { animation-delay: 0.26s; }
+
+.za-check-row--busy .zs-row__icon {
+  color: var(--ink-2);
+}
+
+.za-row-status {
+  transition: opacity 0.3s var(--ease), background-color 0.3s var(--ease), color 0.3s var(--ease);
+  animation: za-fade 0.25s var(--ease-out);
+}
+
+.za-row-status .zs-spinner {
+  border-top-color: var(--brand);
+}
+
+/* ---------- ключевые кадры ---------- */
+@keyframes za-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes za-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes za-drop { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes za-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes za-spin { to { transform: rotate(360deg); } }
+@keyframes za-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes za-toast { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes za-bump { 0% { transform: translateY(0); } 35% { transform: translateY(-3px); color: var(--brand-text); } 100% { transform: none; } }
+@keyframes za-bump2 { 0% { transform: translateY(0); } 35% { transform: translateY(-3px); color: var(--brand-text); } 100% { transform: none; } }
+@keyframes za-evin { from { opacity: 0; transform: translateY(-8px); background: color-mix(in oklab, var(--brand-soft) 70%, transparent); } to { opacity: 1; transform: none; background: transparent; } }
+@keyframes za-evin2 { from { opacity: 0; transform: translateY(-8px); background: color-mix(in oklab, var(--brand-soft) 70%, transparent); } to { opacity: 1; transform: none; background: transparent; } }
+@keyframes za-hop { 0% { transform: none; } 30% { transform: translateY(-5px) rotate(-4deg); } 60% { transform: translateY(0) rotate(2deg); } 100% { transform: none; } }
+@keyframes za-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@keyframes za-grow { from { width: 0 !important; } }
+@keyframes za-sh { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes za-subin { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes za-subin2 { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes za-sayin { from { opacity: 0; transform: translateX(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes za-talk { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-1px); } }
+@keyframes za-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes za-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes za-ear { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(-12deg); } 94% { transform: rotate(4deg); } }
+@keyframes za-look { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes za-zz { 0% { transform: translate(0, 0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(4px, -8px); opacity: 0; } }
+
+/* ---------- reduced-motion: отключаем blur, каскады и подпрыгивания, оставляем opacity ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .za-page,
+  .za-page > * {
+    animation: za-fade 0.15s ease backwards !important;
+    animation-delay: 0s !important;
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .za-collapse {
+    transition: opacity 0.15s ease !important;
+  }
+
+  .za-nav__ind,
+  .za-seg__thumb,
+  .za-ring__val,
+  .za-mascot .m-head,
+  .za-bubble,
+  .za-nav__tip {
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 0.15s !important;
+  }
+
+  .za-sheet,
+  .za-palette,
+  .za-pal,
+  .za-menu,
+  .za-toast,
+  .za-say,
+  .zp-win {
+    animation: za-fade 0.15s ease !important;
+  }
+
+  .za-counter--bump b,
+  .za-counter--bump2 b,
+  .za-ev--new,
+  .za-ev--b,
+  .za-goal i,
+  .za-dot--live,
+  .za-shimmer::after,
+  .za-check-row,
+  .za-row-status,
+  .za-mascot svg,
+  .za-mascot .m-eyes,
+  .za-mascot .m-ear-l,
+  .za-mascot--scan .m-head,
+  .za-mascot--off .m-zz,
+  .za-mascot--happy svg,
+  .za-mascot--alert svg,
+  .za-mascot--talk .m-head,
+  .za-brand__sub--tip,
+  .za-brand__sub--tip2 {
+    animation: none !important;
+  }
+
+  .za-win *,
+  .za-win *::before,
+  .za-win *::after {
+    transition-duration: 0.12s !important;
+  }
+}

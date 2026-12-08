@@ -3,11 +3,17 @@
 //! and `v3.3.1 -> v3.4.0` state migration.
 
 use super::*;
+use crate::auditor::geo_matrix::{
+    PERPLEXITY_DOMAINS, ProviderId, X_OAUTH_DOMAINS, is_custom_ai_host, is_perplexity_host,
+    is_shared_companion_host, is_x_oauth_host,
+};
 use crate::auditor::rules::ProviderMatrix;
 use crate::proxy::pac::{
     DEFAULT_AI_DOMAINS, generate_pac_script, get_all_ai_domains, get_all_ai_domains_filtered,
     get_all_ai_domains_filtered_with_oauth_options, get_all_ai_domains_filtered_with_options,
+    get_all_ai_domains_filtered_with_pac_options,
 };
+use crate::proxy::pac_options::PacFilterOptions;
 use crate::state::AppStateData;
 use std::collections::HashSet;
 
@@ -313,4 +319,50 @@ async fn proxy_x_oauth_state_setting_defaults_false_and_toggles() {
     assert!(state.is_proxy_x_oauth().await);
     state.set_proxy_x_oauth(false).await.unwrap();
     assert!(!state.is_proxy_x_oauth().await);
+}
+
+#[tokio::test]
+async fn proxy_perplexity_decoupled_from_anthropic_and_opt_in_pac_toggles() {
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let default_state = AppStateData::default();
+    assert!(!default_state.proxy_perplexity());
+    let legacy: AppStateData = serde_json::from_str(r#"{"schema_version":3}"#).unwrap();
+    assert!(!legacy.proxy_perplexity());
+    let explicit_true: AppStateData =
+        serde_json::from_str(r#"{"schema_version":3,"proxy_perplexity":true}"#).unwrap();
+    assert!(explicit_true.proxy_perplexity());
+
+    for host in PERPLEXITY_DOMAINS {
+        assert!(is_perplexity_host(host), "{host}");
+        assert_eq!(ProviderId::from_host(host), None, "{host}");
+        assert!(!DEFAULT_AI_DOMAINS.contains(host), "{host}");
+    }
+
+    let off = get_all_ai_domains_filtered_with_pac_options(
+        &matrix,
+        &[],
+        &HashSet::new(),
+        PacFilterOptions::default(),
+    );
+    assert!(!off.iter().any(|d| d == "perplexity.ai" || d == "pplx.ai"));
+
+    let on = get_all_ai_domains_filtered_with_pac_options(
+        &matrix,
+        &[],
+        &HashSet::new(),
+        PacFilterOptions {
+            proxy_perplexity: true,
+            ..Default::default()
+        },
+    );
+    for host in PERPLEXITY_DOMAINS {
+        assert!(on.iter().any(|d| d == host), "missing Perplexity {host}");
+    }
+
+    let state = crate::state::AppState::new_in_memory();
+    assert!(!state.is_proxy_perplexity().await);
+    state.set_proxy_perplexity(true).await.unwrap();
+    assert!(state.is_proxy_perplexity().await);
+    state.set_proxy_perplexity(false).await.unwrap();
+    assert!(!state.is_proxy_perplexity().await);
 }

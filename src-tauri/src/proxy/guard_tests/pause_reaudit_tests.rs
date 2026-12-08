@@ -79,7 +79,8 @@ async fn test_per_provider_pinned_ips_untraps_pause_and_recovers_after_transient
     assert!(!h.state.is_provider_blocked("anthropic").await);
     assert_eq!(h.guard.gate_for(ProviderId::Openai), Gate::Blocked);
     assert!(h.state.is_provider_blocked("openai").await);
-    assert_eq!(h.guard.pause_mode(), PauseMode::None);
+    // B1B-1: PauseMode::UntilNetworkChange stays active while unrouted `openai` remains blocked.
+    assert_eq!(h.guard.pause_mode(), PauseMode::UntilNetworkChange);
     assert!(h.io.count("interceptor://resolved") >= 1);
     assert!(h.io.count("guard://pause-status-changed") >= 1);
 }

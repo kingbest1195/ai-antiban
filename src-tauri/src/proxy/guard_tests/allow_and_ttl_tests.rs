@@ -422,3 +422,32 @@ async fn test_confirm_provider_session_routed_does_not_mark_direct_baseline_trus
             .trusted
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn allow_network_alert_succeeds_when_epoch_advanced_on_same_ip() {
+    let h = harness(
+        slow_audit(Duration::from_millis(20), "9.9.9.9", OverallStatus::Red),
+        "9.9.9.9",
+    )
+    .await;
+    h.change("9.9.9.9").await;
+    let ev =
+        h.io.wait_for("interceptor://enriched", 2000)
+            .await
+            .expect("enriched");
+    assert_eq!(ev.0["phase"], "ready");
+    let id = ev.0["id"].as_str().unwrap().to_string();
+
+    // Simulate epoch advancing while observed_ip / pending.target_ip still matches the alert IP ("9.9.9.9").
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.epoch = inner.epoch.wrapping_add(1);
+    }
+
+    h.guard
+        .allow_network_alert_with(&id, &all_providers(), false)
+        .await
+        .expect("same-IP epoch advance must allow Force Allow instead of AlertStale");
+    assert_eq!(h.guard.gate(), Gate::Open);
+    assert!(h.state.is_provider_session_allowed("anthropic").await);
+}

@@ -29,6 +29,8 @@ export interface DialogProps {
   title: string;
   /** Одно предложение причины. */
   text: ReactNode;
+  /** Предупреждение или ошибка (Banner) под основным текстом. */
+  banner?: ReactNode;
   /** Маршрут: сервис → IP → страна (или заголовок карточки «Было → Стало»). */
   service: string;
   ip: ReactNode;
@@ -60,6 +62,14 @@ export interface DialogProps {
   onClose?: () => void;
   /** aria-label кнопки закрытия. */
   closeLabel?: string;
+  /** Маскот слева в шапке (DS v4). */
+  mascot?: ReactNode;
+  /** Скрываемый спойлер технических деталей (DS v4 ErrorDetailsSpoiler). */
+  details?: ReactNode;
+  /** Подпись в подвале диалога (DS v4). */
+  footerNote?: ReactNode;
+  /** Подпись под отключённой вторичной кнопкой (например, пока идёт проверка). */
+  secondaryDisabledNote?: string;
   className?: string;
 }
 
@@ -72,6 +82,7 @@ export function computeRemainingSeconds(deadlineMs: number, nowMs = Date.now()):
 export function Dialog({
   title,
   text,
+  banner,
   service,
   ip,
   country,
@@ -88,6 +99,10 @@ export function Dialog({
   autoFocus,
   onClose,
   closeLabel = "Закрыть",
+  mascot,
+  details,
+  footerNote,
+  secondaryDisabledNote,
   className,
 }: DialogProps) {
   const uid = useId();
@@ -167,19 +182,34 @@ export function Dialog({
       className={cx("zs-dialog", className)}
     >
       <div className="zs-dialog__head">
+        {mascot && <div className="zs-dialog__mascot">{mascot}</div>}
         <h2 className="zs-dialog__title" id={titleId}>
           {title}
         </h2>
         {left !== undefined && (
-          <Badge tone="warn" role="timer" aria-label={`Осталось ${left} с`}>
+          <span
+            className="zp-timer"
+            role="timer"
+            aria-label={`Осталось ${left} с`}
+            title={`Через ${left} с оставим на паузе сами`}
+          >
+            <i
+              aria-hidden="true"
+              style={
+                {
+                  "--p": `${seconds && seconds > 0 ? Math.max(0, Math.min(100, Math.round((left / seconds) * 100))) : 0}%`,
+                } as React.CSSProperties
+              }
+            />
             {left} с
-          </Badge>
+          </span>
         )}
         {onClose && <Button variant="quiet" size="sm" iconOnly icon="x" aria-label={closeLabel} onClick={onClose} />}
       </div>
       <p className="zs-dialog__text" id={textId}>
         {text}
       </p>
+      {banner}
       {previous?.ip ? (
         <div className="zs-route-diff">
           <div className="zs-route-diff__head">
@@ -213,36 +243,48 @@ export function Dialog({
           </Badge>
         </div>
       )}
-      {inlineConfirm ? (
-        <div className="zs-dialog__confirm" role="group" aria-label="Подтверждение">
-          {inlineConfirm}
+      <div className={cx("za-collapse", Boolean(inlineConfirm) && "za-collapse--open")}>
+        <div>
+          {inlineConfirm && (
+            <div className="zs-dialog__confirm" role="group" aria-label="Подтверждение">
+              {inlineConfirm}
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="zs-dialog__actions">
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            icon={first.icon}
-            kbd="1"
-            autoFocus={autoFocus}
-            disabled={first.disabled}
-            onClick={first.onSelect}
-          >
-            {first.label}
-          </Button>
-          <Button
-            variant={second.variant ?? "secondary"}
-            block
-            icon={second.icon}
-            kbd="2"
-            disabled={second.disabled}
-            onClick={second.onSelect}
-          >
-            {second.label}
-          </Button>
-        </div>
+      </div>
+      {!inlineConfirm && (
+        <>
+          <div className="zs-dialog__actions">
+            <Button
+              variant="primary"
+              size="lg"
+              block
+              icon={first.icon}
+              kbd="1"
+              autoFocus={autoFocus}
+              disabled={first.disabled}
+              onClick={first.onSelect}
+            >
+              {first.label}
+            </Button>
+            <Button
+              variant={second.variant ?? "secondary"}
+              block
+              icon={second.icon}
+              kbd="2"
+              disabled={second.disabled}
+              onClick={second.onSelect}
+            >
+              {second.label}
+            </Button>
+          </div>
+          {second.disabled && secondaryDisabledNote && (
+            <p className="zp-note zs-dialog__secondary-note">{secondaryDisabledNote}</p>
+          )}
+        </>
       )}
+      {details}
+      {footerNote && <div className="zs-dialog__foot">{footerNote}</div>}
     </div>
   );
 }

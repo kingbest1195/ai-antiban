@@ -215,7 +215,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let killswitch_i_for_event = killswitch_i.clone();
     let mut tray_builder = TrayIconBuilder::with_id(MAIN_TRAY_ID)
         .menu(&menu)
-        .title(super::CHECKING_TITLE)
+        .title("")
         .tooltip("Застава — проверяем сеть и защиту")
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| {

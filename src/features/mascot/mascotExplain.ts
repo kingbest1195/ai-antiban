@@ -1,0 +1,188 @@
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getExplainEntry } from "../../shared/copy/ru/exTexts";
+import type { ExplainContextState, ExplainEntry, ExplainKey } from "../../shared/copy/ru/exTexts";
+
+export const EXPLAIN_SHOW_DELAY_MS = 650;
+export const EXPLAIN_HIDE_DELAY_MS = 160;
+
+export interface ExplainTimerApi {
+  setTimeout: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+export interface ExplainControllerOptions {
+  showDelayMs?: number;
+  hideDelayMs?: number;
+  timers?: ExplainTimerApi;
+  onChange?: (activeKey: ExplainKey | null) => void;
+}
+
+export interface ExplainController {
+  getActiveKey: () => ExplainKey | null;
+  scheduleShow: (key: ExplainKey) => void;
+  scheduleHide: () => void;
+  clear: () => void;
+  destroy: () => void;
+}
+
+/**
+ * Чистый контроллер задержек облачка `.za-say` (показ ≥ 650 мс, скрытие 160 мс).
+ * Изолирован от DOM/window для детерминированных Node SSR-тестов.
+ */
+export function createExplainController(options: ExplainControllerOptions = {}): ExplainController {
+  const showDelayMs = Math.max(EXPLAIN_SHOW_DELAY_MS, options.showDelayMs ?? EXPLAIN_SHOW_DELAY_MS);
+  const hideDelayMs = options.hideDelayMs ?? EXPLAIN_HIDE_DELAY_MS;
+  const timers: ExplainTimerApi = options.timers ?? {
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+  };
+
+  let activeKey: ExplainKey | null = null;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
+
+  const cancelTimer = () => {
+    if (timerId !== null) {
+      timers.clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+
+  const setActive = (next: ExplainKey | null) => {
+    if (destroyed || activeKey === next) return;
+    activeKey = next;
+    options.onChange?.(next);
+  };
+
+  return {
+    getActiveKey: () => activeKey,
+    scheduleShow(key: ExplainKey) {
+      if (destroyed) return;
+      cancelTimer();
+      timerId = timers.setTimeout(() => {
+        timerId = null;
+        setActive(key);
+      }, showDelayMs);
+    },
+    scheduleHide() {
+      if (destroyed) return;
+      cancelTimer();
+      timerId = timers.setTimeout(() => {
+        timerId = null;
+        setActive(null);
+      }, hideDelayMs);
+    },
+    clear() {
+      cancelTimer();
+      setActive(null);
+    },
+    destroy() {
+      destroyed = true;
+      cancelTimer();
+    },
+  };
+}
+
+export interface ExplainTargetProps {
+  "data-explain": ExplainKey;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onFocus: () => void;
+  onBlur: () => void;
+}
+
+export interface UseMascotExplainResult {
+  activeKey: ExplainKey | null;
+  entry: ExplainEntry | null;
+  isTalking: boolean;
+  showExplain: (key: ExplainKey) => void;
+  hideExplain: () => void;
+  clearExplain: () => void;
+  getExplainProps: (key: ExplainKey) => ExplainTargetProps;
+}
+
+/** Хук управления подсказками маскота `.za-say` по наведению и фокусу на `[data-explain]`. */
+export function useMascotExplain(ctx: ExplainContextState = {}): UseMascotExplainResult {
+  const [activeKey, setActiveKey] = useState<ExplainKey | null>(null);
+  const controllerRef = useRef<ExplainController | null>(null);
+
+  if (!controllerRef.current) {
+    controllerRef.current = createExplainController({ onChange: setActiveKey });
+  }
+
+  useEffect(() => {
+    if (!controllerRef.current) {
+      controllerRef.current = createExplainController({ onChange: setActiveKey });
+    }
+    const ctrl = controllerRef.current;
+    return () => {
+      ctrl.destroy();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  const showExplain = useCallback((key: ExplainKey) => {
+    controllerRef.current?.scheduleShow(key);
+  }, []);
+
+  const hideExplain = useCallback(() => {
+    controllerRef.current?.scheduleHide();
+  }, []);
+
+  const clearExplain = useCallback(() => {
+    controllerRef.current?.clear();
+  }, []);
+
+  const getExplainProps = useCallback(
+    (key: ExplainKey): ExplainTargetProps => ({
+      "data-explain": key,
+      onMouseEnter: () => showExplain(key),
+      onMouseLeave: hideExplain,
+      onFocus: () => showExplain(key),
+      onBlur: hideExplain,
+    }),
+    [showExplain, hideExplain],
+  );
+
+  const entry = useMemo(
+    () => (activeKey ? getExplainEntry(activeKey, ctx) : null),
+    [activeKey, ctx.offConfirm, ctx.pinned, ctx.protectionOn],
+  );
+
+  return {
+    activeKey,
+    entry,
+    isTalking: activeKey !== null,
+    showExplain,
+    hideExplain,
+    clearExplain,
+    getExplainProps,
+  };
+}
+
+export interface MascotSayBubbleProps {
+  entry: ExplainEntry | null;
+  compact?: boolean;
+  className?: string;
+}
+
+/** Облачко подсказки маскота `.za-say` (появляется рядом с сайдбаром при наведении на `[data-explain]`). */
+export function MascotSayBubble({ entry, compact = false, className }: MascotSayBubbleProps) {
+  if (!entry) return null;
+
+  const classes = ["za-say", compact ? "za-say--compact" : "", className ?? ""]
+    .filter(Boolean)
+    .join(" ");
+
+  return createElement(
+    "div",
+    { className: classes, role: "status", "aria-live": "polite" },
+    createElement(
+      "p",
+      { className: "za-say__title" },
+      createElement("span", { className: `za-dot za-dot--${entry.tone}`, "aria-hidden": "true" }),
+      entry.title,
+    ),
+    createElement("p", { className: "za-say__text" }, entry.text),
+  );
+}

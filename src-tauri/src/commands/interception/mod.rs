@@ -2,6 +2,7 @@
 
 mod helpers;
 mod sim;
+mod stop_helper;
 
 use super::AppContext;
 use crate::popup::show_and_position_alert_popup;
@@ -10,10 +11,10 @@ use helpers::{ResolveInterceptionParams, resolve_interception_with_params};
 use sim::build_simulated_risk_report;
 use tauri::{Emitter, Manager};
 
-pub(crate) use helpers::toggle_or_clear_stop_core;
 #[cfg(test)]
 pub(crate) use helpers::{resolve_interception_core, resolve_interception_core_with};
 pub(crate) use sim::build_simulation_network_change;
+pub(crate) use stop_helper::toggle_or_clear_stop_core;
 
 #[derive(serde::Serialize, Clone)]
 struct InterceptorResolvedPayload<'a> {
@@ -73,7 +74,9 @@ pub async fn resolve_interception(
         return Ok(true);
     }
 
-    let outcome = Box::pin(resolve_interception_with_params(
+    let is_block_pause = matches!(action, proxy::InterceptionAction::BlockUntilNetworkChange);
+    let is_allow_session = matches!(action, proxy::InterceptionAction::AllowSession);
+    let outcome_res = Box::pin(resolve_interception_with_params(
         ResolveInterceptionParams {
             id: &id,
             action,
@@ -85,9 +88,20 @@ pub async fn resolve_interception(
             auditor: &auditor,
         },
     ))
-    .await?;
+    .await;
+    if is_block_pause {
+        crate::popup::hide_alert_popup(&app);
+    }
+    let outcome = outcome_res?;
 
-    let _ = &outcome.pause_status;
+    if let Some(ref pause_status) = outcome.pause_status {
+        emit_guard_pause_status(&app, pause_status);
+    } else if is_allow_session {
+        emit_guard_pause_status(&app, &proxy_manager.guard.pause_status());
+    }
+    if is_allow_session {
+        let _ = app.emit("network://changed", &());
+    }
     if outcome.open_guide
         && let Some(main_win) = app.get_webview_window("main")
     {
@@ -152,6 +166,7 @@ pub async fn simulate_interception(
         phase: proxy::hold_queue::PHASE_READY.to_string(),
         gate_reason,
         checkout_risk: None,
+        affected_providers: Vec::new(),
     };
 
     // Emit first, then show: the hidden window must not display its placeholder content.
@@ -223,6 +238,7 @@ pub(crate) async fn toggle_killswitch_shared(
         toggle_or_clear_stop_core(freeze, guard, state).await;
     crate::tray::update_tray_killswitch(app, now_frozen);
     let _ = app.emit("tray://killswitch-toggled", now_frozen);
+    let _ = app.emit("tray://state-changed", ());
     emit_guard_pause_status(app, &guard.pause_status());
     if should_emit_network_changed {
         let _ = app.emit("network://changed", &());
@@ -252,8 +268,11 @@ pub async fn pause_until_network_change_cmd(
     reason: Option<String>,
     guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
     state: tauri::State<'_, AppContext>,
+    app: tauri::AppHandle,
 ) -> Result<proxy::guard::GuardPauseStatus, String> {
-    Ok(guard.pause_until_network_change(&state, reason).await)
+    let status = guard.pause_until_network_change(&state, reason).await;
+    let _ = app.emit("tray://state-changed", ());
+    Ok(status)
 }
 
 #[tauri::command]
@@ -290,6 +309,7 @@ pub async fn set_guard_pause_mode_cmd(
         crate::tray::update_tray_killswitch(&app, status.manual_killswitch);
         let _ = app.emit("tray://killswitch-toggled", status.manual_killswitch);
     }
+    let _ = app.emit("tray://state-changed", ());
     Ok(status)
 }
 

@@ -150,3 +150,27 @@ export interface WebExportImportResult {
   convert: WebExportConvertResult;
   teleport: ContextTeleportResult;
 }
+
+export interface BunkerZipExportResult {
+  zipPath: string;
+  snapshotId: string;
+  filesCount: number;
+  totalBytes: number;
+}
+
+export type ContextDirection = "claude_to_agents" | "agents_to_claude";
+
+export interface BidirectionalTeleportResult {
+  direction: ContextDirection;
+  primaryMarkdown: string;
+  secretsRedactedCount: number;
+  sourcesUsed: string[];
+  filesWritten: string[];
+  backupFiles: string[];
+  projectDir: string | null;
+}
+
+export interface ProjectRestoreBackupResult {
+  projectDir: string;
+  restoredFiles: string[];
+}
