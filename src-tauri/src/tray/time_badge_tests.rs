@@ -41,7 +41,7 @@ fn popup_position_four_corners_and_popover_placement_fallback() {
         None,
         true,
     );
-    assert!(mx >= 8.0 && mx <= 1440.0 - 352.0 - 8.0);
+    assert!((8.0..=1440.0 - 352.0 - 8.0).contains(&mx));
     assert!((my - 31.0).abs() < 1.0);
 
     let (fx_win, fy_win) =

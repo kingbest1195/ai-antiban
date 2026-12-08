@@ -100,18 +100,19 @@ pub(crate) fn resolve_zone_offset_secs(iana: &str) -> Option<i32> {
     Some(secs)
 }
 
-/// Computes `(tz_synced, home_tz, home_tz_label, synced_target_tz, hh_mm, hour)` from
-/// `os_tz_baseline.json` (falling back to `state` only for displaying non-synced `home_tz` hint).
-pub(crate) fn read_home_time_parts(
-    app: &tauri::AppHandle,
-) -> (
+/// `(tz_synced, home_tz, home_tz_label, synced_target_tz, hh_mm, hour)`.
+pub type HomeTimeParts = (
     bool,
     Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
     Option<u8>,
-) {
+);
+
+/// Computes `(tz_synced, home_tz, home_tz_label, synced_target_tz, hh_mm, hour)` from
+/// `os_tz_baseline.json` (falling back to `state` only for displaying non-synced `home_tz` hint).
+pub(crate) fn read_home_time_parts(app: &tauri::AppHandle) -> HomeTimeParts {
     let Some(data_dir) = os_tz::resolve_app_data_dir(Some(app)) else {
         return (false, None, None, None, None, None);
     };

@@ -5,6 +5,7 @@ use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::guard::Gate;
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_opted_in() {
     let _drift_lock = crate::proxy::domain_drift::DRIFT_TEST_LOCK
         .lock()

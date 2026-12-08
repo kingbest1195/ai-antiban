@@ -5,9 +5,6 @@ pub mod autofix;
 pub mod runner;
 mod steps;
 
-#[cfg(test)]
-mod tests;
-
 use std::path::Path;
 
 use crate::auditor::Auditor;
@@ -193,3 +190,6 @@ pub async fn rollback_last_preflight(
 pub fn rollback_file_path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join(PREFLIGHT_ROLLBACK_FILE)
 }
+
+#[cfg(test)]
+mod tests;

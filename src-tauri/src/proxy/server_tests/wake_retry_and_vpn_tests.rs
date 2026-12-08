@@ -629,6 +629,7 @@ fn b1_2_adaptive_first_attempt_cap_and_selective_dns_policy() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn b1_2_slow_nested_tunnel_succeeds_attempt_1_without_5s_cutoff() {
     use super::super::route_retry_policy::{
         clear_third_party_vpn_hint_for_test, record_third_party_vpn_hint, route_entry_timeout,

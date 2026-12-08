@@ -62,10 +62,10 @@ pub(crate) use shell_rc::{find_marked_block, remove_marked_block, upsert_marked_
 pub(crate) fn broadcast_user_env_change() {
     if !os_effects_enabled() {
         note_dry_run_blocked("SendMessageTimeoutW");
-        return;
+    } else {
+        #[cfg(target_os = "windows")]
+        platform::env_broadcast();
     }
-    #[cfg(target_os = "windows")]
-    platform::windows::ffi::env_broadcast();
 }
 
 mod admin_auth;

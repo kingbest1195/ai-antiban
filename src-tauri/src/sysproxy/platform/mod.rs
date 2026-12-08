@@ -41,9 +41,15 @@ pub use real::{RealPlatform, invalidate_temp_dns_cache};
 #[cfg(any(test, feature = "test-support"))]
 pub use tunnel_iface::is_active_kernel_tunnel_candidate;
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
-pub(crate) use win_per_conn::{is_wininet_self_write_recent, note_wininet_self_write};
+pub(crate) use win_per_conn::is_wininet_self_write_recent;
 pub(crate) use win_per_conn_ffi::sweep_orphaned_wininet_per_conn;
 pub use windows::{parse_reg_query_names, parse_reg_query_value, reg_read_outcome};
+
+/// Broadcasts `WM_SETTINGCHANGE` (`"Environment"`) on Windows.
+#[cfg(target_os = "windows")]
+pub(crate) fn env_broadcast() {
+    windows::ffi::env_broadcast();
+}
 
 /// Stable identity of a macOS network service: device + hardware port, not the (localizable,
 /// renameable) display name. Equality and the journal key use `key()` only.

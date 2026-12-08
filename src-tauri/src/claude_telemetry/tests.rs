@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use super::env_apply::apply_in;
 use super::journal::{EnvBackend, load_journal_or_default};
@@ -421,5 +421,5 @@ fn layer2_detects_claude_desktop_and_shared_lock_serializes() {
     let lock_dir = PathBuf::from("/data/lock");
     let guard = acquire_claude_settings_lock(&fs, Some(&lock_dir)).unwrap();
     drop(guard);
-    let _guard2 = Arc::new(acquire_claude_settings_lock(&fs, Some(&lock_dir)).unwrap());
+    let _guard2 = acquire_claude_settings_lock(&fs, Some(&lock_dir)).unwrap();
 }

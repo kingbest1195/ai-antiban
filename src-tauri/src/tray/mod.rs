@@ -349,16 +349,7 @@ pub fn refresh_tray_time(app: &tauri::AppHandle) {
 }
 
 /// Returns `(tz_synced, home_tz, home_tz_label, synced_target_tz, hh_mm, hour)`.
-pub fn read_tray_time_snapshot(
-    app: &tauri::AppHandle,
-) -> (
-    bool,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<u8>,
-) {
+pub fn read_tray_time_snapshot(app: &tauri::AppHandle) -> time_badge::HomeTimeParts {
     time_badge::read_home_time_parts(app)
 }
 

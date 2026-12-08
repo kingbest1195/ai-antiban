@@ -126,7 +126,7 @@ pub async fn apply_antigravity_full_preset(
         None => data
             .default_route_id
             .as_deref()
-            .and_then(|id| data.routes.iter().find(|r| r.id == id && usable(&r)))
+            .and_then(|id| data.routes.iter().find(|r| r.id == id && usable(r)))
             .or_else(|| data.routes.iter().find(usable))
             .map(|r| r.id.clone())
             .ok_or_else(|| {
