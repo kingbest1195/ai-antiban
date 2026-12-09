@@ -77,6 +77,7 @@ impl NetworkGuard {
         self.update_tray(env, &worst_newly).await;
         env.emit("interceptor://enriched", &enriched);
         log_timing(id, "enriched_ready", t0);
+        inner.popup_hidden_detecting_id = None;
         self.maybe_show_popup_locked(env, inner, id, t0);
         env.emit("network://changed", &worst_newly);
     }
@@ -135,6 +136,7 @@ impl NetworkGuard {
         };
         env.hold_queue.update_alert(&enriched);
         env.emit("interceptor://enriched", &enriched);
+        inner.popup_hidden_detecting_id = None;
         self.maybe_show_popup_locked(env, inner, id, t0);
         self.emit_pause_status();
         log_timing(id, "enriched_failed", t0);
@@ -189,6 +191,7 @@ impl NetworkGuard {
         };
         env.hold_queue.update_alert(&enriched);
         env.emit("interceptor://enriched", &enriched);
+        inner.popup_hidden_detecting_id = None;
         self.maybe_show_popup_locked(env, inner, id, t0);
         self.emit_pause_status();
         log_timing(id, "enriched_offline_failed", t0);

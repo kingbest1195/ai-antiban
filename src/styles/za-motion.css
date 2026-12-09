@@ -137,6 +137,16 @@
   background: transparent !important;
 }
 
+.za-win--compact .za-seg:has(> .za-seg__opt:nth-of-type(4)) .za-seg__thumb {
+  display: none;
+}
+
+.za-win--compact .za-seg:has(> .za-seg__opt:nth-of-type(4)) .za-seg__opt[aria-checked="true"] {
+  background: var(--bg-3) !important;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* ---------- морфинг: раскрытие по высоте ---------- */
 .za-collapse {
   display: grid;

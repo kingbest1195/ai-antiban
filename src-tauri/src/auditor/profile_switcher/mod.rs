@@ -31,6 +31,9 @@ pub use safe_logout::{
     SafeLogoutResult, safe_logout_claude, safe_logout_claude_fs_in, safe_logout_claude_with_dirs,
 };
 pub use session::clean_claude_auth_artifacts;
+pub(crate) use session::{
+    clean_claude_parent_user_data_ids_with, strip_cli_oauth_from_claude_json,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ClaudeProfile {

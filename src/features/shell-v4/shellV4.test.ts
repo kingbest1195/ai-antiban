@@ -32,7 +32,7 @@ const BASE_STATUS: ShellV4Status = {
   locationLabel: "Нидерланды",
   compactLocationLabel: "NL",
   latencyMs: 18,
-  version: "4.0.0",
+  version: "4.0.1",
 };
 
 describe("shell-v4 каркас", () => {
@@ -85,7 +85,7 @@ describe("shell-v4 каркас", () => {
     expect(html).toContain("Поддержать");
     expect(html).toContain("GitHub");
     expect(html).toContain("Бесплатно · локально");
-    expect(html).toContain("4.0.0");
+    expect(html).toContain("4.0.1");
 
     // Без сырых hex
     expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
@@ -142,13 +142,12 @@ describe("shell-v4 каркас", () => {
       createElement(Topbar, {
         section: "overview",
         status: BASE_STATUS,
-        onOpenPalette: vi.fn(),
         onRefresh: vi.fn(),
       }),
     );
     expect(topHtml).toContain("Обзор");
-    expect(topHtml).toContain("Найти действие");
-    expect(topHtml).toContain("⌘K");
+    expect(topHtml).not.toContain("Найти действие");
+    expect(topHtml).not.toContain("⌘K");
     expect(topHtml).toContain("Нидерланды · 18 мс");
     expect(topHtml).toContain("Обновить");
 
@@ -236,7 +235,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.0",
+      version: "4.0.1",
       currentCountry: "NL",
       scanLatencyMs: 18,
     });
@@ -303,7 +302,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.0",
+      version: "4.0.1",
       currentCountry: "NL",
       scanLatencyMs: null,
       coverageSnapshot: baseSnapshot,
@@ -323,7 +322,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.0",
+      version: "4.0.1",
       currentCountry: "NL",
       scanLatencyMs: null,
       coverageSnapshot: {

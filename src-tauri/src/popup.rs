@@ -36,16 +36,96 @@ fn monitor_bounds(popup: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> 
     Some((origin_x, origin_y, width, height))
 }
 
-/// Ensures `alert-popup` starts borderless, shadowless, always-on-top, and visible across Spaces.
+trait AlertPopupOps {
+    fn set_shadow(&self, enable: bool) -> tauri::Result<()>;
+    fn set_decorations(&self, decorations: bool) -> tauri::Result<()>;
+    fn set_always_on_top(&self, always_on_top: bool) -> tauri::Result<()>;
+    #[cfg(target_os = "macos")]
+    fn set_visible_on_all_workspaces(&self, visible: bool) -> tauri::Result<()>;
+    #[cfg(target_os = "windows")]
+    fn set_skip_taskbar(&self, skip: bool) -> tauri::Result<()>;
+    fn set_ignore_cursor_events(&self, ignore: bool) -> tauri::Result<()>;
+    fn set_background_color(&self, color: Option<tauri::window::Color>) -> tauri::Result<()>;
+    fn unminimize(&self) -> tauri::Result<()>;
+    fn show(&self) -> tauri::Result<()>;
+    fn hide(&self) -> tauri::Result<()>;
+}
+
+impl AlertPopupOps for tauri::WebviewWindow {
+    fn set_shadow(&self, enable: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_shadow(self, enable)
+    }
+
+    fn set_decorations(&self, decorations: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_decorations(self, decorations)
+    }
+
+    fn set_always_on_top(&self, always_on_top: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_always_on_top(self, always_on_top)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_visible_on_all_workspaces(&self, visible: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_visible_on_all_workspaces(self, visible)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn set_skip_taskbar(&self, skip: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_skip_taskbar(self, skip)
+    }
+
+    fn set_ignore_cursor_events(&self, ignore: bool) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_ignore_cursor_events(self, ignore)
+    }
+
+    fn set_background_color(&self, color: Option<tauri::window::Color>) -> tauri::Result<()> {
+        tauri::WebviewWindow::set_background_color(self, color)
+    }
+
+    fn unminimize(&self) -> tauri::Result<()> {
+        tauri::WebviewWindow::unminimize(self)
+    }
+
+    fn show(&self) -> tauri::Result<()> {
+        tauri::WebviewWindow::show(self)
+    }
+
+    fn hide(&self) -> tauri::Result<()> {
+        tauri::WebviewWindow::hide(self)
+    }
+}
+
+fn configure_alert_popup_init<W: AlertPopupOps>(popup: &W) {
+    let _ = popup.set_shadow(false);
+    let _ = popup.set_decorations(false);
+    let _ = popup.set_always_on_top(true);
+    #[cfg(target_os = "macos")]
+    let _ = popup.set_visible_on_all_workspaces(true);
+    #[cfg(target_os = "windows")]
+    let _ = popup.set_skip_taskbar(true);
+    let _ = popup.set_ignore_cursor_events(true);
+    let _ = popup.hide();
+}
+
+fn present_alert_popup<W: AlertPopupOps>(popup: &W) {
+    let _ = popup.unminimize();
+    let _ = popup.set_always_on_top(true);
+    #[cfg(target_os = "macos")]
+    let _ = popup.set_visible_on_all_workspaces(true);
+    let _ = popup.set_ignore_cursor_events(false);
+    let _ = popup.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    let _ = popup.show();
+}
+
+fn dismiss_alert_popup<W: AlertPopupOps>(popup: &W) {
+    let _ = popup.set_ignore_cursor_events(true);
+    let _ = popup.hide();
+}
+
+/// Ensures `alert-popup` starts borderless, shadowless, always-on-top, click-through, and hidden.
 pub fn init_alert_popup(app: &tauri::App) {
     if let Some(popup) = app.get_webview_window("alert-popup") {
-        let _ = popup.set_shadow(false);
-        let _ = popup.set_decorations(false);
-        let _ = popup.set_always_on_top(true);
-        #[cfg(target_os = "macos")]
-        let _ = popup.set_visible_on_all_workspaces(true);
-        #[cfg(target_os = "windows")]
-        let _ = popup.set_skip_taskbar(true);
+        configure_alert_popup_init(&popup);
     }
 }
 
@@ -105,11 +185,7 @@ fn show_on_main(app: &tauri::AppHandle) {
             };
             let _ = popup.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
         }
-        let _ = popup.unminimize();
-        let _ = popup.set_always_on_top(true);
-        #[cfg(target_os = "macos")]
-        let _ = popup.set_visible_on_all_workspaces(true);
-        let _ = popup.show();
+        present_alert_popup(&popup);
         let _ = app.emit("popup://shown", ());
     } else if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.unminimize();
@@ -118,33 +194,121 @@ fn show_on_main(app: &tauri::AppHandle) {
     }
 }
 
-fn should_hide_when_visible(visible: Result<bool, tauri::Error>) -> bool {
-    visible.unwrap_or(true)
-}
-
-/// Hides the alert popup (main thread; the caller does not wait).
+/// Hides the alert popup unconditionally and enables click-through (main thread; caller does not wait).
 pub fn hide_alert_popup(app: &tauri::AppHandle) {
     POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Some(popup) = handle.get_webview_window("alert-popup")
-            && should_hide_when_visible(popup.is_visible())
-        {
-            let _ = popup.hide();
+        if let Some(popup) = handle.get_webview_window("alert-popup") {
+            dismiss_alert_popup(&popup);
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{POPUP_GENERATION, should_hide_when_visible, should_show_for_generation};
+    use super::{
+        AlertPopupOps, POPUP_GENERATION, configure_alert_popup_init, dismiss_alert_popup,
+        present_alert_popup, should_show_for_generation,
+    };
+    use std::cell::RefCell;
     use std::sync::atomic::Ordering;
 
+    #[derive(Default)]
+    struct MockPopupWindow {
+        ops: RefCell<Vec<String>>,
+    }
+
+    impl MockPopupWindow {
+        fn record(&self, op: impl Into<String>) {
+            self.ops.borrow_mut().push(op.into());
+        }
+    }
+
+    impl AlertPopupOps for MockPopupWindow {
+        fn set_shadow(&self, enable: bool) -> tauri::Result<()> {
+            self.record(format!("set_shadow({enable})"));
+            Ok(())
+        }
+        fn set_decorations(&self, decorations: bool) -> tauri::Result<()> {
+            self.record(format!("set_decorations({decorations})"));
+            Ok(())
+        }
+        fn set_always_on_top(&self, always_on_top: bool) -> tauri::Result<()> {
+            self.record(format!("set_always_on_top({always_on_top})"));
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        fn set_visible_on_all_workspaces(&self, visible: bool) -> tauri::Result<()> {
+            self.record(format!("set_visible_on_all_workspaces({visible})"));
+            Ok(())
+        }
+        #[cfg(target_os = "windows")]
+        fn set_skip_taskbar(&self, skip: bool) -> tauri::Result<()> {
+            self.record(format!("set_skip_taskbar({skip})"));
+            Ok(())
+        }
+        fn set_ignore_cursor_events(&self, ignore: bool) -> tauri::Result<()> {
+            self.record(format!("set_ignore_cursor_events({ignore})"));
+            Ok(())
+        }
+        fn set_background_color(&self, color: Option<tauri::window::Color>) -> tauri::Result<()> {
+            self.record(format!("set_background_color({:?})", color.map(|c| (c.0, c.1, c.2, c.3))));
+            Ok(())
+        }
+        fn unminimize(&self) -> tauri::Result<()> {
+            self.record("unminimize");
+            Ok(())
+        }
+        fn show(&self) -> tauri::Result<()> {
+            self.record("show");
+            Ok(())
+        }
+        fn hide(&self) -> tauri::Result<()> {
+            self.record("hide");
+            Ok(())
+        }
+    }
+
     #[test]
-    fn hide_skips_when_already_hidden_and_hides_on_visible_or_err() {
-        assert!(!should_hide_when_visible(Ok(false)));
-        assert!(should_hide_when_visible(Ok(true)));
-        assert!(should_hide_when_visible(Err(tauri::Error::WindowNotFound)));
+    fn init_and_hide_always_enable_cursor_pass_through_and_hide() {
+        let win_init = MockPopupWindow::default();
+        configure_alert_popup_init(&win_init);
+        let init_ops = win_init.ops.borrow();
+        let ign_idx = init_ops
+            .iter()
+            .position(|op| op == "set_ignore_cursor_events(true)")
+            .expect("init must enable cursor pass-through");
+        let hide_idx = init_ops
+            .iter()
+            .position(|op| op == "hide")
+            .expect("init must hide alert popup");
+        assert!(ign_idx < hide_idx);
+
+        let win_hide = MockPopupWindow::default();
+        dismiss_alert_popup(&win_hide);
+        assert_eq!(
+            win_hide.ops.borrow().as_slice(),
+            ["set_ignore_cursor_events(true)", "hide"]
+        );
+    }
+
+    #[test]
+    fn show_disables_cursor_ignore_and_sets_transparent_bg_before_show() {
+        let win = MockPopupWindow::default();
+        present_alert_popup(&win);
+        let ops = win.ops.borrow();
+        let ign_idx = ops
+            .iter()
+            .position(|op| op == "set_ignore_cursor_events(false)")
+            .expect("show must re-enable cursor events");
+        let bg_idx = ops
+            .iter()
+            .position(|op| op == "set_background_color(Some((0, 0, 0, 0)))")
+            .expect("show must set transparent background");
+        let show_idx = ops.iter().position(|op| op == "show").expect("show");
+        assert!(ign_idx < show_idx);
+        assert!(bg_idx < show_idx);
     }
 
     #[test]

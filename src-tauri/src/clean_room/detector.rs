@@ -361,7 +361,7 @@ fn check_ip_collision(
             "ip_seen_in_history",
             "ip_collision",
             "Этот IP уже встречался в истории подключений",
-            format!("Адрес {ip} зафиксирован в истории подключений за последние 30 дней."),
+            format!("Адрес {ip} зафиксирован в истории подключений за последние 30 дней. Для нового аккаунта лучше сменить IP/ключ; если этот аккаунт уже использовался на данном IP — допустимо."),
             TraceSeverity::Warning,
             None,
             Some(CleanRoomFixAction::SwitchRouteOrVpn),

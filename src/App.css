@@ -127,7 +127,29 @@ html.is-alert-popup #root,
 body.is-alert-popup #root {
   background: transparent !important;
   background-color: transparent !important;
+}
+
+html.za-transparent-win,
+body.za-transparent-win,
+html.is-alert-popup,
+body.is-alert-popup {
+  overflow: hidden !important;
+}
+
+html.za-transparent-win:not(.is-alert-popup),
+body.za-transparent-win:not(.is-alert-popup),
+html.za-transparent-win:not(.is-alert-popup) #root,
+body.za-transparent-win:not(.is-alert-popup) #root,
+html.za-transparent-win:not(.is-alert-popup) .zs-root,
+body.za-transparent-win:not(.is-alert-popup) .zs-root {
   min-height: 0 !important;
   height: auto !important;
   overflow: hidden !important;
+}
+
+html.is-alert-popup #root,
+body.is-alert-popup #root,
+html.is-alert-popup .zs-root,
+body.is-alert-popup .zs-root {
+  overflow: visible !important;
 }

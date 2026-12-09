@@ -325,6 +325,7 @@ mod asn_cooldown_tests;
 mod audit_lifecycle_tests;
 mod b1b_hybrid_and_pause_tests;
 mod f11_unblock_and_session_tests;
+mod f3_detecting_popup_tests;
 mod gates_tests;
 mod offline_fail_closed_tests;
 mod partial_block_stability_tests;

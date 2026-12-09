@@ -324,7 +324,7 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
   it("UpdatesSection не содержит автозапуск и сворачивает список отката по умолчанию", () => {
     const html = renderToStaticMarkup(
       createElement(UpdatesSection, {
-        appVersion: "4.0.0",
+        appVersion: "4.0.1",
         autoUpdateEnabled: true,
         updatingToggle: false,
         onToggleAutoUpdate: vi.fn(),
@@ -350,7 +350,7 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     );
 
     expect(html).toContain(copy.updates.title);
-    expect(html).toContain("v4.0.0");
+    expect(html).toContain("v4.0.1");
     expect(html).toContain("Откатиться на прошлую версию");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("za-collapse--open");

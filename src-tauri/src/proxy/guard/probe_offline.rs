@@ -172,6 +172,7 @@ impl NetworkGuard {
                         timing_label: "offline_regular_freeze",
                         emit_pause_status: true,
                         emit_network_changed: false,
+                        popup_already_visible: false,
                         t0,
                     },
                 )

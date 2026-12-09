@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { CleanRoomAuditReport, CleanRoomProfile, RouteView } from "../../types";
 import { ConnectV4Screen } from "../connect/ConnectV4Screen";
 import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
+import { CleanRoomV4ProfileItem } from "./CleanRoomV4ProfileItem";
 import { CleanRoomV4Screen } from "./CleanRoomV4Screen";
+import { buildRadarLayers } from "./auditRadarModel";
 import {
   findRouteConflictForCreation,
   pickNextFreeRouteId,
@@ -271,5 +273,96 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
 
     expect(html).toContain("Сейчас: все ИИ идут через ваш VPN — бесплатно");
     expect(html).toContain("Сохранённые ключи не активны — при необходимости назначьте их любому сервису выше.");
+  });
+
+  it("buildRadarLayers: personal_browsers_present -> ok; real browser critical/warn -> critical/warn; ip_seen_in_history tip clarifies severity", () => {
+    const baseReport: CleanRoomAuditReport = {
+      checked_at: 1_700_000_000,
+      exit_ip: "198.51.100.10",
+      ip_is_tainted: false,
+      exit_country: "US",
+      exit_timezone: "America/New_York",
+      os_tz_matches_exit: true,
+      requires_os_sync: false,
+      critical_count: 0,
+      warning_count: 1,
+      ready_to_launch: true,
+      findings: [
+        {
+          id: "personal_browsers_present",
+          category: "browser",
+          title: "Обнаружены обычные браузеры",
+          detail: "Найдены профили Chrome.",
+          severity: "warning",
+          path_hint: null,
+          fix_action: { kind: "acknowledge_sandbox_isolation" },
+        },
+        {
+          id: "ip_seen_in_history",
+          category: "ip_collision",
+          title: "Этот IP уже встречался в истории подключений",
+          detail: "Для нового аккаунта лучше сменить IP/ключ; если этот аккаунт уже использовался на данном IP — допустимо.",
+          severity: "warning",
+          path_hint: null,
+          fix_action: { kind: "switch_route_or_vpn" },
+        },
+      ],
+    };
+
+    const infoOnlyLayers = buildRadarLayers(baseReport, false);
+    const browserLayer = infoOnlyLayers.find((l) => l.id === "browsers");
+    const networkLayer = infoOnlyLayers.find((l) => l.id === "network");
+    expect(browserLayer?.status).toBe("ok");
+    expect(browserLayer?.tip).toContain("изолировано");
+    expect(networkLayer?.status).toBe("warn");
+    expect(networkLayer?.tip).toContain("Для нового аккаунта лучше сменить IP/ключ");
+
+    const criticalBrowserReport: CleanRoomAuditReport = {
+      ...baseReport,
+      critical_count: 1,
+      ready_to_launch: false,
+      findings: [
+        ...baseReport.findings,
+        {
+          id: "browser_profile_leak",
+          category: "browser",
+          title: "Критичная утечка профиля",
+          detail: "Детали",
+          severity: "critical",
+          path_hint: null,
+          fix_action: null,
+        },
+      ],
+    };
+    const criticalLayers = buildRadarLayers(criticalBrowserReport, false);
+    expect(criticalLayers.find((l) => l.id === "browsers")?.status).toBe("critical");
+  });
+
+  it("CleanRoomV4ProfileItem: hides duplicate route line and renders launch CTA only for active profile", () => {
+    const commonProps = {
+      profile: PROFILES[0],
+      showCreate: false,
+      routeSelectOptions: [{ value: "route-us-1", label: "US Proxy 1 (198.51.100.10)" }],
+      directValue: "__direct__",
+      hideIpMode: false,
+      readyToLaunch: true,
+      manualKillswitch: false,
+      busyId: null,
+      onChangeRoute: vi.fn(),
+      onLaunch: vi.fn(),
+      onSelectProfile: vi.fn(),
+      onRequestTaint: vi.fn(),
+      onRequestDelete: vi.fn(),
+    };
+
+    const activeHtml = renderToStaticMarkup(createElement(CleanRoomV4ProfileItem, { ...commonProps, isActive: true }));
+    expect(activeHtml).toContain("Открыть песочницу");
+    expect(activeHtml).not.toContain("Выбрать");
+    expect(activeHtml).not.toContain("Маршрут:</span>");
+
+    const inactiveHtml = renderToStaticMarkup(createElement(CleanRoomV4ProfileItem, { ...commonProps, isActive: false }));
+    expect(inactiveHtml).not.toContain("Открыть песочницу");
+    expect(inactiveHtml).toContain("Выбрать");
+    expect(inactiveHtml).not.toContain("Маршрут:</span>");
   });
 });

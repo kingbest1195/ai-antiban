@@ -15,6 +15,7 @@ import type { ShowToast } from "../../shared/hooks";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
 import { formatCountryWithCode, formatRouteOptionLabel } from "../../shared/lib/country";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
+import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { CleanRoomRadarAnim } from "../mascot";
 import { buildRadarLayers, isCleanRoomReadyToLaunch, resolveCleanRoomAuditRouteId, sortFindingsBySeverity } from "./auditRadarModel";
 
@@ -284,8 +285,8 @@ export function PreFlightAuditCard({
               value: r.id,
               label: formatRouteOptionLabel({
                 label: r.label,
-                country: r.country,
-                ipOrHost: r.exit_ip ? formatIp(r.exit_ip, hideIpMode) : null,
+                country: resolveRouteCountry(r),
+                ipOrHost: formatRouteIdentifier(r, hideIpMode),
               }),
             })),
             { value: DIRECT_VALUE, label: copy.audit.routeDirect },

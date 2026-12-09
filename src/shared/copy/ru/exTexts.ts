@@ -46,7 +46,7 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
   silence: {
     tone: "ok",
     title: "Тишина Claude",
-    text: "Добавлю 6 строк в настройки Claude Code и закрою адреса отчётов. Remote Control и кэш работают. Откат — этим же тумблером.",
+    text: "Добавлю 8 параметров в настройки Claude Code и закрою адреса отчётов. Remote Control и кэш работают. Откат — этим же тумблером.",
   },
   strict: {
     tone: "warn",

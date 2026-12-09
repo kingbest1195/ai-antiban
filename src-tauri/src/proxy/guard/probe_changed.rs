@@ -104,6 +104,12 @@ impl NetworkGuard {
 
         let had_popup = inner.pending.as_ref().is_some_and(|p| p.alert_emitted)
             || inner.popup_shown_alert_id.is_some();
+        let keep_visible_detecting = inner.popup_shown_alert_id.is_some()
+            && inner.pending.as_ref().is_some_and(|p| p.alert_emitted)
+            && env
+                .hold_queue
+                .current_alert()
+                .is_some_and(|a| a.phase == PHASE_DETECTING);
         if let Some(p) = inner.invalidate_alert() {
             env.hold_queue.remove(&p.id).await;
         }
@@ -151,6 +157,7 @@ impl NetworkGuard {
                         timing_label: "risk_detected_emitted",
                         emit_pause_status: true,
                         emit_network_changed: false,
+                        popup_already_visible: keep_visible_detecting,
                         t0,
                     },
                 )

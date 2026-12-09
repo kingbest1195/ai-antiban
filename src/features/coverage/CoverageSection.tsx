@@ -44,6 +44,8 @@ export interface CoverageSectionProps {
   onSnapshotChange?: (snapshot: CoverageSnapshot) => void;
   /** Показать сворачиваемую расшифровку статусов под заголовком. */
   legend?: boolean;
+  /** Плавный переход к блоку «Терминал» на экране «Программы». */
+  onOpenTerminalSection?: () => void;
 }
 
 /** Секция «Покрытие приложений»: одна реализация для «Обзора» и «Проверок». */
@@ -55,6 +57,7 @@ export function CoverageSection({
   onToast,
   onSnapshotChange,
   legend = true,
+  onOpenTerminalSection,
 }: CoverageSectionProps) {
   const { snapshot, failed, checking, waiting, now, refresh, recheck, confirmSetup, applySnapshot } = useCoverage(
     initialSnapshot,
@@ -295,6 +298,16 @@ export function CoverageSection({
                   canRestart={canRestartAntigravity(app, viewOf(app, waiting, now, snapshot.cli_mode), snapshot, IS_MAC)}
                   restarting={restarting}
                   onAskRestart={() => setConfirmRestart(true)}
+                  onOpenTerminalSection={
+                    onOpenTerminalSection ??
+                    (variant === "overview"
+                      ? () =>
+                          document.getElementById("programs-terminal-section")?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "start",
+                          })
+                      : undefined)
+                  }
                 />
               ))}
             </Rows>

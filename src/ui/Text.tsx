@@ -28,6 +28,7 @@ export function Link({ chevron, className, children, ...rest }: LinkProps) {
 }
 
 export interface SectionProps {
+  id?: string;
   /** Метка раздела: единственное место для прописных (стиль overline). */
   title: string;
   children: ReactNode;
@@ -37,9 +38,9 @@ export interface SectionProps {
 }
 
 /** Раздел окна: overline-метка над содержимым (карточкой или плитками). */
-export function Section({ title, children, as: Heading = "h3", className }: SectionProps) {
+export function Section({ id, title, children, as: Heading = "h3", className }: SectionProps) {
   return (
-    <div className={cx("zs-section", className)}>
+    <div id={id} className={cx("zs-section", className)}>
       <Heading className="zs-overline">{title}</Heading>
       {children}
     </div>

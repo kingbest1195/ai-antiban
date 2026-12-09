@@ -5,6 +5,7 @@
   "windows": ["main", "alert-popup", "tray-popover"],
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    "core:window:allow-hide"
   ]
 }

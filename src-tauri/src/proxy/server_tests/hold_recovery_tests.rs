@@ -525,3 +525,37 @@ async fn changed_route_fp_or_pending_gate_starts_detecting_hold_before_enrichmen
     assert_eq!(alert2.phase, crate::proxy::hold_queue::PHASE_DETECTING);
     server.dismiss_detecting_hold(dh2).await;
 }
+
+#[tokio::test]
+async fn dismiss_detecting_hold_skips_hide_when_guard_pending_alert_is_active() {
+    crate::sysproxy::force_os_dry_run();
+    let auditor = offline_test_auditor();
+    let state = AppState::new_in_memory();
+    let hq = Arc::new(HoldQueue::new());
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(auditor, state, Arc::clone(&hq), None)
+            .await
+            .expect("bind"),
+    );
+
+    server
+        .guard
+        .seed_route_fingerprint_for_test("stale-fp".to_string())
+        .await;
+    let dh = server
+        .start_unrouted_detecting_hold_if_needed("api.anthropic.com", ProviderId::Anthropic, false)
+        .await
+        .expect("detecting hold");
+    assert!(dh.is_leader);
+
+    // Without an active NetworkGuard pending alert, removing the hold allows hiding the popup.
+    hq.remove(&dh.id).await;
+    assert!(server.should_hide_on_dismiss_detecting_hold(true).await);
+
+    // With an active NetworkGuard pending alert/preloader, `dismiss_detecting_hold` must NOT hide.
+    server
+        .guard
+        .seed_pending_alert_for_test("guard-detecting-1")
+        .await;
+    assert!(!server.should_hide_on_dismiss_detecting_hold(true).await);
+}

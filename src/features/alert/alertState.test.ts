@@ -94,6 +94,26 @@ describe("alertReducer", () => {
     s = alertReducer(s, { type: "enriched", payload: enriched() });
     expect(alertReducer(s, { type: "detected", payload: detecting() })).toBe(s);
   });
+
+  it("F3: dialogMountKey растёт только при открытии из null и не меняется при detecting -> ready/failed (даже при смене id)", () => {
+    expect(initialAlertState.dialogMountKey).toBe(0);
+    const s1 = alertReducer(initialAlertState, { type: "detected", payload: detecting("a1") });
+    expect(s1.dialogMountKey).toBe(1);
+
+    const s2 = alertReducer(s1, { type: "enriched", payload: enriched({ id: "a1", phase: "ready" }) });
+    expect(s2.dialogMountKey).toBe(1);
+
+    // При смене id пока диалог открыт (detecting -> ready/failed) dialogMountKey остаётся прежним.
+    const s3 = alertReducer(s1, { type: "detected", payload: { ...detecting("a2"), phase: "ready" } });
+    expect(s3.dialogMountKey).toBe(1);
+
+    const sCleared = alertReducer(s3, { type: "cleared" });
+    expect(sCleared.payload).toBeNull();
+    expect(sCleared.dialogMountKey).toBe(1);
+
+    const sNextSession = alertReducer(sCleared, { type: "detected", payload: detecting("a3") });
+    expect(sNextSession.dialogMountKey).toBe(2);
+  });
 });
 
 describe("classifyAllowError", () => {

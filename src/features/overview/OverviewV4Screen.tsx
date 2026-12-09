@@ -17,7 +17,10 @@ import { useOverviewColumnBalance } from "./overviewColumnBalance";
 import { OverviewHeroV4 } from "./OverviewHeroV4";
 import { OverviewFeedV4 } from "./OverviewFeedV4";
 import { OverviewAdviceCard, OverviewStarCard, OverviewWeekTeaser } from "./OverviewCardsV4";
+import { buildOverviewAdviceItems } from "./overviewAdvice";
 import { resolvePinnedIp } from "../../shared/lib/format";
+
+export { buildOverviewAdviceItems };
 
 export interface OverviewV4ScreenProps extends OverviewScreenProps {
   compact?: boolean;
@@ -102,27 +105,19 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
 
   const { osTzStatus, syncOsTimezone } = useOsTimezoneSync(activeReport?.telemetry?.timezone);
 
-  const adviceItems = [];
-  if (osTzStatus && !osTzStatus.synced && !osTzStatus.already_matches_target) {
-    adviceItems.push({
-      id: "tz",
-      icon: "alert" as const,
-      title: "Часовой пояс не совпадает со страной",
-      sub: "Сервисы могут заметить расхождение времени компьютера и страны выхода.",
-      action: "Исправить",
-      onAction: () => void syncOsTimezone(),
-    });
-  }
-  if (onOpenClaudeSection && state && !state.onboarding_v3_done) {
-    adviceItems.push({
-      id: "claude",
-      icon: "shield" as const,
-      title: "Проверьте тишину Claude",
-      sub: "Отчёты и аналитика отключаются одной кнопкой без поломки Remote Control.",
-      action: "Открыть тишину Claude",
-      onAction: onOpenClaudeSection,
-    });
-  }
+  const adviceItems = buildOverviewAdviceItems({
+    osTzStatus,
+    state,
+    activeReport,
+    reports,
+    tone: model.tone,
+    sysproxyActive,
+    startupPending,
+    killswitchFrozen,
+    onSyncOsTimezone: () => void syncOsTimezone(),
+    onOpenClaudeSection,
+    onOpenChecks: props.onOpenChecks,
+  });
 
   const alertActive = Boolean(sysproxyActive && (killswitchFrozen || props.routeUnavailableBanner));
   const isCrisis = isCrisisNetworkState({
@@ -280,7 +275,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         </div>
 
         <div className="za-col">
-          <OverviewAdviceCard items={adviceItems} cardRef={adviceCardRef} />
+          <OverviewAdviceCard items={adviceItems} riskTone={model.tone} cardRef={adviceCardRef} />
           {balance.weekRight && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
           {balance.starRight && (
             <OverviewStarCard visible={showStar} isCrisis={isCrisis} onDismiss={onStarPromptDismiss} />

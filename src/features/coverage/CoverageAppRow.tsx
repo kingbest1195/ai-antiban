@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { AppCoverageItem, CoverageSnapshot } from "../../types";
 import { Badge, Banner, Button, CopyBlock, ExpandRow, Row, Spinner, Steps } from "../../ui";
 import { coverage as copy } from "../../shared/copy/ru";
-import { buildManualSetup } from "./manualSetup";
+import { buildManualSetup, isAntigravity } from "./manualSetup";
 import { isProtectionOn, isSystemVpnAdvisoryApp, protectionControl, sinceLastSeen, viewOf } from "./coverageModel";
 import type { ProtectionKind, WaitingMap } from "./coverageModel";
 import { COVERAGE_BADGES, COVERAGE_ICONS, coverageRowTone } from "./CoverageBadges";
@@ -24,6 +24,7 @@ interface CoverageAppRowProps {
   canRestart: boolean;
   restarting: boolean;
   onAskRestart: () => void;
+  onOpenTerminalSection?: () => void;
 }
 
 export function CoverageAppRow({
@@ -43,6 +44,7 @@ export function CoverageAppRow({
   canRestart,
   restarting,
   onAskRestart,
+  onOpenTerminalSection,
 }: CoverageAppRowProps) {
   const setup = useMemo(() => buildManualSetup(app, snapshot), [app, snapshot]);
   const view = viewOf(app, waiting, now, snapshot.cli_mode);
@@ -88,6 +90,11 @@ export function CoverageAppRow({
 
   const kind = setup.protection;
   const control = kind ? protectionControl(isProtectionOn(kind, snapshot), busy?.kind === kind) : null;
+  const showAntigravityTerminalBtn =
+    Boolean(onOpenTerminalSection) &&
+    isAntigravity(app) &&
+    (view === "off" || Boolean(app.bypass_suspected)) &&
+    snapshot.cli_mode !== "global_terminal";
 
   return (
     <ExpandRow
@@ -108,24 +115,31 @@ export function CoverageAppRow({
             {setup.warning.text}
           </Banner>
         )}
-        {canRestart && (
+        {(canRestart || showAntigravityTerminalBtn) && (
           <div className="zs-cov__actions">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon="refresh"
-              disabled={restarting || busy !== null}
-              aria-busy={restarting}
-              onClick={onAskRestart}
-            >
-              {restarting ? (
-                <>
-                  <Spinner /> {copy.restart.busy}
-                </>
-              ) : (
-                copy.restart.button
-              )}
-            </Button>
+            {canRestart && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="refresh"
+                disabled={restarting || busy !== null}
+                aria-busy={restarting}
+                onClick={onAskRestart}
+              >
+                {restarting ? (
+                  <>
+                    <Spinner /> {copy.restart.busy}
+                  </>
+                ) : (
+                  copy.restart.button
+                )}
+              </Button>
+            )}
+            {showAntigravityTerminalBtn && (
+              <Button size="sm" variant="quiet" icon="term" onClick={onOpenTerminalSection}>
+                Включить «Весь терминал» ниже
+              </Button>
+            )}
           </div>
         )}
         {canRestart && <p className="zs-cov__hint">{copy.restart.manualFallback}</p>}

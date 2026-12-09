@@ -2,7 +2,7 @@ import type { CleanProfileStatus, CleanRoomProfile, RouteView } from "../../type
 import type { BadgeTone } from "../../ui";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
 import { formatRouteOptionLabel } from "../../shared/lib/country";
-import { formatIp } from "../../shared/lib/format";
+import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 
 export const DIRECT_VALUE = "__direct__";
 
@@ -43,8 +43,8 @@ export function resolveBoundRouteLabel(
   if (!found) return copy.sandbox.profileCard.routeMissing;
   return formatRouteOptionLabel({
     label: found.label,
-    country: found.country,
-    ipOrHost: found.exit_ip ? formatIp(found.exit_ip, hideIpMode) : null,
+    country: resolveRouteCountry(found),
+    ipOrHost: formatRouteIdentifier(found, hideIpMode),
     fallbackLabel: found.id,
   });
 }
@@ -59,8 +59,8 @@ export function buildRouteSelectOptions(
       value: r.id,
       label: formatRouteOptionLabel({
         label: r.label,
-        country: r.country,
-        ipOrHost: r.exit_ip ? formatIp(r.exit_ip, hideIpMode) : null,
+        country: resolveRouteCountry(r),
+        ipOrHost: formatRouteIdentifier(r, hideIpMode),
       }),
     })),
     { value: DIRECT_VALUE, label: directLabel },

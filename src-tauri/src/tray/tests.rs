@@ -654,3 +654,12 @@ fn win_hour_badge_icons_cover_24x3_and_require_tz_synced() {
         Some((TrayColor::Green, true, Some(17)))
     );
 }
+
+#[test]
+fn resize_tray_popover_skips_when_hidden_or_error() {
+    assert!(!super::events::should_resize_tray_popover(Ok(false)));
+    assert!(!super::events::should_resize_tray_popover(Err(
+        tauri::Error::WindowNotFound
+    )));
+    assert!(super::events::should_resize_tray_popover(Ok(true)));
+}

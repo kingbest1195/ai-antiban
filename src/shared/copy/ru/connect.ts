@@ -68,6 +68,7 @@ export const connect = {
     switchOff: "Маршрут отключён",
     exit: "Выходной адрес",
     exitUnknown: "Определяем адрес…",
+    checkForIpHint: "Нажмите «Проверить» для IP",
     disconnect: "Отключить ключ",
     addedTitle: "Сохранённые маршруты",
     test: "Проверить",

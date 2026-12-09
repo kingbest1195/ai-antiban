@@ -13,7 +13,8 @@ import type {
   AntigravityShieldReport,
   AntigravityVectorReport,
 } from "../../utils/api/antigravityShield";
-import { restartAppWithGateway } from "../../utils/api/coverage";
+import { getCoverageSnapshot, restartAppWithGateway } from "../../utils/api/coverage";
+import type { CoverageSnapshot } from "../../types";
 import { cleanAntigravityAuthCache } from "../../utils/api/sos";
 import { syncOsTimezone } from "../../utils/api/sysproxy";
 import type { ExplainTargetProps } from "../mascot";
@@ -23,6 +24,8 @@ import { TeleportProjectCard } from "./TeleportProjectCard";
 export interface AntigravityV4ScreenProps {
   onToast?: ShowToast;
   initialReport?: AntigravityShieldReport | null;
+  coverageSnapshot?: CoverageSnapshot | null;
+  onNavigateToPrograms?: () => void;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
@@ -41,9 +44,12 @@ function stepClass(status: AntigravityVectorReport["status"]): string {
 export function AntigravityV4Screen({
   onToast,
   initialReport = null,
+  coverageSnapshot,
+  onNavigateToPrograms,
   getExplainProps,
 }: AntigravityV4ScreenProps) {
   const [report, setReport] = useState<AntigravityShieldReport | null>(initialReport);
+  const [fetchedCoverage, setFetchedCoverage] = useState<CoverageSnapshot | null>(null);
   const [diagnosis, setDiagnosis] = useState<AntigravityBillingDiagnosis | null>(null);
   const [loading, setLoading] = useState(!initialReport);
   const [busy, setBusy] = useState<"preset" | "tz" | "cache" | "restart" | "diag" | null>(null);
@@ -69,6 +75,19 @@ export function AntigravityV4Screen({
       void loadStatus();
     }
   }, [initialReport, loadStatus]);
+
+  useEffect(() => {
+    if (coverageSnapshot !== undefined) return;
+    let active = true;
+    getCoverageSnapshot()
+      .then((snap) => {
+        if (active) setFetchedCoverage(snap);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [coverageSnapshot]);
 
   const handleApplyPreset = async () => {
     if (busy) return;
@@ -172,6 +191,13 @@ export function AntigravityV4Screen({
   );
   const netClean =
     report?.vectors.find((v) => v.id === "google_billing_400")?.status === "ok";
+  const effectiveCoverage = coverageSnapshot !== undefined ? coverageSnapshot : fetchedCoverage;
+  const antigravityApp = effectiveCoverage?.apps.find((a) => a.id === "antigravity");
+  const showAgentCoverageWarn = Boolean(
+    antigravityApp &&
+      antigravityApp.status !== "not_installed" &&
+      (antigravityApp.status === "off" || antigravityApp.bypass_suspected),
+  );
 
   return (
     <div className="za-page" data-testid="antigravity-v4-screen">
@@ -254,6 +280,30 @@ export function AntigravityV4Screen({
                 </li>
               ))}
             </ul>
+
+            {showAgentCoverageWarn && (
+              <Banner
+                tone="warn"
+                icon="alert"
+                title={
+                  antigravityApp?.bypass_suspected
+                    ? "Фоновый агент Antigravity идёт мимо Заставы"
+                    : "Агент Antigravity ещё не подключён к Заставе"
+                }
+                className="zs-bunker__block"
+                action={
+                  onNavigateToPrograms ? (
+                    <Button size="sm" variant="secondary" onClick={onNavigateToPrograms}>
+                      Открыть «Программы»
+                    </Button>
+                  ) : undefined
+                }
+              >
+                «Щит активен» защищает вход в аккаунт, но фоновый агент Antigravity игнорирует системный PAC.
+                Перезапустите Antigravity через Заставу (для запуска из Dock/GUI) или включите «Весь терминал»
+                внизу раздела «Программы» (для запуска из терминала).
+              </Banner>
+            )}
 
             <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
               {isDirectVpnReady ? (

@@ -128,6 +128,7 @@ const apiMocks = vi.hoisted(() => ({
     manual_killswitch: false,
   })),
   getHideIpMode: vi.fn(async () => true),
+  hideAlertPopup: vi.fn(async () => {}),
   resolveInterception: vi.fn(async () => true),
   takePendingAlert: vi.fn(async (): Promise<RiskInterceptPayload | null> => null),
 }));
@@ -177,6 +178,7 @@ vi.mock("../../utils/api", () => ({
   MOCK_ALERT_ENRICHED_EVENT: "mock-alert-enriched",
   getGuardPauseStatus: apiMocks.getGuardPauseStatus,
   getHideIpMode: apiMocks.getHideIpMode,
+  hideAlertPopup: apiMocks.hideAlertPopup,
   resolveInterception: apiMocks.resolveInterception,
   takePendingAlert: apiMocks.takePendingAlert,
 }));

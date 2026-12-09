@@ -240,7 +240,6 @@ export function CleanRoomV4SandboxCard({
                   profile={profile}
                   isActive={profile.id === activeProfileId}
                   showCreate={showCreate}
-                  routes={routes}
                   routeSelectOptions={routeSelectOptions}
                   directValue={DIRECT_VALUE}
                   hideIpMode={hideIpMode}

@@ -16,6 +16,7 @@ import { connect as copy } from "../../shared/copy/ru";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
+import { formatRouteEntryFallback, resolveRouteCountry, resolveRouteExitIp } from "../../shared/lib/routeDisplay";
 import { formatRemainingTimeRu, isGiftRoute } from "../../shared/lib/zastavaKey";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
@@ -191,7 +192,10 @@ export function RouteListSection({
                   ? copy.key.ipMismatch
                   : copy.key.switchOff;
 
-              const locationText = r.country ? formatCountryWithCode(r.country) || r.country : "";
+              const exitIp = resolveRouteExitIp(r);
+              const entryFallback = !exitIp ? formatRouteEntryFallback(r, hideIpMode) : null;
+              const resolvedCountry = resolveRouteCountry(r);
+              const locationText = resolvedCountry ? formatCountryWithCode(resolvedCountry) || resolvedCountry : "";
               const latencyText = r.health?.latency_ms ? copy.key.latency(r.health.latency_ms) : "";
               const dateText = r.expires_at ? copy.key.expires(new Date(r.expires_at * 1000).toLocaleDateString()) : "";
 
@@ -231,7 +235,14 @@ export function RouteListSection({
                     }
                     sub={
                       <span className="inline-flex items-center gap-2 flex-wrap">
-                        {r.exit_ip && <Mono>{formatIp(r.exit_ip, hideIpMode)}</Mono>}
+                        {exitIp ? (
+                          <Mono>{formatIp(exitIp, hideIpMode)}</Mono>
+                        ) : (
+                          <>
+                            {entryFallback && <Mono>{entryFallback}</Mono>}
+                            <span className="text-ink-3">{copy.key.checkForIpHint}</span>
+                          </>
+                        )}
                         {locationText && <span>· {locationText}</span>}
                         {latencyText && <span>· {latencyText}</span>}
                         {dateText && <span>· {dateText}</span>}

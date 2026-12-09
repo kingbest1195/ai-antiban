@@ -212,10 +212,16 @@ export function ProgramsV4Screen({ overview, getExplainProps }: ProgramsV4Screen
         protection={overview.protection}
         onToast={overview.onToast}
         onSnapshotChange={overview.onCoverageSnapshot}
+        onOpenTerminalSection={() =>
+          document.getElementById("programs-terminal-section")?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          })
+        }
         legend
       />
 
-      <Section title="Терминал">
+      <Section id="programs-terminal-section" title="Терминал">
         <Card>
           <Segmented<CliMode>
             options={CLI_MODE_OPTIONS}

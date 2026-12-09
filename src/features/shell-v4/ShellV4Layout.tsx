@@ -142,7 +142,6 @@ export function ShellV4Layout({
             section={section}
             status={status}
             isCompact={isCompact}
-            onOpenPalette={openPalette}
             onRefresh={onRefresh}
             refreshing={refreshing}
           />

@@ -289,6 +289,9 @@ pub(super) struct Inner {
     pub(super) default_route_moved: bool,
     /// Alert id for which `show_alert_popup` was already triggered (prevents duplicate shows).
     pub(super) popup_shown_alert_id: Option<String>,
+    /// Alert id whose `PHASE_DETECTING` preloader was hidden by the UI (e.g. 5s timeout);
+    /// blocks duplicate `PHASE_DETECTING` re-shows while allowing `ready`/`failed` to re-open.
+    pub(super) popup_hidden_detecting_id: Option<String>,
     /// Monotonic pause epoch bumped whenever pause/manual killswitch is engaged.
     pub(super) pause_epoch: u64,
     /// Consecutive transient pinned-provider errors on the current IP (drives backoff).
@@ -314,6 +317,7 @@ impl Inner {
         }
         self.verify_ip = None;
         self.popup_shown_alert_id = None;
+        self.popup_hidden_detecting_id = None;
         self.pending.take()
     }
 
@@ -330,6 +334,7 @@ impl Inner {
         }
         self.verify_ip = None;
         self.popup_shown_alert_id = None;
+        self.popup_hidden_detecting_id = None;
         self.pending.take()
     }
 
@@ -466,5 +471,6 @@ pub(super) struct NetworkAlertSpec<'a> {
     pub(super) timing_label: &'static str,
     pub(super) emit_pause_status: bool,
     pub(super) emit_network_changed: bool,
+    pub(super) popup_already_visible: bool,
     pub(super) t0: Instant,
 }

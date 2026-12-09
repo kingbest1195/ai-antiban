@@ -77,7 +77,65 @@ fn read_cli_oauth_slice(home_dir: &Path) -> Option<serde_json::Map<String, serde
     (!slice.is_empty()).then_some(slice)
 }
 
-pub(super) fn strip_cli_oauth_from_claude_json(home_dir: &Path) -> Result<bool, String> {
+pub(crate) struct ParentIdsCleanOutcome {
+    pub removed_names: Vec<String>,
+    pub bytes_freed: u64,
+    pub locked_names: Vec<String>,
+}
+
+pub(crate) fn is_claude_user_data_ids_file_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with(".user-data-ids.") && lower.contains("claude")
+}
+
+/// Removes ONLY regular files matching `.user-data-ids.*claude*` (case-insensitive) in
+/// `claude_dir.parent()`, never following symlinks and never touching other Electron apps.
+pub(crate) fn clean_claude_parent_user_data_ids_with(
+    claude_dir: &Path,
+    remove_file_fn: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> ParentIdsCleanOutcome {
+    let mut out = ParentIdsCleanOutcome {
+        removed_names: Vec::new(),
+        bytes_freed: 0,
+        locked_names: Vec::new(),
+    };
+    let Some(parent) = claude_dir.parent() else {
+        return out;
+    };
+    if !is_real_dir(parent) {
+        return out;
+    }
+    let Ok(entries) = fs::read_dir(parent) else {
+        return out;
+    };
+    let mut candidates: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_string();
+            is_claude_user_data_ids_file_name(&name).then(|| (name, e.path()))
+        })
+        .collect();
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (name, path) in candidates {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        let size = meta.len();
+        if remove_file_fn(&path).is_ok() {
+            out.removed_names.push(name);
+            out.bytes_freed += size;
+        } else {
+            out.locked_names.push(name);
+        }
+    }
+    out
+}
+
+pub(crate) fn strip_cli_oauth_from_claude_json(home_dir: &Path) -> Result<bool, String> {
     let path = claude_cli_config_path(home_dir);
     if !is_regular_file(&path) {
         return Ok(false);
@@ -91,7 +149,9 @@ pub(super) fn strip_cli_oauth_from_claude_json(home_dir: &Path) -> Result<bool, 
     };
     let removed_oauth = obj.remove("oauthAccount").is_some();
     let removed_uid = obj.remove("userID").is_some();
-    if removed_oauth || removed_uid {
+    let removed_machine_upper = obj.remove("machineID").is_some();
+    let removed_machine_camel = obj.remove("machineId").is_some();
+    if removed_oauth || removed_uid || removed_machine_upper || removed_machine_camel {
         let updated = serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?;
         write_json_atomic(&path, &updated)?;
         return Ok(true);
@@ -121,10 +181,10 @@ fn merge_cli_oauth_into_claude_json(
     write_json_atomic(&path, &updated)
 }
 
-/// Removes active Claude Desktop session/device artifacts and (when `home_dir` is provided)
-/// Claude Code CLI credentials (`.claude/.credentials.json`, `oauthAccount`/`userID` in
-/// `.claude.json`) while strictly preserving `claude_desktop_config.json`, `.claude/settings.json`,
-/// `mcpServers`, and `projects`.
+/// Removes active Claude Desktop session/device artifacts, parent `.user-data-ids.*claude*`
+/// files, and (when `home_dir` is provided) Claude Code CLI credentials (`.claude/.credentials.json`,
+/// `oauthAccount`/`userID`/`machineID` in `.claude.json`) while strictly preserving
+/// `claude_desktop_config.json`, `.claude/settings.json`, `mcpServers`, and `projects`.
 pub fn clean_claude_auth_artifacts(
     claude_dir: &Path,
     home_dir: Option<&Path>,
@@ -144,6 +204,8 @@ pub fn clean_claude_auth_artifacts(
             }
         }
     }
+    let parent_outcome = clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
+    removed += parent_outcome.removed_names.len();
     if let Some(home) = home_dir {
         let creds = claude_cli_credentials_path(home);
         if (is_regular_file(&creds) || is_symlink(&creds)) && fs::remove_file(&creds).is_ok() {

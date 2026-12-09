@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/icon.png" alt="Застава" width="88" height="88" />
 
-  # Застава (`Zastava`) v4.0.0
+  # Застава (`Zastava`) v4.0.1
 
   **Защита от блокировок и утечек домашнего IP при работе с Claude, ChatGPT, Cursor, Antigravity, Codex и Gemini на macOS и Windows.** Мгновенно останавливает запросы к ИИ, если ваш VPN оборвался или сменил страну, помогает чисто заводить и разделять аккаунты и сохраняет локальные копии ваших чатов и правил проектов.
 
@@ -17,7 +17,7 @@
     <a href="CHANGELOG.md"><b>История изменений</b></a>
   </p>
 
-  <img src="docs/screenshots/v4/01-overview.png" alt="Главный экран Заставы v4.0.0" width="85%" />
+  <img src="docs/screenshots/v4/01-overview.png" alt="Главный экран Заставы v4.0.1" width="85%" />
 </div>
 
 ---

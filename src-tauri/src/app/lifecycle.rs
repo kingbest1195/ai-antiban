@@ -92,6 +92,7 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
                 request_app_quit(window.app_handle(), "close_requested");
             }
             "alert-popup" => {
+                let _ = window.set_ignore_cursor_events(true);
                 let _ = window.hide();
                 api.prevent_close();
                 let app = window.app_handle().clone();

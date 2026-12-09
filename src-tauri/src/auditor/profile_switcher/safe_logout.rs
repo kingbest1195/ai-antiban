@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use super::device_registry::{
     default_claude_desktop_dir, get_user_home_dir, is_real_dir, is_regular_file, is_symlink,
-    remove_entry_safe,
+    remove_entry_safe, resolve_ai_app_data_dirs,
 };
-use super::session::{claude_cli_credentials_path, strip_cli_oauth_from_claude_json};
+use super::session::{
+    claude_cli_credentials_path, clean_claude_parent_user_data_ids_with,
+    strip_cli_oauth_from_claude_json,
+};
+use crate::auditor::geo_matrix::ProviderId;
 use crate::state::{AppState, DEFAULT_IP_CHANGE_COOLDOWN_SECS};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,15 +195,10 @@ fn close_claude_processes() -> usize {
     0
 }
 
-/// Closes Claude processes (only when `os_effects_enabled()` is true) and removes ONLY auth/session
-/// artifacts in `claude_dir` and `home_dir`, strictly preserving device IDs and user configs.
-pub fn safe_logout_claude_fs_in(
+fn clean_single_claude_desktop_logout_dir(
     claude_dir: &Path,
-    home_dir: Option<&Path>,
-) -> Result<(usize, Vec<String>, bool), String> {
-    let closed_processes = close_claude_processes();
-    let mut cleared_items = Vec::new();
-
+    cleared_items: &mut Vec<String>,
+) -> bool {
     if is_real_dir(claude_dir) {
         for rel in AUTH_FILES {
             let file_name = Path::new(rel)
@@ -210,7 +209,10 @@ pub fn safe_logout_claude_fs_in(
                 continue;
             }
             let target = claude_dir.join(rel);
-            if (is_regular_file(&target) || is_symlink(&target)) && remove_entry_safe(&target) {
+            if (is_regular_file(&target) || is_symlink(&target))
+                && remove_entry_safe(&target)
+                && !cleared_items.iter().any(|x| x == rel)
+            {
                 cleared_items.push((*rel).to_string());
             }
         }
@@ -230,14 +232,44 @@ pub fn safe_logout_claude_fs_in(
             &claude_dir.join("Network"),
             "Network",
             &["Cookies", "Trust Tokens"],
-            &mut cleared_items,
+            cleared_items,
         );
         remove_prefixed_entries(
             claude_dir,
             "",
             &["DIPS", "SharedStorage"],
-            &mut cleared_items,
+            cleared_items,
         );
+    }
+
+    let parent_outcome =
+        clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
+    for name in parent_outcome.removed_names {
+        let entry = format!("../{name}");
+        if !cleared_items.contains(&entry) {
+            cleared_items.push(entry);
+        }
+    }
+
+    is_regular_file(&claude_dir.join("ant-device-registry.json"))
+        || is_regular_file(&claude_dir.join("ccd-ids.json"))
+}
+
+/// Closes Claude processes (only when `os_effects_enabled()` is true) and removes ONLY auth/session
+/// artifacts and parent `.user-data-ids.*claude*` files across `claude_dirs` and `home_dir`,
+/// strictly preserving `ant-device-registry.json`, `ccd-ids.json`, and user configs.
+pub fn safe_logout_claude_fs_in_dirs(
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+) -> Result<(usize, Vec<String>, bool), String> {
+    let closed_processes = close_claude_processes();
+    let mut cleared_items = Vec::new();
+    let mut preserved_device_id = false;
+
+    for claude_dir in claude_dirs {
+        if clean_single_claude_desktop_logout_dir(claude_dir, &mut cleared_items) {
+            preserved_device_id = true;
+        }
     }
 
     if let Some(home) = home_dir {
@@ -246,27 +278,31 @@ pub fn safe_logout_claude_fs_in(
             cleared_items.push(".claude/.credentials.json".to_string());
         }
         if strip_cli_oauth_from_claude_json(home)? {
-            cleared_items.push(".claude.json (oauthAccount/userID)".to_string());
+            cleared_items.push(".claude.json (oauthAccount/userID/machineID)".to_string());
         }
     }
-
-    let preserved_device_id = is_regular_file(&claude_dir.join("ant-device-registry.json"))
-        || is_regular_file(&claude_dir.join("ccd-ids.json"));
 
     Ok((closed_processes, cleared_items, preserved_device_id))
 }
 
-/// Runs [`safe_logout_claude_fs_in`] against explicit directories and starts the 4h IP-change
-/// cooldown in `state`.
-pub async fn safe_logout_claude_with_dirs(
+/// Closes Claude processes (only when `os_effects_enabled()` is true) and removes ONLY auth/session
+/// artifacts in `claude_dir` and `home_dir`, strictly preserving device IDs and user configs.
+pub fn safe_logout_claude_fs_in(
+    claude_dir: &Path,
+    home_dir: Option<&Path>,
+) -> Result<(usize, Vec<String>, bool), String> {
+    safe_logout_claude_fs_in_dirs(&[claude_dir.to_path_buf()], home_dir)
+}
+
+async fn safe_logout_claude_with_dir_list(
     state: &AppState,
-    claude_dir: PathBuf,
+    claude_dirs: Vec<PathBuf>,
     home_dir: Option<PathBuf>,
 ) -> Result<SafeLogoutResult, String> {
     let (closed_processes, cleared_items, preserved_device_id, running_browsers) =
         tokio::task::spawn_blocking(move || {
             let (closed, cleared, preserved) =
-                safe_logout_claude_fs_in(&claude_dir, home_dir.as_deref())?;
+                safe_logout_claude_fs_in_dirs(&claude_dirs, home_dir.as_deref())?;
             let browsers = super::browsers::detect_running_browsers();
             Ok::<_, String>((closed, cleared, preserved, browsers))
         })
@@ -290,10 +326,23 @@ pub async fn safe_logout_claude_with_dirs(
     })
 }
 
+/// Runs [`safe_logout_claude_fs_in`] against explicit directories and starts the 4h IP-change
+/// cooldown in `state`.
+pub async fn safe_logout_claude_with_dirs(
+    state: &AppState,
+    claude_dir: PathBuf,
+    home_dir: Option<PathBuf>,
+) -> Result<SafeLogoutResult, String> {
+    safe_logout_claude_with_dir_list(state, vec![claude_dir], home_dir).await
+}
+
 /// Safely logs out of Claude Desktop & Claude Code CLI in the default OS directories and starts
 /// the 4-hour IP-change cooldown in `state`.
 pub async fn safe_logout_claude(state: &AppState) -> Result<SafeLogoutResult, String> {
-    let claude_dir = default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude"));
+    let mut claude_dirs = resolve_ai_app_data_dirs(ProviderId::Anthropic);
+    if claude_dirs.is_empty() {
+        claude_dirs.push(default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude")));
+    }
     let home_dir = get_user_home_dir();
-    safe_logout_claude_with_dirs(state, claude_dir, home_dir).await
+    safe_logout_claude_with_dir_list(state, claude_dirs, home_dir).await
 }

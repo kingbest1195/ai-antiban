@@ -8,6 +8,48 @@
   min-width: 0;
 }
 
+.za-win--compact .zs-row {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  column-gap: var(--space-3);
+}
+
+.za-win--compact .zs-row__body {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.za-win--compact .zs-row__trail,
+.za-win--compact .zs-row > .zs-btn {
+  flex: 0 1 auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.za-win--compact .zs-row__trail .zs-settings__badges {
+  margin-top: 0;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+
+.za-win--compact .zs-row__trail .zs-btn:not(.zs-btn--icon),
+.za-win--compact .zs-row > .zs-btn:not(.zs-btn--icon) {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  white-space: normal;
+  text-align: center;
+}
+
+.za-win--compact .zs-row__trail .zs-btn--sm:not(.zs-btn--icon),
+.za-win--compact .zs-row > .zs-btn--sm:not(.zs-btn--icon) {
+  min-height: 28px;
+}
+
 .za-win .zs-card {
   min-width: 0;
 }
@@ -62,6 +104,26 @@
 .za-seg__opt:disabled {
   color: var(--ink-3);
   cursor: not-allowed;
+}
+
+.za-win--compact .za-seg button,
+.za-win--compact .za-seg .za-seg__opt,
+.za-win--compact .za-seg .zs-seg__opt {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 15px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  text-align: center;
+}
+
+.za-win--compact .za-seg:has(> .za-seg__opt:nth-of-type(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* ---------- маршрут и шаги ---------- */

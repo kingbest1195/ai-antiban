@@ -6,7 +6,7 @@ import { overview as copy, status as words, toast as toastCopy } from "../../sha
 import { checkCliProtectionStatus, toggleSysproxy, toggleSysproxyPrivileged } from "../../utils/api";
 import { CoverageSection } from "../coverage/CoverageSection";
 import { executeAllowSequence, OverviewScreen } from "./OverviewScreen";
-import { OverviewV4Screen } from "./OverviewV4Screen";
+import { buildOverviewAdviceItems, OverviewV4Screen } from "./OverviewV4Screen";
 import type { OverviewScreenProps } from "./OverviewScreen";
 import { ServiceRow } from "./ServiceRow";
 
@@ -441,5 +441,102 @@ describe("WP-4 & WP-5: OverviewScreen, CoverageSection и CLI sync", () => {
       ),
     );
     expect(frozenHtml).not.toContain("Сервис Claude на паузе");
+  });
+
+  it("OverviewV4Screen и buildOverviewAdviceItems при model.tone === 'warn' никогда не показывают «Всё в порядке — Всё настроено»", () => {
+    const warnCheck: CheckResult = {
+      status: "warning",
+      code: "DNS_LEAK_RISK",
+      message: "DNS идёт через провайдера",
+    };
+    const yellowChecks = Array.from({ length: 13 }, (_, i) => (i === 6 ? warnCheck : ok(`C${i}`)));
+    const yellowReport = report({
+      overall_status: "yellow",
+      checks: yellowChecks,
+    });
+
+    const items = buildOverviewAdviceItems({
+      osTzStatus: { synced: true, already_matches_target: true },
+      state: {
+        pinned_ip: null,
+        strict_pinning_enabled: false,
+        ip_history: {},
+        session_allowed_providers: [],
+        blocked_providers: [],
+        onboarding_v3_done: true,
+      },
+      activeReport: yellowReport,
+      reports: { anthropic: yellowReport },
+      tone: "warn",
+      sysproxyActive: true,
+      onSyncOsTimezone: noop,
+      onOpenChecks: noop,
+    });
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0].action).toBe("Открыть «Проверки»");
+
+    const html = renderToStaticMarkup(
+      createElement(
+        OverviewV4Screen,
+        baseProps({
+          activeReport: yellowReport,
+          reports: { anthropic: yellowReport },
+          state: {
+            pinned_ip: null,
+            strict_pinning_enabled: false,
+            ip_history: {},
+            session_allowed_providers: [],
+            blocked_providers: [],
+            onboarding_v3_done: true,
+          },
+        }),
+      ),
+    );
+    expect(html).toContain("Риск: есть замечания");
+    expect(html).not.toContain("Всё в порядке");
+    expect(html).not.toContain("Всё настроено");
+    expect(html).toContain("Открыть «Проверки»");
+
+    // Даже при incomplete без конкретных warn-строк (или !sysproxyActive) карточка «Советы» не показывает «Всё настроено»
+    const clean14Checks = Array.from({ length: 14 }, (_, i) => ok(`C${i}`));
+    const incompleteReport = report({ overall_status: "green", incomplete: true, checks: clean14Checks });
+    const incompleteItems = buildOverviewAdviceItems({
+      osTzStatus: { synced: true, already_matches_target: true },
+      state: {
+        pinned_ip: null,
+        strict_pinning_enabled: false,
+        ip_history: {},
+        session_allowed_providers: [],
+        blocked_providers: [],
+        onboarding_v3_done: true,
+      },
+      activeReport: incompleteReport,
+      tone: "warn",
+      sysproxyActive: false,
+      onSyncOsTimezone: noop,
+      onOpenChecks: noop,
+    });
+    expect(incompleteItems.length).toBe(1);
+    expect(incompleteItems[0].id).toBe("checks-attention");
+
+    const offHtml = renderToStaticMarkup(
+      createElement(
+        OverviewV4Screen,
+        baseProps({
+          sysproxyActive: false,
+          state: {
+            pinned_ip: null,
+            strict_pinning_enabled: false,
+            ip_history: {},
+            session_allowed_providers: [],
+            blocked_providers: [],
+            onboarding_v3_done: true,
+          },
+        }),
+      ),
+    );
+    expect(offHtml).not.toContain("Всё в порядке");
+    expect(offHtml).not.toContain("Всё настроено");
+    expect(offHtml).toContain("Открыть «Проверки»");
   });
 });

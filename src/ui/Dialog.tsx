@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { AnimationEventHandler, ReactNode } from "react";
 import { Badge } from "./Badge";
 import type { BadgeTone } from "./Badge";
 import { Button } from "./Button";
@@ -70,6 +70,7 @@ export interface DialogProps {
   footerNote?: ReactNode;
   /** Подпись под отключённой вторичной кнопкой (например, пока идёт проверка). */
   secondaryDisabledNote?: string;
+  onAnimationEnd?: AnimationEventHandler<HTMLDivElement>;
   className?: string;
 }
 
@@ -103,6 +104,7 @@ export function Dialog({
   details,
   footerNote,
   secondaryDisabledNote,
+  onAnimationEnd,
   className,
 }: DialogProps) {
   const uid = useId();
@@ -180,6 +182,7 @@ export function Dialog({
       aria-labelledby={titleId}
       aria-describedby={textId}
       className={cx("zs-dialog", className)}
+      onAnimationEnd={onAnimationEnd}
     >
       <div className="zs-dialog__head">
         {mascot && <div className="zs-dialog__mascot">{mascot}</div>}

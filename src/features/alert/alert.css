@@ -1,8 +1,10 @@
 /* Окно-диалог обрыва VPN (Tauri: alert-popup 500×520, DS v4 `.za-pop`, прозрачное без рамки). Только токены.
-   Поле вокруг Dialog оставляет место тени shadow-pop; фон окна прозрачный. */
-.zs-root.zs-alert-win{display:flex;align-items:flex-start;justify-content:center;width:100%;min-height:100vh;padding:var(--space-3);background:transparent}
-.zs-alert-win .zs-dialog{width:100%;max-width:476px;max-height:calc(100vh - 24px);overflow:auto;padding:18px;border-radius:16px}
+   Поле вокруг Dialog (20px/24px/36px) целиком вмещает мягкую тень без жёсткого обреза по краям окна. */
+.zs-root.zs-alert-win{display:flex;align-items:flex-start;justify-content:center;width:100%;min-height:100vh;padding:20px 24px 36px;background:transparent}
+.zs-alert-win .zs-dialog{width:100%;max-width:452px;max-height:calc(100vh - 56px);overflow:auto;padding:18px;border-radius:16px;box-shadow:var(--shadow-tray),0 0 0 1px var(--pop-border)}
 .zs-alert-win .zs-route,.zs-alert-win .zs-route-diff,.zs-alert-win .zs-dialog__actions,.zs-alert-win .zs-dialog__confirm{margin-top:var(--space-3)}
+.zs-alert-win .zs-route,.zs-alert-overlay .zs-route{flex-wrap:wrap}
+.zs-alert-win .zs-route .zs-mono,.zs-alert-overlay .zs-route .zs-mono{min-width:0;overflow-wrap:anywhere}
 .zs-root.zs-alert-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:var(--space-4);background:var(--scrim)}
 /* Шапка DS v4: маскот слева + заголовок */
 .zs-alert-win .zs-dialog__head,.zs-alert-overlay .zs-dialog__head{gap:var(--space-3);align-items:flex-start}
@@ -13,6 +15,13 @@
 
 /* Компактно: окно 500×520 вмещает все состояния (с подтверждением и спойлером деталей) без лишней прокрутки. */
 .zs-alert-win .zs-dialog,.zs-alert-overlay .zs-dialog{padding:18px;border-radius:16px;animation:zp-in 0.35s var(--spring)}
+@keyframes zp-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-6px) scale(0.98)}}
+@keyframes zp-out-fade{from{opacity:1}to{opacity:0}}
+.zs-alert-win .zs-dialog.zs-dialog--exiting,.zs-alert-overlay .zs-dialog.zs-dialog--exiting{animation:zp-out 0.24s var(--ease-out) forwards;pointer-events:none}
+@media (prefers-reduced-motion: reduce){
+  .zs-alert-win .zs-dialog,.zs-alert-overlay .zs-dialog{animation:za-fade 0.15s ease}
+  .zs-alert-win .zs-dialog.zs-dialog--exiting,.zs-alert-overlay .zs-dialog.zs-dialog--exiting{animation:zp-out-fade 0.15s ease forwards}
+}
 .zs-dialog__secondary-note{margin-top:6px;text-align:right}
 .zs-alert-win .zs-dialog__title,.zs-alert-overlay .zs-dialog__title{font-size:17px;line-height:22px}
 .zs-alert-win .zs-dialog__text,.zs-alert-overlay .zs-dialog__text{margin-top:4px;font-size:13px;line-height:18px}
@@ -25,6 +34,6 @@
 .zs-checkout-radar{margin-top:var(--space-2);padding:var(--space-2) var(--space-3);display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);border-radius:var(--radius-md);background:var(--bg-2);font-size:12px;line-height:16px;color:var(--ink-2)}
 .zs-checkout-radar__summary{flex:1 1 180px;min-width:0;color:var(--ink)}
 .zs-tabular{font-variant-numeric:tabular-nums}
-.zs-recovery-card{cursor:pointer;border:1px solid var(--brand);background:var(--bg-1)}
+.zs-recovery-card{cursor:pointer;border:1px solid var(--brand);background:var(--bg-1);box-shadow:var(--shadow-tray)}
 .zs-recovery-card__body{flex:1;min-width:0}
 .zs-recovery-card__title-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}

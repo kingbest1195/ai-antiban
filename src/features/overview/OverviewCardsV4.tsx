@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { Button, Icon } from "../../ui";
+import type { HeroTone } from "../../ui";
 import { StarNudgeBanner } from "../supporter";
 import type { V33State } from "../../utils/api/supporter";
 
@@ -14,17 +15,19 @@ export interface OverviewAdviceItem {
 
 export interface OverviewAdviceCardProps {
   items: OverviewAdviceItem[];
+  riskTone?: HeroTone;
   cardRef?: RefObject<HTMLElement | null>;
 }
 
 /** Карточка «Советы» на экране Обзора DS v4. */
-export function OverviewAdviceCard({ items, cardRef }: OverviewAdviceCardProps) {
+export function OverviewAdviceCard({ items, riskTone = "ok", cardRef }: OverviewAdviceCardProps) {
+  const hasAttention = items.length > 0 || riskTone !== "ok";
   return (
     <section ref={cardRef} className="zs-card za-fill" aria-label="Советы">
       <div className="zs-card__head">
         <h3 className="zs-card__title">Советы</h3>
         <span className="zs-card__aside">
-          {items.length > 0 ? "Можно не спешить" : "Всё в порядке"}
+          {riskTone !== "ok" ? "Есть замечания" : items.length > 0 ? "Можно не спешить" : "Всё в порядке"}
         </span>
       </div>
 
@@ -45,6 +48,16 @@ export function OverviewAdviceCard({ items, cardRef }: OverviewAdviceCardProps) 
             </li>
           ))}
         </ul>
+      ) : hasAttention ? (
+        <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "4px 0" }}>
+          <span className="zs-row__icon zs-row__icon--warn">
+            <Icon name="alert" />
+          </span>
+          <div>
+            <p className="zs-row__title">Есть замечания в проверках</p>
+            <p className="zs-row__sub">Откройте раздел «Проверки», чтобы увидеть подробности.</p>
+          </div>
+        </div>
       ) : (
         <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "4px 0" }}>
           <span className="zs-row__icon zs-row__icon--ok">

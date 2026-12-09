@@ -262,6 +262,12 @@ impl NetworkGuard {
             diag::record_gate_freeze("confirmed_ip_change", &non_blocked);
             diag::record_tunnel_abort("confirmed_ip_change");
         }
+        let keep_visible_detecting = inner.popup_shown_alert_id.is_some()
+            && inner.pending.as_ref().is_some_and(|p| p.alert_emitted)
+            && env
+                .hold_queue
+                .current_alert()
+                .is_some_and(|a| a.phase == PHASE_DETECTING);
         self.abort_active_tunnels();
         if let Some(p) = inner.invalidate_alert() {
             env.hold_queue.remove(&p.id).await;
@@ -283,6 +289,7 @@ impl NetworkGuard {
                 &enabled_unrouted,
                 &non_blocked,
                 &already_blocked_vec,
+                keep_visible_detecting,
                 t0,
             )
             .await;
@@ -316,6 +323,7 @@ impl NetworkGuard {
         enabled_unrouted: &[&'static str],
         non_blocked: &[&'static str],
         already_blocked: &[&'static str],
+        popup_already_visible: bool,
         t0: Instant,
     ) {
         if self.is_manual_killswitch() {
@@ -352,6 +360,7 @@ impl NetworkGuard {
                     timing_label: "risk_detected_emitted",
                     emit_pause_status: true,
                     emit_network_changed: false,
+                    popup_already_visible,
                     t0,
                 },
             )

@@ -15,6 +15,7 @@ import {
 export interface PreFlightHeroCardProps {
   onToast?: ShowToast;
   onPreflightDone?: (report: PreflightReport) => void;
+  initialReport?: PreflightReport | null;
 }
 
 const TARGET_OPTIONS: ReadonlyArray<{ id: PreflightTargetAi; label: string }> = [
@@ -88,13 +89,13 @@ function stepBadge(status: PreflightStepStatus, hasReport: boolean): string | nu
 }
 
 /** Киллер-фича #3 (§10.2): «Зелёный свет перед запуском AI» — 1-клик Pre-Flight Guard & Auto-Fix. */
-export function PreFlightHeroCard({ onToast, onPreflightDone }: PreFlightHeroCardProps) {
-  const [target, setTarget] = useState<PreflightTargetAi>("claude");
-  const [checking, setChecking] = useState(true);
+export function PreFlightHeroCard({ onToast, onPreflightDone, initialReport = null }: PreFlightHeroCardProps) {
+  const [target, setTarget] = useState<PreflightTargetAi>(initialReport?.target ?? "claude");
+  const [checking, setChecking] = useState(!initialReport);
   const [fixing, setFixing] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
-  const [report, setReport] = useState<PreflightReport | null>(null);
-  const [canRollback, setCanRollback] = useState(false);
+  const [report, setReport] = useState<PreflightReport | null>(initialReport);
+  const [canRollback, setCanRollback] = useState(Boolean(initialReport?.can_rollback));
 
   const busy = checking || fixing;
 
@@ -127,6 +128,7 @@ export function PreFlightHeroCard({ onToast, onPreflightDone }: PreFlightHeroCar
   );
 
   useEffect(() => {
+    if (initialReport && target === initialReport.target) return;
     let active = true;
     setChecking(true);
     runPreflightGuard(target, false, false)
@@ -142,7 +144,7 @@ export function PreFlightHeroCard({ onToast, onPreflightDone }: PreFlightHeroCar
     return () => {
       active = false;
     };
-  }, [target]);
+  }, [initialReport, target]);
 
   const targetLabel = TARGET_OPTIONS.find((item) => item.id === target)?.label ?? "Claude";
   const steps = report?.steps ?? DEFAULT_STEPS;
@@ -219,8 +221,15 @@ export function PreFlightHeroCard({ onToast, onPreflightDone }: PreFlightHeroCar
           ))}
         </div>
         {report && !checking && (
-          <Badge tone={report.green_light ? "ok" : "warn"} icon={report.green_light ? "check" : "alert"}>
-            {report.green_light ? "Зелёный свет" : "Нужна настройка"}
+          <Badge
+            tone={allGreen ? "ok" : report.green_light ? "warn" : "danger"}
+            icon={allGreen ? "check" : "alert"}
+          >
+            {allGreen
+              ? "Зелёный свет"
+              : report.green_light
+                ? "Можно запускать · есть замечания"
+                : "Нужна настройка"}
           </Badge>
         )}
       </div>

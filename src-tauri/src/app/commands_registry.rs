@@ -27,6 +27,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::interception::resolve_interception,
         commands::interception::simulate_interception,
         commands::interception::take_pending_alert,
+        commands::interception::hide_alert_popup_cmd,
         commands::sysproxy::toggle_sysproxy,
         commands::sysproxy::toggle_sysproxy_privileged,
         commands::sysproxy::enable_cli_protection,

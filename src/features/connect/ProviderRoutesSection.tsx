@@ -8,7 +8,7 @@ import {
   formatRouteOptionLabel,
   isCountryBlockedForProvider,
 } from "../../shared/lib/country";
-import { formatIp } from "../../shared/lib/format";
+import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { resolveProviderExitCountry } from "./ConnectScreen";
 
 const PROVIDERS: { id: ProviderId; name: string }[] = [
@@ -51,19 +51,15 @@ export function ProviderRoutesSection({
             ...(snapshot?.default_route_id
               ? [{ value: "default", label: copy.routes.default }]
               : []),
-            ...routes.map((r) => {
-              const rawIpOrHost = r.exit_ip || r.entries[0]?.host || "";
-              const ipOrHost = rawIpOrHost ? formatIp(rawIpOrHost, hideIpMode) : "";
-              return {
-                value: r.id,
-                label: formatRouteOptionLabel({
-                  label: r.label,
-                  country: r.country,
-                  ipOrHost,
-                  fallbackLabel: copy.key.defaultLabel,
-                }),
-              };
-            }),
+            ...routes.map((r) => ({
+              value: r.id,
+              label: formatRouteOptionLabel({
+                label: r.label,
+                country: resolveRouteCountry(r),
+                ipOrHost: formatRouteIdentifier(r, hideIpMode),
+                fallbackLabel: copy.key.defaultLabel,
+              }),
+            })),
           ];
 
           const exitCountry = resolveProviderExitCountry(p.id, snapshot, routes, currentCountry);

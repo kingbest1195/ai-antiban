@@ -2,7 +2,10 @@
 mod process;
 
 use crate::auditor::geo_matrix::ProviderId;
-use crate::auditor::profile_switcher::resolve_ai_app_data_dirs;
+use crate::auditor::profile_switcher::{
+    clean_claude_parent_user_data_ids_with, get_user_home_dir, resolve_ai_app_data_dirs,
+    strip_cli_oauth_from_claude_json,
+};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -71,7 +74,15 @@ pub fn get_ai_app_data_dir(provider: ProviderId) -> Option<PathBuf> {
 pub fn clean_ai_app_cache(provider: ProviderId) -> CleanResult {
     let _ = soft_close_ai_client(provider);
     let app_dirs = resolve_ai_app_data_dirs(provider);
-    clean_ai_app_cache_in_dirs(provider, &app_dirs)
+    let home_dir = (provider == ProviderId::Anthropic)
+        .then(get_user_home_dir)
+        .flatten();
+    clean_ai_app_cache_in_dirs_with_home(
+        provider,
+        &app_dirs,
+        home_dir.as_deref(),
+        &|p| std::fs::remove_file(p),
+    )
 }
 
 fn is_strictly_whitelisted(target: &str, path: &Path) -> bool {
@@ -106,32 +117,34 @@ pub fn clean_ai_app_cache_in_dirs(provider: ProviderId, app_dirs: &[PathBuf]) ->
     clean_ai_app_cache_in_dirs_with(provider, app_dirs, &|p| std::fs::remove_file(p))
 }
 
+pub fn clean_ai_app_cache_in_dirs_for_home(
+    provider: ProviderId,
+    app_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+) -> CleanResult {
+    clean_ai_app_cache_in_dirs_with_home(provider, app_dirs, home_dir, &|p| std::fs::remove_file(p))
+}
+
 pub(crate) fn clean_ai_app_cache_in_dirs_with(
     provider: ProviderId,
     app_dirs: &[PathBuf],
     remove_file_fn: &dyn Fn(&Path) -> std::io::Result<()>,
 ) -> CleanResult {
-    let existing_dirs: Vec<&PathBuf> = app_dirs.iter().filter(|d| d.is_dir()).collect();
-    if existing_dirs.is_empty() {
-        return CleanResult {
-            provider,
-            cleaned_targets: Vec::new(),
-            files_removed: 0,
-            bytes_freed: 0,
-            success: true,
-            message: format!(
-                "Папка настольного клиента {} не найдена.",
-                provider.display_name()
-            ),
-            found_dir: false,
-            locked_targets: Vec::new(),
-        };
-    }
+    clean_ai_app_cache_in_dirs_with_home(provider, app_dirs, None, remove_file_fn)
+}
 
+pub(crate) fn clean_ai_app_cache_in_dirs_with_home(
+    provider: ProviderId,
+    app_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+    remove_file_fn: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> CleanResult {
+    let existing_dirs: Vec<&PathBuf> = app_dirs.iter().filter(|d| d.is_dir()).collect();
     let mut cleaned_targets = Vec::new();
     let mut locked_targets = Vec::new();
     let mut files_removed = 0usize;
     let mut bytes_freed = 0u64;
+    let mut found_any = !existing_dirs.is_empty();
 
     for app_dir in existing_dirs {
         for target in TARGET_NAMES {
@@ -180,6 +193,62 @@ pub(crate) fn clean_ai_app_cache_in_dirs_with(
         {
             let _ = std::fs::remove_dir(&network_dir);
         }
+    }
+
+    if provider == ProviderId::Anthropic {
+        let mut visited_parents: Vec<PathBuf> = Vec::new();
+        for app_dir in app_dirs {
+            if let Some(parent) = app_dir.parent()
+                && !visited_parents.iter().any(|p| p == parent)
+            {
+                visited_parents.push(parent.to_path_buf());
+                let outcome = clean_claude_parent_user_data_ids_with(app_dir, remove_file_fn);
+                if !outcome.removed_names.is_empty() || !outcome.locked_names.is_empty() {
+                    found_any = true;
+                }
+                files_removed += outcome.removed_names.len();
+                bytes_freed += outcome.bytes_freed;
+                for name in outcome.removed_names {
+                    push_unique(&mut cleaned_targets, format!("../{name}"));
+                }
+                for name in outcome.locked_names {
+                    push_unique(&mut locked_targets, format!("../{name}"));
+                }
+            }
+        }
+        if let Some(home) = home_dir {
+            match strip_cli_oauth_from_claude_json(home) {
+                Ok(true) => {
+                    found_any = true;
+                    files_removed += 1;
+                    push_unique(
+                        &mut cleaned_targets,
+                        ".claude.json (oauthAccount/userID/machineID)".to_string(),
+                    );
+                }
+                Ok(false) => {}
+                Err(_) => {
+                    found_any = true;
+                    push_unique(&mut locked_targets, ".claude.json".to_string());
+                }
+            }
+        }
+    }
+
+    if !found_any {
+        return CleanResult {
+            provider,
+            cleaned_targets: Vec::new(),
+            files_removed: 0,
+            bytes_freed: 0,
+            success: true,
+            message: format!(
+                "Папка настольного клиента {} не найдена.",
+                provider.display_name()
+            ),
+            found_dir: false,
+            locked_targets: Vec::new(),
+        };
     }
 
     let success = locked_targets.is_empty();

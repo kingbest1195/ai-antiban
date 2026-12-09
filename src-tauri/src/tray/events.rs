@@ -409,11 +409,18 @@ pub fn clamp_tray_popover_height(height: f64) -> f64 {
     }
 }
 
+/// Returns whether `tray-popover` should be resized/repositioned (only while visible).
+pub(crate) fn should_resize_tray_popover(visible: Result<bool, tauri::Error>) -> bool {
+    visible.unwrap_or(false)
+}
+
 /// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=480))`.
 pub fn resize_tray_popover_on_main(app: &tauri::AppHandle, height: f64) {
     let clamped = clamp_tray_popover_height(height);
     super::with_tray_on_main(app, move |handle| {
-        if let Some(win) = handle.get_webview_window("tray-popover") {
+        if let Some(win) = handle.get_webview_window("tray-popover")
+            && should_resize_tray_popover(win.is_visible())
+        {
             super::time_badge::resize_tray_popover_window(&win, clamped);
         }
     });

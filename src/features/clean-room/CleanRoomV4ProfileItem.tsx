@@ -1,4 +1,4 @@
-import type { CleanRoomProfile, RouteView } from "../../types";
+import type { CleanRoomProfile } from "../../types";
 import { Badge, Button, Mono, Select } from "../../ui";
 import type { SelectOption } from "../../ui";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
@@ -7,7 +7,6 @@ import { formatIp } from "../../shared/lib/format";
 import {
   STATUS_TONE,
   providerLabel,
-  resolveBoundRouteLabel,
   resolveSandboxBlockReason,
 } from "./sandboxProfileHelpers";
 
@@ -15,7 +14,6 @@ export interface CleanRoomV4ProfileItemProps {
   profile: CleanRoomProfile;
   isActive: boolean;
   showCreate: boolean;
-  routes: readonly RouteView[];
   routeSelectOptions: SelectOption[];
   directValue: string;
   hideIpMode: boolean;
@@ -34,7 +32,6 @@ export function CleanRoomV4ProfileItem({
   profile,
   isActive,
   showCreate,
-  routes,
   routeSelectOptions,
   directValue,
   hideIpMode,
@@ -75,10 +72,6 @@ export function CleanRoomV4ProfileItem({
         <Mono>{profile.browser_engine}</Mono>
       </div>
       <div className="cr-profile-card__meta">
-        <span>{copy.sandbox.profileCard.routeLabel}:</span>
-        <span>{resolveBoundRouteLabel(profile.bound_route_id, routes, hideIpMode)}</span>
-      </div>
-      <div className="cr-profile-card__meta">
         <span>{copy.sandbox.profileCard.lastIp}</span>
         <Mono>{ipMeta}</Mono>
       </div>
@@ -91,18 +84,19 @@ export function CleanRoomV4ProfileItem({
       />
       {blockReason && <p className="cr-blocked-reason">{blockReason}</p>}
       <div className="cr-row-inline">
-        <Button
-          size="sm"
-          variant={isActive && !showCreate ? "primary" : "secondary"}
-          icon="shield"
-          disabled={!canLaunch || busyId !== null}
-          aria-disabled={!canLaunch ? "true" : undefined}
-          title={blockReason ?? undefined}
-          onClick={() => onLaunch(profile)}
-        >
-          {busyId === profile.id ? copy.sandbox.profileCard.launching : copy.sandbox.profileCard.launchBtn}
-        </Button>
-        {!isActive && (
+        {isActive ? (
+          <Button
+            size="sm"
+            variant={!showCreate ? "primary" : "secondary"}
+            icon="shield"
+            disabled={!canLaunch || busyId !== null}
+            aria-disabled={!canLaunch ? "true" : undefined}
+            title={blockReason ?? undefined}
+            onClick={() => onLaunch(profile)}
+          >
+            {busyId === profile.id ? copy.sandbox.profileCard.launching : copy.sandbox.profileCard.launchBtn}
+          </Button>
+        ) : (
           <Button size="sm" variant="secondary" onClick={() => onSelectProfile(profile.id)}>
             {copy.sandbox.profileCard.select}
           </Button>

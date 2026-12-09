@@ -211,7 +211,7 @@ describe("overviewColumnBalance (балансировка колонок Обз�
           onSelectSection: vi.fn(),
           status: {
             protectionOn: true,
-            version: "4.0.0",
+            version: "4.0.1",
           },
           compact: true,
         },
@@ -229,7 +229,7 @@ describe("overviewColumnBalance (балансировка колонок Обз�
           onSelectSection: vi.fn(),
           status: {
             protectionOn: true,
-            version: "4.0.0",
+            version: "4.0.1",
           },
           compact: false,
         },

@@ -94,7 +94,11 @@ function buildLayerTip(
   const matched = findings.filter((f) => categories.includes(f.category));
   if (matched.length > 0) {
     return matched
-      .map((f) => f.title)
+      .map((f) =>
+        f.id === "ip_seen_in_history"
+          ? "Для нового аккаунта лучше сменить IP/ключ; если этот аккаунт уже использовался на данном IP — допустимо"
+          : f.title,
+      )
       .slice(0, 2)
       .join("; ");
   }
@@ -110,7 +114,17 @@ export function buildRadarLayers(
   scanning: boolean,
 ): RadarLayerItem[] {
   const list = audit?.findings ?? [];
-  const browserStatus = layerStatusFromCategories(list, ["browser"], scanning);
+  const baseBrowserStatus = layerStatusFromCategories(list, ["browser"], scanning);
+  const browserFindings = list.filter((f) => f.category === "browser");
+  const onlyPersonalBrowsersInfo =
+    !scanning &&
+    browserFindings.length === 1 &&
+    browserFindings[0].id === "personal_browsers_present" &&
+    browserFindings[0].severity !== "critical";
+  const browserStatus: RadarLayerStatus = onlyPersonalBrowsersInfo ? "ok" : baseBrowserStatus;
+  const browserOverrideTip = onlyPersonalBrowsersInfo
+    ? "Окно песочницы изолировано от ваших обычных браузеров"
+    : undefined;
   const desktopStatus = layerStatusFromCategories(list, ["desktop_traces"], scanning);
   const networkStatus = layerStatusFromCategories(list, ["ip_collision", "network_leak"], scanning);
   const baseOsTzStatus = layerStatusFromCategories(list, ["os_tz_locale"], scanning);
@@ -136,7 +150,7 @@ export function buildRadarLayers(
       id: "browsers",
       label: "Браузеры",
       status: browserStatus,
-      tip: buildLayerTip(list, ["browser"], browserStatus, scanning),
+      tip: buildLayerTip(list, ["browser"], browserStatus, scanning, browserOverrideTip),
     },
     {
       id: "desktop",

@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { CheckResult, RiskReport } from "../../types";
+import type { PreflightReport } from "../../utils/api/preflight";
+import { EX_TEXTS } from "../../shared/copy/ru/exTexts";
 import { PreFlightHeroCard } from "./PreFlightHeroCard";
 import { ChecksV4Screen } from "./ChecksV4Screen";
 
@@ -102,5 +104,51 @@ describe("PreFlightHeroCard & ChecksV4Screen", () => {
     expect(passedBlock).toContain(">12<");
     expect(passedBlock).not.toContain(">13<");
     expect(passedBlock).not.toContain(">14<");
+  });
+
+  it("PreFlightHeroCard: при green_light: true и warning-шаге показывает жёлтый бейдж warn вместо «Зелёный свет»", () => {
+    const warnReport: PreflightReport = {
+      target: "claude",
+      checked_at: 1,
+      duration_ms: 120,
+      green_light: true,
+      auto_fix_applied: false,
+      can_rollback: false,
+      steps: [
+        { step: 1, id: "connection_exit", title: "Подключение", status: "ok", summary: "Ок", auto_fixed: false },
+        { step: 2, id: "dns_webrtc", title: "DNS", status: "ok", summary: "Ок", auto_fixed: false },
+        { step: 3, id: "os_tz_locale", title: "Часовой пояс", status: "warning", summary: "Не совпадает", auto_fixed: false },
+        { step: 4, id: "vpn_conflict", title: "VPN", status: "ok", summary: "Ок", auto_fixed: false },
+        { step: 5, id: "client_privacy", title: "Приватность", status: "ok", summary: "Ок", auto_fixed: false },
+      ],
+    };
+
+    const warnHtml = renderToStaticMarkup(createElement(PreFlightHeroCard, { initialReport: warnReport }));
+    expect(warnHtml).toContain("zs-badge--warn");
+    expect(warnHtml).toContain("Можно запускать · есть замечания");
+    expect(warnHtml).not.toContain(">Зелёный свет<");
+    expect(warnHtml).toContain("Исправить всё в 1 клик");
+
+    const allOkReport: PreflightReport = {
+      ...warnReport,
+      steps: warnReport.steps.map((s) => ({ ...s, status: "ok" })),
+    };
+    const okHtml = renderToStaticMarkup(createElement(PreFlightHeroCard, { initialReport: allOkReport }));
+    expect(okHtml).toContain("zs-badge--ok");
+    expect(okHtml).toContain(">Зелёный свет<");
+
+    const blockedReport: PreflightReport = {
+      ...warnReport,
+      green_light: false,
+      steps: warnReport.steps.map((s, i) => (i === 3 ? { ...s, status: "needs_user_action" } : s)),
+    };
+    const blockedHtml = renderToStaticMarkup(createElement(PreFlightHeroCard, { initialReport: blockedReport }));
+    expect(blockedHtml).toContain("zs-badge--danger");
+    expect(blockedHtml).toContain("Нужна настройка");
+  });
+
+  it("F8: EX_TEXTS.silence содержит «Добавлю 8 параметров»", () => {
+    expect(EX_TEXTS.silence.text).toContain("Добавлю 8 параметров");
+    expect(EX_TEXTS.silence.text).not.toContain("6 строк");
   });
 });

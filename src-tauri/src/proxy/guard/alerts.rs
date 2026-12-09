@@ -18,6 +18,24 @@ use super::policy::{
 pub(super) use super::types::NetworkAlertSpec;
 use super::types::{ALL_PROVIDERS, AuditResults, Baseline, Env, Inner, NetworkGuard, Pending};
 
+fn active_detecting_alert_id(
+    env: &Env,
+    inner: &Inner,
+    existing_id: Option<&str>,
+) -> Option<String> {
+    let id = existing_id?;
+    let matches_pending = inner
+        .pending
+        .as_ref()
+        .is_some_and(|p| p.id == id && p.alert_emitted);
+    let matches_shown = inner.popup_shown_alert_id.as_deref() == Some(id);
+    let matches_hq = env
+        .hold_queue
+        .current_alert()
+        .is_some_and(|a| a.id == id && a.phase == crate::proxy::hold_queue::PHASE_DETECTING);
+    (matches_pending || matches_shown || matches_hq).then(|| id.to_string())
+}
+
 impl NetworkGuard {
     pub(super) fn maybe_show_popup_locked(
         &self,
@@ -32,8 +50,29 @@ impl NetworkGuard {
         {
             return;
         }
+        inner.popup_hidden_detecting_id = None;
         inner.popup_shown_alert_id = Some(id.to_string());
         env.io.show_alert_popup(Some((id.to_string(), t0)));
+    }
+
+    /// Marks the popup hidden from the frontend (e.g. 5s preloader timeout or toast dismiss)
+    /// so a later `ready`/`failed` enrichment can re-show `alert-popup` with resolved data.
+    pub async fn mark_popup_hidden_by_ui(&self) {
+        let mut inner = self.inner.lock().await;
+        let shown_id = inner.popup_shown_alert_id.take();
+        let is_detecting = self
+            .env
+            .get()
+            .and_then(|env| env.hold_queue.current_alert())
+            .is_some_and(|a| a.phase == crate::proxy::hold_queue::PHASE_DETECTING)
+            || inner
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.alert_emitted && p.tel.is_none());
+        if is_detecting {
+            inner.popup_hidden_detecting_id =
+                shown_id.or_else(|| inner.pending.as_ref().map(|p| p.id.clone()));
+        }
     }
 
     pub(super) async fn show_detecting_popup_if_pending(&self) {
@@ -50,7 +89,9 @@ impl NetworkGuard {
             return;
         }
         let mut inner = self.inner.lock().await;
-        if let Some(id) = inner.pending.as_ref().map(|p| p.id.clone()) {
+        if let Some(id) = inner.pending.as_ref().map(|p| p.id.clone())
+            && inner.popup_hidden_detecting_id.as_deref() != Some(id.as_str())
+        {
             self.maybe_show_popup_locked(env, &mut inner, &id, Instant::now());
         }
     }
@@ -102,6 +143,10 @@ impl NetworkGuard {
         env.hold_queue.set_alert(payload.clone());
         env.emit("interceptor://risk-detected", &payload);
         log_timing(&id, spec.timing_label, spec.t0);
+        if spec.popup_already_visible {
+            inner.popup_hidden_detecting_id = None;
+            inner.popup_shown_alert_id = Some(id.clone());
+        }
         self.maybe_show_popup_locked(env, inner, &id, spec.t0);
         if spec.emit_pause_status {
             self.emit_pause_status();
@@ -135,6 +180,22 @@ impl NetworkGuard {
         }
         if let Some(clear) = clear_old_state {
             let _ = clear.await;
+        }
+        if let Some(alert_id) = active_detecting_alert_id(env, inner, existing_id.as_deref()) {
+            self.enrich_ready_alert_locked(
+                env,
+                inner,
+                old_baseline,
+                new_ip,
+                &alert_id,
+                summary,
+                already_blocked,
+                newly_affected,
+                cooldown_reason,
+                t0,
+            )
+            .await;
+            return;
         }
         if let Some(p) = inner.invalidate_alert() {
             env.hold_queue.remove(&p.id).await;
@@ -184,6 +245,7 @@ impl NetworkGuard {
                 timing_label: "risk_detected_emitted",
                 emit_pause_status: true,
                 emit_network_changed: true,
+                popup_already_visible: false,
                 t0,
             },
         )
@@ -205,6 +267,21 @@ impl NetworkGuard {
     ) {
         if self.is_manual_killswitch() {
             self.hide_popup(env);
+            return;
+        }
+        if let Some(alert_id) = active_detecting_alert_id(env, inner, existing_id.as_deref()) {
+            self.enrich_failed_alert_locked(
+                env,
+                inner,
+                old_baseline,
+                new_ip,
+                &alert_id,
+                already_blocked,
+                newly_affected,
+                healthy_providers,
+                t0,
+            )
+            .await;
             return;
         }
         if let Some(p) = inner.invalidate_alert() {
@@ -250,6 +327,7 @@ impl NetworkGuard {
                 timing_label: "risk_detected_failed_emitted",
                 emit_pause_status: true,
                 emit_network_changed: false,
+                popup_already_visible: false,
                 t0,
             },
         )
@@ -355,6 +433,7 @@ impl NetworkGuard {
         if self.is_manual_killswitch()
             || self.gate() != super::types::Gate::Open
             || self.any_provider_gate_closed()
+            || st.interception_behavior == crate::state::InterceptionBehavior::AutoLockSilent
         {
             return;
         }

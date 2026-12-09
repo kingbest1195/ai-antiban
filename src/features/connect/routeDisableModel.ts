@@ -8,6 +8,7 @@ import {
   setRouteEnabled,
 } from "../../utils/api";
 import { connect as copy } from "../../shared/copy/ru";
+import { resolveRouteCountry } from "../../shared/lib/routeDisplay";
 
 export const ALL_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
 
@@ -206,7 +207,7 @@ export function resolveProviderExitCountry(
   const routeId = explicitBinding || snapshot?.default_route_id || "";
   if (routeId) {
     const bound = routes.find((r) => r.id === routeId);
-    if (bound) return bound.country ?? "";
+    if (bound) return resolveRouteCountry(bound) ?? "";
   }
   return currentCountry;
 }

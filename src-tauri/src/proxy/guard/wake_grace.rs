@@ -370,6 +370,7 @@ impl NetworkGuard {
                         timing_label: "offline_wake_grace_expired_failed",
                         emit_pause_status: true,
                         emit_network_changed: false,
+                        popup_already_visible: false,
                         t0,
                     },
                 )

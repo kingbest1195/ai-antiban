@@ -85,3 +85,51 @@ async fn restore_locked_emits_recovered_to_trusted_and_shows_unfocused_popup() {
     assert_eq!(ev["restored_count"], 1);
     assert_eq!(h.io.unfocused_shows.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn restore_locked_suppresses_recovered_to_trusted_in_auto_lock_silent() {
+    let audit: AuditFn = Arc::new(|p, _| {
+        Box::pin(async move { Ok(test_report(p, OverallStatus::Green, "185.212.102.40", "NL")) })
+    });
+    let h = harness(audit, "185.212.102.40").await;
+    h.state
+        .set_interception_behavior(InterceptionBehavior::AutoLockSilent)
+        .await
+        .unwrap();
+    h.state
+        .set_pinned_ip(Some("185.212.102.40".to_string()))
+        .await
+        .unwrap();
+    h.state.block_provider("anthropic").await.unwrap();
+    h.guard.set_gate(Gate::Blocked);
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.baseline = Some(Baseline {
+            ip: "185.212.102.40".to_string(),
+            country: Some("NL".to_string()),
+            trusted: true,
+        });
+        h.guard.restore_locked(&h.env, &mut inner).await;
+    }
+
+    assert_eq!(h.guard.gate(), Gate::Open);
+    assert_eq!(h.io.count("guard://recovered-to-trusted"), 0);
+    assert_eq!(h.io.unfocused_shows.load(Ordering::SeqCst), 0);
+
+    // Direct call with `AutoLockSilent` also stays silent, while `AskPopup` emits normally.
+    let st_silent = h.state.get_data().await;
+    h.guard
+        .notify_recovered_to_trusted(&h.env, &st_silent, "185.212.102.40", Some("NL"), 1);
+    assert_eq!(h.io.count("guard://recovered-to-trusted"), 0);
+    assert_eq!(h.io.unfocused_shows.load(Ordering::SeqCst), 0);
+
+    h.state
+        .set_interception_behavior(InterceptionBehavior::AskPopup)
+        .await
+        .unwrap();
+    let st_prompt = h.state.get_data().await;
+    h.guard
+        .notify_recovered_to_trusted(&h.env, &st_prompt, "185.212.102.40", Some("NL"), 1);
+    assert_eq!(h.io.count("guard://recovered-to-trusted"), 1);
+    assert_eq!(h.io.unfocused_shows.load(Ordering::SeqCst), 1);
+}

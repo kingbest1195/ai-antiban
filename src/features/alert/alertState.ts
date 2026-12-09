@@ -1,13 +1,23 @@
 import type { EnrichedPayload, RiskInterceptPayload } from "../../types";
 import { alertDialog } from "../../shared/copy/ru";
 
+/** Через столько мс в фазе `detecting` прелоадер плавно уходит (только визуально, без отмены аудита). */
+export const DETECTING_PRELOADER_TIMEOUT_MS = 5000;
+/** Страховочный таймер скрытия окна после завершения exit-анимации `zp-out` (~240ms). */
+export const PRELOADER_EXIT_SAFETY_MS = 280;
+
 /** Состояние окна предупреждения. Пока событий не было, payload === null и окно ничего не рисует. */
 export interface AlertState {
   payload: RiskInterceptPayload | null;
   /** Последняя применённая эпоха enriched для текущего id (null — enriched ещё не было). */
   enrichedEpoch: number | null;
-  /** Растёт при смене id: Dialog пересоздаётся и таймер стартует заново. */
+  /** Растёт при смене id: сбрасывает локальные ошибки и подтверждения. */
   generation: number;
+  /**
+   * Стабильный ключ монтирования `<Dialog>`: растёт только при открытии новой сессии показа
+   * (`null -> non-null`), но не меняется при `detecting -> ready/failed` (даже если `id` изменился).
+   */
+  dialogMountKey: number;
 }
 
 export type AlertEvent =
@@ -15,7 +25,12 @@ export type AlertEvent =
   | { type: "enriched"; payload: EnrichedPayload }
   | { type: "cleared" };
 
-export const initialAlertState: AlertState = { payload: null, enrichedEpoch: null, generation: 0 };
+export const initialAlertState: AlertState = {
+  payload: null,
+  enrichedEpoch: null,
+  generation: 0,
+  dialogMountKey: 0,
+};
 
 /**
  * Применяет enriched к payload. Возвращает null, если событие чужое (id) или устаревшее (epoch).
@@ -55,6 +70,7 @@ export function alertReducer(state: AlertState, event: AlertEvent): AlertState {
   switch (event.type) {
     case "detected": {
       const incoming = event.payload;
+      const wasOpen = state.payload !== null;
       if (state.payload && state.payload.id === incoming.id) {
         // Тот же алерт (повтор события или снимок после enriched): более полные данные не затираем.
         const known = state.payload;
@@ -62,7 +78,12 @@ export function alertReducer(state: AlertState, event: AlertEvent): AlertState {
         if (known.phase === "detecting" && incoming.phase === "detecting") return state;
         return { ...state, payload: incoming };
       }
-      return { payload: incoming, enrichedEpoch: null, generation: state.generation + 1 };
+      return {
+        payload: incoming,
+        enrichedEpoch: null,
+        generation: state.generation + 1,
+        dialogMountKey: wasOpen ? state.dialogMountKey : state.dialogMountKey + 1,
+      };
     }
     case "enriched": {
       const applied = applyEnriched(state.payload, state.enrichedEpoch, event.payload);
@@ -70,7 +91,7 @@ export function alertReducer(state: AlertState, event: AlertEvent): AlertState {
       return { ...state, payload: applied.payload, enrichedEpoch: applied.epoch };
     }
     case "cleared":
-      return { ...initialAlertState, generation: state.generation + 1 };
+      return { ...initialAlertState, generation: state.generation + 1, dialogMountKey: state.dialogMountKey };
   }
 }
 

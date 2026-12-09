@@ -9,6 +9,7 @@ import { AlertWindow } from "../alert/AlertWindow";
 
 import { Button } from "../../ui";
 import { RouteListSection } from "./RouteListSection";
+import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -198,6 +199,88 @@ describe("KeyV2 UX & routeExpiry", () => {
     );
     expect(soonTrialHtml).toContain("Истекает");
     expect(soonTrialHtml).toContain("zs-badge--warn");
+  });
+
+  it("RouteListSection and ProviderRoutesSection distinguish unchecked keys by host:port/username and fall back to health.observed_*", () => {
+    const uncheckedA = makeRoute({
+      id: "proxyma-1",
+      label: "Proxyma",
+      country: null,
+      exit_ip: null,
+      entries: [{ proto: "socks5", host: "proxy.proxyma.io", port: 10001, username: "u1***", has_password: true }],
+    });
+    const uncheckedB = makeRoute({
+      id: "proxyma-2",
+      label: "Proxyma",
+      country: null,
+      exit_ip: null,
+      entries: [{ proto: "socks5", host: "proxy.proxyma.io", port: 10002, username: "u2***", has_password: true }],
+    });
+    const checkedFallback = makeRoute({
+      id: "proxyma-3",
+      label: "Proxyma Checked",
+      country: null,
+      exit_ip: null,
+      health: {
+        checked_at: 1_700_000_100,
+        observed_exit_ip: "203.0.113.55",
+        observed_country: "DE",
+        latency_ms: 42,
+      },
+      entries: [{ proto: "socks5", host: "proxy.proxyma.io", port: 10003, username: "u3***", has_password: true }],
+    });
+
+    const listHtml = renderToStaticMarkup(
+      createElement(RouteListSection, {
+        routes: [uncheckedA, uncheckedB, checkedFallback],
+        upstream: null,
+        currentIp: "185.10.10.5",
+        currentCountry: "US",
+        hideIpMode: false,
+        addScope: "all" as const,
+        setAddScope: vi.fn(),
+        inputKey: "",
+        onInputKeyChange: vi.fn(),
+        error: null,
+        connecting: false,
+        testingId: null,
+        togglingId: null,
+        deletingId: null,
+        onAddKey: vi.fn(),
+        onToggleRoute: vi.fn(),
+        onTestRoute: vi.fn(),
+        onSetDefaultRoute: vi.fn(),
+        onRemoveRoute: vi.fn(),
+        onLegacyToggle: vi.fn(),
+        onLegacyDisconnect: vi.fn(),
+      }),
+    );
+
+    expect(listHtml).toContain("proxy.proxyma.io:10001 · u1***");
+    expect(listHtml).toContain("proxy.proxyma.io:10002 · u2***");
+    expect(listHtml).toContain(copy.key.checkForIpHint);
+    expect(listHtml).toContain("203.0.113.55");
+    expect(listHtml).toContain("Германия (DE)");
+
+    const providerHtml = renderToStaticMarkup(
+      createElement(ProviderRoutesSection, {
+        snapshot: {
+          routes: [uncheckedA, uncheckedB, checkedFallback],
+          provider_routes: {},
+          effective: {},
+          dangling: [],
+        },
+        routes: [uncheckedA, uncheckedB, checkedFallback],
+        currentCountry: "US",
+        hideIpMode: false,
+        onBindProvider: vi.fn(),
+      }),
+    );
+
+    expect(providerHtml).toContain("proxy.proxyma.io:10001 · u1***");
+    expect(providerHtml).toContain("proxy.proxyma.io:10002 · u2***");
+    expect(providerHtml).toContain("203.0.113.55");
+    expect(providerHtml).toContain("Германия, DE");
   });
 
   it("alert-popup (AlertWindow) remains clean with 0 upsells, tier badges, or bot links", () => {

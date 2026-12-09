@@ -1,4 +1,4 @@
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { V4_MASCOT_COPY, V4_SECTION_TITLES, V4_SHELL_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import type { ShellV4SectionId, ShellV4Status } from "./types";
 
@@ -6,7 +6,6 @@ export interface TopbarProps {
   section: ShellV4SectionId;
   status: ShellV4Status;
   isCompact?: boolean;
-  onOpenPalette: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
 }
@@ -29,12 +28,11 @@ function resolveTopBadge(status: ShellV4Status, isCompact: boolean) {
   return { text, cls: "zs-badge--ok", dot: "za-dot--ok za-dot--live" };
 }
 
-/** Верхняя полоса окна DS v4: заголовок раздела, кнопка поиска `Найти действие [⌘K]`, статус и «Обновить». */
+/** Верхняя полоса окна DS v4: заголовок раздела, статус и «Обновить». */
 export function Topbar({
   section,
   status,
   isCompact = false,
-  onOpenPalette,
   onRefresh,
   refreshing = false,
 }: TopbarProps) {
@@ -44,16 +42,6 @@ export function Topbar({
     <header className="za-top">
       <h1 className="za-top__title">{V4_SECTION_TITLES[section]}</h1>
       <span className="za-top__spacer" />
-      <button
-        className="zs-btn zs-btn--quiet zs-btn--sm"
-        type="button"
-        onClick={onOpenPalette}
-        aria-label={V4_SHELL_COPY.searchAria}
-      >
-        <Search className="zs-ic" strokeWidth={1.75} aria-hidden="true" />
-        {!isCompact && <span>{V4_SHELL_COPY.searchPlaceholder}</span>}
-        <span className="za-kbd">{V4_SHELL_COPY.searchKbd}</span>
-      </button>
       <span className={`zs-badge ${badge.cls}`}>
         <span className={`za-dot ${badge.dot}`} aria-hidden="true" />
         {badge.text}

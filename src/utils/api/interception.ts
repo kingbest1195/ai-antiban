@@ -213,3 +213,14 @@ export async function getGuardPauseStatus(): Promise<GuardPauseStatus> {
     blocked_providers: [],
   };
 }
+
+/** Нативно скрывает окно `alert-popup` (с фолбэком на Window API в dev/mock среде). */
+export async function hideAlertPopup(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await tauriInvoke<void>("hide_alert_popup_cmd");
+  } catch {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().hide().catch(() => {});
+  }
+}

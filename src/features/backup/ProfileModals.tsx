@@ -5,6 +5,7 @@ import type { SelectOption } from "../../ui";
 import { backup as copy, common as commonCopy } from "../../shared/copy/ru";
 import { formatRouteBadgeLabel, formatRouteOptionLabel, hasCountryMention } from "../../shared/lib/country";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
+import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { decodeZastavaKeyPreview } from "../../shared/lib/zastavaKey";
 import { KEY_OPTION_NEW, KEY_OPTION_NONE } from "./profileModel";
 
@@ -149,7 +150,7 @@ export function ProfileModals({
                 { value: KEY_OPTION_NONE, label: copy.create.keyNone },
                 ...routes.map((r) => ({
                   value: r.id,
-                  label: formatRouteBadgeLabel(r.label, r.country),
+                  label: formatRouteBadgeLabel(r.label, resolveRouteCountry(r)),
                 })),
                 { value: KEY_OPTION_NEW, label: copy.create.keyNewOption },
               ] satisfies SelectOption[]
@@ -201,8 +202,8 @@ export function ProfileModals({
                   value: r.id,
                   label: formatRouteOptionLabel({
                     label: r.label,
-                    country: r.country,
-                    ipOrHost: r.exit_ip ? formatIp(r.exit_ip, hideIpMode) : null,
+                    country: resolveRouteCountry(r),
+                    ipOrHost: formatRouteIdentifier(r, hideIpMode),
                   }),
                 })),
                 { value: KEY_OPTION_NEW, label: copy.bindKeyModal.newOption },

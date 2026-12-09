@@ -264,6 +264,23 @@ impl NetworkGuard {
         self.restore_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
+    #[cfg(test)]
+    pub(crate) async fn seed_pending_alert_for_test(&self, id: &str) {
+        let mut inner = self.inner.lock().await;
+        let epoch = inner.epoch;
+        inner.pending = Some(super::types::Pending {
+            id: id.to_string(),
+            epoch,
+            target_ip: String::new(),
+            tel: None,
+            clear_old_state: None,
+            affected_providers: vec!["anthropic"],
+            already_blocked_providers: Vec::new(),
+            healthy_providers: Vec::new(),
+            alert_emitted: true,
+        });
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_route_fingerprint_fn_for_test(&self, fp_fn: Option<super::types::RouteFpFn>) {
         *self.test_fp_fn.lock().unwrap_or_else(|p| p.into_inner()) = fp_fn;

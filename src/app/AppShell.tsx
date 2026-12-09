@@ -247,7 +247,21 @@ export function AppShell() {
 
         {visitedPages.has("antigravity") && (
           <div hidden={section !== "antigravity"}>
-            <AntigravityV4Screen onToast={showToast} />
+            <AntigravityV4Screen
+              onToast={showToast}
+              coverageSnapshot={gw.coverageSnapshot}
+              onNavigateToPrograms={() => {
+                selectSection("apps");
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    document.getElementById("programs-terminal-section")?.scrollIntoView?.({
+                      behavior: "smooth",
+                      block: "start",
+                    });
+                  });
+                });
+              }}
+            />
           </div>
         )}
 

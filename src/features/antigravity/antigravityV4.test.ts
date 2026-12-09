@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { CoverageSnapshot } from "../../types";
 import { getAntigravityShieldStatus } from "../../utils/api/antigravityShield";
 import { AntigravityV4Screen } from "./AntigravityV4Screen";
 import { TeleportProjectCard } from "./TeleportProjectCard";
@@ -52,6 +53,66 @@ describe("AntigravityV4Screen", () => {
     );
     expect(dirtyHtml).toContain("Настроить защиту Antigravity");
     expect(dirtyHtml).toContain("Если появляется ошибка 400");
+  });
+
+  it("показывает warn-блок про фонового агента при coverage 'off' или 'bypass_suspected' и скрывает при 'confirmed'", async () => {
+    const initialReport = await getAntigravityShieldStatus();
+    const mkCoverage = (status: "off" | "confirmed", bypass_suspected = false): CoverageSnapshot => ({
+      sysproxy_enabled: true,
+      cli_protection_enabled: true,
+      gateway_addr: "127.0.0.1:40111",
+      pac_url: "http://127.0.0.1:40111/proxy.pac",
+      generated_at_ms: 1,
+      cli_mode: "ai_only",
+      apps: [
+        {
+          id: "antigravity",
+          name: "Antigravity",
+          category: "ide",
+          installed: true,
+          status,
+          requests_seen: 0,
+          ai_requests: 0,
+          pac_fetches: 0,
+          last_seen_ms: null,
+          manual_steps: ["launch_with_env"],
+          detail: "",
+          bypass_suspected,
+        },
+      ],
+    });
+
+    const offHtml = renderToStaticMarkup(
+      createElement(AntigravityV4Screen, {
+        initialReport,
+        coverageSnapshot: mkCoverage("off"),
+        onNavigateToPrograms: vi.fn(),
+      }),
+    );
+    expect(offHtml).toContain("Щит активен");
+    expect(offHtml).toContain("zs-banner--warn");
+    expect(offHtml).toContain("фоновый агент Antigravity игнорирует системный PAC");
+    expect(offHtml).toContain("Весь терминал");
+    expect(offHtml).toContain("Открыть «Программы»");
+
+    const bypassHtml = renderToStaticMarkup(
+      createElement(AntigravityV4Screen, {
+        initialReport,
+        coverageSnapshot: mkCoverage("off", true),
+        onNavigateToPrograms: vi.fn(),
+      }),
+    );
+    expect(bypassHtml).toContain("Фоновый агент Antigravity идёт мимо Заставы");
+
+    const confirmedHtml = renderToStaticMarkup(
+      createElement(AntigravityV4Screen, {
+        initialReport,
+        coverageSnapshot: mkCoverage("confirmed"),
+        onNavigateToPrograms: vi.fn(),
+      }),
+    );
+    expect(confirmedHtml).not.toContain("фоновый агент Antigravity игнорирует системный PAC");
+    expect(confirmedHtml).not.toContain("Открыть «Программы»");
   });
 
   it("TeleportProjectCard рендерится изолированно с полем папки, кнопкой выбора, чипами и кнопками", () => {

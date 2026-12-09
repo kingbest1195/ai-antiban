@@ -272,3 +272,107 @@ fn test_windows_process_filter_rejects_claude_code_cli() {
     ));
     assert!(!is_macos_claude_desktop_cmd("claude --resume"));
 }
+
+#[test]
+fn test_clean_claude_cache_wipes_machine_id_and_parent_user_data_ids_safely() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = temp.path();
+
+    // macOS Application Support/Claude + .user-data-ids.*
+    let mac_parent = home.join("Library").join("Application Support");
+    let mac_claude = mac_parent.join("Claude");
+    std::fs::create_dir_all(&mac_claude).unwrap();
+    std::fs::write(mac_claude.join("Cookies"), "mac-cookie").unwrap();
+    std::fs::write(
+        mac_claude.join("claude_desktop_config.json"),
+        r#"{"mcpServers":{"m":{}}}"#,
+    )
+    .unwrap();
+    std::fs::write(mac_parent.join(".user-data-ids.claude_mac"), "mac-id").unwrap();
+    std::fs::write(mac_parent.join(".user-data-ids.Claude_Cap"), "cap-id").unwrap();
+    std::fs::write(mac_parent.join(".user-data-ids.other_app"), "other-id").unwrap();
+
+    #[cfg(unix)]
+    let decoy = {
+        let target = home.join("keep_symlink_target.txt");
+        std::fs::write(&target, "untouched").unwrap();
+        std::os::unix::fs::symlink(&target, mac_parent.join(".user-data-ids.claude_sym")).unwrap();
+        target
+    };
+
+    // Windows Classic & MSIX Claude + .user-data-ids.*
+    let win_roaming = home.join("AppData").join("Roaming");
+    let win_classic = win_roaming.join("Claude");
+    std::fs::create_dir_all(&win_classic).unwrap();
+    std::fs::write(win_roaming.join(".user-data-ids.claude_win"), "win-id").unwrap();
+    std::fs::write(win_roaming.join("keep.txt"), "keep").unwrap();
+
+    let win_msix_parent = home
+        .join("AppData")
+        .join("Local")
+        .join("Packages")
+        .join("Claude_pzs8sxrjxfjjc")
+        .join("LocalCache")
+        .join("Roaming");
+    let win_msix = win_msix_parent.join("Claude");
+    std::fs::create_dir_all(&win_msix).unwrap();
+    std::fs::write(
+        win_msix_parent.join(".user-data-ids.claude_pzs8sxrjxfjjc"),
+        "msix-id",
+    )
+    .unwrap();
+
+    // ~/.claude.json with machineID + oauthAccount + userID + user settings
+    let claude_json_path = home.join(".claude.json");
+    std::fs::write(
+        &claude_json_path,
+        r#"{"oauthAccount":{"email":"u@x.io"},"userID":"u9","machineID":"m99","mcpServers":{"s":{}},"projects":{"/p":{}},"theme":"dark"}"#,
+    )
+    .unwrap();
+
+    // OpenAI cleaner must NEVER touch Claude's .user-data-ids or ~/.claude.json
+    let gpt_dir = mac_parent.join("ChatGPT");
+    std::fs::create_dir_all(&gpt_dir).unwrap();
+    let gpt_res = clean_ai_app_cache_in_dirs_for_home(ProviderId::Openai, &[gpt_dir], Some(home));
+    assert!(gpt_res.success);
+    assert!(mac_parent.join(".user-data-ids.claude_mac").exists());
+    assert!(std::fs::read_to_string(&claude_json_path).unwrap().contains("machineID"));
+
+    // Anthropic cleaner wipes Cookies, parent .user-data-ids.claude*, and machineID/oauth/userID
+    let res = clean_ai_app_cache_in_dirs_for_home(
+        ProviderId::Anthropic,
+        &[mac_claude.clone(), win_classic, win_msix],
+        Some(home),
+    );
+    assert!(res.success);
+    assert!(res.found_dir);
+    assert!(res.locked_targets.is_empty());
+    // Cookies (1) + 4 .user-data-ids.claude* files + .claude.json strip (1) = 6
+    assert_eq!(res.files_removed, 6);
+    assert!(res.bytes_freed >= "mac-cookie".len() as u64 + 6 * 4);
+    assert!(!mac_claude.join("Cookies").exists());
+    assert!(!mac_parent.join(".user-data-ids.claude_mac").exists());
+    assert!(!mac_parent.join(".user-data-ids.Claude_Cap").exists());
+    assert!(!win_roaming.join(".user-data-ids.claude_win").exists());
+    assert!(!win_msix_parent.join(".user-data-ids.claude_pzs8sxrjxfjjc").exists());
+
+    // Preserved files
+    assert!(mac_claude.join("claude_desktop_config.json").exists());
+    assert!(mac_parent.join(".user-data-ids.other_app").exists());
+    assert!(win_roaming.join("keep.txt").exists());
+    #[cfg(unix)]
+    {
+        assert!(std::fs::symlink_metadata(mac_parent.join(".user-data-ids.claude_sym")).is_ok());
+        assert_eq!(std::fs::read_to_string(&decoy).unwrap(), "untouched");
+    }
+
+    assert!(claude_json_path.exists());
+    let parsed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&claude_json_path).unwrap()).unwrap();
+    assert!(parsed.get("machineID").is_none());
+    assert!(parsed.get("userID").is_none());
+    assert!(parsed.get("oauthAccount").is_none());
+    assert!(parsed.get("mcpServers").is_some());
+    assert!(parsed.get("projects").is_some());
+    assert_eq!(parsed.get("theme").and_then(|v| v.as_str()), Some("dark"));
+}

@@ -347,7 +347,7 @@ async fn test_safe_logout_clears_auth_preserves_device_id_and_starts_cooldown() 
     .unwrap();
     fs::write(
         home_dir.join(".claude.json"),
-        r#"{"oauthAccount":{"email":"a@b.c"},"userID":"u1","mcpServers":{"s1":{}}}"#,
+        r#"{"oauthAccount":{"email":"a@b.c"},"userID":"u1","machineID":"mach-123","projects":{"/tmp/app":{}},"theme":"dark","mcpServers":{"s1":{}}}"#,
     )
     .unwrap();
 
@@ -400,7 +400,10 @@ async fn test_safe_logout_clears_auth_preserves_device_id_and_starts_cooldown() 
         serde_json::from_str(&fs::read_to_string(home_dir.join(".claude.json")).unwrap()).unwrap();
     assert!(claude_json.get("oauthAccount").is_none());
     assert!(claude_json.get("userID").is_none());
+    assert!(claude_json.get("machineID").is_none());
     assert!(claude_json.get("mcpServers").is_some());
+    assert!(claude_json.get("projects").is_some());
+    assert_eq!(claude_json.get("theme").and_then(|v| v.as_str()), Some("dark"));
 
     // Preserved files untouched
     assert_eq!(
@@ -495,4 +498,98 @@ fn test_safe_logout_result_running_browsers_serde_and_classifiers() {
             "Brave Browser",
         ]
     );
+}
+
+#[test]
+fn test_strip_cli_oauth_removes_machine_id_and_preserves_user_config() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let cfg_path = home.join(".claude.json");
+    fs::write(
+        &cfg_path,
+        r#"{
+            "oauthAccount": {"email": "user@example.com"},
+            "userID": "uid-42",
+            "machineID": "mid-upper-99",
+            "machineId": "mid-camel-99",
+            "mcpServers": {"filesystem": {"command": "npx"}},
+            "projects": {"/Users/me/proj": {"hasTrustDialogAccepted": true}},
+            "installMethod": "native",
+            "theme": "dark"
+        }"#,
+    )
+    .unwrap();
+
+    assert!(session::strip_cli_oauth_from_claude_json(home).unwrap());
+    assert!(cfg_path.exists());
+    let parsed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    assert!(parsed.get("oauthAccount").is_none());
+    assert!(parsed.get("userID").is_none());
+    assert!(parsed.get("machineID").is_none());
+    assert!(parsed.get("machineId").is_none());
+    assert!(parsed.get("mcpServers").is_some());
+    assert!(parsed.get("projects").is_some());
+    assert_eq!(parsed.get("installMethod").and_then(|v| v.as_str()), Some("native"));
+    assert_eq!(parsed.get("theme").and_then(|v| v.as_str()), Some("dark"));
+
+    // Idempotent when tracking keys are already absent
+    assert!(!session::strip_cli_oauth_from_claude_json(home).unwrap());
+}
+
+#[test]
+fn test_safe_logout_removes_claude_user_data_ids_in_parent_dirs_safely() {
+    crate::sysproxy::force_os_dry_run();
+    let temp = tempfile::tempdir().unwrap();
+
+    // 1. macOS ~/Library/Application Support/Claude
+    let mac_support = temp.path().join("mac/Library/Application Support");
+    let mac_claude = mac_support.join("Claude");
+    fs::create_dir_all(&mac_claude).unwrap();
+    fs::write(mac_claude.join("ant-device-registry.json"), r#"{"deviceId":"d1"}"#).unwrap();
+    fs::write(mac_support.join(".user-data-ids.claude_mac"), "id1").unwrap();
+    fs::write(mac_support.join(".user-data-ids.Claude_Upper"), "id2").unwrap();
+    fs::write(mac_support.join(".user-data-ids.other_app"), "keep-other").unwrap();
+    fs::write(mac_support.join("neighbor.json"), "keep-neighbor").unwrap();
+    fs::create_dir_all(mac_support.join(".user-data-ids.claude_dir")).unwrap();
+
+    #[cfg(unix)]
+    let decoy = {
+        let d = temp.path().join("decoy_target.txt");
+        fs::write(&d, "must-not-delete").unwrap();
+        std::os::unix::fs::symlink(&d, mac_support.join(".user-data-ids.claude_symlink")).unwrap();
+        d
+    };
+
+    // 2. Windows MSIX .../Packages/Claude_.../LocalCache/Roaming/Claude
+    let msix_roaming = temp
+        .path()
+        .join("win/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming");
+    let msix_claude = msix_roaming.join("Claude");
+    fs::create_dir_all(&msix_claude).unwrap();
+    fs::write(msix_roaming.join(".user-data-ids.claude_pzs8sxrjxfjjc"), "id3").unwrap();
+    fs::write(msix_roaming.join(".user-data-ids.cursor"), "keep-cursor").unwrap();
+
+    let (_, cleared, preserved) =
+        safe_logout::safe_logout_claude_fs_in_dirs(&[mac_claude.clone(), msix_claude], None).unwrap();
+
+    assert!(preserved);
+    assert!(!mac_support.join(".user-data-ids.claude_mac").exists());
+    assert!(!mac_support.join(".user-data-ids.Claude_Upper").exists());
+    assert!(!msix_roaming.join(".user-data-ids.claude_pzs8sxrjxfjjc").exists());
+
+    assert!(cleared.contains(&"../.user-data-ids.claude_mac".to_string()));
+    assert!(cleared.contains(&"../.user-data-ids.Claude_Upper".to_string()));
+    assert!(cleared.contains(&"../.user-data-ids.claude_pzs8sxrjxfjjc".to_string()));
+
+    // Non-Claude Electron apps, directories, symlinks, and neighbor files stay untouched
+    assert!(mac_support.join(".user-data-ids.other_app").exists());
+    assert!(mac_support.join("neighbor.json").exists());
+    assert!(mac_support.join(".user-data-ids.claude_dir").is_dir());
+    assert!(msix_roaming.join(".user-data-ids.cursor").exists());
+    #[cfg(unix)]
+    {
+        assert!(fs::symlink_metadata(mac_support.join(".user-data-ids.claude_symlink")).is_ok());
+        assert_eq!(fs::read_to_string(&decoy).unwrap(), "must-not-delete");
+    }
 }

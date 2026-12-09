@@ -188,6 +188,18 @@ pub fn take_pending_alert(
     proxy_manager.hold_queue.current_alert()
 }
 
+/// Hides `alert-popup` natively (independent of frontend window ACL), enables cursor pass-through,
+/// and notifies `NetworkGuard` so an active `detecting` alert can re-show on `ready`/`failed`.
+#[tauri::command]
+pub async fn hide_alert_popup_cmd(
+    app: tauri::AppHandle,
+    guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
+) -> Result<(), String> {
+    crate::popup::hide_alert_popup(&app);
+    guard.mark_popup_hidden_by_ui().await;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_interception_behavior_cmd(
     state: tauri::State<'_, state::AppState>,

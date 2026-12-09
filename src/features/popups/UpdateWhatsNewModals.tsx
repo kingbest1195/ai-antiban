@@ -40,8 +40,8 @@ export function UpdateModal({
   }, [initialUpdate]);
 
   const busy = stage === "downloading";
-  const currentVer = info?.current_version ?? "4.0.0";
-  const latestVer = info?.latest_version ?? "4.0.1";
+  const currentVer = info?.current_version ?? "4.0.1";
+  const latestVer = info?.latest_version ?? "4.0.2";
   const notesLines = (info?.release_notes ?? "")
     .split("\n")
     .map((line) => line.trim())
