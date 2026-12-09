@@ -253,7 +253,10 @@ mod tests {
             Ok(())
         }
         fn set_background_color(&self, color: Option<tauri::window::Color>) -> tauri::Result<()> {
-            self.record(format!("set_background_color({:?})", color.map(|c| (c.0, c.1, c.2, c.3))));
+            self.record(format!(
+                "set_background_color({:?})",
+                color.map(|c| (c.0, c.1, c.2, c.3))
+            ));
             Ok(())
         }
         fn unminimize(&self) -> tauri::Result<()> {

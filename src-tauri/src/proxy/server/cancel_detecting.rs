@@ -91,7 +91,9 @@ impl ProxyServer {
 
     pub(super) async fn dismiss_detecting_hold(&self, dh: DetectingHold) {
         self.hold_queue.remove(&dh.id).await;
-        if self.should_hide_on_dismiss_detecting_hold(dh.is_leader).await
+        if self
+            .should_hide_on_dismiss_detecting_hold(dh.is_leader)
+            .await
             && let Some(app) = &self.app_handle
         {
             crate::proxy::popup_port::hide_alert_popup(app);

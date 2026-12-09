@@ -13,11 +13,10 @@ async fn test_detecting_hidden_by_5s_timeout_reshows_popup_on_ready_and_failed()
     )
     .await;
     h.change("9.9.9.9").await;
-    let det = h
-        .io
-        .wait_for("interceptor://risk-detected", 500)
-        .await
-        .expect("detecting emitted");
+    let det =
+        h.io.wait_for("interceptor://risk-detected", 500)
+            .await
+            .expect("detecting emitted");
     let id = alert_id(&det);
     assert_eq!(det.0["phase"], PHASE_DETECTING);
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
@@ -31,18 +30,20 @@ async fn test_detecting_hidden_by_5s_timeout_reshows_popup_on_ready_and_failed()
     {
         let inner = h.guard.inner.lock().await;
         assert!(inner.popup_shown_alert_id.is_none());
-        assert_eq!(inner.popup_hidden_detecting_id.as_deref(), Some(id.as_str()));
+        assert_eq!(
+            inner.popup_hidden_detecting_id.as_deref(),
+            Some(id.as_str())
+        );
     }
     // Held CONNECT arriving while still PHASE_DETECTING must NOT re-pop the empty preloader.
     h.guard.show_detecting_popup_if_pending().await;
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
     // When the 7s audit finishes (`ready`), `enriched` keeps `id` AND re-shows `alert-popup`.
-    let enr = h
-        .io
-        .wait_for("interceptor://enriched", 10_000)
-        .await
-        .expect("ready enriched after 5s hide");
+    let enr =
+        h.io.wait_for("interceptor://enriched", 10_000)
+            .await
+            .expect("ready enriched after 5s hide");
     assert_eq!(enr.0["id"], id.as_str());
     assert_eq!(enr.0["phase"], PHASE_READY);
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 2);
@@ -90,11 +91,10 @@ async fn test_emit_ready_and_failed_reuse_active_detecting_id_without_duplicate_
     )
     .await;
     h.change("9.9.9.9").await;
-    let det = h
-        .io
-        .wait_for("interceptor://risk-detected", 500)
-        .await
-        .expect("detecting emitted");
+    let det =
+        h.io.wait_for("interceptor://risk-detected", 500)
+            .await
+            .expect("detecting emitted");
     let id = alert_id(&det);
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
@@ -148,7 +148,9 @@ async fn test_emit_ready_and_failed_reuse_active_detecting_id_without_duplicate_
             .await;
         assert_eq!(inner.popup_shown_alert_id.as_deref(), Some(id.as_str()));
     }
-    let enr = h.io.first("interceptor://enriched").expect("enriched ready");
+    let enr =
+        h.io.first("interceptor://enriched")
+            .expect("enriched ready");
     assert_eq!(enr.0["id"], id.as_str());
     assert_eq!(enr.0["phase"], PHASE_READY);
     assert_eq!(h.io.count("interceptor://risk-detected"), 1);
@@ -183,7 +185,10 @@ async fn test_emit_ready_and_failed_reuse_active_detecting_id_without_duplicate_
             .await;
         assert_eq!(inner.popup_shown_alert_id.as_deref(), Some(id2.as_str()));
     }
-    let enr2 = h2.io.first("interceptor://enriched").expect("enriched failed");
+    let enr2 = h2
+        .io
+        .first("interceptor://enriched")
+        .expect("enriched failed");
     assert_eq!(enr2.0["id"], id2.as_str());
     assert_eq!(enr2.0["phase"], PHASE_FAILED);
     assert_eq!(h2.io.count("interceptor://risk-detected"), 1);
@@ -204,11 +209,10 @@ async fn test_handle_change_during_visible_detecting_does_not_retrigger_show_pop
     h.change("8.8.8.8").await;
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 
-    let enr = h
-        .io
-        .wait_for("interceptor://enriched", 2000)
-        .await
-        .expect("enriched after flap");
+    let enr =
+        h.io.wait_for("interceptor://enriched", 2000)
+            .await
+            .expect("enriched after flap");
     assert_eq!(enr.0["phase"], PHASE_READY);
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 1);
 }

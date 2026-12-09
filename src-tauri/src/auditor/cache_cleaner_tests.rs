@@ -336,7 +336,11 @@ fn test_clean_claude_cache_wipes_machine_id_and_parent_user_data_ids_safely() {
     let gpt_res = clean_ai_app_cache_in_dirs_for_home(ProviderId::Openai, &[gpt_dir], Some(home));
     assert!(gpt_res.success);
     assert!(mac_parent.join(".user-data-ids.claude_mac").exists());
-    assert!(std::fs::read_to_string(&claude_json_path).unwrap().contains("machineID"));
+    assert!(
+        std::fs::read_to_string(&claude_json_path)
+            .unwrap()
+            .contains("machineID")
+    );
 
     // Anthropic cleaner wipes Cookies, parent .user-data-ids.claude*, and machineID/oauth/userID
     let res = clean_ai_app_cache_in_dirs_for_home(
@@ -354,7 +358,11 @@ fn test_clean_claude_cache_wipes_machine_id_and_parent_user_data_ids_safely() {
     assert!(!mac_parent.join(".user-data-ids.claude_mac").exists());
     assert!(!mac_parent.join(".user-data-ids.Claude_Cap").exists());
     assert!(!win_roaming.join(".user-data-ids.claude_win").exists());
-    assert!(!win_msix_parent.join(".user-data-ids.claude_pzs8sxrjxfjjc").exists());
+    assert!(
+        !win_msix_parent
+            .join(".user-data-ids.claude_pzs8sxrjxfjjc")
+            .exists()
+    );
 
     // Preserved files
     assert!(mac_claude.join("claude_desktop_config.json").exists());

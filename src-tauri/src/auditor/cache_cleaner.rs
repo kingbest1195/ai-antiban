@@ -77,12 +77,9 @@ pub fn clean_ai_app_cache(provider: ProviderId) -> CleanResult {
     let home_dir = (provider == ProviderId::Anthropic)
         .then(get_user_home_dir)
         .flatten();
-    clean_ai_app_cache_in_dirs_with_home(
-        provider,
-        &app_dirs,
-        home_dir.as_deref(),
-        &|p| std::fs::remove_file(p),
-    )
+    clean_ai_app_cache_in_dirs_with_home(provider, &app_dirs, home_dir.as_deref(), &|p| {
+        std::fs::remove_file(p)
+    })
 }
 
 fn is_strictly_whitelisted(target: &str, path: &Path) -> bool {

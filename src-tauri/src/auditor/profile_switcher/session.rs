@@ -204,7 +204,8 @@ pub fn clean_claude_auth_artifacts(
             }
         }
     }
-    let parent_outcome = clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
+    let parent_outcome =
+        clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
     removed += parent_outcome.removed_names.len();
     if let Some(home) = home_dir {
         let creds = claude_cli_credentials_path(home);

@@ -234,12 +234,7 @@ fn clean_single_claude_desktop_logout_dir(
             &["Cookies", "Trust Tokens"],
             cleared_items,
         );
-        remove_prefixed_entries(
-            claude_dir,
-            "",
-            &["DIPS", "SharedStorage"],
-            cleared_items,
-        );
+        remove_prefixed_entries(claude_dir, "", &["DIPS", "SharedStorage"], cleared_items);
     }
 
     let parent_outcome =
@@ -341,7 +336,8 @@ pub async fn safe_logout_claude_with_dirs(
 pub async fn safe_logout_claude(state: &AppState) -> Result<SafeLogoutResult, String> {
     let mut claude_dirs = resolve_ai_app_data_dirs(ProviderId::Anthropic);
     if claude_dirs.is_empty() {
-        claude_dirs.push(default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude")));
+        claude_dirs
+            .push(default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude")));
     }
     let home_dir = get_user_home_dir();
     safe_logout_claude_with_dir_list(state, claude_dirs, home_dir).await
