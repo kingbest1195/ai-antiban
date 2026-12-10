@@ -200,6 +200,44 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
     // OpenRouter остаётся только в аварийном sos.ts
     expect(serializeStrings(sos)).toContain("OpenRouter");
     expect(guidesPaymentText).not.toContain("OpenRouter");
+
+    const guidesSmsText = serializeStrings(guides.sms);
+    expect(guidesSmsText).toContain("российский номер РФ");
+    expect(guidesSmsText).toContain("не Казахстан");
+    expect(guidesSmsText).not.toContain("!");
+    for (const forbidden of [
+      "светофор",
+      "Светофор",
+      "Зелёное",
+      "Жёлтое",
+      "Красное",
+      "HLR",
+      "Non-VoIP",
+      "API-агрегатор",
+      "OpenRouter",
+      "охлаждени",
+    ]) {
+      expect(guidesSmsText, `guides.sms не должен содержать «${forbidden}»`).not.toContain(forbidden);
+    }
+
+    const guidesOsV4Text = serializeStrings(guides.osV4);
+    expect(guidesOsV4Text).not.toContain("!");
+    for (const forbidden of [
+      "sudo systemsetup",
+      "HTTP_PROXY",
+      ".zshrc",
+      "settings.json",
+      "CoreLocation",
+      "BSSID",
+      "Win Location",
+      "DoH",
+      "DNS / STUN",
+      "Link-Local",
+      "двухстеков",
+      "часы macOS",
+    ]) {
+      expect(guidesOsV4Text, `guides.osV4 не должен содержать «${forbidden}»`).not.toContain(forbidden);
+    }
   });
 
   it("сканирует .tsx файлы оплаты, гайдов, проверок, Бункера, SOS и Чистой комнаты на запрещённый пользовательский жаргон", () => {

@@ -118,14 +118,12 @@ fn entry_client_builder_with(
     Ok(builder)
 }
 
-/// Audit client going through the given route entry (same entry the gateway uses). The entry host
-/// is resolved here, every address is checked against the entry policy (see
-/// [`crate::routing::net`]) and the client is pinned to the checked address.
-/// Uses extended routed timeouts and keep-alive connection pooling within the audit pass.
-pub async fn build_entry_client(
+async fn build_entry_client_with(
     entry: &Entry,
     allow_local: bool,
     gateway_port: u16,
+    timeout_ms: u64,
+    pool_idle_per_host: usize,
 ) -> Result<reqwest::Client, String> {
     if let Some(cp) = crate::sysproxy::get_chained_proxy().filter(|cp| {
         !crate::sysproxy::is_gateway_host_port(cp, (gateway_port > 0).then_some(gateway_port))
@@ -137,8 +135,8 @@ pub async fn build_entry_client(
         return entry_client_builder_with(
             entry,
             relay_addr,
-            ROUTE_REQUEST_TIMEOUT_MS,
-            4,
+            timeout_ms,
+            pool_idle_per_host,
             ip_literal_https,
         )?
         .build()
@@ -150,7 +148,7 @@ pub async fn build_entry_client(
         });
     }
     let addr = checked_entry_addr(entry, allow_local, gateway_port).await?;
-    entry_client_builder_with(entry, addr, ROUTE_REQUEST_TIMEOUT_MS, 4, false)?
+    entry_client_builder_with(entry, addr, timeout_ms, pool_idle_per_host, false)?
         .build()
         .map_err(|e| {
             format!(
@@ -158,6 +156,47 @@ pub async fn build_entry_client(
                 format_probe_reqwest_error(&e)
             )
         })
+}
+
+/// Audit client going through the given route entry (same entry the gateway uses). The entry host
+/// is resolved here, every address is checked against the entry policy (see
+/// [`crate::routing::net`]) and the client is pinned to the checked address.
+/// Uses extended routed timeouts and keep-alive connection pooling within the audit pass.
+pub async fn build_entry_client(
+    entry: &Entry,
+    allow_local: bool,
+    gateway_port: u16,
+) -> Result<reqwest::Client, String> {
+    build_entry_client_with(
+        entry,
+        allow_local,
+        gateway_port,
+        ROUTE_REQUEST_TIMEOUT_MS,
+        4,
+    )
+    .await
+}
+
+/// Builds a one-shot `reqwest::Client` routed through `route` (trying entries in order) with
+/// an explicit request timeout. Reuses [`entry_client_builder_with`] and chained-proxy relay.
+pub async fn build_route_client(
+    route: &Route,
+    gateway_port: u16,
+    timeout: Duration,
+) -> Result<reqwest::Client, String> {
+    if route.entries.is_empty() {
+        return Err("route has no entry nodes".to_string());
+    }
+    let allow_local = route.allows_local_entries();
+    let timeout_ms = u64::try_from(timeout.as_millis().max(1)).unwrap_or(u64::MAX);
+    let mut last_err = "route has no usable entry nodes".to_string();
+    for entry in &route.entries {
+        match build_entry_client_with(entry, allow_local, gateway_port, timeout_ms, 0).await {
+            Ok(client) => return Ok(client),
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
 }
 
 pub(super) fn format_checked_entry_error(endpoint: &str, err: &std::io::Error) -> String {

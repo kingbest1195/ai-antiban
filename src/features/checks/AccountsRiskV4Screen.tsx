@@ -106,15 +106,17 @@ export function AccountsRiskV4Screen({
 
   return (
     <div className="za-page" data-testid="accounts-risk-v4-screen">
-      <AccountsRiskSummaryCard
-        report={report}
-        loading={loading}
-        backingUp={backingUp}
-        onEmergencyBackup={() => void handleEmergencyBackup()}
-        onFixTarget={onFixTarget}
-        onNavigateToCleanRoom={onNavigateToCleanRoom}
-        onNavigateToBunker={onNavigateToBunker}
-      />
+      <div data-tour="accounts-risk">
+        <AccountsRiskSummaryCard
+          report={report}
+          loading={loading}
+          backingUp={backingUp}
+          onEmergencyBackup={() => void handleEmergencyBackup()}
+          onFixTarget={onFixTarget}
+          onNavigateToCleanRoom={onNavigateToCleanRoom}
+          onNavigateToBunker={onNavigateToBunker}
+        />
+      </div>
 
       {report && (
         <Card
@@ -148,12 +150,14 @@ export function AccountsRiskV4Screen({
         </Card>
       )}
 
-      <AccountsTracesV4Card
-        backup={backup}
-        onToast={onToast}
-        onProfileSwitched={onProfileSwitched}
-        getExplainProps={resolvedExplainProps}
-      />
+      <div data-tour="accounts-traces">
+        <AccountsTracesV4Card
+          backup={backup}
+          onToast={onToast}
+          onProfileSwitched={onProfileSwitched}
+          getExplainProps={resolvedExplainProps}
+        />
+      </div>
 
       <button
         type="button"

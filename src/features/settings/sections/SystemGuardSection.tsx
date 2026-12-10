@@ -3,6 +3,7 @@ import type { CoworkGuardStatus, ProtectionChangePreviewItem } from "../../../ty
 import { openExternal } from "../../../utils/opener";
 import { Badge, Banner, Button, ExpandRow, Link, Mono, Rows, Section } from "../../../ui";
 import { settings as copy } from "../../../shared/copy/ru";
+import { resetAllTours } from "../../tour/tourStorage";
 
 const SOURCE_URL = "https://github.com/kingbest1195/ai-antiban";
 
@@ -34,6 +35,7 @@ interface SystemGuardSectionProps {
   hintsResetBusy?: boolean;
   onResetDismissedHints?: () => Promise<void>;
   onReplayOnboarding?: () => void;
+  onStartTour?: () => void;
 }
 
 export function SystemGuardSection({
@@ -53,6 +55,7 @@ export function SystemGuardSection({
   hintsResetBusy = false,
   onResetDismissedHints,
   onReplayOnboarding,
+  onStartTour,
 }: SystemGuardSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -124,7 +127,7 @@ export function SystemGuardSection({
               </div>
             )}
 
-            <div className="zs-settings__form">
+            <div className="zs-settings__form zs-settings__guard-actions">
               {coworkStatus.platform === "windows" && coworkStatus.supported && (
                 <Button
                   variant={coworkStatus.needs_repair ? "primary" : "secondary"}
@@ -153,12 +156,12 @@ export function SystemGuardSection({
         )}
       </Section>
 
-      {(onResetDismissedHints || onReplayOnboarding) && (
+      <div data-tour="settings-tour" className="zs-settings__subsection">
         <Section title="Подсказки и обучение">
           <p className="zs-t-body zs-settings__lead">
-            Вернуть закрытые подсказки в разделах или пройти знакомство заново.
+            Вернуть закрытые подсказки в разделах, пройти знакомство или запустить тур по интерфейсу.
           </p>
-          <div className="zs-settings__form">
+          <div className="zs-settings__form zs-settings__guard-actions">
             {onResetDismissedHints && (
               <Button variant="secondary" disabled={hintsResetBusy} onClick={() => void onResetDismissedHints()}>
                 {hintsResetBusy ? "Сбрасываем…" : "Показать все подсказки снова"}
@@ -169,11 +172,20 @@ export function SystemGuardSection({
                 Пройти знакомство заново
               </Button>
             )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (onStartTour) onStartTour();
+                else resetAllTours();
+              }}
+            >
+              Пройти тур по разделам
+            </Button>
           </div>
         </Section>
-      )}
+      </div>
 
-      <Section title={copy.advanced.section}>
+      <Section title={copy.advanced.section} className="zs-settings__subsection">
         <Rows className="zs-settings__rows">
           <ExpandRow
             icon="term"
@@ -238,7 +250,7 @@ export function SystemGuardSection({
               </li>
             </ul>
 
-            <div className="zs-settings__form">
+            <div className="zs-settings__form zs-settings__guard-actions">
               <Button variant="secondary" size="sm" disabled={exportBusy} onClick={() => void onExportDiagnostics()}>
                 {exportBusy ? copy.diagnostics.exportBusy : copy.diagnostics.exportAction}
               </Button>

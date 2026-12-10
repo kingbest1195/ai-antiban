@@ -160,6 +160,7 @@ export function TeleportProjectCard({ onToast, getExplainProps }: TeleportProjec
 
   return (
     <Card
+      data-tour="antigravity-teleport"
       title="Перенос инструкций между ИИ-редакторами"
       aside={<Badge tone="neutral">1 клик</Badge>}
     >

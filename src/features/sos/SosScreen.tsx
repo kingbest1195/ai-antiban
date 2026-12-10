@@ -20,6 +20,7 @@ export interface SosScreenProps {
   onDismissHint?: (hintId: string) => void;
   onNavigateToCleanRoom?: (step?: number) => void;
   onNavigateToPaymentGuide?: () => void;
+  onNavigateToSmsGuide?: () => void;
   onBackupCreated?: () => void;
   onToast?: ShowToast;
 }
@@ -34,6 +35,7 @@ export function SosScreen({
   onDismissHint,
   onNavigateToCleanRoom,
   onNavigateToPaymentGuide,
+  onNavigateToSmsGuide,
   onBackupCreated,
   onToast,
 }: SosScreenProps) {
@@ -72,7 +74,10 @@ export function SosScreen({
         </TabPanel>
 
         <TabPanel idPrefix="sos" id="sms" selected={branch === "sms"}>
-          <SmsBranch />
+          <SmsBranch
+            ctaVariant={embedded ? "secondary" : "primary"}
+            onNavigateToSmsGuide={onNavigateToSmsGuide}
+          />
         </TabPanel>
 
         <TabPanel idPrefix="sos" id="payment" selected={branch === "payment"}>

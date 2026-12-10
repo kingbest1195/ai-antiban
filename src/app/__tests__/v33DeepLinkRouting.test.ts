@@ -332,9 +332,14 @@ describe("useAppShellController: E2E pre-routing deep-links & live guardian refr
     await tick();
     expect(ctrl.v33.supporterDeepLink).toBe("zastava://supporter/eyJ2IjoxfQ.dGVzdHNpZw");
     expect(ctrl.pendingDeepLinkKey).toBeNull();
+    ctrl.v33.consumeSupporterDeepLink();
+    await tick();
+    expect(ctrl.v33.supporterDeepLink).toBeNull();
+    expect(ctrl.v33.supporterOpen).toBe(true);
     ctrl.v33.closeSupporter();
     await tick();
     expect(ctrl.v33.supporterDeepLink).toBeNull();
+    expect(ctrl.v33.supporterOpen).toBe(false);
 
     // 2. Preset deep-link -> открывает PresetImportModal, НЕ DeepLinkModal
     mocks.deepLinkListener!("zastava://preset/eyJ2IjoxLCJuYW1lIjoiTkwifQ");

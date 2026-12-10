@@ -43,33 +43,12 @@ export const METHOD_CONTENT: Record<
   nocode: {
     lead: "Не хотите возиться — возьмите готовое решение.",
     steps: [
-      ["3 дня бесплатно", "Пропуск Прокси для ИИ в Telegram-боте."],
+      ["5 дней бесплатно", "Пропуск Прокси для ИИ в Telegram-боте."],
       ["Прокси для ИИ или ВПН Заставы", "Раздел «Подключение» — ключ за 1 минуту."],
       ["Настройка под ключ", "Поможем подключить и всё проверить вместе."],
     ],
   },
 };
-
-export const QUICK_TIPS: ReadonlyArray<{ id: string; title: string; meta: string; detail: string }> = [
-  {
-    id: "mail",
-    title: "Письмо от хостинга",
-    meta: "IP · root · пароль",
-    detail: "После оплаты на почту приходят IP-адрес, логин root и пароль. Храните их отдельно от обычных заметок.",
-  },
-  {
-    id: "ssh",
-    title: "Вход по SSH",
-    meta: "macOS · Windows",
-    detail: "Откройте терминал и выполните ssh root@ваш_ip, подтвердите отпечаток узла (yes) и введите пароль.",
-  },
-  {
-    id: "pin",
-    title: "Закрепление адреса",
-    meta: "Защита от скачков",
-    detail: "После подключения закрепите полученный IP в Заставе, чтобы сервисы ИИ не видели резкой смены страны.",
-  },
-];
 
 export function mapGuideSection(section: "vps" | "payment" | "os"): GuideTab {
   return section === "payment" ? "pay" : section;

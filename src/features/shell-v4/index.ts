@@ -30,6 +30,7 @@ export type {
   NavDotTone,
   ShellV4NavBadge,
   ShellV4QuickAction,
+  ShellV4RouteGroup,
   ShellV4SectionId,
   ShellV4Status,
 } from "./types";

@@ -74,6 +74,18 @@ fn embedded_offline_catalog_has_all_v33_items_and_validates() {
     assert!(kinds.contains(&CatalogItemKind::AntigravityUnlock));
     assert!(kinds.contains(&CatalogItemKind::ConciergeSetup));
     assert!(kinds.contains(&CatalogItemKind::Kupikod));
+
+    let trial = manifest
+        .items
+        .iter()
+        .find(|i| i.kind == CatalogItemKind::Trial72h)
+        .expect("trial_72h item");
+    assert_eq!(trial.id, "trial_72h");
+    assert_eq!(trial.title_ru, "Прокси для ИИ — 5 дней бесплатно");
+    assert_eq!(trial.price_hint_ru.as_deref(), Some("0 ₽ на 5 дней"));
+    assert_eq!(trial.cta_label_ru, "Получить 5 дней Прокси для ИИ");
+    assert!(!trial.title_ru.contains("3 дня"));
+    assert!(!trial.title_ru.contains("VPN для ИИ"));
 }
 
 #[test]
@@ -105,7 +117,7 @@ fn catalog_signing_verification_and_fail_closed_with_zero_key() {
     assert!(verify_catalog_manifest_json_with_key(&signed_json, &other_pubkey).is_err());
 
     // Tampered payload rejected
-    let tampered = signed_json.replace("3 дня VPN для ИИ бесплатно", "Подмена ссылки");
+    let tampered = signed_json.replace("Прокси для ИИ — 5 дней бесплатно", "Подмена ссылки");
     assert!(verify_catalog_manifest_json_with_key(&tampered, &pubkey).is_err());
 }
 

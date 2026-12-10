@@ -4,10 +4,12 @@ import {
   bindProviderRoute,
   bindRouteToClaudeProfile,
   listClaudeProfiles,
+  refreshRouteSubscription,
   setDefaultRoute,
   setRouteEnabled,
 } from "../../utils/api";
 import { connect as copy } from "../../shared/copy/ru";
+import { humanizeErrorText } from "../../shared/errors";
 import { resolveRouteCountry } from "../../shared/lib/routeDisplay";
 
 export const ALL_PROVIDERS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
@@ -155,6 +157,69 @@ export async function resetProfileRouteAndDisable(
 
 export function isRouteDisabledReason(reason: string | null | undefined): boolean {
   return (reason ?? "").trim().toLowerCase() === "disabled";
+}
+
+export function isRouteExpiredReason(reason: string | null | undefined): boolean {
+  return (reason ?? "").trim().toLowerCase() === "expired";
+}
+
+/** Обновляет `sub_url` истёкшего маршрута и синхронизирует маршруты/состояние/аудит без перепривязки ключа. */
+export async function refreshExpiredRouteAndSync(params: {
+  routeId: string;
+  provider?: string | null;
+  hideIpMode?: boolean;
+  onRefreshRoutes?: () => Promise<unknown>;
+  onRefreshState?: () => Promise<unknown>;
+  onAuditRefresh?: (providerId?: ProviderId) => Promise<unknown> | void;
+  onToast?: (title: string, text?: string, tone?: "info" | "success" | "warning" | "error") => void;
+  onRecovered?: () => void;
+}): Promise<boolean> {
+  const {
+    routeId,
+    provider,
+    hideIpMode = false,
+    onRefreshRoutes,
+    onRefreshState,
+    onAuditRefresh,
+    onToast,
+    onRecovered,
+  } = params;
+  try {
+    const updated = await refreshRouteSubscription(routeId);
+    await onRefreshRoutes?.();
+    await onRefreshState?.();
+    const prov = provider?.toLowerCase() as ProviderId | undefined;
+    if (prov && ALL_PROVIDERS.includes(prov)) {
+      await onAuditRefresh?.(prov);
+    } else {
+      await onAuditRefresh?.();
+    }
+    if (updated.status !== "expired") {
+      const dateText = updated.expires_at
+        ? new Date(updated.expires_at * 1000).toLocaleDateString()
+        : null;
+      onToast?.(
+        copy.key.toast.refreshSubSuccess,
+        copy.key.toast.refreshSubSuccessText(dateText),
+        "success",
+      );
+      onRecovered?.();
+      return true;
+    }
+    onToast?.(
+      copy.key.toast.refreshSubError,
+      "Продление ещё не отобразилось. Завершите оплату в боте и нажмите «Обновить статус».",
+      "info",
+    );
+    return false;
+  } catch (err: unknown) {
+    onToast?.(
+      copy.key.toast.refreshSubError,
+      humanizeErrorText(err, { hideIpMode }),
+      "error",
+    );
+    return false;
+  }
 }
 
 export function bannerRequiresProfileConfirmation(

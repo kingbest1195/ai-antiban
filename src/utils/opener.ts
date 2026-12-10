@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { getBotRenewUrl } from "../shared/lib/zastavaKey";
+import { getBotRenewUrl, type BotRenewUrlOptions } from "../shared/lib/zastavaKey";
 
 export const TELEGRAM_SUPPORT_URL = "https://t.me/nomadnocode";
 export const TELEGRAM_FALLBACK_URL = "https://telegram.me/nomadnocode";
@@ -29,6 +29,6 @@ export async function openTelegramSupport(): Promise<void> {
   }
 }
 
-export async function openZastavaBot(routeId?: string | null): Promise<void> {
-  await openExternal(getBotRenewUrl(routeId));
+export async function openZastavaBot(routeId?: string | null, options?: BotRenewUrlOptions): Promise<void> {
+  await openExternal(getBotRenewUrl(routeId, options));
 }

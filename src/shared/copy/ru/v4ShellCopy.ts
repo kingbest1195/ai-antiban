@@ -80,7 +80,7 @@ export const V4_SHELL_COPY = {
   freeClientFooterNote: "Застава бесплатна",
   localRuntimeNote: "Работает локально",
   compactFooterNote: "Бесплатно · локально",
-  defaultVersion: "4.0.1",
+  defaultVersion: "4.1.0",
   settingsFreeNoteTitle: "Застава всегда бесплатна",
   settingsFreeNoteText: "Вся защита открыта без подписок — денег за клиент не берём. Работает локально: чаты не читаются, трафик не уходит на наши серверы.",
   supportFreeNoteTitle: "Застава всегда бесплатна",
@@ -129,6 +129,8 @@ export const V4_PALETTE_COPY = {
     rentVps: { title: "Где арендовать сервер", where: "Гайды" },
     fixTimezone: { title: "Исправить часовой пояс", where: "Проверки" },
     sosBan: { title: "Claude заблокировал аккаунт", where: "Помощь" },
+    checkUpdates: { title: "Проверить обновления", where: "Настройки" },
+    tour: { title: "Пройти тур по интерфейсу", where: "Обучение" },
     support: { title: "Поддержать проект", where: "Сообщество" },
   },
 } as const;
@@ -150,10 +152,10 @@ export const V4_TARIFFS_COPY = {
   },
   proxyForAi: {
     title: "Прокси для ИИ",
-    subtitle: "США, 30 дней · 3/10/50 ГБ",
+    subtitle: "США, 30 дней · 3/12/50 ГБ",
     plans: [
       { id: "start", name: "Старт 3 ГБ", price: "790 ₽", note: "Общий адрес, до 5 слотов · 1 ГБ/день", hint: "Хватит на активную переписку и код." },
-      { id: "pro", name: "Профи 10 ГБ", price: "1 790 ₽", note: "Общий адрес, до 5 слотов · 2 ГБ/день", hint: "Для ежедневной работы в Cursor и Claude." },
+      { id: "pro", name: "Профи 12 ГБ", price: "1 190 ₽", note: "Общий адрес, до 5 слотов · 2 ГБ/день", hint: "Для ежедневной работы в Cursor и Claude." },
       { id: "own", name: "Личный IP 50 ГБ", price: "1 390 ₽", note: "Без соседей, 1/1 · 5 ГБ/день", hint: "Персональный адрес США — идеален под Claude Max за $100." },
       { id: "team", name: "Для команды (3–5 чел.)", price: "от 4 990 ₽", note: "3 или 5 мест × 50 ГБ", hint: "Отдельный чистый IP на 50 ГБ каждому участнику и настройка под ключ: 3 места — 4 990 ₽, 5 мест — 6 990 ₽." },
     ],

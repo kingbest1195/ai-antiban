@@ -9,19 +9,27 @@
 
 mod github;
 mod install;
+mod relay;
 
 #[cfg(test)]
 use github::ROLLBACK_MAX_RELEASES;
 pub use github::{
-    is_newer_version, is_older_version, list_rollback_versions, normalize_semver,
-    parse_rollback_releases, parse_semver, release_url_for, rollback_manifest_url,
+    is_newer_version, is_older_version, list_rollback_versions,
+    list_rollback_versions_from_url_with_route, normalize_semver, parse_rollback_releases,
+    parse_semver, release_url_for, rollback_manifest_url,
 };
 pub use install::{
     download_verify_install, install_rollback_version, install_update, rollback_updater_builder,
 };
 
+use relay::RouteUpdaterRelay;
 use serde::{Deserialize, Serialize};
-use tauri_plugin_updater::{UpdaterBuilder, UpdaterExt};
+use std::time::Duration;
+use tauri::Manager;
+use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt};
+
+pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+pub const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub const GITHUB_REPO: &str = "kingbest1195/ai-antiban";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -161,18 +169,82 @@ pub fn map_update(meta: Option<UpdateMeta>) -> UpdateCheckResult {
     }
 }
 
-/// Updater builder with the downgrade guard: a release is an update only if its version is
-/// strictly greater than the running one, regardless of plugin configuration.
+/// Updater builder with the downgrade guard and explicit 15s metadata check timeout:
+/// a release is an update only if its version is strictly greater than the running one.
 pub fn updater_builder<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> UpdaterBuilder {
     app.updater_builder()
+        .timeout(UPDATE_CHECK_TIMEOUT)
         .version_comparator(|current, release| release.version > current)
 }
 
-/// Checks `latest.json` through the signed updater. Errors are returned as is; there is no
-/// fallback to another source.
+async fn active_route_context<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> (Option<crate::routing::Route>, u16) {
+    let gateway_port = app
+        .try_state::<crate::proxy::ProxyManager>()
+        .map(|pm| pm.server.bound_addr.port())
+        .unwrap_or(0);
+    let route = match app.try_state::<crate::state::AppState>() {
+        Some(st) => {
+            let data = st.get_data().await;
+            match crate::routing::select_any_active_route(&data) {
+                crate::routing::RouteSelection::Route(r) => Some(r),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    (route, gateway_port)
+}
+
+/// Runs `Updater::check()` with `make_builder(app, None)` first; on `UpdateFailure::Network` and an
+/// active `Route`, starts a scoped [`RouteUpdaterRelay`] and retries with `Some(relay_proxy_url)`.
+async fn check_update_with_fallback<R, F>(
+    app: &tauri::AppHandle<R>,
+    route_ctx: (Option<crate::routing::Route>, u16),
+    make_builder: F,
+) -> Result<(Option<Update>, Option<RouteUpdaterRelay>), UpdateFailure>
+where
+    R: tauri::Runtime,
+    F: Fn(&tauri::AppHandle<R>, Option<url::Url>) -> Result<UpdaterBuilder, UpdateFailure>,
+{
+    let direct_updater = make_builder(app, None)?
+        .build()
+        .map_err(|e| map_error(&e))?;
+    match direct_updater.check().await {
+        Ok(update) => Ok((update, None)),
+        Err(err) => {
+            let failure = map_error(&err);
+            if failure != UpdateFailure::Network {
+                return Err(failure);
+            }
+            let (Some(route), gateway_port) = route_ctx else {
+                return Err(failure);
+            };
+            let relay = RouteUpdaterRelay::start(route, gateway_port, UPDATE_CHECK_TIMEOUT)
+                .await
+                .map_err(|_| UpdateFailure::Network)?;
+            let routed_updater = make_builder(app, Some(relay.proxy_url().clone()))?
+                .build()
+                .map_err(|e| map_error(&e))?;
+            let update = routed_updater.check().await.map_err(|e| map_error(&e))?;
+            Ok((update, Some(relay)))
+        }
+    }
+}
+
+/// Checks `latest.json` through the signed updater: tries direct/system first, falling back to an
+/// active Zastava route only on network failure.
 pub async fn check_for_updates(app: &tauri::AppHandle) -> Result<UpdateCheckResult, UpdateFailure> {
-    let updater = updater_builder(app).build().map_err(|e| map_error(&e))?;
-    let update = updater.check().await.map_err(|e| map_error(&e))?;
+    let route_ctx = active_route_context(app).await;
+    let (update, _relay) = check_update_with_fallback(app, route_ctx, |a, proxy| {
+        let mut b = updater_builder(a);
+        if let Some(p) = proxy {
+            b = b.proxy(p);
+        }
+        Ok(b)
+    })
+    .await?;
     Ok(map_update(update.map(|u| UpdateMeta {
         version: u.version,
         body: u.body,
@@ -189,5 +261,7 @@ pub mod test_support {
     };
 }
 
+#[cfg(test)]
+mod route_tests;
 #[cfg(test)]
 mod tests;

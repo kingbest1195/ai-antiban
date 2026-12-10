@@ -23,6 +23,7 @@ pub mod routes_sub;
 pub mod sos;
 pub mod startup_proof;
 pub mod state_v3;
+pub mod support;
 pub mod supporter;
 pub mod sysproxy;
 pub mod tray_window;

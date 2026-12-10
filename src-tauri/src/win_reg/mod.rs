@@ -9,8 +9,8 @@ mod win;
 
 #[cfg(target_os = "windows")]
 pub use win::{
-    delete_value, enum_value_names, get_dword, get_multi_sz, get_string, read_raw, set_dword,
-    set_expand_sz, set_sz,
+    delete_value, enum_subkey_names, enum_value_names, get_dword, get_multi_sz, get_string,
+    read_raw, set_dword, set_expand_sz, set_sz,
 };
 
 #[cfg(test)]

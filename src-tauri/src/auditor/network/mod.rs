@@ -31,7 +31,7 @@ use std::sync::atomic::Ordering;
 #[cfg(test)]
 use std::time::Duration;
 
-pub use cascade::{build_entry_client, build_upstream_client};
+pub use cascade::{build_entry_client, build_route_client, build_upstream_client};
 pub use exit_probe::{CloudflareTrace, parse_cloudflare_trace};
 pub use resolver::NetworkResolver;
 

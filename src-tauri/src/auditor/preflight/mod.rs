@@ -10,7 +10,12 @@ use std::path::Path;
 use crate::auditor::Auditor;
 use crate::claude_telemetry::{self, ClaudeTelemetryApplyReport, ClaudeTelemetryStatus};
 use crate::core::preflight::{
-    PREFLIGHT_ROLLBACK_FILE, PreflightReport, PreflightRollbackResult, PreflightTargetAi,
+    ClaudeAutostartRollback, PREFLIGHT_ROLLBACK_FILE, PreflightReport, PreflightRollbackResult,
+    PreflightTargetAi,
+};
+use crate::cowork_guard::claude_autostart::{
+    self, ClaudeAutostartStatus, RealClaudeOsBackend, disable_claude_autostart_with,
+    restore_claude_autostart_with,
 };
 use crate::os_tz::{self, OsTzSyncStatus};
 use crate::state::{AppState, ClaudeTelemetryProfile, ClaudeTelemetryState};
@@ -50,6 +55,9 @@ pub trait PreflightEnv: Send + Sync {
         include_shell_env: bool,
         now_unix: u64,
     ) -> Result<ClaudeTelemetryApplyReport, String>;
+    fn inspect_claude_autostart(&self) -> ClaudeAutostartStatus;
+    fn disable_claude_autostart(&self) -> Result<Option<ClaudeAutostartRollback>, String>;
+    fn restore_claude_autostart(&self, rollback: &ClaudeAutostartRollback) -> Result<(), String>;
 }
 
 pub struct RealPreflightEnv;
@@ -150,6 +158,25 @@ impl PreflightEnv for RealPreflightEnv {
         now_unix: u64,
     ) -> Result<ClaudeTelemetryApplyReport, String> {
         claude_telemetry::apply_claude_telemetry(data_dir, profile, include_shell_env, now_unix)
+    }
+
+    fn inspect_claude_autostart(&self) -> ClaudeAutostartStatus {
+        claude_autostart::get_claude_autostart_status()
+    }
+
+    fn disable_claude_autostart(&self) -> Result<Option<ClaudeAutostartRollback>, String> {
+        if !crate::sysproxy::os_effects_enabled() {
+            return Ok(None);
+        }
+        let (rb, _) = disable_claude_autostart_with(&RealClaudeOsBackend, None)?;
+        Ok((!rb.is_empty()).then_some(rb))
+    }
+
+    fn restore_claude_autostart(&self, rollback: &ClaudeAutostartRollback) -> Result<(), String> {
+        if !crate::sysproxy::os_effects_enabled() || rollback.is_empty() {
+            return Ok(());
+        }
+        restore_claude_autostart_with(&RealClaudeOsBackend, rollback, None).map(|_| ())
     }
 }
 

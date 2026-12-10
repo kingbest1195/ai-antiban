@@ -23,6 +23,7 @@ export interface SosV4ScreenProps {
   currentCountry?: string;
   onNavigateToCleanRoom?: (step?: number) => void;
   onNavigateToPaymentGuide?: () => void;
+  onNavigateToSmsGuide?: () => void;
   onNavigateToBunker?: () => void;
   onBackupCreated?: () => void;
   onToast?: ShowToast;
@@ -35,6 +36,7 @@ export function SosV4Screen({
   currentCountry,
   onNavigateToCleanRoom,
   onNavigateToPaymentGuide,
+  onNavigateToSmsGuide,
   onNavigateToBunker,
   onBackupCreated,
   onToast,
@@ -63,7 +65,9 @@ export function SosV4Screen({
         />
       )}
 
-      {branch === "sms" && <SmsBranch />}
+      {branch === "sms" && (
+        <SmsBranch ctaVariant="primary" onNavigateToSmsGuide={onNavigateToSmsGuide} />
+      )}
 
       {branch === "payment" && (
         <PaymentBranch

@@ -4,6 +4,7 @@ use crate::auditor::geo_matrix::CheckResult;
 use crate::auditor::probes::stun::{self, ServerAnswer, StunServer};
 use crate::claude_telemetry::{ClaudePrivacyVerificationStatus, ClaudeTelemetryStatus};
 use crate::core::preflight::{PreflightStepResult, PreflightStepStatus, PreflightTargetAi};
+use crate::cowork_guard::claude_autostart::ClaudeAutostartStatus;
 use crate::os_tz::OsTzSyncStatus;
 use crate::routing::RouteSelection;
 
@@ -213,14 +214,37 @@ pub(super) fn build_step4(
     }
 }
 
-pub(super) fn build_step5(status: &ClaudeTelemetryStatus) -> PreflightStepResult {
-    let ok = matches!(
+pub(super) fn should_warn_claude_autostart(
+    target: PreflightTargetAi,
+    ca: Option<&ClaudeAutostartStatus>,
+) -> bool {
+    if target != PreflightTargetAi::Claude {
+        return false;
+    }
+    let Some(ca) = ca else {
+        return false;
+    };
+    ca.installed
+        && ca.enabled == Some(true)
+        && ca.platform != "macos"
+        && ca.startup_proof.as_deref() != Some("after_protection")
+}
+
+pub(super) fn build_step5(
+    target: PreflightTargetAi,
+    status: &ClaudeTelemetryStatus,
+    claude_autostart: Option<&ClaudeAutostartStatus>,
+) -> PreflightStepResult {
+    let telemetry_ok = matches!(
         status.verification,
         ClaudePrivacyVerificationStatus::Protected
             | ClaudePrivacyVerificationStatus::PartialRestartNeeded
     ) && status.profile.is_active();
-    if ok {
-        step(
+    let autostart_warn = should_warn_claude_autostart(target, claude_autostart);
+    let policy_locked = claude_autostart.is_some_and(|ca| ca.policy_locked);
+
+    match (telemetry_ok, autostart_warn) {
+        (true, false) => step(
             5,
             "client_privacy",
             "Приватность клиента",
@@ -228,15 +252,41 @@ pub(super) fn build_step5(status: &ClaudeTelemetryStatus) -> PreflightStepResult
             "Режим «Безопасная тишина» включён в settings.json без поломки Remote Control."
                 .to_string(),
             None,
-        )
-    } else {
-        step(
+        ),
+        (true, true) => step(
+            5,
+            "client_privacy",
+            "Приватность клиента",
+            PreflightStepStatus::Warning,
+            "Режим «Безопасная тишина» включён, но активен автозапуск Claude Desktop (может стартовать до Заставы)."
+                .to_string(),
+            Some(if policy_locked {
+                "Автозапуск Claude задан системной политикой — отключение недоступно без администратора."
+                    .to_string()
+            } else {
+                "Отключите автозапуск Claude в 1 клик перед запуском.".to_string()
+            }),
+        ),
+        (false, false) => step(
             5,
             "client_privacy",
             "Приватность клиента",
             PreflightStepStatus::Warning,
             "Телеметрия Claude Code не отключена.".to_string(),
             Some("Включите «Безопасную тишину» в 1 клик.".to_string()),
-        )
+        ),
+        (false, true) => step(
+            5,
+            "client_privacy",
+            "Приватность клиента",
+            PreflightStepStatus::Warning,
+            "Телеметрия Claude Code не отключена и активен автозапуск Claude Desktop.".to_string(),
+            Some(if policy_locked {
+                "Включите «Безопасную тишину» (автозапуск Claude задан системной политикой)."
+                    .to_string()
+            } else {
+                "Включите «Безопасную тишину» и отключите автозапуск Claude в 1 клик.".to_string()
+            }),
+        ),
     }
 }

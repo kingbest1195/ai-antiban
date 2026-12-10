@@ -637,4 +637,26 @@ describe("Clean Room QA Regression (P1 #1, #2, #6 & P2 #1)", () => {
     expect((createRouteSelect.props as { value: string }).value).toBe("r-ok");
     mCreate.unmount();
   });
+
+  it("F5: LaunchpadSteps на Шаге 2 вызывает onNavigateToGuide('sms') по кнопке «Как решить вопрос с номером SMS»", () => {
+    const onNavigateToGuide = vi.fn();
+    const m = mountComponent(LaunchpadSteps, {
+      activeProfile: makeProfile({ id: "p-sms", launchpad_step: 2 }),
+      exitCountry: "NL",
+      readyToLaunch: true,
+      initialStep: 2,
+      onNavigateToGuide,
+    });
+    const smsButtons = findAllInTree(
+      m.result,
+      (el) =>
+        el.type === Button &&
+        (el.props as { children?: unknown }).children === "Как решить вопрос с номером SMS",
+    );
+    expect(smsButtons).toHaveLength(1);
+    (smsButtons[0].props as { onClick: () => void }).onClick();
+    expect(onNavigateToGuide).toHaveBeenCalledTimes(1);
+    expect(onNavigateToGuide).toHaveBeenCalledWith("sms");
+    m.unmount();
+  });
 });

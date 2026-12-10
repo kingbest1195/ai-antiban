@@ -207,7 +207,7 @@ export function ChecksV4Screen({
     <div className="za-page">
       <PreFlightHeroCard onToast={onToast} onPreflightDone={() => onRecheck?.()} />
 
-      <Card className={cx(checksBusy && "za-shimmer")}>
+      <Card className={cx(checksBusy && "za-shimmer")} data-tour="checks-list">
         <div className="zs-card__head">
           {serviceFilter}
           {onRecheck && (

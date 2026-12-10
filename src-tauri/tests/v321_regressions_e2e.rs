@@ -34,7 +34,9 @@ use zastava_lib::updater::test_support::{
     WINDOWS_NSIS_TARGET, WindowsInstallKind, configure_rollback_builder,
     validate_windows_rollback_compatibility, windows_rollback_target,
 };
-use zastava_lib::updater::{UPDATER_PUBKEY, UpdateFailure};
+use zastava_lib::updater::{
+    UPDATE_CHECK_TIMEOUT, UPDATE_DOWNLOAD_TIMEOUT, UPDATER_PUBKEY, UpdateFailure,
+};
 
 struct DynamicExitProbe(Arc<Mutex<Option<(String, String, u32)>>>);
 
@@ -469,16 +471,7 @@ fn scenario_4_windows_wininet_dead_loopback_and_continuous_pac_sweep() {
 async fn scenario_5_windows_rollback_safety_and_release_workflow_mapping() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let manifest = serde_json::json!({
-        "version": "3.1.1",
-        "notes": "legacy v3.1.1",
-        "platforms": {
-            "windows-x86_64": { "url": "http://127.0.0.1:1/Zastava_3.1.1_x64-setup.exe", "signature": "sig-exe" },
-            "windows-x86_64-msi": { "url": "http://127.0.0.1:1/Zastava_3.1.1_x64_en-US.msi", "signature": "sig-msi" },
-            "windows-x86_64-nsis": { "url": "http://127.0.0.1:1/Zastava_3.1.1_x64-setup.exe", "signature": "sig-nsis" }
-        }
-    })
-    .to_string();
+    let manifest = r#"{"version":"3.1.1","notes":"legacy v3.1.1","platforms":{"windows-x86_64":{"url":"http://127.0.0.1:1/Zastava_3.1.1_x64-setup.exe","signature":"sig-exe"},"windows-x86_64-msi":{"url":"http://127.0.0.1:1/Zastava_3.1.1_x64_en-US.msi","signature":"sig-msi"},"windows-x86_64-nsis":{"url":"http://127.0.0.1:1/Zastava_3.1.1_x64-setup.exe","signature":"sig-nsis"}}}"#;
 
     tokio::spawn(async move {
         if let Ok((mut sock, _)) = listener.accept().await {
@@ -513,7 +506,7 @@ async fn scenario_5_windows_rollback_safety_and_release_workflow_mapping() {
     let updater = configure_rollback_builder(
         app.handle(),
         url,
-        "3.1.1".to_string(),
+        "3.1.1".into(),
         Some(WindowsInstallKind::Nsis),
     )
     .unwrap()
@@ -537,8 +530,27 @@ async fn scenario_5_windows_rollback_safety_and_release_workflow_mapping() {
     assert!(workflow.contains("\"windows-x86_64\": exeEntry"));
     assert!(workflow.contains("\"windows-x86_64-nsis\": exeEntry"));
     assert!(workflow.contains("\"windows-x86_64-msi\": msiEntry"));
-    assert!(include_str!("../src/updater/github.rs").contains(".no_proxy()"));
-    assert!(include_str!("../src/updater/install.rs").contains(".no_proxy()"));
+
+    // F1 (v4.1.0): explicit timeouts, active-route fallback without `.no_proxy()`, pinned pubkey, minisign before teardown.
+    assert_eq!(UPDATE_CHECK_TIMEOUT, Duration::from_secs(15));
+    assert_eq!(UPDATE_DOWNLOAD_TIMEOUT, Duration::from_secs(120));
+    let (m, g, i, r) = (
+        include_str!("../src/updater/mod.rs"),
+        include_str!("../src/updater/github.rs"),
+        include_str!("../src/updater/install.rs"),
+        include_str!("../src/updater/relay.rs"),
+    );
+    let no_np = |s: &str| {
+        s.lines()
+            .all(|l| l.trim_start().starts_with("//") || !l.contains(".no_proxy()"))
+    };
+    assert!(no_np(g) && no_np(i) && r.contains("connect_via_route"));
+    assert!(g.contains("UPDATE_CHECK_TIMEOUT") && g.contains("build_route_client"));
+    assert!(m.contains(".timeout(UPDATE_CHECK_TIMEOUT)"));
+    assert!(m.contains("RouteUpdaterRelay::start") && i.contains("RouteUpdaterRelay::start"));
+    assert!(i.contains("UPDATE_CHECK_TIMEOUT") && i.contains("UPDATE_DOWNLOAD_TIMEOUT"));
+    assert!(i.contains(".pubkey(UPDATER_PUBKEY)"));
+    assert!(i.find(".download(").unwrap() < i.find("protection_off();").unwrap());
 }
 
 #[tokio::test]

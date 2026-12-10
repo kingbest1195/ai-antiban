@@ -1,6 +1,30 @@
 export type MascotState = "protected" | "scanning" | "alert" | "sleep" | "warmup" | "night";
 export type MascotSize = 44 | 48 | 52 | 56 | 64 | 96 | number;
 export type MascotExpressiveMood = "curious" | "happy" | "talking";
+export type GuardianCloak = "gold" | "emerald" | "obsidian";
+
+export const GUARDIAN_CLOAK_STORAGE_KEY = "zastava.guardian_cloak";
+export const GUARDIAN_CLOAK_CHANGED_EVENT = "zastava:guardian-cloak-changed";
+
+export function isGuardianCloak(value: unknown): value is GuardianCloak {
+  return value === "gold" || value === "emerald" || value === "obsidian";
+}
+
+/** Безопасно читает выбранный облик плаща Стража из `localStorage` (по умолчанию `"gold"`). */
+export function readStoredGuardianCloak(): GuardianCloak {
+  try {
+    const storage =
+      typeof window !== "undefined" && window.localStorage
+        ? window.localStorage
+        : typeof localStorage !== "undefined"
+          ? localStorage
+          : undefined;
+    const raw = storage?.getItem(GUARDIAN_CLOAK_STORAGE_KEY);
+    return isGuardianCloak(raw) ? raw : "gold";
+  } catch {
+    return "gold";
+  }
+}
 
 /** Все 9 реакций маскота DS v4 (`.za-mascot--*` в `src/styles/za-mascot.css`). */
 export type MascotReaction =
@@ -48,7 +72,42 @@ export interface MascotPalette {
   badge: string;
 }
 
-export function paletteForMascot(state: MascotState, guardian: boolean): MascotPalette {
+function guardianCapeTokens(cloak: GuardianCloak): { cape: string; shade: string } {
+  if (cloak === "obsidian") {
+    return { cape: "var(--mascot-obsidian)", shade: "var(--mascot-obsidian-shade)" };
+  }
+  if (cloak === "emerald") {
+    return { cape: "var(--mascot-cloak)", shade: "var(--mascot-cloak-shade)" };
+  }
+  return { cape: "var(--mascot-gold)", shade: "var(--mascot-gold-shade)" };
+}
+
+export function resolveV4CapeColors(
+  state: MascotState,
+  guardian: boolean,
+  activeReactions: readonly MascotReaction[],
+  cloak: GuardianCloak = "gold",
+): { cape: string; shade: string } {
+  if (state === "alert" || activeReactions.includes("alert")) {
+    return { cape: "var(--danger)", shade: "var(--danger-soft)" };
+  }
+  if (state === "sleep" || activeReactions.includes("off")) {
+    return { cape: "var(--mascot-sleep-cloak)", shade: "var(--bg-2)" };
+  }
+  if (guardian) {
+    return guardianCapeTokens(cloak);
+  }
+  if (state === "night") {
+    return { cape: "var(--mascot-night-cloak)", shade: "var(--mascot-night-cloak-shade)" };
+  }
+  return { cape: "var(--mascot-cloak)", shade: "var(--mascot-cloak-shade)" };
+}
+
+export function paletteForMascot(
+  state: MascotState,
+  guardian: boolean,
+  cloak: GuardianCloak = "gold",
+): MascotPalette {
   if (state === "alert") {
     return {
       shieldFill: "var(--danger-soft)",
@@ -74,22 +133,24 @@ export function paletteForMascot(state: MascotState, guardian: boolean): MascotP
     };
   }
   if (state === "night") {
+    const cape = guardian ? guardianCapeTokens(cloak) : null;
     return {
       shieldFill: guardian ? "var(--warn-soft)" : "var(--mascot-night-shield-bg)",
       shieldStroke: guardian ? "var(--warn-text)" : "var(--mascot-night-shield-stroke)",
-      cloak: "var(--mascot-night-cloak)",
-      cloakShade: "var(--mascot-night-cloak-shade)",
+      cloak: cape ? cape.cape : "var(--mascot-night-cloak)",
+      cloakShade: cape ? cape.shade : "var(--mascot-night-cloak-shade)",
       fur: "var(--mascot-fur)",
       furShade: "var(--mascot-fur-shade)",
       muzzle: "var(--mascot-muzzle)",
       badge: guardian ? "var(--warn)" : "var(--info-text)",
     };
   }
+  const cape = guardian ? guardianCapeTokens(cloak) : null;
   return {
     shieldFill: guardian ? "var(--warn-soft)" : "var(--mascot-shield-bg)",
     shieldStroke: guardian ? "var(--warn-text)" : "var(--mascot-shield-stroke)",
-    cloak: "var(--mascot-cloak)",
-    cloakShade: "var(--mascot-cloak-shade)",
+    cloak: cape ? cape.cape : "var(--mascot-cloak)",
+    cloakShade: cape ? cape.shade : "var(--mascot-cloak-shade)",
     fur: "var(--mascot-fur)",
     furShade: "var(--mascot-fur-shade)",
     muzzle: "var(--mascot-muzzle)",
@@ -103,13 +164,14 @@ export function resolveMascotReactions(
   guardian: boolean,
   expressive?: MascotExpressiveMood,
   explicit?: readonly MascotReaction[],
+  cloak: GuardianCloak = "gold",
 ): MascotReaction[] {
   const set = new Set<MascotReaction>(explicit ?? []);
   if (state === "sleep") set.add("off");
   if (state === "alert") set.add("alert");
   if (state === "scanning") set.add("scan");
   if (state === "warmup") set.add("warn");
-  if (guardian) set.add("gold");
+  if (guardian && cloak === "gold") set.add("gold");
   if (expressive === "happy") set.add("happy");
   if (expressive === "talking") set.add("talk");
   if (expressive === "curious") set.add("perk");

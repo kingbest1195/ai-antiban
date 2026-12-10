@@ -235,7 +235,7 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(guestHtml).toContain("Живой прогресс-бар сбора — в Telegram-боте");
     expect(guestHtml).toContain("Открыть сбор в Telegram");
     expect(guestHtml).toContain("zastava://supporter/...");
-    expect(guestHtml).toContain("Подарить другу 3 дня VPN для ИИ");
+    expect(guestHtml).toContain("Подарить другу 5 дней Прокси для ИИ");
     expect(guestHtml).not.toContain('role="progressbar"');
     expect(guestHtml).not.toContain("Офлайн-режим");
     expect(guestHtml).not.toContain("Загружаем прогресс");

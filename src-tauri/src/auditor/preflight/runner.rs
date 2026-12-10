@@ -115,6 +115,8 @@ pub async fn run_preflight_guard_with_env(
     };
     let claude_status =
         env.inspect_claude_privacy(data_dir, &data.v4.claude_telemetry, sysproxy_on, now);
+    let claude_autostart =
+        (target == PreflightTargetAi::Claude).then(|| env.inspect_claude_autostart());
 
     let geo_ok = geo.as_ref().is_some_and(|g| g.status.is_ok());
     let mut steps = vec![
@@ -129,7 +131,7 @@ pub async fn run_preflight_guard_with_env(
         ),
         build_step3(&tz_status, &locale_res, exit_tz.as_deref()),
         build_step4(via_key, geo_ok, vpn_conflict.as_deref()),
-        build_step5(&claude_status),
+        build_step5(target, &claude_status, claude_autostart.as_ref()),
     ];
 
     let auto_fix_applied = if auto_fix {

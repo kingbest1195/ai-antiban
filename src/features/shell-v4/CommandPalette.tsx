@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Palette } from "../../ui";
 import type { IconName, PaletteItem } from "../../ui";
 import { V4_PALETTE_COPY, V4_SECTION_TITLES, V4_NAV_TIPS } from "../../shared/copy/ru/v4ShellCopy";
+import { resetAllTours } from "../tour/tourStorage";
 import { ALL_12_SECTIONS } from "./sidebarModel";
 import type { ShellV4QuickAction, ShellV4SectionId } from "./types";
 
@@ -25,6 +26,8 @@ export interface BuildCommandPaletteItemsOptions {
   quickActions?: readonly ShellV4QuickAction[];
   onRecheck?: () => void;
   onOpenSupport?: () => void;
+  onCheckUpdates?: () => void;
+  onStartTour?: () => void;
 }
 
 /** Собирает список команд палитры: все 12 разделов + быстрые действия. */
@@ -33,6 +36,8 @@ export function buildCommandPaletteItems({
   quickActions = [],
   onRecheck,
   onOpenSupport,
+  onCheckUpdates,
+  onStartTour,
 }: BuildCommandPaletteItemsOptions): PaletteItem[] {
   const sectionItems: PaletteItem[] = ALL_12_SECTIONS.map((id) => ({
     id: `nav:${id}`,
@@ -103,6 +108,35 @@ export function buildCommandPaletteItems({
       icon: "alert",
       onSelect: () => onNavigate("sos"),
     },
+    {
+      id: "quick:check-updates",
+      label: V4_PALETTE_COPY.quickActions.checkUpdates.title,
+      where: V4_PALETTE_COPY.quickActions.checkUpdates.where,
+      keywords: "обновление обновления версия апдейт релиз update",
+      icon: "download",
+      onSelect: () => {
+        if (onCheckUpdates) {
+          onCheckUpdates();
+        } else {
+          onNavigate("settings");
+        }
+      },
+    },
+    {
+      id: "quick:tour",
+      label: V4_PALETTE_COPY.quickActions.tour.title,
+      where: V4_PALETTE_COPY.quickActions.tour.where,
+      keywords: "тур обучение знакомство подсказки интерфейс гид обзор",
+      icon: "help",
+      onSelect: () => {
+        if (onStartTour) {
+          onStartTour();
+        } else {
+          onNavigate("overview");
+          resetAllTours();
+        }
+      },
+    },
     ...(onOpenSupport
       ? [
           {
@@ -136,6 +170,8 @@ export interface CommandPaletteProps {
   quickActions?: readonly ShellV4QuickAction[];
   onRecheck?: () => void;
   onOpenSupport?: () => void;
+  onCheckUpdates?: () => void;
+  onStartTour?: () => void;
 }
 
 /** Обёртка над `Palette` из `src/ui/` с навигацией по всем 12 разделам и быстрыми действиями. */
@@ -147,10 +183,20 @@ export function CommandPalette({
   quickActions,
   onRecheck,
   onOpenSupport,
+  onCheckUpdates,
+  onStartTour,
 }: CommandPaletteProps) {
   const items = useMemo(
-    () => buildCommandPaletteItems({ onNavigate, quickActions, onRecheck, onOpenSupport }),
-    [onNavigate, quickActions, onRecheck, onOpenSupport],
+    () =>
+      buildCommandPaletteItems({
+        onNavigate,
+        quickActions,
+        onRecheck,
+        onOpenSupport,
+        onCheckUpdates,
+        onStartTour,
+      }),
+    [onNavigate, quickActions, onRecheck, onOpenSupport, onCheckUpdates, onStartTour],
   );
 
   return (

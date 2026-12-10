@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
-import type { ProviderId, RiskReport } from "../../types";
 import { Button, Icon, Switch, cx } from "../../ui";
-import { countChecks } from "../checks/checksModel";
 import { WatchdogMascot } from "../mascot";
 import { auditConnection } from "../../utils/api/audit";
 import {
@@ -13,15 +11,28 @@ import {
   showMainWindow,
   type TrayPopoverState,
 } from "../../utils/api/trayPopover";
+import {
+  DEFAULT_TRAY_STATE,
+  countsFromReport,
+  formatTimeParts,
+  resolvePrimaryProvider,
+  resolveTrayStatusMeta,
+} from "./trayPopoverModel";
 import { shouldHandleTrayOpen, useTrayPopoverAutoSize } from "./trayPopoverSize";
+import { TraySandboxRow } from "./TraySandboxRow";
+import { humanizeErrorText } from "../../shared/errors";
+import { launchCleanBrowser } from "../../utils/api/cleanRoom";
 import { toggleClaudeTelemetry } from "../../utils/api/claudeTelemetry";
 import { toggleNetworkKillswitch } from "../../utils/api/interception";
+import { getV33State } from "../../utils/api/supporter";
 import { syncOsTimezone, toggleSysproxy } from "../../utils/api/sysproxy";
 import "./popups.css";
 
 export interface TrayPopoverWindowProps {
   /** Начальное состояние (для предпросмотра и тестов). */
   initialState?: TrayPopoverState;
+  /** Статус «Стража Заставы» (при отсутствии читается из `getV33State`). */
+  isGuardian?: boolean;
   /** Счётчики проверок (переопределяют данные из getTrayPopoverState / auditConnection). */
   checksPassed?: number;
   checksTotal?: number;
@@ -31,63 +42,15 @@ export interface TrayPopoverWindowProps {
   onToggleSilence?: (next: boolean) => Promise<void> | void;
   onRunChecks?: () => Promise<void> | void;
   onOpenMain?: () => Promise<void> | void;
+  onOpenCleanRoom?: () => Promise<void> | void;
+  onLaunchSandbox?: (profileId: string) => Promise<void> | void;
   onToggleStopAi?: (stop: boolean) => Promise<void> | void;
-}
-
-function resolvePrimaryProvider(raw?: string | null): ProviderId {
-  if (raw === "anthropic" || raw === "openai" || raw === "gemini" || raw === "antigravity") {
-    return raw;
-  }
-  return "anthropic";
-}
-
-function countsFromReport(report: RiskReport): { passed: number; total: number } {
-  const counts = countChecks(report.checks ?? []);
-  const total = Math.max(counts.applicable, report.applicable_count ?? 0);
-  return { passed: counts.ok, total };
-}
-
-const DEFAULT_TRAY_STATE: TrayPopoverState = {
-  protection_active: true,
-  manual_killswitch: false,
-  paused: false,
-  gate: "open",
-  gate_reason: null,
-  tz_synced: false,
-  home_tz: null,
-  home_tz_label: null,
-  synced_target_tz: null,
-  current_os_tz: null,
-  tz_matches_exit: false,
-  real_time: null,
-  hour: null,
-  keep_system_tz_on_exit: false,
-  claude_telemetry_active: false,
-  protected_requests: 0,
-  intercepted_leaks: 0,
-  direct_bypassed_requests: 0,
-  popover_visible: true,
-};
-
-function formatTimeParts(timeZone: string | null | undefined, nowMs: number): { hh: string; mm: string } {
-  try {
-    const parts = new Intl.DateTimeFormat("ru-RU", {
-      ...(timeZone ? { timeZone } : {}),
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date(nowMs));
-    const hh = parts.find((p) => p.type === "hour")?.value ?? "00";
-    const mm = parts.find((p) => p.type === "minute")?.value ?? "00";
-    return { hh, mm };
-  } catch {
-    return { hh: "00", mm: "00" };
-  }
 }
 
 /** Поповер трея DS v4 (`?window=tray-popover` и `Popups kind="tray"`). */
 export function TrayPopoverWindow({
   initialState,
+  isGuardian: isGuardianProp,
   checksPassed,
   checksTotal,
   onToggleProtection,
@@ -95,9 +58,12 @@ export function TrayPopoverWindow({
   onToggleSilence,
   onRunChecks,
   onOpenMain,
+  onOpenCleanRoom,
+  onLaunchSandbox,
   onToggleStopAi,
 }: TrayPopoverWindowProps) {
   const [state, setState] = useState<TrayPopoverState>(initialState ?? DEFAULT_TRAY_STATE);
+  const [supporterGuardian, setSupporterGuardian] = useState<boolean>(Boolean(isGuardianProp));
   const [liveChecks, setLiveChecks] = useState<{ passed: number; total: number } | null>(() =>
     typeof initialState?.checks_passed === "number" && typeof initialState?.checks_total === "number"
       ? { passed: initialState.checks_passed, total: initialState.checks_total }
@@ -105,12 +71,17 @@ export function TrayPopoverWindow({
   );
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sandboxLaunching, setSandboxLaunching] = useState(false);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [openSeq, setOpenSeq] = useState(0);
   const lastOpenAtRef = useRef<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
 
   const refresh = useCallback(async () => {
+    void getV33State()
+      .then((v33) => setSupporterGuardian(Boolean(v33.supporter)))
+      .catch(() => {});
     try {
       const next = await getTrayPopoverState();
       setState(next);
@@ -220,36 +191,10 @@ export function TrayPopoverWindow({
   const isOn = state.protection_active;
   const statusKind = !isOn ? "off" : isStopped ? "alert" : "ok";
 
-  const statusMeta = useMemo(() => {
-    if (statusKind === "off") {
-      return {
-        title: "Защита выключена",
-        sub: "Запросы к ИИ идут напрямую",
-        mascot: "sleep" as const,
-        titleColor: "var(--danger-text)",
-        stopLabel: "Включить защиту",
-        stopVariant: "primary" as const,
-      };
-    }
-    if (statusKind === "alert") {
-      return {
-        title: "Трафик к ИИ остановлен",
-        sub: "Обычные сайты работают",
-        mascot: "alert" as const,
-        titleColor: "var(--danger-text)",
-        stopLabel: "Возобновить",
-        stopVariant: "primary" as const,
-      };
-    }
-    return {
-      title: "Защита активна",
-      sub: state.synced_target_tz ? `Выход: ${state.synced_target_tz}` : "Шлюз контролирует запросы к ИИ",
-      mascot: "protected" as const,
-      titleColor: "var(--ink)",
-      stopLabel: "Остановить ИИ",
-      stopVariant: "danger" as const,
-    };
-  }, [statusKind, state.synced_target_tz]);
+  const statusMeta = useMemo(
+    () => resolveTrayStatusMeta(statusKind, state.synced_target_tz),
+    [statusKind, state.synced_target_tz],
+  );
 
   const realClock = useMemo(() => {
     if (state.real_time && /^\d{1,2}:\d{2}$/.test(state.real_time)) {
@@ -333,6 +278,33 @@ export function TrayPopoverWindow({
     await hideTrayPopover();
   };
 
+  const handleOpenCleanRoom = async () => {
+    if (onOpenCleanRoom) {
+      await onOpenCleanRoom();
+      return;
+    }
+    await showMainWindow("cleanroom");
+    await hideTrayPopover();
+  };
+
+  const handleLaunchSandbox = async (profileId: string) => {
+    if (sandboxLaunching) return;
+    setSandboxLaunching(true);
+    setSandboxError(null);
+    try {
+      if (onLaunchSandbox) {
+        await onLaunchSandbox(profileId);
+      } else {
+        await launchCleanBrowser(profileId);
+        await refresh();
+      }
+    } catch (err) {
+      setSandboxError(humanizeErrorText(err));
+    } finally {
+      setSandboxLaunching(false);
+    }
+  };
+
   const handleStopOrResume = async () => {
     if (busy) return;
     if (!isOn) {
@@ -373,6 +345,8 @@ export function TrayPopoverWindow({
       ? `${state.protected_requests} защищено · ${state.intercepted_leaks} сбоев · ${state.direct_bypassed_requests} напрямую`
       : "Запросы к ИИ ждут";
 
+  const resolvedGuardian = isGuardianProp ?? supporterGuardian;
+
   return (
     <section
       ref={sectionRef}
@@ -381,7 +355,7 @@ export function TrayPopoverWindow({
       aria-label="Застава в трее"
     >
       <div className="zp-tray__head">
-        <WatchdogMascot state={statusMeta.mascot} size={32} variant="v4" decorative />
+        <WatchdogMascot state={statusMeta.mascot} size={32} variant="v4" guardian={resolvedGuardian} decorative />
         <div className="zp-tray__st">
           <b style={{ color: statusMeta.titleColor }}>{statusMeta.title}</b>
           <span>{statusMeta.sub}</span>
@@ -442,6 +416,19 @@ export function TrayPopoverWindow({
           </div>
           <Switch checked={silenceOn} disabled={busy} aria-label="Тишина Claude" onChange={handleToggleSilence} />
         </div>
+
+        <TraySandboxRow
+          profileId={state.clean_room_profile_id}
+          profileLabel={state.clean_room_profile_label}
+          routeLabel={state.clean_room_route_label}
+          profileStatus={state.clean_room_profile_status}
+          sandboxRunning={Boolean(state.clean_room_sandbox_running)}
+          manualKillswitch={state.manual_killswitch}
+          launching={sandboxLaunching}
+          errorText={sandboxError}
+          onLaunch={(id) => void handleLaunchSandbox(id)}
+          onOpenCleanRoom={() => void handleOpenCleanRoom()}
+        />
 
         <div className="zp-row">
           <Icon name="pulse" size={16} />

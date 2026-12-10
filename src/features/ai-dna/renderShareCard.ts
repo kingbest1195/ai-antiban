@@ -1,19 +1,23 @@
 import type { AiRhythmViewModel, VpnBetrayalsViewModel } from "./aiDnaModel";
+import { readStoredGuardianCloak, type GuardianCloak } from "../mascot/mascotModel";
 import { saveShareCardPng } from "../../utils/api/aiDna";
 
 export const SHARE_CARD_WIDTH = 1080;
 export const SHARE_CARD_HEIGHT = 1350;
 
 export type ShareCardPayload =
-  | { variant: "ai-rhythm"; model: AiRhythmViewModel }
-  | { variant: "vpn-betrayals"; model: VpnBetrayalsViewModel };
+  | { variant: "ai-rhythm"; model: AiRhythmViewModel; guardian?: boolean; cloak?: GuardianCloak }
+  | { variant: "vpn-betrayals"; model: VpnBetrayalsViewModel; guardian?: boolean; cloak?: GuardianCloak };
 
 export interface ShareCardPalette {
   bg0: string; bg1: string; bg2: string; bg3: string; line: string;
   ink: string; ink2: string; ink3: string;
   brand: string; brandText: string; brandSoft: string;
   danger: string; dangerText: string; dangerSoft: string;
+  warnText: string; warnSoft: string; onWarn: string;
   infoText: string; mascotFur: string; mascotMuzzle: string; mascotEye: string;
+  mascotCloakShade: string; mascotGold: string; mascotGoldShade: string;
+  mascotObsidian: string; mascotObsidianShade: string; mascotObsidianGlow: string;
   fontSans: string; fontMono: string;
 }
 
@@ -39,10 +43,19 @@ export function resolveShareCardPalette(): ShareCardPalette {
     danger: tok(s, "--danger", "hsl(350 89% 60%)"),
     dangerText: tok(s, "--danger-text", "hsl(351 95% 71%)"),
     dangerSoft: tok(s, "--danger-soft", "hsl(344 43% 13%)"),
+    warnText: tok(s, "--warn-text", "hsl(43 96% 56%)"),
+    warnSoft: tok(s, "--warn-soft", "hsl(39 63% 11%)"),
+    onWarn: tok(s, "--on-warn", "hsl(36 81% 6%)"),
     infoText: tok(s, "--info-text", "hsl(199 95% 74%)"),
     mascotFur: tok(s, "--mascot-fur", "hsl(35 71% 61%)"),
     mascotMuzzle: tok(s, "--mascot-muzzle", "hsl(37 64% 89%)"),
     mascotEye: tok(s, "--mascot-eye", "hsl(220 23% 5%)"),
+    mascotCloakShade: tok(s, "--mascot-cloak-shade", "hsl(161 94% 30%)"),
+    mascotGold: tok(s, "--mascot-gold", "hsl(42 71% 58%)"),
+    mascotGoldShade: tok(s, "--mascot-gold-shade", "hsl(39 75% 38%)"),
+    mascotObsidian: tok(s, "--mascot-obsidian", "hsl(223 22% 21%)"),
+    mascotObsidianShade: tok(s, "--mascot-obsidian-shade", "hsl(225 29% 11%)"),
+    mascotObsidianGlow: tok(s, "--mascot-obsidian-glow", "hsl(215 20% 65%)"),
     fontSans: tok(s, "--font-sans", '"Golos Text", system-ui, sans-serif'),
     fontMono: tok(s, "--font-mono", '"JetBrains Mono", ui-monospace, monospace'),
   };
@@ -73,7 +86,27 @@ function drawWrapped(ctx: CanvasRenderingContext2D, text: string, x: number, y: 
   lines.slice(0, maxLines).forEach((line, i) => ctx.fillText(line, x, y + i * lh));
 }
 
-function drawMascot(ctx: CanvasRenderingContext2D, p: ShareCardPalette, x: number, y: number, size: number, mode: "night" | "alert"): void {
+function drawGuardianBadge(ctx: CanvasRenderingContext2D, p: ShareCardPalette, x: number, y: number): void {
+  const label = "Страж Заставы";
+  ctx.save();
+  ctx.font = `600 18px ${p.fontSans}`;
+  const w = Math.ceil(ctx.measureText(label).width) + 32;
+  box(ctx, x, y, w, 34, 17, p.warnSoft, p.mascotGold);
+  ctx.fillStyle = p.warnText;
+  ctx.fillText(label, x + 16, y + 23);
+  ctx.restore();
+}
+
+function drawMascot(
+  ctx: CanvasRenderingContext2D,
+  p: ShareCardPalette,
+  x: number,
+  y: number,
+  size: number,
+  mode: "night" | "alert",
+  guardian = false,
+  cloak: GuardianCloak = "gold",
+): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size / 96, size / 96);
@@ -82,11 +115,54 @@ function drawMascot(ctx: CanvasRenderingContext2D, p: ShareCardPalette, x: numbe
   ctx.bezierCurveTo(82, 67.5, 67.5, 82.8, 48, 88);
   ctx.bezierCurveTo(28.5, 82.8, 14, 67.5, 14, 47);
   ctx.lineTo(14, 20); ctx.closePath();
-  ctx.fillStyle = mode === "alert" ? p.dangerSoft : p.brandSoft;
+  ctx.fillStyle =
+    mode === "alert" ? p.dangerSoft
+      : guardian ? (cloak === "obsidian" ? p.mascotObsidianShade : cloak === "emerald" ? p.brandSoft : p.warnSoft)
+        : p.brandSoft;
   ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = mode === "alert" ? p.danger : p.brandText;
+  ctx.lineWidth = guardian ? 3 : 2.5;
+  ctx.strokeStyle =
+    mode === "alert" ? p.danger
+      : guardian ? (cloak === "obsidian" ? p.mascotObsidianGlow : cloak === "emerald" ? p.brandText : p.warnText)
+        : p.brandText;
   ctx.stroke();
+
+  const capeFill =
+    mode === "alert" ? p.danger
+      : guardian ? (cloak === "obsidian" ? p.mascotObsidian : cloak === "emerald" ? p.brand : p.mascotGold)
+        : p.brand;
+  const shadeFill =
+    mode === "alert" ? p.dangerSoft
+      : guardian ? (cloak === "obsidian" ? p.mascotObsidianShade : cloak === "emerald" ? p.mascotCloakShade : p.mascotGoldShade)
+        : p.mascotCloakShade;
+
+  ctx.beginPath();
+  ctx.moveTo(27, 76); ctx.lineTo(34, 52); ctx.lineTo(62, 52); ctx.lineTo(69, 76);
+  ctx.quadraticCurveTo(58.5, 82, 48, 83.5); ctx.quadraticCurveTo(37.5, 82, 27, 76);
+  ctx.closePath();
+  ctx.fillStyle = capeFill;
+  ctx.fill();
+
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.beginPath();
+  ctx.moveTo(48, 52); ctx.lineTo(62, 52); ctx.lineTo(69, 76);
+  ctx.quadraticCurveTo(58.5, 82, 48, 83.5); ctx.closePath();
+  ctx.fillStyle = shadeFill;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath(); ctx.moveTo(40, 55); ctx.lineTo(48, 74); ctx.lineTo(56, 55); ctx.closePath();
+  ctx.fillStyle = p.mascotMuzzle; ctx.fill();
+
+  if (guardian) {
+    ctx.beginPath();
+    ctx.moveTo(48, 56); ctx.lineTo(53, 58.5); ctx.lineTo(53, 62.5);
+    ctx.quadraticCurveTo(52, 67, 48, 68.5); ctx.quadraticCurveTo(44, 67, 43, 62.5);
+    ctx.lineTo(43, 58.5); ctx.closePath();
+    ctx.fillStyle = p.mascotGold; ctx.fill();
+    ctx.lineWidth = 1.1; ctx.strokeStyle = p.warnText; ctx.stroke();
+  }
 
   ctx.beginPath();
   ctx.moveTo(32, 36); ctx.lineTo(28, 19); ctx.lineTo(41, 28); ctx.closePath();
@@ -101,20 +177,29 @@ function drawMascot(ctx: CanvasRenderingContext2D, p: ShareCardPalette, x: numbe
 
   if (mode === "night") {
     ctx.beginPath(); ctx.arc(76, 20, 10, 0, Math.PI * 2); ctx.fillStyle = p.bg1; ctx.fill();
-    ctx.beginPath(); ctx.arc(75, 20, 5.5, 0.4, Math.PI * 1.7); ctx.strokeStyle = p.infoText; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(75, 20, 5.5, 0.4, Math.PI * 1.7);
+    ctx.strokeStyle = guardian ? p.warnText : p.infoText; ctx.lineWidth = 2.2; ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawAiRhythmCard(ctx: CanvasRenderingContext2D, m: AiRhythmViewModel, p: ShareCardPalette): void {
+function drawAiRhythmCard(
+  ctx: CanvasRenderingContext2D,
+  m: AiRhythmViewModel,
+  p: ShareCardPalette,
+  guardian: boolean,
+  cloak: GuardianCloak,
+): void {
   const pad = 64;
   ctx.fillStyle = p.bg0;
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
-  box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, p.line);
-  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 116, 68, 116, "night");
+  box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, guardian ? p.mascotGold : p.line);
+  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 116, 68, 116, "night", guardian, cloak);
 
-  ctx.fillStyle = p.brandText; ctx.font = `600 22px ${p.fontMono}`;
-  ctx.fillText(`ЗАСТАВА · ${(m.sessionBadge ?? m.windowLabel).toUpperCase()}`, pad, 104);
+  const kicker = `ЗАСТАВА · ${(m.sessionBadge ?? m.windowLabel).toUpperCase()}`;
+  ctx.fillStyle = guardian ? p.warnText : p.brandText; ctx.font = `600 22px ${p.fontMono}`;
+  ctx.fillText(kicker, pad, 104);
+  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 20, 79);
   ctx.fillStyle = p.ink; ctx.font = `600 48px ${p.fontSans}`;
   ctx.fillText(m.title, pad, 168);
   ctx.fillStyle = p.ink2; ctx.font = `400 26px ${p.fontSans}`;
@@ -154,14 +239,22 @@ function drawAiRhythmCard(ctx: CanvasRenderingContext2D, m: AiRhythmViewModel, p
   drawWrapped(ctx, m.calmProtectionLine, pad + 28, 1216, SHARE_CARD_WIDTH - pad * 2 - 56, 30, 2);
 }
 
-function drawVpnBetrayalsCard(ctx: CanvasRenderingContext2D, b: VpnBetrayalsViewModel, p: ShareCardPalette): void {
+function drawVpnBetrayalsCard(
+  ctx: CanvasRenderingContext2D,
+  b: VpnBetrayalsViewModel,
+  p: ShareCardPalette,
+  guardian: boolean,
+  cloak: GuardianCloak,
+): void {
   const pad = 64;
   ctx.fillStyle = p.bg0;
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
   box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, p.dangerSoft);
-  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 124, 68, 124, "alert");
+  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 124, 68, 124, "alert", guardian, cloak);
 
-  ctx.fillStyle = p.dangerText; ctx.font = `600 22px ${p.fontMono}`; ctx.fillText(b.hideVpn ? "ЗАСТАВА · СПАСЁННЫЕ СЕССИИ" : "ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN", pad, 106);
+  const kicker = b.hideVpn ? "ЗАСТАВА · СПАСЁННЫЕ СЕССИИ" : "ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN";
+  ctx.fillStyle = p.dangerText; ctx.font = `600 22px ${p.fontMono}`; ctx.fillText(kicker, pad, 106);
+  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 20, 81);
   ctx.fillStyle = p.ink; ctx.font = `600 48px ${p.fontSans}`; ctx.fillText(b.title, pad, 172);
   ctx.fillStyle = p.ink2; ctx.font = `400 26px ${p.fontSans}`;
   drawWrapped(ctx, b.subtitle, pad, 220, SHARE_CARD_WIDTH - pad * 2 - 140, 34, 2);
@@ -197,8 +290,10 @@ export function renderShareCardToCanvas(
   canvas.height = SHARE_CARD_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Не удалось инициализировать 2D-контекст Canvas");
-  if (payload.variant === "ai-rhythm") drawAiRhythmCard(ctx, payload.model, palette);
-  else drawVpnBetrayalsCard(ctx, payload.model, palette);
+  const isGuardian = Boolean(payload.guardian);
+  const cloak: GuardianCloak = payload.cloak ?? (isGuardian ? readStoredGuardianCloak() : "gold");
+  if (payload.variant === "ai-rhythm") drawAiRhythmCard(ctx, payload.model, palette, isGuardian, cloak);
+  else drawVpnBetrayalsCard(ctx, payload.model, palette, isGuardian, cloak);
 }
 
 export async function renderShareCardBlob(payload: ShareCardPayload): Promise<Blob> {

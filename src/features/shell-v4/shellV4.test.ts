@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildShellV4Status } from "../../app/shellV4Status";
-import type { CheckResult, CoverageSnapshot, RiskReport } from "../../types";
+import { filterPaletteItems } from "../../ui/Palette";
+import type { CheckResult, CoverageSnapshot, RiskReport, RoutesSnapshot, RouteView } from "../../types";
 import {
   ALL_12_SECTIONS,
   COMPACT_BREAKPOINT_PX,
@@ -32,7 +33,7 @@ const BASE_STATUS: ShellV4Status = {
   locationLabel: "Нидерланды",
   compactLocationLabel: "NL",
   latencyMs: 18,
-  version: "4.0.1",
+  version: "4.1.0",
 };
 
 describe("shell-v4 каркас", () => {
@@ -85,7 +86,7 @@ describe("shell-v4 каркас", () => {
     expect(html).toContain("Поддержать");
     expect(html).toContain("GitHub");
     expect(html).toContain("Бесплатно · локально");
-    expect(html).toContain("4.0.1");
+    expect(html).toContain("4.1.0");
 
     // Без сырых hex
     expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
@@ -235,7 +236,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.1",
+      version: "4.1.0",
       currentCountry: "NL",
       scanLatencyMs: 18,
     });
@@ -302,7 +303,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.1",
+      version: "4.1.0",
       currentCountry: "NL",
       scanLatencyMs: null,
       coverageSnapshot: baseSnapshot,
@@ -322,7 +323,7 @@ describe("shell-v4 каркас", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "4.0.1",
+      version: "4.1.0",
       currentCountry: "NL",
       scanLatencyMs: null,
       coverageSnapshot: {
@@ -339,5 +340,284 @@ describe("shell-v4 каркас", () => {
     expect(resolveNavMeta("apps", { ...statusWithUncovered, protectionOn: false }, false).effectiveDot).toBe("danger");
     expect(resolveNavMeta("apps", { ...statusWithUncovered, vpnDropped: true }, false).effectiveDot).toBe("danger");
     expect(resolveNavMeta("apps", { ...statusWithUncovered, aiPaused: true }, false).effectiveDot).toBe("danger");
+  });
+
+  it("F1: CommandPalette содержит «Проверить обновления» и находится по словам обновление/версия/апдейт", () => {
+    const onCheckUpdates = vi.fn();
+    const items = buildCommandPaletteItems({
+      onNavigate: vi.fn(),
+      onCheckUpdates,
+    });
+
+    for (const q of ["обновление", "версия", "апдейт"]) {
+      const matched = filterPaletteItems(items, q);
+      expect(matched.some((i) => i.id === "quick:check-updates")).toBe(true);
+    }
+
+    const updateItem = items.find((i) => i.id === "quick:check-updates");
+    expect(updateItem?.label).toBe("Проверить обновления");
+    updateItem?.onSelect();
+    expect(onCheckUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it("F1: Sidebar и buildShellV4Status показывают компактный бейдж доступного обновления у Настроек", () => {
+    const status = buildShellV4Status({
+      sysproxyActive: true,
+      routeUnavailableBanner: null,
+      killswitchFrozen: false,
+      refreshing: false,
+      activeReport: null,
+      partialAudit: null,
+      state: null,
+      isGuardian: false,
+      version: "4.1.0",
+      updateInfo: {
+        current_version: "4.0.1",
+        latest_version: "4.1.0",
+        update_available: true,
+        release_name: "v4.1.0",
+        release_notes: "",
+        release_url: "https://example.com",
+      },
+      currentCountry: "NL",
+      scanLatencyMs: null,
+    });
+    expect(status.updateAvailable).toBe(true);
+    expect(status.updateVersion).toBe("4.1.0");
+
+    const meta = resolveNavMeta("settings", status, false);
+    expect(meta.effectiveDot).toBe("warn");
+    expect(meta.dotLive).toBe(true);
+    expect(meta.hint).toBe("v4.1.0");
+
+    const html = renderToStaticMarkup(
+      createElement(Sidebar, {
+        section: "overview",
+        onSelectSection: vi.fn(),
+        onOpenPalette: vi.fn(),
+        status,
+      }),
+    );
+    const settingsBtn = html.slice(html.indexOf('data-section="settings"'), html.indexOf('class="za-side__foot"'));
+    expect(settingsBtn).toContain("v4.1.0");
+    expect(settingsBtn).toContain("za-dot--warn za-dot--live");
+    expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+  });
+
+  it("F6: Sidebar использует .za-mascot-btn на <button> без двойного .za-mascot и передаёт guardian маскоту", () => {
+    const html = renderToStaticMarkup(
+      createElement(Sidebar, {
+        section: "overview",
+        onSelectSection: vi.fn(),
+        onOpenPalette: vi.fn(),
+        status: { ...BASE_STATUS, guardian: true },
+      }),
+    );
+
+    const brandHtml = html.slice(html.indexOf('class="za-brand"'), html.indexOf('class="za-brand__text"'));
+    expect(brandHtml).toContain('<button class="za-mascot-btn"');
+    expect(brandHtml).not.toContain('<button class="za-mascot"');
+    expect(brandHtml).toContain('data-mascot-guardian="true"');
+    expect(brandHtml).toContain("za-mascot--gold");
+    expect(brandHtml).toContain('fill="var(--mascot-gold-shade)"');
+  });
+
+  it("buildShellV4Status и Topbar: единый маршрут (все 4 через один выход) рендерит одну пилюлю без иконок провайдеров", () => {
+    const ok = (code = "OK"): CheckResult => ({ status: "ok", code, message: "ok" });
+    const mkReport = (provider: RiskReport["provider"], cc: string, latency: number): RiskReport => ({
+      provider,
+      overall_status: "green",
+      trust_score: 100,
+      telemetry: { ip: "198.51.100.1", country_code: cc, resolved_at: 1 },
+      geo_result: ok(),
+      pinning_result: ok(),
+      travel_result: ok(),
+      dnsbl_result: ok(),
+      dnsbl_clean_count: "",
+      asn_result: ok(),
+      ipv6_result: ok(),
+      timezone_result: ok(),
+      checks: [ok()],
+      gateway_latency_ms: latency,
+    });
+
+    const directSnapshot: RoutesSnapshot = {
+      routes: [],
+      default_route_id: null,
+      provider_routes: {},
+      effective: { anthropic: null, openai: null, gemini: null, antigravity: null },
+      dangling: [],
+    };
+    const directStatus = buildShellV4Status({
+      sysproxyActive: true,
+      routeUnavailableBanner: null,
+      killswitchFrozen: false,
+      refreshing: false,
+      activeReport: mkReport("anthropic", "GB", 875),
+      partialAudit: null,
+      state: null,
+      isGuardian: false,
+      version: "4.1.0",
+      currentCountry: "GB",
+      scanLatencyMs: 875,
+      routesSnapshot: directSnapshot,
+    });
+    expect(directStatus.routeGroups).toBeUndefined();
+
+    const directHtml = renderToStaticMarkup(
+      createElement(Topbar, { section: "overview", status: directStatus, onRefresh: vi.fn() }),
+    );
+    expect(directHtml).toContain("Великобритания (GB) · 875 мс");
+    expect(directHtml).not.toContain("za-top__routes");
+    expect(directHtml).not.toContain("data-provider=");
+
+    const seRoute: RouteView = {
+      id: "r-se",
+      label: "Zastava · Швеция",
+      country: "SE",
+      exit_ip: "198.51.100.55",
+      enabled: true,
+      added_at: 1,
+      entries: [],
+      status: "active",
+      is_default: true,
+      bound_providers: [],
+      is_profile_route: false,
+      health: { reachable: true, observed_country: "SE", latency_ms: 375, checked_at: 1 },
+    };
+    const sameRouteSnapshot: RoutesSnapshot = {
+      routes: [seRoute],
+      default_route_id: "r-se",
+      provider_routes: {},
+      effective: { anthropic: "r-se", openai: "r-se", gemini: "r-se", antigravity: "r-se" },
+      dangling: [],
+    };
+    const sameRouteStatus = buildShellV4Status({
+      sysproxyActive: true,
+      routeUnavailableBanner: null,
+      killswitchFrozen: false,
+      refreshing: false,
+      activeReport: mkReport("anthropic", "SE", 375),
+      partialAudit: null,
+      state: null,
+      isGuardian: false,
+      version: "4.1.0",
+      currentCountry: "SE",
+      scanLatencyMs: 375,
+      routesSnapshot: sameRouteSnapshot,
+    });
+    expect(sameRouteStatus.routeGroups).toBeUndefined();
+    const sameRouteHtml = renderToStaticMarkup(
+      createElement(Topbar, { section: "overview", status: sameRouteStatus }),
+    );
+    expect(sameRouteHtml).toContain("Швеция (SE) · 375 мс");
+    expect(sameRouteHtml).not.toContain("za-top__routes");
+    expect(sameRouteHtml).not.toContain("data-provider=");
+  });
+
+  it("buildShellV4Status и Topbar: распределённые маршруты (Claude/Gemini/Antigravity GB + ChatGPT SE) группируются с мини-иконками и тултипами", () => {
+    const ok = (code = "OK"): CheckResult => ({ status: "ok", code, message: "ok" });
+    const mkReport = (provider: RiskReport["provider"], cc: string, latency: number): RiskReport => ({
+      provider,
+      overall_status: "green",
+      trust_score: 100,
+      telemetry: { ip: "198.51.100.1", country_code: cc, resolved_at: 1 },
+      geo_result: ok(),
+      pinning_result: ok(),
+      travel_result: ok(),
+      dnsbl_result: ok(),
+      dnsbl_clean_count: "",
+      asn_result: ok(),
+      ipv6_result: ok(),
+      timezone_result: ok(),
+      checks: [ok()],
+      gateway_latency_ms: latency,
+    });
+
+    const seRoute: RouteView = {
+      id: "r-se",
+      label: "Zastava · Швеция",
+      country: "SE",
+      exit_ip: "198.51.100.55",
+      enabled: true,
+      added_at: 1,
+      entries: [],
+      status: "active",
+      is_default: false,
+      bound_providers: ["openai"],
+      is_profile_route: false,
+      health: { reachable: true, observed_country: "SE", latency_ms: 375, checked_at: 1 },
+    };
+
+    const splitSnapshot: RoutesSnapshot = {
+      routes: [seRoute],
+      default_route_id: null,
+      provider_routes: { openai: "r-se" },
+      effective: { anthropic: null, openai: "r-se", gemini: null, antigravity: null },
+      dangling: [],
+    };
+
+    const status = buildShellV4Status({
+      sysproxyActive: true,
+      routeUnavailableBanner: null,
+      killswitchFrozen: false,
+      refreshing: false,
+      activeReport: mkReport("anthropic", "GB", 875),
+      partialAudit: null,
+      state: null,
+      isGuardian: false,
+      version: "4.1.0",
+      currentCountry: "GB",
+      scanLatencyMs: 875,
+      routesSnapshot: splitSnapshot,
+      reports: {
+        anthropic: mkReport("anthropic", "GB", 875),
+        openai: mkReport("openai", "SE", 375),
+        gemini: mkReport("gemini", "GB", 875),
+        antigravity: mkReport("antigravity", "GB", 875),
+      },
+    });
+
+    expect(status.routeGroups).toHaveLength(2);
+    expect(status.routeGroups?.[0]).toMatchObject({
+      id: "direct",
+      providers: ["anthropic", "gemini", "antigravity"],
+      countryCode: "GB",
+      latencyMs: 875,
+      isDirect: true,
+    });
+    expect(status.routeGroups?.[1]).toMatchObject({
+      id: "route:r-se",
+      providers: ["openai"],
+      countryCode: "SE",
+      routeLabel: "Zastava · Швеция",
+      latencyMs: 375,
+      isDirect: false,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(Topbar, { section: "overview", status, onRefresh: vi.fn() }),
+    );
+    expect(html).toContain("za-top__routes");
+    expect(html.match(/za-top__route-pill/g)?.length).toBe(2);
+    expect(html).toContain('data-provider="anthropic"');
+    expect(html).toContain('data-provider="gemini"');
+    expect(html).toContain('data-provider="antigravity"');
+    expect(html).toContain('data-provider="openai"');
+    expect(html).toContain("GB");
+    expect(html).toContain("875 мс");
+    expect(html).toContain("SE");
+    expect(html).toContain("375 мс");
+    expect(html).toContain("Claude, Gemini, Antigravity: Через текущий VPN — Великобритания (GB) · 875 мс");
+    expect(html).toContain("ChatGPT: Zastava · Швеция (SE) · 375 мс");
+    expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+
+    // Compact 420×580 режим сохраняет все группы без сырых hex
+    const compactHtml = renderToStaticMarkup(
+      createElement(Topbar, { section: "overview", status, isCompact: true, onRefresh: vi.fn() }),
+    );
+    expect(compactHtml).toContain("za-top__routes");
+    expect(compactHtml).toContain("GB");
+    expect(compactHtml).toContain("SE");
   });
 });

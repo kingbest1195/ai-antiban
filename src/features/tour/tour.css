@@ -1,0 +1,142 @@
+/* Интерактивный тур DS v4. Только токены из src/styles/tokens.css. */
+
+.za-tour {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+[data-tour-active="true"] {
+  position: relative;
+  z-index: 2;
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 0 0 2px var(--brand),
+    0 0 0 6px color-mix(in oklab, var(--brand) 18%, transparent);
+  transition: box-shadow 0.24s var(--ease-out);
+}
+
+.za-tour-bubble {
+  position: absolute;
+  z-index: 36;
+  pointer-events: auto;
+  width: 340px;
+  max-width: calc(100% - 24px);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  animation: za-tour-in 0.24s var(--ease-out);
+}
+
+.za-tour-bubble--compact {
+  width: min(340px, calc(100vw - 68px));
+  max-width: calc(100% - 16px);
+  padding: var(--space-3);
+}
+
+.za-tour-bubble--dock {
+  left: 50%;
+  bottom: 12px;
+  top: auto;
+  transform: translateX(-50%);
+}
+
+.za-tour-bubble--bottom::before,
+.za-tour-bubble--top::before {
+  content: "";
+  position: absolute;
+  left: var(--tour-arrow-left, 50%);
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--bg-1);
+  border-left: 1px solid var(--line-strong);
+  border-top: 1px solid var(--line-strong);
+  transform: rotate(45deg);
+}
+
+.za-tour-bubble--bottom::before {
+  top: -6px;
+}
+
+.za-tour-bubble--top::before {
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+
+.za-tour-bubble__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.za-tour-bubble__section {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.za-tour-bubble__count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.za-tour-bubble__close {
+  flex: none;
+}
+
+.za-tour-bubble__title {
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.za-tour-bubble__text {
+  margin-top: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+
+.za-tour-bubble__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.za-tour-bubble__nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tour-active="true"] {
+    transition: none;
+  }
+  .za-tour-bubble {
+    animation: za-fade 0.15s ease;
+  }
+}

@@ -1,9 +1,14 @@
-import { Banner, Card } from "../../ui";
+import { Banner, Button, Card } from "../../ui";
 import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import "./sos.css";
 
+export interface SmsBranchProps {
+  ctaVariant?: "primary" | "secondary";
+  onNavigateToSmsGuide?: () => void;
+}
+
 /** Ветка 2 SOS: SMS на номер — предупреждение о VoIP и рекомендации по физической SIM/eSIM. */
-export function SmsBranch() {
+export function SmsBranch({ ctaVariant = "secondary", onNavigateToSmsGuide }: SmsBranchProps) {
   const t = copy.sms;
   return (
     <Card title={t.title}>
@@ -18,6 +23,13 @@ export function SmsBranch() {
           ))}
         </ul>
       </div>
+      {onNavigateToSmsGuide && (
+        <div className="zs-sos__actions">
+          <Button variant={ctaVariant} icon="arrow" onClick={onNavigateToSmsGuide}>
+            {t.smsGuideBtn}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

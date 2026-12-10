@@ -10,7 +10,11 @@ use crate::auditor::seams::{AuditEnv, HttpProbeOutcome, LookupOutcome, UdpOutcom
 use crate::claude_telemetry::{
     self, ClaudeTelemetryApplyReport, ClaudeTelemetryStatus, env_apply, journal::EnvBackend,
 };
-use crate::core::preflight::{PREFLIGHT_ROLLBACK_FILE, PreflightStepStatus, PreflightTargetAi};
+use crate::core::preflight::{
+    ClaudeAutostartMsixRollback, ClaudeAutostartRollback, PREFLIGHT_ROLLBACK_FILE,
+    PreflightStepStatus, PreflightTargetAi,
+};
+use crate::cowork_guard::claude_autostart::ClaudeAutostartStatus;
 use crate::os_tz::{self, OsTzPlatform, OsTzSyncStatus};
 use crate::routing::parse_route_key;
 use crate::state::{AppState, ClaudeTelemetryProfile, ClaudeTelemetryState};
@@ -70,6 +74,7 @@ struct FakePreflightEnv {
     tz_platform: FakeTzPlatform,
     claude_settings_path: PathBuf,
     journal_path: PathBuf,
+    claude_autostart: Mutex<ClaudeAutostartStatus>,
 }
 
 impl FakePreflightEnv {
@@ -82,6 +87,16 @@ impl FakePreflightEnv {
             },
             claude_settings_path: home.join(".claude").join("settings.json"),
             journal_path: data_dir.join("claude_telemetry_journal.json"),
+            claude_autostart: Mutex::new(ClaudeAutostartStatus {
+                installed: false,
+                platform: "windows".to_string(),
+                enabled: None,
+                policy_locked: false,
+                source: None,
+                startup_proof: None,
+                can_disable_one_click: false,
+                detail: None,
+            }),
         }
     }
 }
@@ -183,6 +198,32 @@ impl PreflightEnv for FakePreflightEnv {
             false,
             now_unix,
         )
+    }
+    fn inspect_claude_autostart(&self) -> ClaudeAutostartStatus {
+        self.claude_autostart.lock().unwrap().clone()
+    }
+    fn disable_claude_autostart(&self) -> Result<Option<ClaudeAutostartRollback>, String> {
+        let mut st = self.claude_autostart.lock().unwrap();
+        if !st.installed || st.enabled != Some(true) || !st.can_disable_one_click {
+            return Ok(None);
+        }
+        st.enabled = Some(false);
+        st.can_disable_one_click = false;
+        Ok(Some(ClaudeAutostartRollback {
+            msix_entries: vec![ClaudeAutostartMsixRollback {
+                package_family_name: "Claude_test".to_string(),
+                previous_state: 2,
+            }],
+            run_entries: Vec::new(),
+        }))
+    }
+    fn restore_claude_autostart(&self, rollback: &ClaudeAutostartRollback) -> Result<(), String> {
+        if !rollback.is_empty() {
+            let mut st = self.claude_autostart.lock().unwrap();
+            st.enabled = Some(true);
+            st.can_disable_one_click = true;
+        }
+        Ok(())
     }
 }
 
@@ -451,4 +492,125 @@ async fn preflight_finishes_within_3s_even_when_udp_hangs() {
     .await;
     assert!(t0.elapsed() < Duration::from_millis(3300));
     assert_eq!(report.steps.len(), 5);
+}
+
+#[tokio::test]
+async fn preflight_claude_autostart_warns_only_for_claude_and_rolls_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    fs::write(home.join(".claude/settings.json"), r#"{"env":{}}"#).unwrap();
+
+    let state = AppState::load_or_default(data.join("state.json"));
+    let mut route = parse_route_key("socks5://127.0.0.1:1080#us", 1_700_000_000).unwrap();
+    route.id = "r-us-1".to_string();
+    state.upsert_route(route).await.unwrap();
+    state
+        .bind_provider_route("anthropic", Some("r-us-1"))
+        .await
+        .unwrap();
+    let auditor = clean_us_auditor().await;
+
+    let env = FakePreflightEnv::new(&home, &data, None);
+    *env.sysproxy_on.lock().unwrap() = true;
+    *env.claude_autostart.lock().unwrap() = ClaudeAutostartStatus {
+        installed: true,
+        platform: "windows".to_string(),
+        enabled: Some(true),
+        policy_locked: false,
+        source: Some("msix_startup".to_string()),
+        startup_proof: Some("before_protection".to_string()),
+        can_disable_one_click: true,
+        detail: None,
+    };
+
+    // 1. Read-only check for Claude warns softly (green_light stays true).
+    let warn_report = run_preflight_guard_with_env(
+        &env,
+        PreflightTargetAi::Claude,
+        false,
+        false,
+        Some("http://127.0.0.1:8899/proxy.pac"),
+        &data,
+        &state,
+        &auditor,
+    )
+    .await;
+    assert!(warn_report.green_light);
+    let step5 = warn_report.steps.iter().find(|s| s.step == 5).unwrap();
+    assert_eq!(step5.status, PreflightStepStatus::Warning);
+
+    // 2. Non-Claude target (Antigravity) does NOT warn for Claude autostart.
+    let ag_report = run_preflight_guard_with_env(
+        &env,
+        PreflightTargetAi::Antigravity,
+        false,
+        false,
+        Some("http://127.0.0.1:8899/proxy.pac"),
+        &data,
+        &state,
+        &auditor,
+    )
+    .await;
+    assert!(ag_report.green_light);
+
+    // 3. Auto-fix disables Claude autostart and saves rollback in preflight_rollback.json.
+    let fix_report = run_preflight_guard_with_env(
+        &env,
+        PreflightTargetAi::Claude,
+        true,
+        false,
+        Some("http://127.0.0.1:8899/proxy.pac"),
+        &data,
+        &state,
+        &auditor,
+    )
+    .await;
+    assert!(fix_report.green_light);
+    assert!(fix_report.can_rollback);
+    let fixed_step5 = fix_report.steps.iter().find(|s| s.step == 5).unwrap();
+    assert_eq!(fixed_step5.status, PreflightStepStatus::Fixed);
+    assert_eq!(env.inspect_claude_autostart().enabled, Some(false));
+
+    // 4. Rollback restores Claude autostart.
+    let rb = rollback_last_preflight_with_env(&env, &data, &state)
+        .await
+        .unwrap();
+    assert!(rb.restored);
+    assert_eq!(env.inspect_claude_autostart().enabled, Some(true));
+
+    // 5. after_protection or macOS never warns about Claude autostart (even if telemetry is off).
+    env.claude_autostart.lock().unwrap().startup_proof = Some("after_protection".to_string());
+    let after_report = run_preflight_guard_with_env(
+        &env,
+        PreflightTargetAi::Claude,
+        false,
+        false,
+        Some("http://127.0.0.1:8899/proxy.pac"),
+        &data,
+        &state,
+        &auditor,
+    )
+    .await;
+    let after_s5 = after_report.steps.iter().find(|s| s.step == 5).unwrap();
+    assert!(!after_s5.summary.contains("автозапуск"), "{after_s5:?}");
+
+    env.claude_autostart.lock().unwrap().platform = "macos".to_string();
+    env.claude_autostart.lock().unwrap().startup_proof = Some("before_protection".to_string());
+    let mac_report = run_preflight_guard_with_env(
+        &env,
+        PreflightTargetAi::Claude,
+        false,
+        false,
+        Some("http://127.0.0.1:8899/proxy.pac"),
+        &data,
+        &state,
+        &auditor,
+    )
+    .await;
+    assert!(mac_report.green_light);
+    let mac_s5 = mac_report.steps.iter().find(|s| s.step == 5).unwrap();
+    assert!(!mac_s5.summary.contains("автозапуск"), "{mac_s5:?}");
 }

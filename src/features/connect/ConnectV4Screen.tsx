@@ -156,24 +156,28 @@ export function ConnectV4Screen({
         </>
       )}
 
-      <ConnectV4Showcase
-        routes={c.routes}
-        snapshot={c.snapshot}
-        hasRoutes={hasRoutes}
-        isLegacyConfigured={isLegacyConfigured}
-        onOpenGuide={onOpenGuide}
-      />
+      <div data-tour="connect-showcase">
+        <ConnectV4Showcase
+          routes={c.routes}
+          snapshot={c.snapshot}
+          hasRoutes={hasRoutes}
+          isLegacyConfigured={isLegacyConfigured}
+          onOpenGuide={onOpenGuide}
+        />
+      </div>
 
       {!hasRoutes && !isLegacyConfigured && (
-        <ConnectV4KeyCard
-          inputKey={c.inputKey}
-          addScope={c.addScope}
-          error={c.error}
-          connecting={c.connecting}
-          onInputKeyChange={handleInputKeyChange}
-          onAddScopeChange={c.setAddScope}
-          onAddKey={c.handleAddKey}
-        />
+        <div data-tour="connect-key">
+          <ConnectV4KeyCard
+            inputKey={c.inputKey}
+            addScope={c.addScope}
+            error={c.error}
+            connecting={c.connecting}
+            onInputKeyChange={handleInputKeyChange}
+            onAddScopeChange={c.setAddScope}
+            onAddKey={c.handleAddKey}
+          />
+        </div>
       )}
 
       <RouteDisableModals

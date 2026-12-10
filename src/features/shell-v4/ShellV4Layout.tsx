@@ -82,6 +82,10 @@ export interface ShellV4LayoutProps {
   refreshing?: boolean;
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
+  onCheckUpdates?: () => void;
+  tourOpen?: boolean;
+  tourOverlay?: ReactNode;
+  onStartTour?: () => void;
   children?: ReactNode;
   className?: string;
 }
@@ -103,6 +107,10 @@ export function ShellV4Layout({
   refreshing = false,
   onOpenSupport,
   onOpenGithub,
+  onCheckUpdates,
+  tourOpen = false,
+  tourOverlay,
+  onStartTour,
   children,
   className,
 }: ShellV4LayoutProps) {
@@ -111,8 +119,16 @@ export function ShellV4Layout({
 
   const explain = useMascotExplain({
     protectionOn: status.protectionOn,
+    guardian: status.guardian,
+    suppressed: tourOpen,
     ...explainContext,
   });
+
+  useEffect(() => {
+    if (tourOpen) {
+      explain.clearExplain();
+    }
+  }, [tourOpen, explain.clearExplain]);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
@@ -132,6 +148,7 @@ export function ShellV4Layout({
           onOpenPalette={openPalette}
           onOpenSupport={onOpenSupport}
           onOpenGithub={onOpenGithub}
+          onMascotClick={status.guardian && !tourOpen ? () => { explain.triggerGuardianReply(); } : undefined}
           isCompact={isCompact}
           isTalking={explain.isTalking}
           status={status}
@@ -146,9 +163,10 @@ export function ShellV4Layout({
             refreshing={refreshing}
           />
           <div className="za-scroll">{children}</div>
+          {tourOverlay}
         </main>
 
-        <MascotSayBubble entry={explain.entry} compact={isCompact} />
+        <MascotSayBubble entry={tourOpen ? null : explain.entry} compact={isCompact} />
 
         <CommandPalette
           open={paletteOpen}
@@ -158,6 +176,8 @@ export function ShellV4Layout({
           quickActions={quickActions}
           onRecheck={onRefresh}
           onOpenSupport={onOpenSupport}
+          onCheckUpdates={onCheckUpdates}
+          onStartTour={onStartTour}
         />
       </div>
       </ShellV4ExplainContext.Provider>

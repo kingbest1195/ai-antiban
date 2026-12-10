@@ -50,7 +50,7 @@ function toDisplayItems(manifestItems: CatalogItemV2[]): DisplayCatalogItem[] {
   }));
 }
 
-/** Карточка готовых маршрутов, подарка 72ч другу и веб-инструментов zastava.site в «Гайдах». */
+/** Карточка готовых маршрутов, подарка 5 дней Прокси для ИИ другу и веб-инструментов zastava.site в «Гайдах». */
 export function CatalogAndToolsCard() {
   const [items, setItems] = useState<DisplayCatalogItem[]>(() => toDisplayItems([]));
 
@@ -71,9 +71,9 @@ export function CatalogAndToolsCard() {
       id: "gift-72h",
       icon: "zap",
       tone: "ok",
-      title: "Подарить другу 3 дня VPN для ИИ",
-      sub: "Готовый пропуск на 3 дня VPN для работы с ИИ через Telegram — сама Застава всегда бесплатна",
-      ctaLabel: "Подарить 3 дня в Telegram",
+      title: "Подарить другу 5 дней Прокси для ИИ",
+      sub: "Готовый пропуск на 5 дней Прокси для ИИ через Telegram — сама Застава всегда бесплатна",
+      ctaLabel: "Подарить 5 дней в Telegram",
       url: ZASTAVA_GIFT_72H_URL,
     },
     ...items.map((item) => ({
@@ -90,29 +90,28 @@ export function CatalogAndToolsCard() {
     <>
       <Card
         title="Готовые маршруты и помощь"
-        aside={<Badge tone="ok">3 дня VPN и помощь</Badge>}
+        aside={<Badge tone="ok">5 дней Прокси для ИИ</Badge>}
       >
-        <Rows>
+        <ul className="guides-catalog__list">
           {actionItems.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex flex-col gap-2 py-3 border-t border-line first:border-t-0 first:pt-1 last:pb-1"
-            >
-              <div className="flex items-center gap-3">
-                <span className={cx("zs-row__icon", entry.tone === "ok" && "zs-row__icon--ok")}>
-                  <Icon name={entry.icon} />
-                </span>
-                <p className="zs-row__title">{entry.title}</p>
-              </div>
-              <p className="zs-row__sub">{entry.sub}</p>
-              <div>
-                <Button size="sm" variant="secondary" onClick={() => void openExternal(entry.url)}>
-                  {entry.ctaLabel}
-                </Button>
+            <li key={entry.id} className="guides-catalog__item">
+              <span className={cx("zs-row__icon", entry.tone === "ok" && "zs-row__icon--ok")}>
+                <Icon name={entry.icon} />
+              </span>
+              <div className="guides-catalog__body">
+                <div className="guides-catalog__head">
+                  <p className="zs-row__title">{entry.title}</p>
+                </div>
+                <p className="zs-row__sub">{entry.sub}</p>
+                <div className="guides-catalog__actions">
+                  <Button size="sm" variant="secondary" onClick={() => void openExternal(entry.url)}>
+                    {entry.ctaLabel}
+                  </Button>
+                </div>
               </div>
             </li>
           ))}
-        </Rows>
+        </ul>
       </Card>
 
       <Card title="Веб-инструменты zastava.site">

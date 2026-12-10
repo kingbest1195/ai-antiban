@@ -10,7 +10,7 @@
 .guides-way{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2);margin-top:var(--space-4)}
 .guides-way>.guides-label{margin-top:0}
 .guides-way>.guides-lead,.guides-way>.guides-note{margin:0}
-.guides-way>.guides-code{align-self:stretch}
+.guides-way>.guides-code,.guides-way>.zs-code{align-self:stretch}
 .guides-list{margin:0;padding-left:var(--space-5);list-style:decimal;color:var(--ink-2)}
 .guides-list li+li{margin-top:var(--space-2)}
 
@@ -64,13 +64,40 @@
 .guides-nuances__list{margin:0;padding:0 var(--space-3) var(--space-3) var(--space-6);display:flex;flex-direction:column;gap:var(--space-2);font-size:12px;line-height:17px;color:var(--ink-2)}
 .guides-nuances__list strong{color:var(--ink);font-weight:600}
 
+/* Карточка «Свой VPN»: экраны Amnezia и разделитель перед запасным способом */
+.zs-rows.guides-screens{margin-top:var(--space-3);border-top:1px solid var(--line);padding-top:var(--space-2)}
+.zs-rows.guides-fallback{margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid var(--line)}
+
 /* Гайды DS v4: блочные подписи, отступы шагов и раскрывающийся чёрный список */
 .zs-guides-v4__block{display:block}
 .zs-guides-v4__lead{margin-top:var(--space-3)}
-.zs-guides-v4__step-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.zs-guides-v4__step-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-1)}
 .zs-guides-v4__step-title{margin:0}
 .zs-guides-v4__actions{margin-top:var(--space-3)}
-.zs-guides-v4__tip-detail{margin-top:var(--space-2)}
+.zs-guides-v4__actions--row{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .zs-guides-v4__chev{color:var(--ink-3);flex:none;transition:transform .25s var(--ease)}
 .zs-guides-v4__chev--open{transform:rotate(90deg)}
-.zs-guides-v4__black-list{margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--line)}
+.zs-rows.zs-guides-v4__black-list{margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--line)}
+
+/* Вкладка «Готовые решения»: явные отступы и выравнивание каталога без Tailwind-схлопывания */
+.guides-catalog__list{margin:0;padding:0;list-style:none}
+.guides-catalog__item{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.guides-catalog__item:first-child{border-top:0;padding-top:var(--space-1)}
+.guides-catalog__item:last-child{padding-bottom:var(--space-1)}
+.guides-catalog__body{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-1)}
+.guides-catalog__head{display:flex;align-items:center;min-height:32px}
+.guides-catalog__actions{margin-top:var(--space-1);display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.za-win--compact .guides-catalog__item .zs-btn{max-width:100%;height:auto;min-height:28px;padding-top:var(--space-1);padding-bottom:var(--space-1);white-space:normal;text-align:center}
+.za-win--compact .guides-catalog__item .zs-btn>span:not(.zi){overflow:visible;text-overflow:clip;white-space:normal}
+
+/* Блок «Номер для SMS» */
+.guides-sms--focused .zs-card{border-color:var(--accent)}
+.guides-sms__section{margin-top:var(--space-3)}
+.guides-sms__traffic,.guides-sms__scenarios{display:flex;flex-direction:column;gap:var(--space-2)}
+.guides-sms__tier,.guides-sms__scenario{padding:var(--space-3);border-radius:var(--radius-md);background:var(--bg-2);display:flex;flex-direction:column;gap:var(--space-1)}
+.guides-sms__scenario--featured{border:1px solid var(--ok)}
+.guides-sms__tier--avoid{border:1px solid color-mix(in oklab, var(--danger) 35%, transparent)}
+.guides-sms__tier-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.guides-sms__text{margin:0}
+.guides-sms__text strong,.guides-sms__text code{color:var(--ink)}
+.guides-sms__list{margin-top:var(--space-1)}

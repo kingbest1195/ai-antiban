@@ -44,6 +44,10 @@
   --mascot-night-shield-bg: #17153b;
   --mascot-night-shield-stroke: #818cf8;
   --mascot-gold: #e0b44a;
+  --mascot-gold-shade: #a87618;
+  --mascot-obsidian: #2a3142;
+  --mascot-obsidian-shade: #141824;
+  --mascot-obsidian-glow: #94a3b8;
 
   /* Движение и оверлеи DS v4 */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);

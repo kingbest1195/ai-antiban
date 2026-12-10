@@ -202,6 +202,7 @@ export function AntigravityV4Screen({
   return (
     <div className="za-page" data-testid="antigravity-v4-screen">
       <Card
+        data-tour="antigravity-shield"
         title="Войти в Antigravity из России и Беларуси"
         aside={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

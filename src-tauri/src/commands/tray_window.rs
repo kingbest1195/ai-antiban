@@ -1,10 +1,11 @@
 //! Tray popover window controls, quit/shutdown IPC, and v4 preference accessors.
 
 use crate::auditor::seams::{RealSystem, SystemInfo};
-use crate::{auditor, os_tz, proxy, state, sysproxy, tray};
+use crate::clean_room::browser_sandbox::SandboxProcessRegistry;
+use crate::{auditor, os_tz, proxy, routing, state, sysproxy, tray};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrayPopoverState {
@@ -32,6 +33,88 @@ pub struct TrayPopoverState {
     pub checks_passed: Option<u16>,
     pub checks_total: Option<u16>,
     pub primary_provider: Option<String>,
+    #[serde(default)]
+    pub clean_room_profile_id: Option<String>,
+    #[serde(default)]
+    pub clean_room_profile_label: Option<String>,
+    #[serde(default)]
+    pub clean_room_route_label: Option<String>,
+    #[serde(default)]
+    pub clean_room_profile_status: Option<String>,
+    #[serde(default)]
+    pub clean_room_sandbox_running: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrayCleanRoomSummary {
+    pub profile_id: Option<String>,
+    pub profile_label: Option<String>,
+    pub route_label: Option<String>,
+    pub profile_status: Option<String>,
+    pub sandbox_running: bool,
+}
+
+pub(crate) fn resolve_tray_clean_room_summary(
+    data: &state::AppStateData,
+    sandbox_registry: &SandboxProcessRegistry,
+    is_pid_alive: impl Fn(u32) -> bool,
+) -> TrayCleanRoomSummary {
+    let active_profile = data
+        .clean_room
+        .active_profile_id
+        .as_deref()
+        .and_then(|id| data.clean_room.profiles.iter().find(|p| p.id == id))
+        .or_else(|| data.clean_room.profiles.first());
+
+    let Some(profile) = active_profile else {
+        return TrayCleanRoomSummary {
+            profile_id: None,
+            profile_label: None,
+            route_label: None,
+            profile_status: None,
+            sandbox_running: false,
+        };
+    };
+
+    let route_label = match profile
+        .bound_route_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != routing::DIRECT_ROUTE_ID)
+    {
+        Some(rid) => data
+            .routes
+            .iter()
+            .find(|r| r.id == rid)
+            .map(|r| {
+                let lbl = r.label.trim();
+                if lbl.is_empty() {
+                    rid.to_string()
+                } else {
+                    lbl.to_string()
+                }
+            })
+            .unwrap_or_else(|| "Маршрут не найден".to_string()),
+        None => "Через ваш VPN".to_string(),
+    };
+
+    let profile_status = match profile.status {
+        state::CleanProfileStatus::Tainted => "tainted",
+        state::CleanProfileStatus::Active
+        | state::CleanProfileStatus::WarmingUp
+        | state::CleanProfileStatus::Ready => "clean",
+    }
+    .to_string();
+
+    let sandbox_running = sandbox_registry.is_profile_running_with(&profile.id, is_pid_alive);
+
+    TrayCleanRoomSummary {
+        profile_id: Some(profile.id.clone()),
+        profile_label: Some(profile.label.clone()),
+        route_label: Some(route_label),
+        profile_status: Some(profile_status),
+        sandbox_running,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +160,7 @@ pub async fn get_tray_popover_state(
     state: tauri::State<'_, state::AppState>,
     guard: tauri::State<'_, Arc<proxy::NetworkGuard>>,
     auditor: tauri::State<'_, auditor::Auditor>,
+    sandbox_registry: tauri::State<'_, SandboxProcessRegistry>,
 ) -> Result<TrayPopoverState, String> {
     let data = state.get_data().await;
     let stats = state.stats().snapshot_sync();
@@ -126,6 +210,11 @@ pub async fn get_tray_popover_state(
     };
     let primary_provider =
         crate::commands::audit::primary_tray_provider(&data).map(|p| p.as_str().to_string());
+    let clean_room_summary = resolve_tray_clean_room_summary(
+        &data,
+        &sandbox_registry,
+        crate::clean_room::sandbox_proc::is_sandbox_pid_alive,
+    );
 
     Ok(TrayPopoverState {
         protection_active,
@@ -150,16 +239,27 @@ pub async fn get_tray_popover_state(
         checks_passed,
         checks_total,
         primary_provider,
+        clean_room_profile_id: clean_room_summary.profile_id,
+        clean_room_profile_label: clean_room_summary.profile_label,
+        clean_room_route_label: clean_room_summary.route_label,
+        clean_room_profile_status: clean_room_summary.profile_status,
+        clean_room_sandbox_running: clean_room_summary.sandbox_running,
     })
 }
 
 #[tauri::command]
-pub fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
+pub fn show_main_window(app: tauri::AppHandle, section: Option<String>) -> Result<(), String> {
     tray::hide_tray_popover_cmd(&app);
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+    }
+    if let Some(sec) = section
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        let _ = app.emit("tray://navigate-section", sec);
     }
     Ok(())
 }
@@ -228,3 +328,7 @@ pub async fn set_v4_settings(
     state.save_async().await.map_err(|e| e.to_string())?;
     get_v4_settings(state).await
 }
+
+#[cfg(test)]
+#[path = "tray_window_tests.rs"]
+mod tests;

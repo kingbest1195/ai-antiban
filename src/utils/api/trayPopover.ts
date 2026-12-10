@@ -23,6 +23,11 @@ export interface TrayPopoverState {
   checks_passed?: number | null;
   checks_total?: number | null;
   primary_provider?: string | null;
+  clean_room_profile_id?: string | null;
+  clean_room_profile_label?: string | null;
+  clean_room_route_label?: string | null;
+  clean_room_profile_status?: string | null;
+  clean_room_sandbox_running?: boolean;
 }
 
 export function formatTzCity(iana?: string | null): string {
@@ -70,6 +75,11 @@ const mockTrayState: TrayPopoverState = {
   checks_passed: null,
   checks_total: null,
   primary_provider: "anthropic",
+  clean_room_profile_id: null,
+  clean_room_profile_label: null,
+  clean_room_route_label: null,
+  clean_room_profile_status: null,
+  clean_room_sandbox_running: false,
 };
 
 export async function toggleTrayPopover(): Promise<boolean> {
@@ -101,9 +111,9 @@ export async function getTrayPopoverState(): Promise<TrayPopoverState> {
   return { ...mockTrayState };
 }
 
-export async function showMainWindow(): Promise<void> {
+export async function showMainWindow(section?: string): Promise<void> {
   if (isTauri()) {
-    await tauriInvoke<void>("show_main_window");
+    await tauriInvoke<void>("show_main_window", section ? { section } : undefined);
   }
 }
 

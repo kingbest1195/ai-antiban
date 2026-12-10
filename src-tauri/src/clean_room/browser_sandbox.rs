@@ -155,6 +155,32 @@ impl SandboxProcessRegistry {
         }
         drained
     }
+
+    /// Returns `true` when `profile_id` has a tracked process whose PID is alive (evicts stale entries).
+    pub fn is_profile_running_with(
+        &self,
+        profile_id: &str,
+        is_alive: impl Fn(u32) -> bool,
+    ) -> bool {
+        let mut guard = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pid) = guard.get(profile_id).map(|p| p.pid) else {
+            return false;
+        };
+        if is_alive(pid) {
+            return true;
+        }
+        guard.remove(profile_id);
+        drop(guard);
+        let cdp = self
+            .cdp_handles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(profile_id);
+        if let Some(h) = cdp {
+            h.cancel();
+        }
+        false
+    }
 }
 
 pub fn clean_profile_dir(app_data_dir: &Path, profile_id: &CleanProfileId) -> PathBuf {

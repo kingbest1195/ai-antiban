@@ -1,7 +1,18 @@
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
+import type { ProviderId } from "../../types";
 
 export type ShellV4SectionId = V4SectionKey;
+
+export interface ShellV4RouteGroup {
+  id: string;
+  providers: ProviderId[];
+  countryCode?: string;
+  countryLabel?: string;
+  routeLabel?: string;
+  latencyMs?: number;
+  isDirect: boolean;
+}
 
 export type NavDotTone = "ok" | "warn" | "danger";
 
@@ -28,9 +39,12 @@ export interface ShellV4Status {
   bunkerLastTime?: string;
   guardian?: boolean;
   version?: string;
+  updateAvailable?: boolean;
+  updateVersion?: string;
   locationLabel?: string;
   compactLocationLabel?: string;
   latencyMs?: number;
+  routeGroups?: ShellV4RouteGroup[];
 }
 
 export interface ShellV4QuickAction {

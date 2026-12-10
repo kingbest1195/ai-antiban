@@ -1,23 +1,26 @@
-import { useEffect, useState } from "react";
-import { Badge, Banner, Button, Card, Field, Sheet, cx } from "../../ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge, Banner, Button, Card, Field, Segmented, Sheet, cx } from "../../ui";
 import { humanizeErrorText } from "../../shared/errors";
+import {
+  GUARDIAN_CLOAK_OPTIONS,
+  useGuardianCloak,
+  type GuardianCloak,
+} from "../../shared/lib/guardianCloak";
 import { WatchdogMascot } from "../mascot";
 import { openExternal } from "../../utils/opener";
 import { activateSupporterKey, clearSupporterKey, type SupporterState } from "../../utils/api/supporter";
+import { GIFT_72H_BOT_URL, type Goal1Status } from "../supporter/SupporterModal";
 import {
-  GIFT_72H_BOT_URL,
-  GOAL1_FETCH_TIMEOUT_MS,
-  GOAL1_STATUS_URL,
-  SUPPORT_GOAL1_BOT_URL,
-  parseGoal1Status,
-  type Goal1Status,
-} from "../supporter/SupporterModal";
+  buildSupportGoal1BotUrl,
+  fetchGoal1WithFallback,
+  readGoal1Cache,
+} from "./goal1Progress";
 import "./popups.css";
 
 const DONATION_TIERS = [
   { amount: 190, label: "190 ₽", note: "Кофе" },
   { amount: 490, label: "490 ₽", note: "Страж" },
-  { amount: 990, label: "990 ₽", note: "Страж + 3 дня" },
+  { amount: 990, label: "990 ₽", note: "Страж + 5 дней" },
   { amount: 2490, label: "2 490 ₽", note: "Покровитель" },
 ] as const;
 
@@ -27,74 +30,126 @@ export interface SupportSheetProps {
   supporter: SupporterState | null;
   onSupporterChange?: (next: SupporterState | null) => void;
   initialGoal1?: Goal1Status | null;
+  initialKeyUrl?: string | null;
+  onDeepLinkConsumed?: () => void;
+  onNotify?: (title: string, text: string, tone?: "success" | "warning" | "error" | "info") => void;
 }
 
-/** Лист «Поддержать» DS v4 (§11.5 #14: Цель #1, донаты, «Отвязать ключ Стража», подпись о бесплатности). */
+/** Лист «Поддержать» DS v4 (§11.5 #14: Цель #1, донаты, диплинк/плащ Стража, подпись о бесплатности). */
 export function SupportSheet({
   open,
   onClose,
   supporter,
   onSupporterChange,
   initialGoal1 = null,
+  initialKeyUrl = null,
+  onDeepLinkConsumed,
+  onNotify,
 }: SupportSheetProps) {
   const [selectedAmount, setSelectedAmount] = useState<number>(490);
   const [customAmount, setCustomAmount] = useState<string>("");
   const [goldPreview, setGoldPreview] = useState<boolean>(false);
   const [keyInput, setKeyInput] = useState<string>("");
-  const [goal1, setGoal1] = useState<Goal1Status | null>(initialGoal1);
+  const [goal1, setGoal1] = useState<Goal1Status | null>(() => initialGoal1 ?? readGoal1Cache()?.data ?? null);
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [activatedNotice, setActivatedNotice] = useState<boolean>(false);
+  const [cloak, setCloak] = useGuardianCloak();
+
+  const busyRef = useRef<boolean>(false);
+  const lastDeepLinkRef = useRef<string | null>(null);
+  const onSupporterChangeRef = useRef(onSupporterChange);
+  onSupporterChangeRef.current = onSupporterChange;
+  const onDeepLinkConsumedRef = useRef(onDeepLinkConsumed);
+  onDeepLinkConsumedRef.current = onDeepLinkConsumed;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
   useEffect(() => {
-    if (!open || initialGoal1 || typeof fetch !== "function") return;
+    if (!open || initialGoal1) return;
+    const cached = readGoal1Cache();
+    if (cached) {
+      setGoal1(cached.data);
+      if (cached.fresh) return;
+    }
     let active = true;
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    const timer = setTimeout(() => ctrl?.abort(), GOAL1_FETCH_TIMEOUT_MS);
-    void fetch(GOAL1_STATUS_URL, { cache: "no-store", ...(ctrl ? { signal: ctrl.signal } : {}) })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: unknown) => {
-        if (!active) return;
-        const parsed = parseGoal1Status(json);
-        if (parsed) setGoal1(parsed);
-      })
-      .catch(() => {})
-      .finally(() => clearTimeout(timer));
+    void fetchGoal1WithFallback({ signal: ctrl?.signal }).then((fresh) => {
+      if (active && fresh) setGoal1(fresh);
+    });
     return () => {
       active = false;
-      clearTimeout(timer);
       ctrl?.abort();
     };
   }, [open, initialGoal1]);
 
-  const isGuardian = Boolean(supporter);
-  const activeRub = customAmount.trim() ? Number(customAmount.trim()) || selectedAmount : selectedAmount;
-
-  const handleActivate = async () => {
-    const trimmed = keyInput.trim();
-    if (!trimmed || busy) return;
+  const activateKey = useCallback(async (rawKey: string, fromDeepLink: boolean) => {
+    const trimmed = rawKey.trim();
+    if (!trimmed || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
       const next = await activateSupporterKey(trimmed);
-      onSupporterChange?.(next);
+      onSupporterChangeRef.current?.(next);
       setKeyInput("");
+      setActivatedNotice(true);
+      onNotifyRef.current?.(
+        "Ключ Стража активирован",
+        "Спасибо за поддержку! Включён золотой щит Стража Заставы.",
+        "success",
+      );
+      if (fromDeepLink) {
+        onDeepLinkConsumedRef.current?.();
+      }
     } catch (err) {
+      setActivatedNotice(false);
       setError(humanizeErrorText(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      lastDeepLinkRef.current = null;
+      setActivatedNotice(false);
+      setError(null);
+      return;
+    }
+    const trimmed = initialKeyUrl?.trim() ?? "";
+    if (!trimmed) {
+      lastDeepLinkRef.current = null;
+      return;
+    }
+    if (!/^zastava:\/\/supporter\//i.test(trimmed)) return;
+    if (lastDeepLinkRef.current === trimmed) return;
+    lastDeepLinkRef.current = trimmed;
+    setKeyInput(trimmed);
+    void activateKey(trimmed, true);
+  }, [open, initialKeyUrl, activateKey]);
+
+  const isGuardian = Boolean(supporter);
+  const displayedGoal1 = initialGoal1 ?? goal1;
+  const parsedCustom = customAmount.trim() ? Number(customAmount.trim()) : Number.NaN;
+  const activeRub = Number.isFinite(parsedCustom) && parsedCustom > 0 ? Math.round(parsedCustom) : selectedAmount;
+
+  const handleActivate = () => activateKey(keyInput, false);
 
   const handleClear = async () => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setActivatedNotice(false);
     try {
       await clearSupporterKey();
-      onSupporterChange?.(null);
+      onSupporterChangeRef.current?.(null);
     } catch (err) {
       setError(humanizeErrorText(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -108,34 +163,34 @@ export function SupportSheet({
       <div style={{ marginTop: "14px" }}>
         <Card>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-          <span className="zs-row__title">Цель #1: сертификат Apple</span>
-          <Badge tone={isGuardian ? "warn" : "info"}>
-            {isGuardian ? "Страж Заставы" : goal1 ? `${Math.round(goal1.percent)}%` : "10 000 ₽"}
-          </Badge>
-        </div>
-        {goal1 ? (
-          <div style={{ marginTop: "8px" }}>
-            <p className="zs-row__sub">
-              Собрано {Math.round(goal1.raised_rub).toLocaleString("ru-RU")} ₽ из{" "}
-              {Math.round(goal1.target_rub).toLocaleString("ru-RU")} ₽
-              {goal1.guardians_count > 0 ? ` · Стражей: ${Math.round(goal1.guardians_count)}` : ""}
-            </p>
-            <div
-              className="zp-prog"
-              role="progressbar"
-              aria-label="Прогресс Цели #1"
-              aria-valuenow={Math.min(100, Math.max(0, Math.round(goal1.percent)))}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <i style={{ width: `${Math.min(100, Math.max(0, goal1.percent))}%` }} />
-            </div>
+            <span className="zs-row__title">Цель #1: сертификат Apple</span>
+            <Badge tone={isGuardian ? "warn" : "info"}>
+              {isGuardian ? "Страж Заставы" : displayedGoal1 ? `${Math.round(displayedGoal1.percent)}%` : "10 000 ₽"}
+            </Badge>
           </div>
-        ) : (
-          <p className="zs-row__sub" style={{ marginTop: "4px" }}>
-            От 490 ₽ бот сразу пришлёт ключ к золотому щиту Стража.
-          </p>
-        )}
+          {displayedGoal1 ? (
+            <div style={{ marginTop: "8px" }}>
+              <p className="zs-row__sub">
+                Собрано {Math.round(displayedGoal1.raised_rub).toLocaleString("ru-RU")} ₽ из{" "}
+                {Math.round(displayedGoal1.target_rub).toLocaleString("ru-RU")} ₽
+                {displayedGoal1.guardians_count > 0 ? ` · Стражей: ${Math.round(displayedGoal1.guardians_count)}` : ""}
+              </p>
+              <div
+                className="zp-prog"
+                role="progressbar"
+                aria-label="Прогресс Цели #1"
+                aria-valuenow={Math.min(100, Math.max(0, Math.round(displayedGoal1.percent)))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <i style={{ width: `${Math.min(100, Math.max(0, displayedGoal1.percent))}%` }} />
+              </div>
+            </div>
+          ) : (
+            <p className="zs-row__sub" style={{ marginTop: "4px" }}>
+              От 490 ₽ бот сразу пришлёт ключ к золотому щиту Стража.
+            </p>
+          )}
         </Card>
       </div>
 
@@ -154,6 +209,23 @@ export function SupportSheet({
           <p className="zs-row__sub">От 490 ₽ — бот сразу пришлёт ключ. Нажмите на маскота, чтобы примерить.</p>
         </div>
       </div>
+
+      {isGuardian && (
+        <div className="zs-card" style={{ marginTop: "12px" }} data-testid="support-guardian-cloak">
+          <p className="zs-row__title" style={{ marginBottom: "4px" }}>
+            Облик плаща Стража
+          </p>
+          <p className="zs-row__sub" style={{ marginBottom: "10px" }}>
+            Выберите цвет плаща маскота на всех экранах
+          </p>
+          <Segmented<GuardianCloak>
+            aria-label="Облик плаща Стража"
+            options={[...GUARDIAN_CLOAK_OPTIONS]}
+            value={cloak}
+            onChange={setCloak}
+          />
+        </div>
+      )}
 
       <div className="zp-sup-tiers" role="group" aria-label="Сумма поддержки">
         {DONATION_TIERS.map((tier) => (
@@ -182,13 +254,21 @@ export function SupportSheet({
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "14px" }}>
-        <Button variant="primary" block onClick={() => void openExternal(SUPPORT_GOAL1_BOT_URL)}>
+        <Button variant="primary" block onClick={() => void openExternal(buildSupportGoal1BotUrl(activeRub))}>
           Поддержать в Telegram ({activeRub} ₽)
         </Button>
         <Button block icon="key" onClick={() => void openExternal(GIFT_72H_BOT_URL)}>
           Подарить другу Прокси для ИИ
         </Button>
       </div>
+
+      {activatedNotice && (
+        <div style={{ marginTop: "12px" }}>
+          <Banner tone="ok" icon="check" title="Ключ Стража активирован">
+            Спасибо за поддержку! Статус Стража Заставы активен на этом устройстве.
+          </Banner>
+        </div>
+      )}
 
       {error && (
         <div style={{ marginTop: "12px" }}>

@@ -1,7 +1,13 @@
-import { useRef, useState } from "react";
-import { Banner, Button } from "../../ui";
+import { useEffect, useRef, useState } from "react";
 import { providers as providerCopy } from "../../shared/copy/ru";
 import type { ProviderId } from "../../types";
+import {
+  disableClaudeAutostart,
+  getAutostartStatus,
+  getClaudeAutostartStatus,
+  openOsLoginItemsSettings,
+  type ClaudeAutostartStatus,
+} from "../../utils/api";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
 import { WeekInAiSheet } from "../popups";
@@ -17,6 +23,7 @@ import { useOverviewColumnBalance } from "./overviewColumnBalance";
 import { OverviewHeroV4 } from "./OverviewHeroV4";
 import { OverviewFeedV4 } from "./OverviewFeedV4";
 import { OverviewAdviceCard, OverviewStarCard, OverviewWeekTeaser } from "./OverviewCardsV4";
+import { OverviewRouteBanners } from "./OverviewRouteBanners";
 import { buildOverviewAdviceItems } from "./overviewAdvice";
 import { resolvePinnedIp } from "../../shared/lib/format";
 
@@ -32,6 +39,8 @@ export interface OverviewV4ScreenProps extends OverviewScreenProps {
   onFirstOffClick?: () => void;
   onOpenClaudeSection?: () => void;
   onOpenWeekSheet?: () => void;
+  onRefreshRoutes?: () => Promise<unknown>;
+  onRefreshState?: () => Promise<unknown>;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
@@ -70,6 +79,25 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const compact = compactProp ?? shellCompact;
   const [weekOpen, setWeekOpen] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
+  const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(null);
+  const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    getClaudeAutostartStatus()
+      .then((next) => {
+        if (active) setClaudeAutostart(next);
+      })
+      .catch(() => {});
+    getAutostartStatus()
+      .then((next) => {
+        if (active) setZastavaAutostartEnabled(Boolean(next.active_in_os ?? next.enabled));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const openWeekSheet = () => {
     if (onOpenWeekSheet) onOpenWeekSheet();
     else setWeekOpen(true);
@@ -114,8 +142,18 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     sysproxyActive,
     startupPending,
     killswitchFrozen,
+    claudeAutostart,
+    zastavaAutostartEnabled,
     onSyncOsTimezone: () => void syncOsTimezone(),
     onOpenClaudeSection,
+    onDisableClaudeAutostart: () => {
+      void disableClaudeAutostart()
+        .then((next) => setClaudeAutostart(next))
+        .catch(() => {});
+    },
+    onOpenOsLoginItems: () => {
+      void openOsLoginItemsSettings().catch(() => {});
+    },
     onOpenChecks: props.onOpenChecks,
   });
 
@@ -178,52 +216,27 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
 
   return (
     <div className="za-page">
-      {/* Single-Surface Rule: при активном AlertWindow не дублируем красный баннер */}
-      {!hasActiveAlertWindow && alertActive && (
-        <Banner
-          tone="danger"
-          title={props.routeUnavailableBanner ? "Маршрут недоступен — запросы к ИИ на паузе" : "Запросы к ИИ на паузе"}
-          action={
-            <Button size="sm" onClick={props.onRetry}>
-              Проверить ещё раз
-            </Button>
-          }
-        >
-          Обычные сайты работают. Как только соединение восстановится, Застава продолжит.
-        </Banner>
-      )}
-
-      {!hasActiveAlertWindow && !alertActive && auditError && !loading && (
-        <Banner
-          tone="warn"
-          title="Не удалось обновить проверку адреса"
-          action={
-            <Button size="sm" onClick={props.onRetry}>
-              Повторить
-            </Button>
-          }
-        >
-          {auditError}
-        </Banner>
-      )}
-
-      {!killswitchFrozen && blockedProviders.length > 0 && (
-        <Banner
-          tone="warn"
-          title={
-            blockedProviders.length === 1
-              ? `Сервис ${blockedProviderNames} на паузе`
-              : `Сервисы ${blockedProviderNames} на паузе`
-          }
-          action={
-            <Button size="sm" variant="secondary" disabled={unblocking} onClick={() => void handleUnblockProviders()}>
-              {unblocking ? "Разблокируем…" : "Разблокировать"}
-            </Button>
-          }
-        >
-          Запросы к {blockedProviderNames} удерживаются Заставой. Когда VPN подключён, нажмите «Разблокировать».
-        </Banner>
-      )}
+      <OverviewRouteBanners
+        hasActiveAlertWindow={hasActiveAlertWindow}
+        alertActive={alertActive}
+        loading={loading}
+        auditError={auditError}
+        killswitchFrozen={killswitchFrozen}
+        hideIpMode={hideIpMode}
+        routeUnavailableBanner={props.routeUnavailableBanner}
+        routesSnapshot={props.routesSnapshot}
+        blockedProviders={blockedProviders}
+        blockedProviderNames={blockedProviderNames}
+        unblocking={unblocking}
+        onUnblockProviders={() => void handleUnblockProviders()}
+        updateInfo={updateInfo}
+        onRetry={props.onRetry}
+        onOpenUpdate={props.onOpenUpdate}
+        onOpenConnect={props.onOpenConnect}
+        onRefreshRoutes={props.onRefreshRoutes}
+        onRefreshState={props.onRefreshState}
+        onToast={props.onToast}
+      />
 
       <OverviewHeroV4
         protectionOn={sysproxyActive}

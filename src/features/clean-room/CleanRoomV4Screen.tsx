@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AppStateData, CleanRoomAuditReport, CleanRoomState, DetectedBrowser, RiskReport, RoutesSnapshot } from "../../types";
-import { deleteCleanProfile, dismissHint, getRoutesSnapshot, listCleanProfiles, startCleanProfileWarmup } from "../../utils/api";
+import { deleteCleanProfile, dismissHint, getRoutesSnapshot, listCleanProfiles, selectCleanProfile, startCleanProfileWarmup } from "../../utils/api";
 import { HintCard, Segmented } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
@@ -189,6 +189,20 @@ export function CleanRoomV4Screen({
     await refreshCleanProfiles();
   };
 
+  const handleSelectProfile = useCallback(
+    async (profileId: string) => {
+      setSelectedProfileId(profileId);
+      setCleanState((prev) => ({ ...prev, active_profile_id: profileId }));
+      try {
+        await selectCleanProfile(profileId);
+        await onStateUpdated?.();
+      } catch (err) {
+        toast?.(copy.sandbox.toast.error, humanizeErrorText(err), "error");
+      }
+    },
+    [onStateUpdated, toast],
+  );
+
   return (
     <div className="za-page">
       <CooldownBanner
@@ -204,12 +218,13 @@ export function CleanRoomV4Screen({
         onDismiss={(id) => void handleDismissHint(id)}
       />
 
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <p className="za-lead" style={{ flex: "1 1 260px", margin: 0 }}>
+      <div className="cr-header">
+        <p className="za-lead cr-header__lead">
           Отдельное окно браузера для одной личности и одного IP (сразу для Claude, Gemini и ChatGPT).
         </p>
-        <div style={{ flex: "0 1 320px" }}>
+        <div className="cr-header__tabs">
           <Segmented<CleanRoomTab>
+            className="cr-mode-seg"
             aria-label={copy.tabsLabel}
             value={tab}
             onChange={setTab}
@@ -230,7 +245,7 @@ export function CleanRoomV4Screen({
               exitIpLabel={auditReport?.exit_ip ? formatIp(auditReport.exit_ip, hideIpMode) : null}
               isUnusedDuplicate={collisionInfo.isUnusedDuplicate}
               busy={collisionBusy}
-              onOpenConflictRoom={() => setSelectedProfileId(collisionInfo.conflictProfileId)}
+              onOpenConflictRoom={() => void handleSelectProfile(collisionInfo.conflictProfileId)}
               onChooseOtherRoute={() => onNavigateToConnect?.()}
               onDeleteUnusedDuplicate={
                 collisionInfo.isUnusedDuplicate
@@ -274,7 +289,7 @@ export function CleanRoomV4Screen({
               readyToLaunch={readyToLaunch}
               manualKillswitch={manualKillswitch}
               initialBrowsers={initialBrowsers}
-              onSelectProfile={setSelectedProfileId}
+              onSelectProfile={(profileId) => void handleSelectProfile(profileId)}
               onProfilesChanged={refreshCleanProfiles}
               onNavigateToConnect={onNavigateToConnect}
               openCreateTrigger={createTrigger}

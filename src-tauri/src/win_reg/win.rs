@@ -420,3 +420,57 @@ pub fn enum_value_names(root: RootKey, subkey: &str) -> Result<Vec<String>, Stri
     }
     Ok(names)
 }
+
+/// Enumerates direct subkey names under `root\\subkey` via `windows::Win32::System::Registry::RegEnumKeyExW`.
+pub fn enum_subkey_names(root: RootKey, subkey: &str) -> Result<Vec<String>, String> {
+    use windows::Win32::System::Registry::{HKEY, RegEnumKeyExW};
+    use windows::core::PWSTR;
+
+    let key = match open_key(root, subkey, KEY_READ) {
+        Ok(k) => k,
+        Err(st) if is_not_found_status(st) => return Ok(Vec::new()),
+        Err(st) => {
+            return Err(format!(
+                "RegOpenKeyExW({}\\{}) failed with Win32 error {}",
+                root.as_str(),
+                subkey,
+                st
+            ));
+        }
+    };
+    let mut names = Vec::new();
+    let mut buf = [0u16; 260];
+    for index in 0u32.. {
+        let mut len = buf.len() as u32;
+        // SAFETY: `key.0` is an open registry key handle and `buf` holds `len` UTF-16 code units.
+        let err = unsafe {
+            RegEnumKeyExW(
+                HKEY(key.0),
+                index,
+                Some(PWSTR(buf.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        match err.0 {
+            ERROR_SUCCESS => {
+                if let Ok(s) = String::from_utf16(&buf[..len as usize]) {
+                    names.push(s);
+                }
+            }
+            ERROR_NO_MORE_ITEMS => break,
+            other => {
+                return Err(format!(
+                    "RegEnumKeyExW({}\\{}) failed with Win32 error {}",
+                    root.as_str(),
+                    subkey,
+                    other
+                ));
+            }
+        }
+    }
+    Ok(names)
+}

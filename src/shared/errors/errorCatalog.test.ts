@@ -60,6 +60,8 @@ describe("ErrorCatalog & humanizeAppError (§8.2)", () => {
     ["pbcopy failed: Clipboard busy", "CLIPBOARD_ERROR"],
     ["Failed to bind audit entry relay", "PROXY_RELAY_FAILED"],
     ["Connection hold superseded", "CONNECTION_HELD_BY_GUARD"],
+    ["route key has expired", "ROUTE_EXPIRED"],
+    ["срок действия ключа истёк", "ROUTE_EXPIRED"],
     ["Failed to open macOS network settings", "OS_SETTINGS_OPEN_FAILED"],
     ["Invalid IPv4 octet", "INVALID_IP_FORMAT"],
     [{ code: "guard_not_running", message: "raw" }, "ALLOW_GUARD_NOT_RUNNING"],
@@ -183,5 +185,25 @@ describe("§12.3 п.2 — 6 flow-сценариев Error UX + DOM-гард", ()
     const stale = humanizeAppError({ code: "alert_stale", message: "stale" });
     expect(stale.level).toBe(3);
     expect(stale.title).toBe("Не удалось разрешить");
+  });
+
+  it("7) RouteUnavailableBanner при reason='expired' рендерит «Оставить этот IP (продлить)» и «Обновить статус»", () => {
+    const html = renderToStaticMarkup(
+      createElement(RouteUnavailableBanner, {
+        banner: {
+          route_id: "zst_gift_trial1",
+          provider: "anthropic",
+          reason: "expired",
+          message: "срок действия ключа истёк",
+        },
+        dismissLabel: "Скрыть",
+        onOpenConnect: vi.fn(),
+        onDismiss: vi.fn(),
+      }),
+    );
+    expect(html).toContain(ERROR_CATALOG.ROUTE_EXPIRED.description);
+    expect(html).toContain("🔒 Оставить этот IP (продлить)");
+    expect(html).toContain("Обновить статус");
+    expect(html).not.toContain("Проверить ещё раз");
   });
 });

@@ -2,30 +2,34 @@ import { Button, Card } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
 import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
+import { formatIp } from "../../shared/lib/format";
 import { openOsDatetimeSettings, openOsNetworkSettings } from "../../utils/api";
-import { CopyBlock } from "./CopyBlock";
-import { CMD_TZ_MAC, PROXY_EXPORT_LINE } from "./commands";
 import { Rich } from "./Rich";
 
 export interface GuidesV4OsTabProps {
   currentIp?: string;
+  hideIpMode?: boolean;
   currentTimezone?: string;
   onPinIp?: (ip: string) => void;
   onSyncTimezone?: () => void;
   onNavigateToApps?: () => void;
+  onNavigateToChecks?: () => void;
   onToast?: ShowToast;
 }
 
-/** Вкладка «ОС и сеть» в гайдах DS v4 с командами, системными настройками и защитой CLI. */
+/** Вкладка «Защита компьютера» в гайдах DS v4: 4 шага поверх встроенной защиты Заставы без ручных команд терминала. */
 export function GuidesV4OsTab({
   currentIp,
+  hideIpMode = false,
   currentTimezone,
   onPinIp,
   onSyncTimezone,
   onNavigateToApps,
+  onNavigateToChecks,
   onToast,
 }: GuidesV4OsTabProps) {
-  const { tz, mac, win, ipv6, dns, cli } = copy.os;
+  const t = copy.osV4;
+  const displayIp = currentIp ? formatIp(currentIp, hideIpMode) : "текущий адрес";
 
   const openClock = async () => {
     try {
@@ -48,28 +52,26 @@ export function GuidesV4OsTab({
   return (
     <Card>
       <div className="zs-card__head">
-        <h3 className="zs-card__title">Что выдаёт вас, кроме адреса</h3>
-        <span className="zs-card__aside">macOS · Windows · редакторы</span>
+        <h3 className="zs-card__title">{t.title}</h3>
+        <span className="zs-card__aside">{t.aside}</span>
       </div>
       <ol className="za-numlist">
         <li>
           <span className="za-num za-num--on">1</span>
           <div className="zs-guides-v4__step-body">
-            <p className="zs-row__title zs-guides-v4__step-title">Синхронизируйте часовой пояс</p>
+            <p className="zs-row__title zs-guides-v4__step-title">{t.steps.timezone.title}</p>
             <p className="za-lead">
-              Снижает риск проверки с 48% до 31%.{" "}
-              <Rich text={tz.wayAText(currentTimezone || "Europe/London")} />
+              <Rich text={t.steps.timezone.text(currentTimezone || "Europe/London")} />
             </p>
-            <p className="guides-note">{tz.wayBText}</p>
-            <CopyBlock id={CMD_TZ_MAC.id} lines={[CMD_TZ_MAC.command]} label={CMD_TZ_MAC.label} />
-            <div className="zs-guides-v4__actions">
+            <p className="guides-note">{t.steps.timezone.note}</p>
+            <div className="zs-guides-v4__actions zs-guides-v4__actions--row">
               {onSyncTimezone && (
                 <Button size="sm" variant="primary" onClick={onSyncTimezone}>
-                  Синхронизировать
+                  {t.steps.timezone.syncBtn}
                 </Button>
-              )}{" "}
+              )}
               <Button size="sm" variant="secondary" icon="arrow" onClick={openClock}>
-                {tz.openClock}
+                {t.steps.timezone.openTimeBtn}
               </Button>
             </div>
           </div>
@@ -77,46 +79,47 @@ export function GuidesV4OsTab({
         <li>
           <span className="za-num">2</span>
           <div className="zs-guides-v4__step-body">
-            <p className="zs-row__title zs-guides-v4__step-title">Выключите геолокацию по Wi-Fi</p>
-            <p className="za-lead">
-              <Rich text={mac.text} />
-            </p>
-            <p className="guides-note">{win.text}</p>
+            <p className="zs-row__title zs-guides-v4__step-title">{t.steps.apps.title}</p>
+            <p className="za-lead">{t.steps.apps.text}</p>
+            <p className="guides-note">{t.steps.apps.note}</p>
+            {onNavigateToApps && (
+              <div className="zs-guides-v4__actions">
+                <Button size="sm" variant="secondary" onClick={onNavigateToApps}>
+                  {t.steps.apps.openAppsBtn}
+                </Button>
+              </div>
+            )}
           </div>
         </li>
         <li>
           <span className="za-num">3</span>
           <div className="zs-guides-v4__step-body">
-            <p className="zs-row__title zs-guides-v4__step-title">Закройте утечку IPv6 и DNS провайдера</p>
-            <p className="za-lead">
-              <Rich text={dns.text} />
-            </p>
-            <p className="guides-note">{ipv6.text}</p>
-            <div className="zs-guides-v4__actions">
-              <Button size="sm" variant="secondary" icon="arrow" onClick={openNetwork}>
-                {dns.openNetwork}
-              </Button>{" "}
-              {currentIp && onPinIp && (
-                <Button size="sm" variant="secondary" onClick={() => onPinIp(currentIp)}>
-                  {copy.actions.pinIp}
+            <p className="zs-row__title zs-guides-v4__step-title">{t.steps.leaks.title}</p>
+            <p className="za-lead">{t.steps.leaks.text}</p>
+            <p className="guides-note">{t.steps.leaks.note}</p>
+            <div className="zs-guides-v4__actions zs-guides-v4__actions--row">
+              {onNavigateToChecks && (
+                <Button size="sm" variant="secondary" onClick={onNavigateToChecks}>
+                  {t.steps.leaks.openChecksBtn}
                 </Button>
               )}
+              <Button size="sm" variant="secondary" icon="arrow" onClick={openNetwork}>
+                {t.steps.leaks.openNetworkBtn}
+              </Button>
             </div>
           </div>
         </li>
         <li>
           <span className="za-num">4</span>
           <div className="zs-guides-v4__step-body">
-            <p className="zs-row__title zs-guides-v4__step-title">Защитите редакторы и CLI</p>
+            <p className="zs-row__title zs-guides-v4__step-title">{t.steps.pinIp.title}</p>
             <p className="za-lead">
-              <Rich text={cli.text} />
+              <Rich text={t.steps.pinIp.text(displayIp)} />
             </p>
-            <CopyBlock id="cmd-proxy-export" lines={[PROXY_EXPORT_LINE]} label="Переменные прокси для ~/.zshrc" />
-            <p className="guides-note">{cli.note}</p>
-            {onNavigateToApps && (
+            {currentIp && onPinIp && (
               <div className="zs-guides-v4__actions">
-                <Button size="sm" variant="secondary" onClick={onNavigateToApps}>
-                  Открыть «Программы»
+                <Button size="sm" variant="secondary" onClick={() => onPinIp(currentIp)}>
+                  {copy.actions.pinIp}
                 </Button>
               </div>
             )}

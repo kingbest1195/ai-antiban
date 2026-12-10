@@ -5,6 +5,7 @@
 //!
 //! All real OS probes/mutations respect [`crate::sysproxy::os_effects_enabled`] (`ZASTAVA_OS_DRY_RUN=1`).
 
+pub mod claude_autostart;
 mod elevate;
 mod macos;
 pub mod proc_start;

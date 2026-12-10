@@ -356,4 +356,45 @@ describe("SystemGuardSection Tier 2 («Под капотом / Для специ
     expect(html).not.toContain("za-collapse--open");
     expect(html).not.toContain(copy.autostart.title);
   });
+
+  it("разделяет 3 логические группы («Порядок запуска», «Подсказки и обучение», «Под капотом / Для специалистов») hairline-отступами и классом кнопок", () => {
+    const html = renderToStaticMarkup(
+      createElement(SystemGuardSection, {
+        autoUpdateEnabled: true,
+        coworkStatus: {
+          platform: "macos",
+          supported: true,
+          service_present: false,
+          start_type: null,
+          service_running: false,
+          task_installed: false,
+          task_healthy: false,
+          needs_repair: false,
+          summary: "Порядок запуска проверен.",
+          detected_ai_apps: [],
+        },
+        coworkBusy: false,
+        onInstallCoworkGuard: vi.fn(),
+        onRefreshCoworkGuard: vi.fn(),
+        exportBusy: false,
+        onExportDiagnostics: vi.fn(async () => {}),
+        previewItems: [],
+        previewLoading: false,
+        previewError: null,
+        previewOpen: false,
+        onTogglePreview: vi.fn(),
+        onResetDismissedHints: vi.fn(async () => {}),
+        onReplayOnboarding: vi.fn(),
+        onStartTour: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('data-tour="settings-tour" class="zs-settings__subsection"');
+    expect(html).toContain('class="zs-section zs-settings__subsection"');
+    expect(html.match(/zs-settings__guard-actions/g)?.length).toBe(2);
+    expect(settingsCssRaw).toContain(".zs-card>.zs-section+[data-tour]");
+    expect(settingsCssRaw).toContain(".zs-card>[data-tour]+.zs-section");
+    expect(settingsCssRaw).toContain("border-top:1px solid var(--line)");
+    expect(settingsCssRaw).toContain(".za-win--compact .zs-settings__guard-actions .zs-btn");
+  });
 });

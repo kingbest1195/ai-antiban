@@ -29,6 +29,7 @@ export interface SidebarProps {
   onOpenPalette: () => void;
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
+  onMascotClick?: () => void;
   isCompact?: boolean;
   isTalking?: boolean;
   status: ShellV4Status;
@@ -41,6 +42,7 @@ export function Sidebar({
   onOpenPalette,
   onOpenSupport,
   onOpenGithub,
+  onMascotClick,
   isCompact = false,
   isTalking = false,
   status,
@@ -159,10 +161,13 @@ export function Sidebar({
     <aside className="za-side" aria-label={V4_SHELL_COPY.sidebarAria} onMouseLeave={leaveSidebar}>
       <div className="za-brand">
         <button
-          className="za-mascot"
+          className="za-mascot-btn"
           type="button"
           aria-label={V4_MASCOT_COPY.ariaLabel(mascot.says)}
-          onClick={() => onSelectSection("checks")}
+          onClick={() => {
+            onMascotClick?.();
+            onSelectSection("checks");
+          }}
           style={{ width: isCompact ? 44 : 48, height: isCompact ? 44 : 48 }}
         >
           <WatchdogMascot

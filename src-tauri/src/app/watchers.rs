@@ -466,6 +466,12 @@ mod paused;
 mod refreshers;
 #[cfg(any(test, feature = "test-support"))]
 pub use paused::try_silent_paused_recovery;
+pub(super) use refreshers::trigger_focus_route_subscription_refresh;
+#[cfg(test)]
+use refreshers::{
+    FOCUS_SUB_REFRESH_DEBOUNCE, FocusSubRefreshGate,
+    maybe_refresh_expired_subscriptions_on_focus_with,
+};
 
 #[cfg(test)]
 #[path = "watchers_tests.rs"]

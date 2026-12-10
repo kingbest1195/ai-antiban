@@ -55,38 +55,48 @@ interface Initial {
   /** 1…5; 5 — финальный экран. Параметр ?step= работает только в dev. */
   step: number;
   forced: boolean;
-  isAlertWindow: boolean;
+  isSuppressedWindow: boolean;
 }
 
-/** ?onboarding=1 открывает всегда, ?onboarding=0 подавляет; окно alert-popup — никогда. */
+/** ?onboarding=1 открывает всегда, ?onboarding=0 подавляет; окна alert-popup и tray-popover — никогда. */
 function readInitial(): Initial {
   if (typeof window === "undefined") {
-    return { open: !readDoneFromStorage(), step: 1, forced: false, isAlertWindow: false };
+    return { open: !readDoneFromStorage(), step: 1, forced: false, isSuppressedWindow: false };
   }
   const params = new URLSearchParams(window.location.search);
+  const winParam = params.get("window");
   const isAlertWindow =
-    params.get("window") === "alert-popup" ||
-    params.get("window") === "alert" ||
+    winParam === "alert-popup" ||
+    winParam === "alert" ||
     window.location.hash === "#alert-popup" ||
     window.location.hash === "#alert";
+  const isTrayWindow =
+    winParam === "tray-popover" || window.location.hash === "#tray-popover";
+  const isSuppressedWindow = isAlertWindow || isTrayWindow;
   const forcedParam = params.get("onboarding");
   const forced = forcedParam === "1" || forcedParam === "0";
 
   let open = isTauri() ? false : !readDoneFromStorage();
   if (forcedParam === "1") open = true;
   if (forcedParam === "0") open = false;
-  if (isAlertWindow) open = false;
+  if (isSuppressedWindow) open = false;
 
   let step = 1;
   if (import.meta.env.DEV) {
     const n = Number(params.get("step"));
     if (Number.isInteger(n) && n >= 1 && n <= ONBOARDING_STEPS) step = n;
   }
-  return { open, step, forced, isAlertWindow };
+  return { open, step, forced, isSuppressedWindow };
 }
 
-/** Показ онбординга v3.0: первый запуск, повторный запуск из Настроек, запись `onboarding_v3_done`. */
-export function useOnboarding() {
+export interface UseOnboardingOptions {
+  /** Реактивное значение `state.onboarding_v3_done` из AppShell (единый источник правды). */
+  onboardingDone?: boolean;
+}
+
+/** Показ онбординга: первый запуск, повторный запуск из Настроек, запись `onboarding_v3_done`. */
+export function useOnboarding(options: UseOnboardingOptions = {}) {
+  const { onboardingDone } = options;
   const [initial] = useState(readInitial);
   const [open, setOpen] = useState(initial.open);
   /** Меняется при каждом запуске: сценарий монтируется заново и начинается с первого шага. */
@@ -95,7 +105,7 @@ export function useOnboarding() {
 
   // В Tauri гидратируем состояние из state.json и держим localStorage-кэш в синхронизации.
   useEffect(() => {
-    if (initial.forced || initial.isAlertWindow || !isTauri()) return;
+    if (initial.forced || initial.isSuppressedWindow || !isTauri()) return;
     let cancelled = false;
     readOnboardingDone().then((done) => {
       if (cancelled || userInteractedRef.current) return;
@@ -104,12 +114,27 @@ export function useOnboarding() {
     return () => {
       cancelled = true;
     };
-  }, [initial.forced, initial.isAlertWindow]);
+  }, [initial.forced, initial.isSuppressedWindow]);
+
+  // Синхронизируемся с уже загруженным state.onboarding_v3_done (без дублирующего стейта в контроллере).
+  useEffect(() => {
+    if (initial.forced || initial.isSuppressedWindow || onboardingDone === undefined) return;
+    writeDoneToStorage(Boolean(onboardingDone));
+    if (!userInteractedRef.current) {
+      setOpen(!onboardingDone);
+    }
+  }, [onboardingDone, initial.forced, initial.isSuppressedWindow]);
 
   const start = useCallback(() => {
+    if (initial.isSuppressedWindow) return;
     userInteractedRef.current = true;
     setRun((n) => n + 1);
     setOpen(true);
+  }, [initial.isSuppressedWindow]);
+
+  const dismiss = useCallback(() => {
+    userInteractedRef.current = true;
+    setOpen(false);
   }, []);
 
   /** Закрыть и запомнить: и «Пропустить», и обычное завершение. */
@@ -120,5 +145,5 @@ export function useOnboarding() {
     await persistOnboardingDone(true);
   }, []);
 
-  return { open, run, start, finish, initialStep: run === 0 ? initial.step : 1 };
+  return { open, run, start, dismiss, finish, initialStep: run === 0 ? initial.step : 1 };
 }

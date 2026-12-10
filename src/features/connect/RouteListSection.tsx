@@ -276,7 +276,7 @@ export function RouteListSection({
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => openZastavaBot(r.id)}
+                        onClick={() => openZastavaBot(r.id, { tier: r.tier })}
                       >
                         {copy.key.getPermanent}
                       </Button>
@@ -286,7 +286,7 @@ export function RouteListSection({
                         size="sm"
                         variant="quiet"
                         className="zs-route-bot-cta"
-                        onClick={() => openZastavaBot(r.id)}
+                        onClick={() => openZastavaBot(r.id, { tier: r.tier })}
                       >
                         {copy.key.botRenew}
                       </Button>

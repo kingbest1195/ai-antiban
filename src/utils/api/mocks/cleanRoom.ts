@@ -195,6 +195,12 @@ export function mockListCleanProfiles(): CleanRoomState {
   return cloneCleanRoomState(ensureCleanRoomState());
 }
 
+export function mockSelectCleanProfile(profileId: string): void {
+  const cr = ensureCleanRoomState();
+  const profile = findProfileOrThrow(cr, profileId);
+  cr.active_profile_id = profile.id;
+}
+
 export function mockCreateCleanProfile(input: CreateCleanProfileInput): CleanRoomProfile {
   const cr = ensureCleanRoomState();
   const label = input.label.trim();

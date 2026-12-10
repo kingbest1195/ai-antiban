@@ -18,6 +18,7 @@ import { SettingsV4Screen } from "../features/settings";
 import { ShellV4Layout } from "../features/shell-v4";
 import type { ShellV4SectionId } from "../features/shell-v4";
 import { SosV4Screen } from "../features/sos";
+import { TourOverlay } from "../features/tour";
 import { AppShellDialogs } from "./AppShellDialogs";
 import {
   buildShellQuickActions,
@@ -50,6 +51,7 @@ export function AppShell() {
     openChecks,
     openSos,
     openWelcome,
+    tour,
     toasts,
     showToast,
     dismissToast,
@@ -143,12 +145,15 @@ export function AppShell() {
     state: gw.state,
     isGuardian: v33.isGuardian,
     version,
+    updateInfo: updater.updateInfo,
     currentCountry: gw.currentCountry,
     scanLatencyMs: gw.scanLatencyMs,
     claudeSilenceOn: ctrl.claudeSilenceOn,
     antigravityConfigured: ctrl.antigravityConfigured,
     coverageSnapshot: gw.coverageSnapshot,
     bunkerLastBackupAt: ctrl.bunkerLastBackupAt,
+    routesSnapshot: gw.routesSnapshot,
+    reports: gw.reports,
   });
 
   const quickActions = useMemo(
@@ -188,6 +193,22 @@ export function AppShell() {
         refreshing={gw.refreshing}
         onOpenSupport={() => v33.setSupporterOpen(true)}
         onOpenGithub={() => void openExternal(GITHUB_REPO_URL)}
+        onCheckUpdates={() => void updater.handleCheckUpdates(false)}
+        tourOpen={tour?.tourOpen}
+        onStartTour={() => tour?.startTour()}
+        tourOverlay={
+          tour ? (
+            <TourOverlay
+              open={tour.tourOpen}
+              step={tour.currentStep}
+              stepIndex={tour.stepIndex}
+              totalSteps={tour.totalSteps}
+              onPrev={tour.prevStep}
+              onNext={tour.nextStep}
+              onSkip={tour.skipTour}
+            />
+          ) : null
+        }
       >
         {hasActiveAlertWindow && (
           <div className="zs-alert-anchor" role="status">
@@ -216,6 +237,8 @@ export function AppShell() {
               onToggleHideIp={() => void handleToggleHideIp()}
               onOpenClaudeSection={() => selectSection("claude")}
               onOpenWeekSheet={() => v33.setAiRhythmOpen(true)}
+              onRefreshRoutes={gw.refreshRoutes}
+              onRefreshState={refreshState}
             />
           </div>
         )}
@@ -406,7 +429,13 @@ export function AppShell() {
               updaterStatus={updater.updaterStatus}
               onLoadRollbackVersions={updater.handleLoadRollbackVersions}
               onInstallRollback={updater.handleInstallRollback}
+              checkingUpdate={updater.checkingUpdate}
+              updateInfo={updater.updateInfo}
+              lastCheckError={updater.lastCheckError}
+              onCheckUpdates={() => void updater.handleCheckUpdates(false)}
+              onOpenUpdateModal={() => updater.setShowUpdateModal(true)}
               onReplayOnboarding={openWelcome}
+              onStartTour={() => tour?.resetAllTours()}
               onOpenOsClock={handleOpenOsClock}
               isGuardian={v33.isGuardian}
               onOpenAiRhythm={() => v33.setAiRhythmOpen(true)}
@@ -422,10 +451,15 @@ export function AppShell() {
               initialGuide={guideTarget}
               navKey={guideNavKey}
               currentIp={gw.currentIp}
+              hideIpMode={hideIpMode}
+              currentCountry={resolvedCountry}
+              currentTimezone={gw.activeReport?.telemetry?.timezone}
               onPinIp={pinning.handlePinIp}
               onSyncTimezone={() => tz.handleSyncTz()}
               onNavigateToApps={() => selectSection("apps")}
+              onNavigateToChecks={() => openChecks()}
               onNavigateToConnect={() => selectSection("connect")}
+              onNavigateToCleanRoom={(step) => openCleanRoom("launchpad", step)}
               onOpenPaymentTools={() => openCleanRoom("payment")}
               onToast={showToast}
             />
@@ -440,6 +474,7 @@ export function AppShell() {
               currentCountry={resolvedCountry}
               onNavigateToCleanRoom={(step) => openCleanRoom("launchpad", step)}
               onNavigateToPaymentGuide={() => openGuide("02-safe-payment-cards")}
+              onNavigateToSmsGuide={() => openGuide("sms")}
               onNavigateToBunker={() => selectSection("bunker")}
               onToast={showToast}
             />

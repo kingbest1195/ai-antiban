@@ -7,9 +7,13 @@ import type {
   CoverageSnapshot,
   PartialAudit,
   PersonaRiskFixTarget,
+  ProviderId,
   RiskReport,
   RouteUnavailablePayload,
+  RoutesSnapshot,
+  UpdateCheckResult,
 } from "../types";
+import { buildRouteGroups } from "./shellV4RouteGroups";
 
 const V4_SECTIONS: ReadonlySet<string> = new Set<ShellV4SectionId>([
   "overview",
@@ -25,6 +29,11 @@ const V4_SECTIONS: ReadonlySet<string> = new Set<ShellV4SectionId>([
   "guides",
   "sos",
 ]);
+
+/** Проверяет, является ли строка валидным идентификатором раздела DS v4. */
+export function isValidV4Section(value: string): value is ShellV4SectionId {
+  return V4_SECTIONS.has(value);
+}
 
 /** Определяет стартовый раздел v4 из `?section=` или устаревшего `?tab=`. */
 export function readInitialV4Section(): ShellV4SectionId {
@@ -68,12 +77,15 @@ export interface BuildShellV4StatusInput {
   state: AppStateData | null;
   isGuardian: boolean;
   version: string;
+  updateInfo?: UpdateCheckResult | null;
   currentCountry: string;
   scanLatencyMs: number | null;
   claudeSilenceOn?: boolean;
   antigravityConfigured?: boolean;
   coverageSnapshot?: CoverageSnapshot | null;
   bunkerLastBackupAt?: number | null;
+  routesSnapshot?: RoutesSnapshot | null;
+  reports?: Partial<Record<ProviderId, RiskReport>>;
 }
 
 /** Собирает сводный статус для `Sidebar` (бейдж маскота, индикаторы) и `Topbar`. */
@@ -88,12 +100,15 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     state,
     isGuardian,
     version,
+    updateInfo,
     currentCountry,
     scanLatencyMs,
     claudeSilenceOn,
     antigravityConfigured,
     coverageSnapshot,
     bunkerLastBackupAt,
+    routesSnapshot,
+    reports,
   } = input;
 
   let checksDone: number | undefined;
@@ -120,6 +135,24 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
       ? new Date(bunkerTs * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
       : undefined;
 
+  const groups = buildRouteGroups(routesSnapshot, reports, activeReport, currentCountry, scanLatencyMs);
+  const singleCustomGroup = groups && groups.length === 1 && !groups[0].isDirect ? groups[0] : null;
+  const locationLabel = singleCustomGroup
+    ? singleCustomGroup.countryLabel || (hasCountry ? formatCountryWithCode(currentCountry) : undefined)
+    : hasCountry
+      ? formatCountryWithCode(currentCountry)
+      : undefined;
+  const compactLocationLabel = singleCustomGroup
+    ? singleCustomGroup.countryCode || (hasCountry ? currentCountry : undefined)
+    : hasCountry
+      ? currentCountry
+      : undefined;
+  const latencyMs = singleCustomGroup
+    ? singleCustomGroup.latencyMs ?? (activeReport && scanLatencyMs !== null ? scanLatencyMs : undefined)
+    : activeReport && scanLatencyMs !== null
+      ? scanLatencyMs
+      : undefined;
+
   return {
     protectionOn: sysproxyActive,
     vpnDropped: Boolean(routeUnavailableBanner),
@@ -131,9 +164,12 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     attentionCount,
     guardian: isGuardian,
     version,
-    locationLabel: hasCountry ? formatCountryWithCode(currentCountry) : undefined,
-    compactLocationLabel: hasCountry ? currentCountry : undefined,
-    latencyMs: activeReport && scanLatencyMs !== null ? scanLatencyMs : undefined,
+    updateAvailable: Boolean(updateInfo?.update_available),
+    updateVersion: updateInfo?.update_available ? updateInfo.latest_version : undefined,
+    locationLabel,
+    compactLocationLabel,
+    latencyMs,
+    routeGroups: groups && groups.length > 1 ? groups : undefined,
     claudeSilenceOn,
     antigravityConfigured,
     uncoveredAppsCount,

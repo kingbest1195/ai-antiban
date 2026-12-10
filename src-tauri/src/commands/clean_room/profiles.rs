@@ -472,4 +472,27 @@ pub async fn delete_clean_profile(
     .await
 }
 
+pub async fn select_clean_profile_in(profile_id: &str, state: &AppContext) -> Result<(), String> {
+    let id = CleanProfileId::parse(profile_id)?;
+    {
+        let mut w = state.write().await;
+        if !w.clean_room.profiles.iter().any(|p| p.id == id.as_str()) {
+            return Err(format!(
+                "Профиль «Чистой комнаты» не найден: {}",
+                id.as_str()
+            ));
+        }
+        w.clean_room.active_profile_id = Some(id.as_str().to_string());
+    }
+    state.save_async().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn select_clean_profile(
+    profile_id: String,
+    state: tauri::State<'_, AppContext>,
+) -> Result<(), String> {
+    select_clean_profile_in(&profile_id, &state).await
+}
+
 pub use super::{mark_ip_tainted, untaint_clean_room_ip, untaint_clean_room_ip_in};

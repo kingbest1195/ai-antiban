@@ -1,4 +1,9 @@
-import { Badge, Button, Link, Row, Rows } from "../../../ui";
+import { Badge, Button, Link, Row, Rows, Segmented } from "../../../ui";
+import {
+  GUARDIAN_CLOAK_OPTIONS,
+  useGuardianCloak,
+  type GuardianCloak,
+} from "../../../shared/lib/guardianCloak";
 import { APP_VERSION } from "../../../shared/version";
 import { openExternal } from "../../../utils/opener";
 import { ZASTAVA_BOT_URL, ZASTAVA_SITE_UTILITIES } from "../../supporter";
@@ -13,7 +18,7 @@ export interface CommunityV4SectionProps {
   onOpenAbout: () => void;
 }
 
-/** Секция «Сообщество» DS v4: поддержка, GitHub, утилиты zastava.site, «О программе» и подпись о бесплатности. */
+/** Секция «Сообщество» DS v4: поддержка, выбор плаща Стража, GitHub, утилиты zastava.site и «О программе». */
 export function CommunityV4Section({
   appVersion = APP_VERSION,
   isGuardian = false,
@@ -21,6 +26,8 @@ export function CommunityV4Section({
   onOpenSupporter,
   onOpenAbout,
 }: CommunityV4SectionProps) {
+  const [cloak, setCloak] = useGuardianCloak();
+
   return (
     <section className="za-settings-group">
       <h2 className="zs-overline">Сообщество</h2>
@@ -119,6 +126,22 @@ export function CommunityV4Section({
             }
           />
         </Rows>
+        {isGuardian && (
+          <div className="zs-settings__subsection" data-testid="community-guardian-cloak">
+            <p className="zs-row__title" style={{ marginBottom: "4px" }}>
+              Плащ Стража
+            </p>
+            <p className="zs-row__sub" style={{ marginBottom: "10px" }}>
+              Выберите облик маскота на всех экранах
+            </p>
+            <Segmented<GuardianCloak>
+              aria-label="Плащ Стража"
+              options={[...GUARDIAN_CLOAK_OPTIONS]}
+              value={cloak}
+              onChange={setCloak}
+            />
+          </div>
+        )}
       </div>
     </section>
   );

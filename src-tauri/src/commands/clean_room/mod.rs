@@ -1,13 +1,15 @@
 //! Tauri commands for Clean Room audit, browser discovery, sandbox lifecycle, and tainted IP tracking.
 
 pub mod profiles;
+#[cfg(test)]
+mod profiles_tests;
 
 pub use profiles::{
     create_clean_profile, create_clean_profile_in, delete_clean_profile, delete_clean_profile_in,
     launch_clean_browser, list_clean_profiles, mark_clean_profile_tainted,
-    prepare_clean_browser_launch_with_env, start_clean_profile_warmup, update_clean_profile_route,
-    update_clean_profile_route_in, update_clean_profile_route_with_sandbox,
-    update_clean_profile_step,
+    prepare_clean_browser_launch_with_env, select_clean_profile, select_clean_profile_in,
+    start_clean_profile_warmup, update_clean_profile_route, update_clean_profile_route_in,
+    update_clean_profile_route_with_sandbox, update_clean_profile_step,
 };
 
 use std::path::{Path, PathBuf};

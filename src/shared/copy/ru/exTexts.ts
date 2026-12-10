@@ -35,6 +35,7 @@ export interface ExplainContextState {
   readonly protectionOn?: boolean;
   readonly offConfirm?: boolean;
   readonly pinned?: boolean;
+  readonly guardian?: boolean;
 }
 
 export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {

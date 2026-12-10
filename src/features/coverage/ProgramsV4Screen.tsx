@@ -132,7 +132,7 @@ export function ProgramsV4Screen({ overview, getExplainProps }: ProgramsV4Screen
 
       {!failed && (
         <Section title="Сервисы ИИ">
-          <Card>
+          <Card data-tour="apps-services">
             {overview.killswitchFrozen ? (
               <Rows>
                 {model.services.map((service) => {
@@ -205,21 +205,23 @@ export function ProgramsV4Screen({ overview, getExplainProps }: ProgramsV4Screen
         </Card>
       </Section>
 
-      <CoverageSection
-        variant="overview"
-        initialSnapshot={overview.coverageSnapshot}
-        pending={overview.startupPending}
-        protection={overview.protection}
-        onToast={overview.onToast}
-        onSnapshotChange={overview.onCoverageSnapshot}
-        onOpenTerminalSection={() =>
-          document.getElementById("programs-terminal-section")?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          })
-        }
-        legend
-      />
+      <div data-tour="apps-coverage">
+        <CoverageSection
+          variant="overview"
+          initialSnapshot={overview.coverageSnapshot}
+          pending={overview.startupPending}
+          protection={overview.protection}
+          onToast={overview.onToast}
+          onSnapshotChange={overview.onCoverageSnapshot}
+          onOpenTerminalSection={() =>
+            document.getElementById("programs-terminal-section")?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            })
+          }
+          legend
+        />
+      </div>
 
       <Section id="programs-terminal-section" title="Терминал">
         <Card>

@@ -37,6 +37,13 @@ const WELCOME_SCENARIOS: WelcomeScenario[] = [
   },
 ];
 
+const TRAY_COLOR_LEGEND = [
+  { tone: "ok", color: "Зелёный", label: "защита активна" },
+  { tone: "warn", color: "Жёлтый", label: "нужна проверка" },
+  { tone: "danger", color: "Красный", label: "VPN отключился / ИИ остановлен" },
+  { tone: "off", color: "Серый", label: "защита выключена" },
+] as const;
+
 export interface WelcomeSheetProps {
   open: boolean;
   onClose: () => void;
@@ -44,72 +51,116 @@ export interface WelcomeSheetProps {
   onSelectSection?: (section: V4SectionKey) => void;
   /** Колбэк после сохранения `onboarding_v3_done`. */
   onCompleted?: () => void;
+  /** Закрывает окно и запускает короткий интерактивный тур по интерфейсу v4 с «Обзора». */
+  onStartTour?: () => void;
+  /** Вызывается при выборе «Осмотрюсь сам», чтобы не показывать тур поверх «Обзора» сразу. */
+  onExploreSelf?: () => void;
 }
 
-/** Упрощённый 3-карточный старт «Добро пожаловать» поверх Обзора (заменяет micro-tour и старый онбординг). */
+/** Приветственный экран «Добро пожаловать» с 3 сценариями, памяткой по трею и кнопкой тура v4. */
 export function WelcomeSheet({
   open,
   onClose,
   onSelectSection,
   onCompleted,
+  onStartTour,
+  onExploreSelf,
 }: WelcomeSheetProps) {
   const [saving, setSaving] = useState(false);
 
-  const finish = async (section?: V4SectionKey) => {
+  const finish = async (options: {
+    section?: V4SectionKey;
+    startTour?: boolean;
+    exploreSelf?: boolean;
+  } = {}) => {
     if (saving) return;
     setSaving(true);
     try {
       await completeOnboardingV3();
       onCompleted?.();
-      if (section) onSelectSection?.(section);
-      onClose();
+      if (options.startTour) {
+        onSelectSection?.("overview");
+        onClose();
+        onStartTour?.();
+      } else {
+        if (options.exploreSelf) onExploreSelf?.();
+        if (options.section) onSelectSection?.(options.section);
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Sheet open={open} onClose={() => void finish()} aria-label="Добро пожаловать" className="za-welcome">
-      <div style={{ display: "flex", gap: "14px", alignItems: "center" }}>
+    <Sheet
+      open={open}
+      onClose={() => void finish({ exploreSelf: true })}
+      aria-label="Добро пожаловать"
+      className="za-welcome"
+    >
+      <div className="za-welcome__head">
         <WatchdogMascot state="protected" size={56} variant="v4" decorative />
         <div>
           <h2 className="za-hero__title">Привет, я Застава</h2>
-          <p className="za-lead">Охраняю ваши ИИ-аккаунты поверх любого VPN. С чего начнём?</p>
+          <p className="za-lead">
+            Защищаю ваши ИИ-аккаунты поверх любого VPN и не даю запросам уйти без прикрытия. С чего начнём?
+          </p>
         </div>
       </div>
 
-      {WELCOME_SCENARIOS.map((scn) => (
-        <button
-          key={scn.id}
-          type="button"
-          className="za-scn"
-          disabled={saving}
-          onClick={() => void finish(scn.section)}
-        >
-          <span className="zs-row__icon">
-            <Icon name={scn.icon} size={18} />
-          </span>
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <span className="zs-row__title" style={{ display: "block" }}>
-              {scn.title}
+      <div className="za-welcome__scenarios">
+        {WELCOME_SCENARIOS.map((scn) => (
+          <button
+            key={scn.id}
+            type="button"
+            className="za-scn"
+            disabled={saving}
+            onClick={() => void finish({ section: scn.section })}
+          >
+            <span className="zs-row__icon">
+              <Icon name={scn.icon} size={18} />
             </span>
-            <span className="zs-row__sub" style={{ display: "block" }}>
-              {scn.text}
+            <span className="za-welcome__scn-body">
+              <span className="zs-row__title za-welcome__scn-title">{scn.title}</span>
+              <span className="zs-row__sub za-welcome__scn-sub">{scn.text}</span>
             </span>
-          </span>
-          <Icon name="chev" size={16} />
-        </button>
-      ))}
+            <Icon name="chev" size={16} />
+          </button>
+        ))}
+      </div>
 
-      <Button
-        variant="quiet"
-        size="sm"
-        disabled={saving}
-        style={{ alignSelf: "center" }}
-        onClick={() => void finish()}
-      >
-        Осмотрюсь сам
-      </Button>
+      <div className="za-welcome__tray" aria-label="4 цвета значка в трее">
+        <p className="za-welcome__tray-title">4 цвета значка в трее</p>
+        <ul className="za-welcome__tray-grid">
+          {TRAY_COLOR_LEGEND.map((item) => (
+            <li key={item.tone} className="za-welcome__tray-item">
+              <span className={`za-welcome__dot za-welcome__dot--${item.tone}`} aria-hidden="true" />
+              <span>
+                <b>{item.color}</b> — {item.label}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="za-welcome__actions">
+        <Button
+          variant="primary"
+          disabled={saving}
+          onClick={() => void finish({ startTour: true })}
+        >
+          Короткий тур по интерфейсу
+        </Button>
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={saving}
+          onClick={() => void finish({ exploreSelf: true })}
+        >
+          Осмотрюсь сам
+        </Button>
+      </div>
     </Sheet>
   );
 }

@@ -202,6 +202,20 @@ describe("useOnboarding & Tauri persistence (v3.0)", () => {
     expect(capture("?onboarding=1").open).toBe(true);
     expect(capture("?onboarding=0").open).toBe(false);
     expect(capture("?window=alert-popup").open).toBe(false);
+    expect(capture("?window=tray-popover").open).toBe(false);
+  });
+
+  it("useOnboarding accepts reactive onboardingDone without duplicating WelcomeSheet state", () => {
+    installMockWindow("");
+    let state!: ReturnType<typeof useOnboarding>;
+    renderToStaticMarkup(
+      createElement(() => {
+        state = useOnboarding({ onboardingDone: true });
+        return null;
+      }),
+    );
+    expect(typeof state.dismiss).toBe("function");
+    expect(state.open).toBe(true); // initial render before effect; effect syncs onboardingDone in browser
   });
 });
 

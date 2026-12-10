@@ -287,6 +287,18 @@ export function LaunchpadSteps({
                       <span className="cr-check-item__detail">{item.detail}</span>
                     </span>
                   </label>
+                  {item.id === "physical_sim" && onNavigateToGuide && (
+                    <div className="cr-row-inline" style={{ marginTop: "var(--space-2)" }}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon="arrow"
+                        onClick={() => onNavigateToGuide("sms")}
+                      >
+                        {copy.launchpad.step2.smsGuideBtn}
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

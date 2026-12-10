@@ -89,6 +89,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
     setQuitModalOpen,
     welcomeOpen,
     closeWelcome,
+    tour,
     crashTestOpen,
     setCrashTestOpen,
     timezoneOpen,
@@ -128,6 +129,9 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         open={v33.supporterOpen || Boolean(v33.supporterDeepLink)}
         onClose={v33.closeSupporter}
         supporter={v33.v33State?.supporter ?? null}
+        initialKeyUrl={v33.supporterDeepLink}
+        onDeepLinkConsumed={v33.consumeSupporterDeepLink}
+        onNotify={showToast}
         onSupporterChange={(next) => void v33.handleSupporterChange(next)}
       />
 
@@ -136,6 +140,8 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         onClose={closeWelcome}
         onSelectSection={selectSection}
         onCompleted={() => void gw.refreshState().catch(() => {})}
+        onStartTour={() => tour?.startTour()}
+        onExploreSelf={() => tour?.markSectionSeen("overview")}
       />
 
       <WeekInAiSheet

@@ -186,10 +186,18 @@ export const overview = {
     expiringKey: {
       titleSoon: "Срок ВПН Заставы заканчивается",
       titleExpired: "Срок ВПН Заставы истёк",
+      trialTitleSoon: "Пробный ключ заканчивается",
+      trialTitleExpired: "Пробный ключ истёк",
       text: (label: string, remaining: string) =>
         `Ключ «${label}» (${remaining}). Продлите его в @zastava_app_bot, чтобы ИИ-сервисы не остановились.`,
+      trialText: (label: string, remaining: string) =>
+        `Ключ «${label}» (${remaining}). Если уже прогреваете аккаунт на этом IP — не меняйте адрес, чтобы не попасть на верификацию/бан.`,
       renew: "Продлить",
       getPermanent: "Оформить постоянный",
+      keepIp: "🔒 Оставить этот IP",
+      keepIpRenew: "🔒 Оставить этот IP (продлить)",
+      refreshSub: "Обновить статус",
+      refreshingSub: "Обновляем…",
       openConnect: "Маршруты",
     },
     cooldown: {

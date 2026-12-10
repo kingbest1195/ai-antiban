@@ -2,6 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge, Banner, Button, Card, Icon, cx } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
+import { settings as settingsCopy } from "../../shared/copy/ru";
+import { dismissClaudeAutostart, isClaudeAutostartDismissed } from "../../shared/lib/claudeAutostartDismiss";
+import {
+  disableClaudeAutostart,
+  getClaudeAutostartStatus,
+  openOsLoginItemsSettings,
+  type ClaudeAutostartStatus,
+} from "../../utils/api/autostart";
 import {
   getPreflightRollbackAvailable,
   rollbackLastPreflight,
@@ -11,11 +19,13 @@ import {
   type PreflightStepStatus,
   type PreflightTargetAi,
 } from "../../utils/api/preflight";
+import { PreFlightClaudeAutostartBanner } from "./PreFlightClaudeAutostartBanner";
 
 export interface PreFlightHeroCardProps {
   onToast?: ShowToast;
   onPreflightDone?: (report: PreflightReport) => void;
   initialReport?: PreflightReport | null;
+  initialClaudeAutostart?: ClaudeAutostartStatus | null;
 }
 
 const TARGET_OPTIONS: ReadonlyArray<{ id: PreflightTargetAi; label: string }> = [
@@ -89,13 +99,25 @@ function stepBadge(status: PreflightStepStatus, hasReport: boolean): string | nu
 }
 
 /** Киллер-фича #3 (§10.2): «Зелёный свет перед запуском AI» — 1-клик Pre-Flight Guard & Auto-Fix. */
-export function PreFlightHeroCard({ onToast, onPreflightDone, initialReport = null }: PreFlightHeroCardProps) {
+export function PreFlightHeroCard({
+  onToast,
+  onPreflightDone,
+  initialReport = null,
+  initialClaudeAutostart,
+}: PreFlightHeroCardProps) {
   const [target, setTarget] = useState<PreflightTargetAi>(initialReport?.target ?? "claude");
   const [checking, setChecking] = useState(!initialReport);
   const [fixing, setFixing] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [report, setReport] = useState<PreflightReport | null>(initialReport);
   const [canRollback, setCanRollback] = useState(Boolean(initialReport?.can_rollback));
+  const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(
+    initialClaudeAutostart ?? null,
+  );
+  const [claudeDismissed, setClaudeDismissed] = useState(() =>
+    isClaudeAutostartDismissed(initialClaudeAutostart),
+  );
+  const [claudeBusy, setClaudeBusy] = useState(false);
 
   const busy = checking || fixing;
 
@@ -106,10 +128,19 @@ export function PreFlightHeroCard({ onToast, onPreflightDone, initialReport = nu
         if (active) setCanRollback(available);
       })
       .catch(() => {});
+    if (initialClaudeAutostart === undefined) {
+      getClaudeAutostartStatus()
+        .then((next) => {
+          if (!active) return;
+          setClaudeAutostart(next);
+          setClaudeDismissed(isClaudeAutostartDismissed(next));
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialClaudeAutostart]);
 
   const runReadOnlyCheck = useCallback(
     async (nextTarget: PreflightTargetAi) => {
@@ -203,8 +234,41 @@ export function PreFlightHeroCard({ onToast, onPreflightDone, initialReport = nu
     }
   }, [rollingBack, runReadOnlyCheck, target, onToast]);
 
+  const handleDisableClaudeAutostart = useCallback(async () => {
+    if (claudeBusy) return;
+    setClaudeBusy(true);
+    try {
+      const next = await disableClaudeAutostart();
+      setClaudeAutostart(next);
+      setClaudeDismissed(false);
+      onToast?.(
+        settingsCopy.claudeAutostart.toastDisabledTitle,
+        settingsCopy.claudeAutostart.toastDisabledText,
+        "success",
+      );
+    } catch (err) {
+      onToast?.(settingsCopy.claudeAutostart.toastErrTitle, humanizeErrorText(err), "error");
+    } finally {
+      setClaudeBusy(false);
+    }
+  }, [claudeBusy, onToast]);
+
+  const handleOpenOsLoginItems = useCallback(async () => {
+    try {
+      await openOsLoginItemsSettings();
+    } catch (err) {
+      onToast?.(settingsCopy.claudeAutostart.toastOpenOsErrTitle, humanizeErrorText(err), "error");
+    }
+  }, [onToast]);
+
+  const handleDismissClaudeAutostart = useCallback(() => {
+    if (!claudeAutostart) return;
+    dismissClaudeAutostart(claudeAutostart);
+    setClaudeDismissed(true);
+  }, [claudeAutostart]);
+
   return (
-    <Card className={cx(busy && "za-shimmer")} data-testid="preflight-hero-card">
+    <Card className={cx(busy && "za-shimmer")} data-testid="preflight-hero-card" data-tour="checks-preflight">
       <div className="zs-card__head">
         <div className="za-svc" role="group" aria-label="Целевой ИИ">
           {TARGET_OPTIONS.map((opt) => (
@@ -274,6 +338,17 @@ export function PreFlightHeroCard({ onToast, onPreflightDone, initialReport = nu
             ))}
           </Banner>
         </div>
+      )}
+
+      {target === "claude" && (
+        <PreFlightClaudeAutostartBanner
+          status={claudeAutostart}
+          dismissed={claudeDismissed}
+          busy={claudeBusy}
+          onDisable={() => void handleDisableClaudeAutostart()}
+          onOpenOsSettings={() => void handleOpenOsLoginItems()}
+          onDismiss={handleDismissClaudeAutostart}
+        />
       )}
 
       <ul className="za-steps zs-preflight__steps">

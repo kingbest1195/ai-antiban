@@ -148,7 +148,7 @@ function AmneziaV4Steps({ onMethodChange }: { onMethodChange: (method: GuideMeth
           </div>
         </li>
       </ol>
-      <Rows>
+      <Rows className="guides-fallback">
         <Row
           icon="alert"
           tone="warn"

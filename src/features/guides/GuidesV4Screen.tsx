@@ -9,7 +9,6 @@ import { GuidesV4MethodCard } from "./GuidesV4MethodCard";
 import { GuidesV4OsTab } from "./GuidesV4OsTab";
 import { GuidesV4PayTab } from "./GuidesV4PayTab";
 import {
-  QUICK_TIPS,
   mapGuideSection,
   type GuideMethodTab,
   type GuideTab,
@@ -30,7 +29,9 @@ export interface GuidesV4ScreenProps {
   onPinIp?: (ip: string) => void;
   onSyncTimezone?: () => void;
   onNavigateToApps?: () => void;
+  onNavigateToChecks?: () => void;
   onNavigateToConnect?: () => void;
+  onNavigateToCleanRoom?: (step?: number) => void;
   onOpenPaymentTools?: () => void;
   onToast?: ShowToast;
 }
@@ -46,14 +47,16 @@ export function GuidesV4Screen({
   onPinIp,
   onSyncTimezone,
   onNavigateToApps,
+  onNavigateToChecks,
   onNavigateToConnect,
+  onNavigateToCleanRoom,
   onOpenPaymentTools,
   onToast,
 }: GuidesV4ScreenProps) {
   const [first] = useState(() => resolveGuide(peekUrlGuide() ?? initialGuide));
   const [tab, setTab] = useState<GuideTab>(() => mapGuideSection(first.section));
   const [method, setMethod] = useState<GuideMethodTab>(first.method ?? "amnezia");
-  const [openTip, setOpenTip] = useState<string | null>(null);
+  const [focusSms, setFocusSms] = useState<boolean>(() => first.anchor === "sms");
 
   useEffect(markUrlGuideUsed, []);
   const lastTarget = useRef<string | undefined>(initialGuide);
@@ -65,6 +68,7 @@ export function GuidesV4Screen({
     const resolved = resolveGuide(initialGuide);
     setTab(mapGuideSection(resolved.section));
     if (resolved.method) setMethod(resolved.method);
+    setFocusSms(resolved.anchor === "sms");
   }, [initialGuide, navKey]);
 
   const { copiedId, copy: copyText } = useCopy(onToast);
@@ -92,19 +96,22 @@ export function GuidesV4Screen({
           </span>
         </div>
 
-        <Segmented<GuideTab>
-          aria-label={copy.nav.label}
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "vps", label: "Где арендовать" },
-            { value: "pay", label: "Чем оплатить" },
-            { value: "os", label: "Защита компьютера" },
-            { value: "ready", label: "Готовые решения" },
-          ]}
-        />
+        <div data-tour="guides-nav">
+          <Segmented<GuideTab>
+            aria-label={copy.nav.label}
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "vps", label: "Где арендовать" },
+              { value: "pay", label: "Чем оплатить" },
+              { value: "os", label: "Защита компьютера" },
+              { value: "ready", label: "Готовые решения" },
+            ]}
+          />
+        </div>
 
-        {tab === "vps" && (
+        <div data-tour="guides-content">
+          {tab === "vps" && (
           <>
             <p className="za-lead">
               Свой сервер — это адрес, на котором больше никого нет: никаких «плохих соседей» из массового VPN. Оплата картой РФ или СБП, настройка — 15 минут.
@@ -140,44 +147,27 @@ export function GuidesV4Screen({
               onMethodChange={setMethod}
               onNavigateToConnect={onNavigateToConnect}
             />
-
-            <div className="za-guides">
-              {QUICK_TIPS.map((tip) => {
-                const expanded = openTip === tip.id;
-                return (
-                  <button
-                    key={tip.id}
-                    type="button"
-                    className="za-guide"
-                    aria-expanded={expanded}
-                    onClick={() => setOpenTip(expanded ? null : tip.id)}
-                  >
-                    <span className="za-guide__icon">
-                      <Icon name="info" />
-                    </span>
-                    <span className="zs-card__title">{tip.title}</span>
-                    <span className="za-guide__meta">{tip.meta}</span>
-                    <div className={cx("za-collapse", expanded && "za-collapse--open")}>
-                      <div>
-                        <p className="zs-row__sub zs-guides-v4__tip-detail">{tip.detail}</p>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </>
         )}
 
-        {tab === "pay" && <GuidesV4PayTab onOpenPaymentTools={onOpenPaymentTools} />}
+        {tab === "pay" && (
+          <GuidesV4PayTab
+            focusSms={focusSms}
+            focusSmsKey={navKey}
+            onOpenPaymentTools={onOpenPaymentTools}
+            onNavigateToCleanRoom={onNavigateToCleanRoom}
+          />
+        )}
 
         {tab === "os" && (
           <GuidesV4OsTab
             currentIp={currentIp}
+            hideIpMode={hideIpMode}
             currentTimezone={currentTimezone}
             onPinIp={onPinIp}
             onSyncTimezone={onSyncTimezone}
             onNavigateToApps={onNavigateToApps}
+            onNavigateToChecks={onNavigateToChecks}
             onToast={onToast}
           />
         )}
@@ -201,6 +191,7 @@ export function GuidesV4Screen({
             </Card>
           </>
         )}
+        </div>
       </div>
     </GuideContext.Provider>
   );

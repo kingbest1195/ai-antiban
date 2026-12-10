@@ -16,6 +16,7 @@ import {
   mockMarkCleanProfileTainted,
   mockMarkIpTainted,
   mockRunCleanRoomAudit,
+  mockSelectCleanProfile,
   mockStartCleanProfileWarmup,
   mockUntaintCleanRoomIp,
   mockUpdateCleanProfileRoute,
@@ -53,6 +54,15 @@ export async function listCleanProfiles(): Promise<CleanRoomState> {
     return await tauriInvoke<CleanRoomState>("list_clean_profiles");
   }
   return mockListCleanProfiles();
+}
+
+/** Сохранить выбранный активный профиль «Чистой комнаты» без тяжёлых ОС-вызовов. */
+export async function selectCleanProfile(profileId: string): Promise<void> {
+  if (isTauri()) {
+    await tauriInvoke<void>("select_clean_profile", { profileId });
+    return;
+  }
+  mockSelectCleanProfile(profileId);
 }
 
 /** Создать новый изолированный профиль браузерной песочницы. */

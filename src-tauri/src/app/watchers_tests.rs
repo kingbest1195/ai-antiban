@@ -163,3 +163,130 @@ async fn b1b_1_b1b_4_select_tray_watch_provider_prioritizes_unrouted_when_blocke
         Some(auditor::ProviderId::Openai)
     );
 }
+
+#[tokio::test]
+async fn focus_sub_refresh_triggers_only_for_expired_with_sub_url_and_respects_debounce() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    let now_ts = 1_760_000_000u64;
+    let base_instant = Instant::now();
+    let gate = FocusSubRefreshGate::new();
+    let calls = AtomicUsize::new(0);
+
+    // 1. Fresh active route with sub_url -> no refresh, gate NOT consumed.
+    let mut fresh_with_sub =
+        crate::routing::parse_route_key("socks5://1.2.3.4:1080#fresh", 1).unwrap();
+    fresh_with_sub.id = "zst_gift_fresh".to_string();
+    fresh_with_sub.expires_at = Some(now_ts + 3600);
+    fresh_with_sub.sub_url = Some("https://zastava.site/key-meta/tok1".to_string());
+    let fresh_state = state::AppState::new(
+        state::AppStateData {
+            routes: vec![fresh_with_sub],
+            ..Default::default()
+        },
+        None,
+    );
+    let ran_fresh = maybe_refresh_expired_subscriptions_on_focus_with(
+        &fresh_state,
+        &gate,
+        now_ts,
+        base_instant,
+        FOCUS_SUB_REFRESH_DEBOUNCE,
+        || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+    )
+    .await;
+    assert!(!ran_fresh);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // 2. Expired route WITHOUT sub_url -> no refresh, gate still untouched.
+    let mut expired_no_sub =
+        crate::routing::parse_route_key("socks5://1.2.3.4:1080#nosub", 1).unwrap();
+    expired_no_sub.id = "zst_gift_nosub".to_string();
+    expired_no_sub.expires_at = Some(now_ts - 60);
+    expired_no_sub.sub_url = None;
+    let no_sub_state = state::AppState::new(
+        state::AppStateData {
+            routes: vec![expired_no_sub],
+            ..Default::default()
+        },
+        None,
+    );
+    let ran_no_sub = maybe_refresh_expired_subscriptions_on_focus_with(
+        &no_sub_state,
+        &gate,
+        now_ts,
+        base_instant,
+        FOCUS_SUB_REFRESH_DEBOUNCE,
+        || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+    )
+    .await;
+    assert!(!ran_no_sub);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // 3. Expired route WITH sub_url -> triggers refresh once.
+    let mut expired_with_sub =
+        crate::routing::parse_route_key("socks5://1.2.3.4:1080#exp", 1).unwrap();
+    expired_with_sub.id = "zst_gift_exp".to_string();
+    expired_with_sub.expires_at = Some(now_ts - 60);
+    expired_with_sub.sub_url = Some("https://zastava.site/key-meta/tok2".to_string());
+    let exp_state = state::AppState::new(
+        state::AppStateData {
+            routes: vec![expired_with_sub],
+            ..Default::default()
+        },
+        None,
+    );
+    let ran_first = maybe_refresh_expired_subscriptions_on_focus_with(
+        &exp_state,
+        &gate,
+        now_ts,
+        base_instant + Duration::from_secs(1),
+        FOCUS_SUB_REFRESH_DEBOUNCE,
+        || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+    )
+    .await;
+    assert!(ran_first);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // 4. Second focus within debounce window (< 20s) -> skipped.
+    let ran_debounced = maybe_refresh_expired_subscriptions_on_focus_with(
+        &exp_state,
+        &gate,
+        now_ts,
+        base_instant + Duration::from_secs(10),
+        FOCUS_SUB_REFRESH_DEBOUNCE,
+        || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+    )
+    .await;
+    assert!(!ran_debounced);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // 5. Focus after debounce window (>= 20s) -> triggers again.
+    let ran_after_debounce = maybe_refresh_expired_subscriptions_on_focus_with(
+        &exp_state,
+        &gate,
+        now_ts,
+        base_instant + Duration::from_secs(22),
+        FOCUS_SUB_REFRESH_DEBOUNCE,
+        || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+    )
+    .await;
+    assert!(ran_after_debounce);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

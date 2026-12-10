@@ -23,6 +23,14 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     actionLabel: "Открыть маршруты",
     actionKind: "open_routes",
   },
+  ROUTE_EXPIRED: {
+    code: "ROUTE_EXPIRED",
+    level: 2,
+    title: "Срок ключа истёк",
+    description: "Ваш IP забронирован: продлите ключ без смены адреса и обновите статус.",
+    actionLabel: "Оставить этот IP",
+    actionKind: "open_routes",
+  },
   UPSTREAM_TIMEOUT: {
     code: "UPSTREAM_TIMEOUT",
     level: 0,

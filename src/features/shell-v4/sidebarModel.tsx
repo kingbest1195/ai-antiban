@@ -220,6 +220,12 @@ export function resolveNavMeta(id: ShellV4SectionId, status: ShellV4Status, isCo
   } else if (id === "checks") {
     count = checksIssueCount;
     if (!status.checksRunning && passed === total) dot = "ok";
+  } else if (id === "settings") {
+    if (status.updateAvailable) {
+      dot = "warn";
+      dotLive = true;
+      hint = status.updateVersion ? `v${status.updateVersion}` : "Обновление";
+    }
   }
 
   const showCount = !isCompact && count > 0;

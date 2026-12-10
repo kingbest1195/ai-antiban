@@ -61,7 +61,14 @@ describe("v4ShellCopy и exTexts", () => {
     expect(V4_TARIFFS_COPY.botHandle).toBe("@zastava_app_bot");
     expect(V4_TARIFFS_COPY.botUrl).toBe("https://t.me/zastava_app_bot");
     expect(V4_TARIFFS_COPY.proxyForAi.title).toBe("Прокси для ИИ");
-    expect(V4_TARIFFS_COPY.proxyForAi.subtitle).toContain("3/10/50 ГБ");
+    expect(V4_TARIFFS_COPY.proxyForAi.subtitle).toContain("3/12/50 ГБ");
+    expect(V4_TARIFFS_COPY.proxyForAi.plans).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "start", name: "Старт 3 ГБ", price: "790 ₽" }),
+        expect.objectContaining({ id: "pro", name: "Профи 12 ГБ", price: "1 190 ₽" }),
+        expect.objectContaining({ id: "own", name: "Личный IP 50 ГБ", price: "1 390 ₽" }),
+      ]),
+    );
     expect(V4_TARIFFS_COPY.zastavaVpn.priceMonth).toBe("769 ₽");
     expect(V4_TARIFFS_COPY.zastavaVpn.priceQuarter).toBe("1 949 ₽");
 

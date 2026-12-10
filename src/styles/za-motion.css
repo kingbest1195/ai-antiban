@@ -295,6 +295,7 @@
 @keyframes za-subin { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes za-subin2 { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes za-sayin { from { opacity: 0; transform: translateX(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes za-tour-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes za-talk { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-1px); } }
 @keyframes za-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
 @keyframes za-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
@@ -332,6 +333,7 @@
   .za-menu,
   .za-toast,
   .za-say,
+  .za-tour-bubble,
   .zp-win {
     animation: za-fade 0.15s ease !important;
   }

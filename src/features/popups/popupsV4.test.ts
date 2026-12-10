@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   DeepLinkV4Modal,
   Popups,
+  ReleaseNotesView,
   SupportSheet,
   TrayPopoverWindow,
+  TraySandboxRow,
+  UpdateModal,
   WeekInAiSheet,
   WelcomeSheet,
   shouldShowWhatsNew,
@@ -122,7 +125,7 @@ describe("Popups DS v4", () => {
 
   it("DeepLinkV4Modal сохраняет выбор области (all/profile/save_only) и маскирует exit_ip при hideIpMode=true", () => {
     const keyUrl = encodeMockKey({
-      label: "Прокси для ИИ · Профи 10 ГБ",
+      label: "Прокси для ИИ · Профи 12 ГБ",
       country: "US",
       exit_ip: "185.212.102.40",
     });
@@ -366,5 +369,253 @@ describe("Popups DS v4", () => {
     expect(html).toContain("60%");
     expect(html).toContain("Claude");
     expect(html).toContain("40%");
+  });
+
+  it("F1: UpdateModal при отсутствии обновления показывает актуальную версию, без кнопки обновления и фолбэк-версии", () => {
+    const html = renderToStaticMarkup(
+      createElement(UpdateModal, {
+        initialUpdate: {
+          current_version: "4.1.0",
+          latest_version: "4.1.0",
+          update_available: false,
+          release_name: "Zastava v4.1.0",
+          release_notes: "",
+          release_url: "https://github.com/kingbest1195/ai-antiban/releases/tag/v4.1.0",
+        },
+        onClose: () => {},
+      }),
+    );
+    expect(html).toContain("Установлена актуальная версия v4.1.0");
+    expect(html).toContain("Закрыть");
+    expect(html).toContain("Проверить снова");
+    expect(html).not.toContain("Обновить и перезапустить");
+    expect(html).not.toContain("4.0.1");
+    expect(html).not.toContain("4.0.2");
+  });
+
+  it("F1: UpdateModal при наличии обновления показывает кнопку «Обновить и перезапустить»", () => {
+    const html = renderToStaticMarkup(
+      createElement(UpdateModal, {
+        initialUpdate: {
+          current_version: "4.0.1",
+          latest_version: "4.1.0",
+          update_available: true,
+          release_name: "Zastava v4.1.0",
+          release_notes: "- Фикс автообновления",
+          release_url: "https://github.com/kingbest1195/ai-antiban/releases/tag/v4.1.0",
+        },
+        onClose: () => {},
+      }),
+    );
+    expect(html).toContain("Вышла Застава 4.1.0");
+    expect(html).toContain("Обновить и перезапустить");
+    expect(html).toContain("Фикс автообновления");
+  });
+
+  it("F6: TrayPopoverWindow и WeekInAiSheet пробрасывают статус Стража (guardian) в WatchdogMascot", () => {
+    const trayGuardianHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: BASE_TRAY_STATE,
+        isGuardian: true,
+      }),
+    );
+    expect(trayGuardianHtml).toContain('data-mascot-guardian="true"');
+    expect(trayGuardianHtml).toContain("za-mascot--gold");
+    expect(trayGuardianHtml).toContain('fill="var(--mascot-gold-shade)"');
+
+    // При выключенной защите в трее плащ Стража перекрывается состоянием сна
+    const trayOffHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: { ...BASE_TRAY_STATE, protection_active: false },
+        isGuardian: true,
+      }),
+    );
+    expect(trayOffHtml).toContain("za-mascot--off");
+    expect(trayOffHtml).toContain('fill="var(--mascot-sleep-cloak)"');
+
+    const weekSummary: AiRhythmSummary = {
+      window_days: 7,
+      product_totals: [{ product: "claude", hits: 20, share_pct: 100 }],
+      top_product: "claude",
+      top_stack: ["claude"],
+      peak_local_hour: 22,
+      hours_local: Array.from({ length: 24 }, (_, h) => (h === 22 ? 20 : 0)),
+      total_ai_hits: 20,
+      active_days: 5,
+      estimated_ai_hours: 4,
+      total_intercepted_leaks: 0,
+      window_intercepted_leaks: 0,
+      leak_free_streak_days: 5,
+      payments_without_kyc: 1,
+      is_first_session: false,
+    };
+    const weekGuardianHtml = renderToStaticMarkup(
+      createElement(WeekInAiSheet, {
+        open: true,
+        onClose: () => {},
+        initialSummary: weekSummary,
+        isGuardian: true,
+      }),
+    );
+    expect(weekGuardianHtml).toContain('data-mascot-guardian="true"');
+    expect(weekGuardianHtml).toContain("za-mascot--gold");
+    expect(weekGuardianHtml).toContain("Страж Заставы");
+  });
+
+  it("R4: TrayPopoverWindow и TraySandboxRow покрывают все состояния песочницы (нет профиля, готова, запущена, tainted, killswitch, ошибка)", () => {
+    const emptyHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          clean_room_profile_id: null,
+          clean_room_profile_label: null,
+        },
+      }),
+    );
+    expect(emptyHtml).toContain('data-testid="tray-sandbox-row"');
+    expect(emptyHtml).toContain("Профиль ещё не создан");
+    expect(emptyHtml).toContain("Выбрать");
+
+    const readyHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          clean_room_profile_id: "cr-1",
+          clean_room_profile_label: "Основная",
+          clean_room_route_label: "Через ваш VPN",
+          clean_room_profile_status: "clean",
+          clean_room_sandbox_running: false,
+        },
+      }),
+    );
+    expect(readyHtml).toContain("Основная · Через ваш VPN");
+    expect(readyHtml).toContain("Открыть");
+    expect(readyHtml).not.toContain("Перезапустить");
+
+    const runningHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          clean_room_profile_id: "cr-1",
+          clean_room_profile_label: "Работа US",
+          clean_room_route_label: "US Proxy 1",
+          clean_room_profile_status: "clean",
+          clean_room_sandbox_running: true,
+        },
+      }),
+    );
+    expect(runningHtml).toContain("Работа US · US Proxy 1 · Запущена");
+    expect(runningHtml).toContain("Перезапустить");
+
+    const taintedHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          clean_room_profile_id: "cr-2",
+          clean_room_profile_label: "Старая",
+          clean_room_profile_status: "tainted",
+        },
+      }),
+    );
+    expect(taintedHtml).toContain("Старая · Профиль отмечен");
+    expect(taintedHtml).toContain("Открыть");
+
+    const killswitchHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          manual_killswitch: true,
+          clean_room_profile_id: "cr-1",
+          clean_room_profile_label: "Основная",
+          clean_room_profile_status: "clean",
+        },
+      }),
+    );
+    expect(killswitchHtml).toContain("Основная · ИИ на паузе");
+    expect(killswitchHtml).toContain("disabled");
+
+    const errorRowHtml = renderToStaticMarkup(
+      createElement(TraySandboxRow, {
+        profileId: "cr-1",
+        profileLabel: "Основная",
+        routeLabel: "US Proxy 1",
+        profileStatus: "clean",
+        sandboxRunning: false,
+        manualKillswitch: false,
+        launching: false,
+        errorText: "Запуск песочницы заблокирован проверкой безопасности",
+        onLaunch: () => {},
+        onOpenCleanRoom: () => {},
+      }),
+    );
+    expect(errorRowHtml).toContain('data-testid="tray-sandbox-error"');
+    expect(errorRowHtml).toContain("Запуск песочницы заблокирован проверкой безопасности");
+  });
+
+  it("R5: UpdateModal и ReleaseNotesView рендерят полный Markdown без обрезки 4 строк и отсекают «Скачать и обновиться»", () => {
+    const fullMarkdown = [
+      "## Застава 4.1.0 — Большой релиз",
+      "",
+      "Релиз с **полной** поддержкой `Clean Room` и улучшенным треем.",
+      "",
+      "---",
+      "",
+      "### Что исправлено в 4.1.0",
+      "",
+      "#### Песочница и трей",
+      "- Пункт первый: запуск из трея",
+      "- Пункт второй: статус **Запущена**",
+      "- Пункт третий: выбор профиля",
+      "* Пункт четвёртый: `select_clean_profile`",
+      "* Пункт пятый: не должен обрезаться!",
+      "* Пункт шестой: скролл в мини-окне",
+      "",
+      "1. Шаг один",
+      "2. Шаг два",
+      "",
+      "---",
+      "",
+      "### Скачать и обновиться",
+      "",
+      "| Платформа | Файл | Как установить |",
+      "| :--- | :--- | :--- |",
+      "| macOS | `Zastava_4.1.0_universal.dmg` | Откройте `.dmg` |",
+      "| Windows | `Zastava_4.1.0_x64-setup.exe` / `Zastava_4.1.0_windows-x64-portable.zip` | Запустите |",
+      "",
+      "> **Честно об ограничениях:** подробности в [CHANGELOG.md](https://github.com/kingbest1195/ai-antiban/blob/main/CHANGELOG.md).",
+    ].join("\n");
+
+    const modalHtml = renderToStaticMarkup(
+      createElement(UpdateModal, {
+        initialUpdate: {
+          current_version: "4.0.1",
+          latest_version: "4.1.0",
+          update_available: true,
+          release_name: "Zastava v4.1.0",
+          release_notes: fullMarkdown,
+          release_url: "https://github.com/kingbest1195/ai-antiban/releases/tag/v4.1.0",
+        },
+        onClose: () => {},
+      }),
+    );
+
+    expect(modalHtml).toContain('data-testid="release-notes-scroll"');
+    expect(modalHtml).toContain("zp-rel--scroll");
+    expect(modalHtml).toContain("Застава 4.1.0 — Большой релиз");
+    expect(modalHtml).toContain("<strong>полной</strong>");
+    expect(modalHtml).toContain("Clean Room");
+    expect(modalHtml).toContain("Пункт пятый: не должен обрезаться!");
+    expect(modalHtml).toContain("Пункт шестой: скролл в мини-окне");
+    expect(modalHtml).toContain("<ol");
+    expect(modalHtml).toContain("Шаг два");
+    expect(modalHtml).toContain("<blockquote");
+    expect(modalHtml).toContain('href="https://github.com/kingbest1195/ai-antiban/blob/main/CHANGELOG.md"');
+    expect(modalHtml).not.toContain("Скачать и обновиться");
+    expect(modalHtml).not.toContain(".dmg");
+    expect(modalHtml).not.toContain(".exe");
+    expect(modalHtml).not.toContain(".zip");
+
+    const emptyViewHtml = renderToStaticMarkup(createElement(ReleaseNotesView, { notes: "   " }));
+    expect(emptyViewHtml).toBe("");
   });
 });

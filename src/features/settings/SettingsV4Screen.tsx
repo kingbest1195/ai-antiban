@@ -3,6 +3,7 @@ import type {
   InterceptionBehavior,
   PopupPosition,
   RollbackReleaseInfo,
+  UpdateCheckResult,
   UpdateProgressPayload,
   UpdateStatusPayload,
 } from "../../types";
@@ -49,7 +50,13 @@ export interface SettingsV4ScreenProps {
   updaterStatus?: UpdateStatusPayload | null;
   onLoadRollbackVersions?: () => Promise<void>;
   onInstallRollback?: (version: string) => Promise<void>;
+  checkingUpdate?: boolean;
+  updateInfo?: UpdateCheckResult | null;
+  lastCheckError?: string | null;
+  onCheckUpdates?: () => Promise<void> | void;
+  onOpenUpdateModal?: () => void;
   onReplayOnboarding?: () => void;
+  onStartTour?: () => void;
   onOpenOsClock?: () => void;
   isGuardian?: boolean;
   onOpenAiRhythm?: () => void;
@@ -84,7 +91,13 @@ export function SettingsV4Screen({
   updaterStatus = null,
   onLoadRollbackVersions,
   onInstallRollback,
+  checkingUpdate = false,
+  updateInfo = null,
+  lastCheckError = null,
+  onCheckUpdates,
+  onOpenUpdateModal,
   onReplayOnboarding,
+  onStartTour,
   onOpenOsClock,
   isGuardian = false,
   onOpenAiRhythm,
@@ -117,16 +130,18 @@ export function SettingsV4Screen({
 
   return (
     <div className="za-page">
-      <BehaviorV4Section
-        behavior={ctrl.behavior}
-        windowCorner={v4State.windowCorner}
-        strictPinningEnabled={ctrl.strictPinningEnabled}
-        strictPinningBusy={ctrl.strictPinningBusy}
-        hasAnyPinnedIp={ctrl.hasAnyPinnedIp}
-        onBehaviorChange={ctrl.handleBehaviorChange}
-        onWindowCornerChange={v4State.setWindowCorner}
-        onToggleStrictPinning={ctrl.handleToggleStrictPinning}
-      />
+      <div data-tour="settings-behavior">
+        <BehaviorV4Section
+          behavior={ctrl.behavior}
+          windowCorner={v4State.windowCorner}
+          strictPinningEnabled={ctrl.strictPinningEnabled}
+          strictPinningBusy={ctrl.strictPinningBusy}
+          hasAnyPinnedIp={ctrl.hasAnyPinnedIp}
+          onBehaviorChange={ctrl.handleBehaviorChange}
+          onWindowCornerChange={v4State.setWindowCorner}
+          onToggleStrictPinning={ctrl.handleToggleStrictPinning}
+        />
+      </div>
 
       <AutostartV4Section
         autostartStatus={ctrl.autostartStatus}
@@ -184,6 +199,11 @@ export function SettingsV4Screen({
             setConfirmRollbackVersion={ctrl.setConfirmRollbackVersion}
             onLoadRollbackVersions={onLoadRollbackVersions}
             onInstallRollback={onInstallRollback}
+            checkingUpdate={checkingUpdate}
+            updateInfo={updateInfo}
+            lastCheckError={lastCheckError}
+            onCheckUpdates={onCheckUpdates}
+            onOpenUpdateModal={onOpenUpdateModal}
           />
         </div>
       </section>
@@ -208,6 +228,7 @@ export function SettingsV4Screen({
             hintsResetBusy={ctrl.hintsResetBusy}
             onResetDismissedHints={ctrl.handleResetDismissedHints}
             onReplayOnboarding={onReplayOnboarding}
+            onStartTour={onStartTour}
           />
         </div>
       </section>

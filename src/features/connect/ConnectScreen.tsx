@@ -184,14 +184,14 @@ export function ConnectScreen({
             <span className="zs-row__icon zs-row__icon--ok">
               <Icon name="zap" />
             </span>
-            <p className="zs-row__title">Подарить другу 3 дня VPN для ИИ</p>
+            <p className="zs-row__title">Подарить другу 5 дней Прокси для ИИ</p>
           </div>
           <p className="zs-row__sub">
-            Готовый пропуск на 3 дня VPN для нейросетей через Telegram — сама Застава всегда бесплатна
+            Готовый пропуск на 5 дней Прокси для ИИ через Telegram — сама Застава всегда бесплатна
           </p>
           <div>
             <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-              Подарить 3 дня в Telegram
+              Подарить 5 дней в Telegram
             </Button>
           </div>
         </div>

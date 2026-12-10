@@ -4,12 +4,14 @@ export type GuideSection = "vps" | "payment" | "os";
 /** Способы настройки своего VPS. «Терминал (WireGuard)» прежнего GuideViewer показывал то же, что и «Каскад», поэтому слит с ним. */
 export type VpsMethod = "amnezia" | "vless_one_cmd" | "cascade";
 export type OsPart = "tz" | "geo";
+export type PaymentAnchor = "sms";
 
 export interface GuideTarget {
   section: GuideSection;
   /** Не задан — оставить выбранный способ как есть (так вёл себя прежний GuideViewer). */
   method?: VpsMethod;
   part?: OsPart;
+  anchor?: PaymentAnchor;
 }
 
 const FROM_LEGACY_METHOD: Record<VpnSetupMethod, VpsMethod> = {
@@ -27,6 +29,10 @@ const FROM_LEGACY_METHOD: Record<VpnSetupMethod, VpsMethod> = {
  */
 export function resolveGuide(id: string | null | undefined): GuideTarget {
   switch (id) {
+    case "sms":
+    case "sms-number":
+    case "02-safe-payment-cards#sms":
+      return { section: "payment", anchor: "sms" };
     case "02-safe-payment-cards":
     case "payment":
       return { section: "payment" };

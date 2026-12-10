@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Banner, Button, Segmented, Sheet, Skeleton, Switch, cx } from "../../ui";
+import { Badge, Banner, Button, Segmented, Sheet, Skeleton, Switch, cx } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import { buildAiRhythmViewModel, buildVpnBetrayalsViewModel, formatProductName } from "../ai-dna/aiDnaModel";
 import {
@@ -28,6 +28,7 @@ export interface WeekInAiSheetProps {
   onToast?: ShowToast;
   initialSummary?: AiRhythmSummary;
   initialHideVpn?: boolean;
+  isGuardian?: boolean;
 }
 
 /** Лист «Твоя неделя в ИИ» DS v4: карточка статистики, локальный PNG без сети и VpnBetrayalsCard (§11.5 #13). */
@@ -37,12 +38,14 @@ export function WeekInAiSheet({
   onToast,
   initialSummary,
   initialHideVpn = false,
+  isGuardian: isGuardianProp,
 }: WeekInAiSheetProps) {
   const [period, setPeriod] = useState<WindowChoice>(
     initialSummary && initialSummary.window_days >= 20 ? "30" : "7",
   );
   const [summary, setSummary] = useState<AiRhythmSummary | null>(initialSummary ?? null);
   const [hideVpn, setHideVpn] = useState<boolean>(initialHideVpn);
+  const [guardianState, setGuardianState] = useState<boolean>(Boolean(isGuardianProp));
   const [loading, setLoading] = useState<boolean>(!initialSummary);
   const [exporting, setExporting] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -62,6 +65,7 @@ export function WeekInAiSheet({
         if (!active) return;
         setSummary(nextSummary);
         setHideVpn(v33.ai_dna_hide_vpn);
+        setGuardianState(Boolean(v33.supporter));
       })
       .catch((err) => {
         if (active) setError(humanizeErrorText(err));
@@ -90,6 +94,7 @@ export function WeekInAiSheet({
     }
   };
 
+  const isGuardian = isGuardianProp ?? guardianState;
   const rhythmModel = summary ? buildAiRhythmViewModel(summary, hideVpn) : null;
   const betrayalsModel = summary ? buildVpnBetrayalsViewModel(summary, hideVpn) : null;
   const maxHits = rhythmModel ? Math.max(1, ...rhythmModel.hourlyActivity) : 1;
@@ -161,11 +166,12 @@ export function WeekInAiSheet({
         <div className="za-week">
           <div className="za-share" aria-label="Карточка для соцсетей">
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <WatchdogMascot state="protected" size={44} variant="v4" decorative />
-              <div>
+              <WatchdogMascot state="protected" size={44} variant="v4" guardian={isGuardian} decorative />
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <p className="za-share__k">{rhythmModel.windowLabel} · твой архетип</p>
                 <p className="za-share__arch">{rhythmModel.archetype.title}</p>
               </div>
+              {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}
             </div>
             <p className="za-lead">{rhythmModel.archetype.tagline}</p>
             <div className="za-share__grid">
@@ -218,14 +224,14 @@ export function WeekInAiSheet({
               variant="primary"
               icon="download"
               disabled={exporting}
-              onClick={() => void runExportPng({ variant: "ai-rhythm", model: rhythmModel }, `zastava-ai-rhythm-${rhythmModel.windowDays}d.png`)}
+              onClick={() => void runExportPng({ variant: "ai-rhythm", model: rhythmModel, guardian: isGuardian }, `zastava-ai-rhythm-${rhythmModel.windowDays}d.png`)}
             >
               Скачать PNG (4:5)
             </Button>
             <Button
               icon="copy"
               disabled={exporting}
-              onClick={() => void runCopyImage({ variant: "ai-rhythm", model: rhythmModel })}
+              onClick={() => void runCopyImage({ variant: "ai-rhythm", model: rhythmModel, guardian: isGuardian })}
             >
               Копировать картинку
             </Button>
@@ -233,7 +239,7 @@ export function WeekInAiSheet({
               variant="quiet"
               icon="copy"
               disabled={exporting}
-              onClick={() => void runCopyText({ variant: "ai-rhythm", model: rhythmModel })}
+              onClick={() => void runCopyText({ variant: "ai-rhythm", model: rhythmModel, guardian: isGuardian })}
             >
               Скопировать текст
             </Button>
@@ -247,10 +253,10 @@ export function WeekInAiSheet({
             model={betrayalsModel}
             busy={exporting}
             onExportPng={() =>
-              void runExportPng({ variant: "vpn-betrayals", model: betrayalsModel }, resolveVpnBetrayalsFilename(hideVpn))
+              void runExportPng({ variant: "vpn-betrayals", model: betrayalsModel, guardian: isGuardian }, resolveVpnBetrayalsFilename(hideVpn))
             }
-            onCopyImage={() => void runCopyImage({ variant: "vpn-betrayals", model: betrayalsModel })}
-            onCopyText={() => void runCopyText({ variant: "vpn-betrayals", model: betrayalsModel })}
+            onCopyImage={() => void runCopyImage({ variant: "vpn-betrayals", model: betrayalsModel, guardian: isGuardian })}
+            onCopyText={() => void runCopyText({ variant: "vpn-betrayals", model: betrayalsModel, guardian: isGuardian })}
           />
         </div>
       )}

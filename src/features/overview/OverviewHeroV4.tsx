@@ -129,7 +129,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
   const switchLabel = offConfirm && protectionOn ? "Точно выключить?" : "Защита";
 
   return (
-    <section className={heroCls} aria-label="Состояние защиты">
+    <section className={heroCls} aria-label="Состояние защиты" data-tour="overview-hero">
       <div className="za-hero__body">
         <h2 className="za-hero__title">{heroTitle}</h2>
         <div className="za-hero__meta">

@@ -7,6 +7,9 @@ import {
   CleanRoomRadarAnim,
   EXPLAIN_HIDE_DELAY_MS,
   EXPLAIN_SHOW_DELAY_MS,
+  GUARDIAN_CLOAK_STORAGE_KEY,
+  GUARDIAN_EASTER_REPLIES,
+  GUARDIAN_REPLY_DURATION_MS,
   KillSwitchAnim,
   MASCOT_REACTIONS,
   MascotSayBubble,
@@ -14,6 +17,7 @@ import {
   SplitRoutingAnim,
   WatchdogMascot,
   createExplainController,
+  getGuardianEasterReply,
   shouldPauseMascot,
   useMascotPause,
 } from "./index";
@@ -21,6 +25,7 @@ import { EX_TEXTS } from "../../shared/copy/ru/exTexts";
 import type { MascotExpressiveMood, MascotState } from "./index";
 
 const mascotCssRaw = readFileSync(new URL("./mascot.css", import.meta.url), "utf8");
+const zaMascotCssRaw = readFileSync(new URL("../../styles/za-mascot.css", import.meta.url), "utf8");
 
 describe("WatchdogMascot 6-state FSM", () => {
   const states: MascotState[] = ["protected", "scanning", "alert", "sleep", "warmup", "night"];
@@ -289,5 +294,104 @@ describe("WatchdogMascot v4, 9 реакций, бейдж проверок и .z
     expect(html).toContain("za-dot--warn");
     expect(html).toContain(EX_TEXTS.stop.title);
     expect(html).toContain(EX_TEXTS.stop.text);
+  });
+});
+
+describe("F6: Страж Заставы — тени плаща, облики (gold/emerald/obsidian), приоритет alert/off, size={56} и пасхалки", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("в v4 при guardian=true рисует тёплую золотую тень var(--mascot-gold-shade) и поддерживает облики obsidian и emerald", () => {
+    const goldHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v4", state: "protected", guardian: true, size: 56 }),
+    );
+    expect(goldHtml).toContain("za-mascot--gold");
+    expect(goldHtml).toContain('data-mascot-cloak="gold"');
+    expect(goldHtml).toContain('fill="var(--mascot-gold)"');
+    expect(goldHtml).toContain('fill="var(--mascot-gold-shade)"');
+    expect(goldHtml).not.toContain('fill="var(--mascot-cloak-shade)"');
+    expect(goldHtml).toContain("width:56px;height:56px");
+
+    const obsidianHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v4", state: "protected", guardian: true, cloak: "obsidian" }),
+    );
+    expect(obsidianHtml).toContain("za-mascot--obsidian");
+    expect(obsidianHtml).not.toContain("za-mascot--gold");
+    expect(obsidianHtml).toContain('data-mascot-cloak="obsidian"');
+    expect(obsidianHtml).toContain('fill="var(--mascot-obsidian)"');
+    expect(obsidianHtml).toContain('fill="var(--mascot-obsidian-shade)"');
+
+    const emeraldHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v4", state: "protected", guardian: true, cloak: "emerald" }),
+    );
+    expect(emeraldHtml).toContain("za-mascot--emerald");
+    expect(emeraldHtml).not.toContain("za-mascot--gold");
+    expect(emeraldHtml).toContain('data-mascot-cloak="emerald"');
+    expect(emeraldHtml).toContain('fill="var(--mascot-cloak)"');
+    expect(emeraldHtml).toContain('fill="var(--mascot-cloak-shade)"');
+  });
+
+  it("читает выбранный облик плаща из localStorage по ключу zastava.guardian_cloak", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === GUARDIAN_CLOAK_STORAGE_KEY ? "obsidian" : null),
+    });
+    const html = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v4", state: "protected", guardian: true }),
+    );
+    expect(html).toContain("za-mascot--obsidian");
+    expect(html).toContain('fill="var(--mascot-obsidian-shade)"');
+  });
+
+  it("состояния alert и sleep/off перекрывают золотой и обсидиановый плащ в SVG и CSS, а .za-mascot svg не перебивает size={56}", () => {
+    for (const cloak of ["gold", "obsidian"] as const) {
+      const alertHtml = renderToStaticMarkup(
+        createElement(WatchdogMascot, { variant: "v4", state: "alert", guardian: true, cloak }),
+      );
+      expect(alertHtml).toContain("za-mascot--alert");
+      expect(alertHtml).toContain('fill="var(--danger)"');
+      expect(alertHtml).toContain('fill="var(--danger-soft)"');
+
+      const offHtml = renderToStaticMarkup(
+        createElement(WatchdogMascot, { variant: "v4", state: "sleep", guardian: true, cloak }),
+      );
+      expect(offHtml).toContain("za-mascot--off");
+      expect(offHtml).toContain('fill="var(--mascot-sleep-cloak)"');
+      expect(offHtml).toContain('fill="var(--bg-2)"');
+    }
+
+    // В za-mascot.css состояния alert/off имеют более высокую специфичность и идут после обликов плаща
+    const goldPos = zaMascotCssRaw.indexOf(".za-mascot--gold .m-cape");
+    const obsidianPos = zaMascotCssRaw.indexOf(".za-mascot--obsidian .m-cape");
+    const offPos = zaMascotCssRaw.indexOf(".za-mascot.za-mascot--off .m-cape");
+    const alertPos = zaMascotCssRaw.indexOf(".za-mascot.za-mascot--alert .m-cape");
+    expect(goldPos).toBeGreaterThan(-1);
+    expect(obsidianPos).toBeGreaterThan(-1);
+    expect(offPos).toBeGreaterThan(obsidianPos);
+    expect(alertPos).toBeGreaterThan(obsidianPos);
+
+    // 48px ограничено сайдбаром (.za-side .za-mascot), а общий .za-mascot svg использует 100%
+    expect(zaMascotCssRaw).toContain(".za-side .za-mascot");
+    expect(zaMascotCssRaw).toMatch(/\.za-mascot\s+svg\s*\{[^}]*width:\s*100%;\s*height:\s*100%;/);
+    expect(zaMascotCssRaw).toContain(".za-mascot-btn");
+  });
+
+  it("mascotExplain возвращает 6 тёплых реплик-пасхалок только при guardian: true", () => {
+    expect(GUARDIAN_EASTER_REPLIES.length).toBeGreaterThanOrEqual(5);
+    expect(GUARDIAN_EASTER_REPLIES.length).toBeLessThanOrEqual(7);
+    expect(getGuardianEasterReply(false, 0)).toBeNull();
+
+    const seen = new Set<string>();
+    for (let i = 0; i < GUARDIAN_EASTER_REPLIES.length; i += 1) {
+      const reply = getGuardianEasterReply(true, i);
+      expect(reply).not.toBeNull();
+      expect(reply?.tone).toBe("ok");
+      seen.add(reply!.text);
+    }
+    expect(seen.size).toBe(GUARDIAN_EASTER_REPLIES.length);
+
+    vi.useFakeTimers();
+    expect(GUARDIAN_REPLY_DURATION_MS).toBeGreaterThan(1000);
   });
 });

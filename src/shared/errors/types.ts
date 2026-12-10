@@ -4,6 +4,7 @@ export type ErrorCalmLevel = 0 | 1 | 2 | 3;
 export type ErrorCode =
   | "DNS_TIMEOUT"
   | "ROUTE_CONNECTION_REFUSED"
+  | "ROUTE_EXPIRED"
   | "UPSTREAM_TIMEOUT"
   | "OS_PERMISSION_DENIED"
   | "INVALID_PROXY_FORMAT"

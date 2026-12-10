@@ -1,9 +1,10 @@
 //! Signed package download, verification, protection teardown/restore, and installation pipeline.
 
 use super::{
-    CURRENT_VERSION, InstallUpdateResult, RestoreOutcome, UPDATER_PUBKEY, UpdateFailure,
-    UpdateProgressPayload, UpdateStatusPayload, is_newer_version, is_older_version, map_error,
-    normalize_semver, rollback_manifest_url, updater_builder,
+    CURRENT_VERSION, InstallUpdateResult, RestoreOutcome, RouteUpdaterRelay, UPDATE_CHECK_TIMEOUT,
+    UPDATE_DOWNLOAD_TIMEOUT, UPDATER_PUBKEY, UpdateFailure, UpdateProgressPayload,
+    UpdateStatusPayload, active_route_context, check_update_with_fallback, is_newer_version,
+    is_older_version, map_error, normalize_semver, rollback_manifest_url, updater_builder,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -179,24 +180,60 @@ fn emit_progress(app: &tauri::AppHandle, downloaded: u64, total: u64, percent: u
     );
 }
 
+async fn run_install_with_route_fallback(
+    app: &tauri::AppHandle,
+    mut update: Update,
+    relay_opt: Option<RouteUpdaterRelay>,
+    route_ctx: (Option<crate::routing::Route>, u16),
+    is_rollback: bool,
+) -> Result<InstallUpdateResult, UpdateFailure> {
+    update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
+    if relay_opt.is_some() {
+        let _relay = relay_opt;
+        return run_install_pipeline(app, update, is_rollback).await;
+    }
+
+    let mut fallback_update = update.clone();
+    match run_install_pipeline(app, update, is_rollback).await {
+        Err(UpdateFailure::Network) => {
+            let (Some(route), gateway_port) = route_ctx else {
+                return Err(UpdateFailure::Network);
+            };
+            let _relay = RouteUpdaterRelay::start(route, gateway_port, UPDATE_CHECK_TIMEOUT)
+                .await
+                .map_err(|_| UpdateFailure::Network)?;
+            fallback_update.proxy = Some(_relay.proxy_url().clone());
+            fallback_update.no_proxy = false;
+            fallback_update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
+            run_install_pipeline(app, fallback_update, is_rollback).await
+        }
+        other => other,
+    }
+}
+
 /// Installs the update announced by the pinned endpoint. Takes no parameters from the frontend.
 pub async fn install_update(app: &tauri::AppHandle) -> Result<InstallUpdateResult, UpdateFailure> {
-    let updater = updater_builder(app).build().map_err(|e| map_error(&e))?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|e| map_error(&e))?
-        .ok_or(UpdateFailure::NoRelease)?;
+    let route_ctx = active_route_context(app).await;
+    let (update_opt, relay_opt) = check_update_with_fallback(app, route_ctx.clone(), |a, proxy| {
+        let mut b = updater_builder(a);
+        if let Some(p) = proxy {
+            b = b.proxy(p);
+        }
+        Ok(b)
+    })
+    .await?;
+    let update = update_opt.ok_or(UpdateFailure::NoRelease)?;
 
     if !is_newer_version(CURRENT_VERSION, &update.version) {
         return Err(UpdateFailure::NoRelease);
     }
 
-    run_install_pipeline(app, update, false).await
+    run_install_with_route_fallback(app, update, relay_opt, route_ctx, false).await
 }
 
-/// Configures a rollback [`UpdaterBuilder`] with `.no_proxy()`, pinned pubkey, version
-/// comparator, and (on Windows) an explicit NSIS/MSI target override.
+/// Configures a rollback [`UpdaterBuilder`] with explicit 15s check timeout, pinned pubkey,
+/// version comparator, and (on Windows) an explicit NSIS/MSI target override.
+/// Does not call `.no_proxy()` so system/routed proxies can carry GitHub release downloads.
 pub fn configure_rollback_builder<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     manifest_url: url::Url,
@@ -205,7 +242,7 @@ pub fn configure_rollback_builder<R: tauri::Runtime>(
 ) -> Result<UpdaterBuilder, UpdateFailure> {
     let mut builder = app
         .updater_builder()
-        .no_proxy()
+        .timeout(UPDATE_CHECK_TIMEOUT)
         .pubkey(UPDATER_PUBKEY)
         .endpoints(vec![manifest_url])
         .map_err(|e| map_error(&e))?
@@ -240,20 +277,23 @@ pub async fn install_rollback_version(
     let (target_version, manifest_url) = rollback_manifest_url(version)?;
     #[cfg(target_os = "windows")]
     validate_windows_rollback_compatibility(detect_windows_install_kind(), &target_version)?;
-    let updater = rollback_updater_builder(app, manifest_url, target_version)?
-        .build()
-        .map_err(|e| map_error(&e))?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|e| map_error(&e))?
-        .ok_or(UpdateFailure::NoRelease)?;
+    let route_ctx = active_route_context(app).await;
+    let (update_opt, relay_opt) =
+        check_update_with_fallback(app, route_ctx.clone(), move |a, proxy| {
+            let mut b = rollback_updater_builder(a, manifest_url.clone(), target_version.clone())?;
+            if let Some(p) = proxy {
+                b = b.proxy(p);
+            }
+            Ok(b)
+        })
+        .await?;
+    let update = update_opt.ok_or(UpdateFailure::NoRelease)?;
 
     if !is_older_version(CURRENT_VERSION, &update.version) {
         return Err(UpdateFailure::NoRelease);
     }
 
-    run_install_pipeline(app, update, true).await
+    run_install_with_route_fallback(app, update, relay_opt, route_ctx, true).await
 }
 
 async fn run_install_pipeline(

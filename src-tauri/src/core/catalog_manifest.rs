@@ -195,15 +195,15 @@ pub fn embedded_catalog_manifest_v2() -> CatalogManifestV2 {
             CatalogItemV2 {
                 id: "trial_72h".to_string(),
                 kind: CatalogItemKind::Trial72h,
-                title_ru: "3 дня VPN для ИИ бесплатно".to_string(),
-                subtitle_ru: "Готовый 3-дневный пропуск VPN для нейросетей в 1 клик (сама Застава всегда бесплатна)".to_string(),
-                badge_ru: "3 дня VPN для ИИ".to_string(),
-                cta_label_ru: "Получить 3 дня VPN в боте".to_string(),
+                title_ru: "Прокси для ИИ — 5 дней бесплатно".to_string(),
+                subtitle_ru: "Готовый 5-дневный пропуск Прокси для ИИ для нейросетей в 1 клик (сама Застава всегда бесплатна)".to_string(),
+                badge_ru: "Прокси для ИИ".to_string(),
+                cta_label_ru: "Получить 5 дней Прокси для ИИ".to_string(),
                 url: "https://t.me/zastava_app_bot?start=trial_72h".to_string(),
-                price_hint_ru: Some("0 ₽ на 3 дня".to_string()),
+                price_hint_ru: Some("0 ₽ на 5 дней".to_string()),
                 enabled: true,
                 notes_ru: vec![
-                    "Готовый пропуск VPN для спокойной проверки ИИ — не платный триал бесплатной Заставы.".to_string(),
+                    "Готовый пропуск Прокси для ИИ для спокойной проверки нейросетей — не платный триал бесплатной Заставы.".to_string(),
                 ],
             },
             CatalogItemV2 {

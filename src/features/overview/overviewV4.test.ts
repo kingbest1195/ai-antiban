@@ -5,7 +5,12 @@ import { createOffConfirmController, OFF_CONFIRM_SECONDS } from "./useOffConfirm
 import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
 import { balanceOverviewColumns } from "./overviewColumnBalance";
 import { ShellV4Layout, useShellV4Compact } from "../shell-v4";
+import { OverviewV4Screen } from "./OverviewV4Screen";
+import { ERROR_CATALOG } from "../../shared/errors";
+import { refreshExpiredRouteAndSync } from "../connect/routeDisableModel";
+import * as routesApi from "../../utils/api/routes";
 import { getProxyPerplexity, setProxyPerplexity } from "../../utils/api";
+import type { RouteView } from "../../types";
 
 function createFakeIntervalTimers() {
   let nextId = 1;
@@ -248,5 +253,252 @@ describe("B1-4: getProxyPerplexity / setProxyPerplexity", () => {
     expect(await getProxyPerplexity()).toBe(true);
     expect(await setProxyPerplexity(false)).toBe(false);
     expect(await getProxyPerplexity()).toBe(false);
+  });
+});
+
+describe("F1: OverviewV4Screen неперекрываемый баннер обновления", () => {
+  const baseProps = {
+    reports: {},
+    activeReport: null,
+    state: null,
+    refreshing: false,
+    auditError: "Не удалось проверить соединение",
+    startupPending: false,
+    partial: null,
+    currentIp: "185.1.1.1",
+    trustScore: 80,
+    gatewayStats: null,
+    sysproxyActive: true,
+    cliProtected: true,
+    killswitchFrozen: false,
+    onToggleSysproxy: vi.fn(),
+    onToggleCli: vi.fn(),
+    onToggleKillswitch: vi.fn(),
+    onCopyIp: vi.fn(),
+    onPinIp: vi.fn(),
+    onUnpinIp: vi.fn(),
+    onToggleStrict: vi.fn(),
+    onAllowProvider: vi.fn(),
+    onUnblockProvider: vi.fn(),
+    onRetry: vi.fn(),
+    onOpenChecks: vi.fn(),
+    onFixService: vi.fn(),
+    onOpenTimezone: vi.fn(),
+    onOpenUpdate: vi.fn(),
+    onOpenCrashTest: vi.fn(),
+    onOpenConnect: vi.fn(),
+  };
+
+  it("показывает инфо-баннер обновления при update_available=true даже при жёлтом замечании (auditError)", () => {
+    const html = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        updateInfo: {
+          current_version: "4.0.1",
+          latest_version: "4.1.0",
+          update_available: true,
+          release_name: "Zastava v4.1.0",
+          release_notes: "",
+          release_url: "https://example.com",
+        },
+      }),
+    );
+    expect(html).toContain("Не удалось обновить проверку адреса");
+    expect(html).toContain("Доступно обновление v4.1.0");
+    expect(html).toContain("Zastava v4.1.0");
+    expect(html).toContain("Обновить");
+  });
+
+  it("не показывает баннер обновления, когда update_available=false", () => {
+    const html = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        auditError: null,
+        updateInfo: {
+          current_version: "4.1.0",
+          latest_version: "4.1.0",
+          update_available: false,
+          release_name: "Zastava v4.1.0",
+          release_notes: "",
+          release_url: "https://example.com",
+        },
+      }),
+    );
+    expect(html).not.toContain("Доступно обновление");
+  });
+});
+
+describe("F2: OverviewV4Screen баннер триала (24ч), совместный рендер с F1 и expired recovery", () => {
+  const makeRoute = (over: Partial<RouteView> = {}): RouteView => ({
+    id: "zst_gift_trial42",
+    label: "Триал Прокси США",
+    country: "US",
+    exit_ip: "185.10.10.5",
+    enabled: true,
+    added_at: 1_760_000_000,
+    entries: [{ proto: "https", host: "entry.example.net", port: 443, has_password: false }],
+    status: "active",
+    is_default: true,
+    bound_providers: [],
+    is_profile_route: false,
+    tier: "trial",
+    ...over,
+  });
+
+  const baseProps = {
+    reports: {},
+    activeReport: null,
+    state: null,
+    refreshing: false,
+    auditError: null,
+    startupPending: false,
+    partial: null,
+    currentIp: "185.1.1.1",
+    trustScore: 80,
+    gatewayStats: null,
+    updateInfo: null,
+    sysproxyActive: true,
+    cliProtected: true,
+    killswitchFrozen: false,
+    onToggleSysproxy: vi.fn(),
+    onToggleCli: vi.fn(),
+    onToggleKillswitch: vi.fn(),
+    onCopyIp: vi.fn(),
+    onPinIp: vi.fn(),
+    onUnpinIp: vi.fn(),
+    onToggleStrict: vi.fn(),
+    onAllowProvider: vi.fn(),
+    onUnblockProvider: vi.fn(),
+    onRetry: vi.fn(),
+    onOpenChecks: vi.fn(),
+    onFixService: vi.fn(),
+    onOpenTimezone: vi.fn(),
+    onOpenUpdate: vi.fn(),
+    onOpenCrashTest: vi.fn(),
+    onOpenConnect: vi.fn(),
+  };
+
+  it("показывает баннер expiringRoute для триала <24ч с текстом про прогрев и кнопкой «🔒 Оставить этот IP» рядом с баннером обновления F1", () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const trialSoon = makeRoute({
+      id: "zst_gift_trial42",
+      tier: "trial",
+      issued_at: nowSec - 102 * 3600,
+      expires_at: nowSec + 18 * 3600,
+    });
+    const html = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        routesSnapshot: {
+          routes: [trialSoon],
+          provider_routes: {},
+          default_route_id: trialSoon.id,
+          effective: {},
+          dangling: [],
+        },
+        updateInfo: {
+          current_version: "4.0.1",
+          latest_version: "4.1.0",
+          update_available: true,
+          release_name: "Zastava v4.1.0",
+          release_notes: "",
+          release_url: "https://example.com",
+        },
+      }),
+    );
+    expect(html).toContain("Пробный ключ заканчивается");
+    expect(html).toContain("Если уже прогреваете аккаунт на этом IP — не меняйте адрес, чтобы не попасть на верификацию/бан");
+    expect(html).toContain("🔒 Оставить этот IP");
+    expect(html).toContain("Доступно обновление v4.1.0");
+  });
+
+  it("не показывает баннер expiringRoute для триала >=24ч, а для платного ключа сохраняет «Продлить»", () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const freshTrial = makeRoute({
+      id: "zst_gift_fresh",
+      tier: "trial",
+      issued_at: nowSec - 24 * 3600,
+      expires_at: nowSec + 30 * 3600,
+    });
+    const freshHtml = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        routesSnapshot: {
+          routes: [freshTrial],
+          provider_routes: {},
+          default_route_id: freshTrial.id,
+          effective: {},
+          dangling: [],
+        },
+      }),
+    );
+    expect(freshHtml).not.toContain("🔒 Оставить этот IP");
+
+    const paidExpiring = makeRoute({
+      id: "zst_isp_paid1",
+      label: "Старт 3 ГБ",
+      tier: "isp",
+      issued_at: nowSec - 28 * 86_400,
+      expires_at: nowSec + 2 * 86_400,
+    });
+    const paidHtml = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        routesSnapshot: {
+          routes: [paidExpiring],
+          provider_routes: {},
+          default_route_id: paidExpiring.id,
+          effective: {},
+          dangling: [],
+        },
+      }),
+    );
+    expect(paidHtml).toContain("Срок ВПН Заставы заканчивается");
+    expect(paidHtml).toContain("Продлить");
+    expect(paidHtml).not.toContain("🔒 Оставить этот IP");
+  });
+
+  it("при routeUnavailableBanner.reason='expired' заменяет «Проверить ещё раз» на «🔒 Оставить этот IP (продлить)» и «Обновить статус»", async () => {
+    const html = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        routeUnavailableBanner: {
+          route_id: "zst_gift_trial42",
+          provider: "anthropic",
+          reason: "expired",
+          message: "срок действия ключа истёк",
+        },
+      }),
+    );
+    expect(html).toContain(ERROR_CATALOG.ROUTE_EXPIRED.title);
+    expect(html).toContain(ERROR_CATALOG.ROUTE_EXPIRED.description);
+    expect(html).toContain("🔒 Оставить этот IP (продлить)");
+    expect(html).toContain("Обновить статус");
+    expect(html).not.toContain("Проверить ещё раз");
+
+    const refreshedSpy = vi.spyOn(routesApi, "refreshRouteSubscription").mockResolvedValueOnce(
+      makeRoute({ status: "active", tier: "isp", expires_at: Math.floor(Date.now() / 1000) + 30 * 86_400 }),
+    );
+    const onRefreshRoutes = vi.fn(async () => {});
+    const onRefreshState = vi.fn(async () => {});
+    const onAuditRefresh = vi.fn(async () => {});
+    const onToast = vi.fn();
+    const onRecovered = vi.fn();
+    const ok = await refreshExpiredRouteAndSync({
+      routeId: "zst_gift_trial42",
+      provider: "anthropic",
+      onRefreshRoutes,
+      onRefreshState,
+      onAuditRefresh,
+      onToast,
+      onRecovered,
+    });
+    expect(ok).toBe(true);
+    expect(refreshedSpy).toHaveBeenCalledWith("zst_gift_trial42");
+    expect(onRefreshRoutes).toHaveBeenCalledTimes(1);
+    expect(onRefreshState).toHaveBeenCalledTimes(1);
+    expect(onAuditRefresh).toHaveBeenCalledWith("anthropic");
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+    refreshedSpy.mockRestore();
   });
 });

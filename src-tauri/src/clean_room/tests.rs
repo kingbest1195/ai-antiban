@@ -682,3 +682,11 @@ fn sandbox_pid_verifier_and_command_builder_preserve_isolation() {
             .any(|(k, v)| k == "TZ" && v == Some(std::ffi::OsStr::new("Europe/Amsterdam")))
     );
 }
+
+#[test]
+fn is_sandbox_pid_alive_rejects_zero_and_u32_max() {
+    use super::sandbox_proc::is_sandbox_pid_alive;
+    assert!(!is_sandbox_pid_alive(0));
+    assert!(!is_sandbox_pid_alive(u32::MAX));
+    assert!(!is_sandbox_pid_alive(std::process::id()));
+}

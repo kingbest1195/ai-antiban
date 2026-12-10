@@ -1,5 +1,11 @@
 export { WatchdogMascot, MASCOT_REACTIONS, resolveMascotReactions } from "./WatchdogMascot";
+export {
+  GUARDIAN_CLOAK_CHANGED_EVENT,
+  GUARDIAN_CLOAK_STORAGE_KEY,
+  readStoredGuardianCloak,
+} from "./mascotModel";
 export type {
+  GuardianCloak,
   MascotBadgeTone,
   MascotExpressiveMood,
   MascotReaction,
@@ -10,8 +16,11 @@ export type {
 export {
   EXPLAIN_HIDE_DELAY_MS,
   EXPLAIN_SHOW_DELAY_MS,
+  GUARDIAN_EASTER_REPLIES,
+  GUARDIAN_REPLY_DURATION_MS,
   MascotSayBubble,
   createExplainController,
+  getGuardianEasterReply,
   useMascotExplain,
 } from "./mascotExplain";
 export type {

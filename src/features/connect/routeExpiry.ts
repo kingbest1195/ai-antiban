@@ -18,7 +18,7 @@ export {
 
 export type RouteExpirySubject = Pick<RouteView, "id" | "tier" | "expires_at" | "issued_at">;
 
-/** Returns `true` for 72h trial / gift routes (`tier === "trial"`, `zst_gift_*`/`gift_*`, or duration <= 72h). */
+/** Returns `true` for trial / gift routes (`tier === "trial"`, `zst_gift_*`/`gift_*`, or untiered duration <= 7d). */
 export function isTrialRoute(route: RouteExpirySubject): boolean {
   return isTrialKeyMeta({
     routeId: route.id,
@@ -28,7 +28,7 @@ export function isTrialRoute(route: RouteExpirySubject): boolean {
   });
 }
 
-/** Classifies route expiry urgency with `< 12h` threshold for trials and `min(3d, 20%)` for paid keys. */
+/** Classifies route expiry urgency with `< 24h` threshold for trials and `min(3d, 20%)` for paid keys. */
 export function classifyRouteExpiry(
   route: RouteExpirySubject,
   nowSec = Math.floor(Date.now() / 1000),
@@ -38,6 +38,21 @@ export function classifyRouteExpiry(
     tier: route.tier,
     issuedAt: route.issued_at,
   });
+}
+
+/** Returns the first enabled non-grace route that is soon to expire, critical, or expired. */
+export function findExpiringRoute(
+  routes?: RouteView[] | null,
+  nowSec = Math.floor(Date.now() / 1000),
+): RouteView | null {
+  if (!routes || routes.length === 0) return null;
+  return (
+    routes.find((r) => {
+      if (!r.enabled || !r.expires_at || r.grace_extended) return false;
+      const urgency = classifyRouteExpiry(r, nowSec);
+      return urgency === "expired" || urgency === "critical" || urgency === "soon";
+    }) ?? null
+  );
 }
 
 /** Maps a `KeyV2` tier slug to its compact Russian UI badge label. */

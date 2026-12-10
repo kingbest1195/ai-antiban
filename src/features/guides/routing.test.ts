@@ -37,7 +37,10 @@ describe("resolveGuide (Bug #2 routing)", () => {
     expect(resolveGuide("os")).toEqual({ section: "os", part: "tz" });
   });
 
-  it("сохраняет маршрутизацию оплаты и способов VPS", () => {
+  it("сохраняет маршрутизацию оплаты, SMS-гайда и способов VPS", () => {
+    expect(resolveGuide("sms")).toEqual({ section: "payment", anchor: "sms" });
+    expect(resolveGuide("sms-number")).toEqual({ section: "payment", anchor: "sms" });
+    expect(resolveGuide("02-safe-payment-cards#sms")).toEqual({ section: "payment", anchor: "sms" });
     expect(resolveGuide("02-safe-payment-cards")).toEqual({ section: "payment" });
     expect(resolveGuide("payment")).toEqual({ section: "payment" });
     expect(resolveGuide("01-personal-vpn-amnezia")).toEqual({ section: "vps", method: "amnezia" });

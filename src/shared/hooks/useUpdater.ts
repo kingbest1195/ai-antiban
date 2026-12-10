@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { humanizeErrorText } from "../errors";
 import type {
   RollbackReleaseInfo,
@@ -28,12 +28,14 @@ function failureKind(err: unknown): UpdateFailureKind {
 interface Options {
   showToast: ShowToast;
   setAutoUpdateEnabled: (value: boolean) => void;
+  startupPending?: boolean;
 }
 
 /** Проверка, установка и автообновление. События updater:// подключает useTrayEvents через apply*. */
-export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
+export function useUpdater({ showToast, setAutoUpdateEnabled, startupPending = false }: Options) {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
+  const [lastCheckError, setLastCheckError] = useState<string | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressPayload | null>(null);
   const [updaterStatus, setUpdaterStatus] = useState<UpdateStatusPayload | null>(null);
@@ -44,6 +46,16 @@ export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [rollingBackVersion, setRollingBackVersion] = useState<string | null>(null);
 
+  const startupCheckFailedRef = useRef<boolean>(false);
+  const hadStartupPendingRef = useRef<boolean>(startupPending);
+  const retriedAfterStartupRef = useRef<boolean>(false);
+  const prevStartupPendingRef = useRef<boolean>(startupPending);
+  const startupPendingRef = useRef<boolean>(startupPending);
+  startupPendingRef.current = startupPending;
+  if (startupPending) {
+    hadStartupPendingRef.current = true;
+  }
+
   // При закрытии окна сбрасываем прошлую ошибку, чтобы она не всплыла при следующем открытии.
   const setShowUpdateModal = useCallback((open: boolean) => {
     if (!open) setUpdaterStatus((s) => (s?.stage === "failed" ? null : s));
@@ -53,28 +65,51 @@ export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
   const handleCheckUpdates = useCallback(
     async (silent: boolean = false) => {
       setCheckingUpdate(true);
+      setLastCheckError(null);
       try {
         const info = await checkForUpdates();
+        startupCheckFailedRef.current = false;
         setUpdateInfo(info);
+        setLastCheckError(null);
         if (info.update_available) {
           setShowUpdateModal(true);
-          showToast(t.updates.available(info.latest_version), info.release_name || t.updates.availableText, "info");
+          showToast(
+            t.updates.available(info.latest_version),
+            info.release_name || t.updates.availableText,
+            "info",
+            undefined,
+            `updater:available:${info.latest_version}`,
+          );
         } else if (!silent) {
           setShowUpdateModal(true);
           showToast(t.updates.none, t.updates.noneText(info.current_version), "success");
         }
       } catch (err: unknown) {
         const kind = failureKind(err);
-        // Тихая проверка (старт, трей): ошибка только в лог, без окна и тоста.
+        const errMessage = copy.errors[kind];
+        setLastCheckError(errMessage);
+        if (silent) {
+          if (hadStartupPendingRef.current && !retriedAfterStartupRef.current) {
+            if (!startupPendingRef.current) {
+              retriedAfterStartupRef.current = true;
+              queueMicrotask(() => {
+                void handleCheckUpdates(true);
+              });
+            } else {
+              startupCheckFailedRef.current = true;
+            }
+          }
+        }
+        // Тихая проверка (старт, трей): ошибка только в лог и state, без окна и тоста.
         console.warn("[updater] check failed:", err);
         if (!silent) {
-          showToast(t.updates.checkError, copy.errors[kind], "error");
+          showToast(t.updates.checkError, errMessage, "error");
         }
       } finally {
         setCheckingUpdate(false);
       }
     },
-    [showToast],
+    [showToast, setShowUpdateModal],
   );
 
   const handleInstallUpdate = useCallback(async () => {
@@ -200,13 +235,40 @@ export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Повтор тихой проверки после окончания startupPending, если стартовая завершилась ошибкой.
+  useEffect(() => {
+    const wasPending = prevStartupPendingRef.current;
+    prevStartupPendingRef.current = startupPending;
+    if (wasPending && !startupPending && startupCheckFailedRef.current && !retriedAfterStartupRef.current) {
+      startupCheckFailedRef.current = false;
+      retriedAfterStartupRef.current = true;
+      void handleCheckUpdates(true);
+    }
+  }, [startupPending, handleCheckUpdates]);
+
   // События updater:// из Rust.
   const applyUpdateProgress = useCallback((payload: UpdateProgressPayload) => {
     setUpdateProgress(payload);
   }, []);
-  const applyUpdateAvailable = useCallback((payload: UpdateCheckResult) => {
-    setUpdateInfo(payload);
-  }, []);
+  const applyUpdateAvailable = useCallback(
+    (payload: UpdateCheckResult) => {
+      setUpdateInfo(payload);
+      setLastCheckError(null);
+      if (payload.update_available) {
+        showToast(
+          t.updates.available(payload.latest_version),
+          payload.release_name || t.updates.availableText,
+          "info",
+          {
+            label: copy.install,
+            onClick: () => setShowUpdateModal(true),
+          },
+          `updater:available:${payload.latest_version}`,
+        );
+      }
+    },
+    [showToast, setShowUpdateModal],
+  );
   const applyUpdateStatus = useCallback((payload: UpdateStatusPayload) => {
     setUpdaterStatus(payload);
     if (payload.stage === "installing" || payload.stage === "restarting") {
@@ -217,6 +279,7 @@ export function useUpdater({ showToast, setAutoUpdateEnabled }: Options) {
   return {
     updateInfo,
     checkingUpdate,
+    lastCheckError,
     installingUpdate,
     updateProgress,
     updaterStatus,

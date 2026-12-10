@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type {
   RollbackReleaseInfo,
+  UpdateCheckResult,
   UpdateProgressPayload,
   UpdateStatusPayload,
 } from "../../../types";
 import { openExternal } from "../../../utils/opener";
-import { Banner, Button, Collapse, Mono, Progress, Row, Rows, Switch } from "../../../ui";
+import { Banner, Button, Collapse, Mono, Progress, Row, Rows, Spinner, Switch } from "../../../ui";
 import { settings as copy } from "../../../shared/copy/ru";
 
 export interface UpdatesSectionProps {
@@ -25,6 +26,11 @@ export interface UpdatesSectionProps {
   setConfirmRollbackVersion: (version: string | null) => void;
   onLoadRollbackVersions?: () => Promise<void>;
   onInstallRollback?: (version: string) => Promise<void>;
+  checkingUpdate?: boolean;
+  updateInfo?: UpdateCheckResult | null;
+  lastCheckError?: string | null;
+  onCheckUpdates?: () => Promise<void> | void;
+  onOpenUpdateModal?: () => void;
 }
 
 const formatReleaseDate = (iso: string | null) => {
@@ -52,8 +58,21 @@ export function UpdatesSection({
   setConfirmRollbackVersion,
   onLoadRollbackVersions,
   onInstallRollback,
+  checkingUpdate = false,
+  updateInfo = null,
+  lastCheckError = null,
+  onCheckUpdates,
+  onOpenUpdateModal,
 }: UpdatesSectionProps) {
   const [rollbackOpen, setRollbackOpen] = useState(false);
+
+  const versionSub = checkingUpdate
+    ? copy.updates.checkingAction
+    : updateInfo
+      ? updateInfo.update_available
+        ? copy.updates.availableAction(updateInfo.latest_version)
+        : copy.updates.upToDate(updateInfo.current_version)
+      : copy.rollback.currentSub;
 
   const handleToggleRollback = () => {
     const next = !rollbackOpen;
@@ -93,20 +112,51 @@ export function UpdatesSection({
                 {copy.rollback.currentTitle}: <Mono>v{appVersion}</Mono>
               </>
             }
-            sub={copy.rollback.currentSub}
+            sub={versionSub}
             trail={
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-expanded={rollbackOpen}
-                disabled={installingUpdate}
-                onClick={handleToggleRollback}
-              >
-                Откатиться на прошлую версию
-              </Button>
+              <div className="zs-settings__rollback-actions">
+                {updateInfo?.update_available && onOpenUpdateModal && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={installingUpdate}
+                    onClick={onOpenUpdateModal}
+                  >
+                    {copy.updates.availableAction(updateInfo.latest_version)}
+                  </Button>
+                )}
+                {onCheckUpdates && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={checkingUpdate || installingUpdate}
+                    onClick={() => void onCheckUpdates()}
+                  >
+                    {checkingUpdate && <Spinner size={14} />}
+                    {checkingUpdate ? copy.updates.checkingAction : copy.updates.checkAction}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={rollbackOpen}
+                  disabled={installingUpdate}
+                  onClick={handleToggleRollback}
+                >
+                  Откатиться на прошлую версию
+                </Button>
+              </div>
             }
           />
         </Rows>
+
+        {lastCheckError && (
+          <div className="zs-settings__rows">
+            <Banner tone="warn" title={copy.updates.checkErrorTitle}>
+              {lastCheckError}
+            </Banner>
+          </div>
+        )}
 
         {installingUpdate && rollingBackVersion && (
           <div className="zs-settings__rows">

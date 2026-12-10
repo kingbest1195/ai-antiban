@@ -1,7 +1,10 @@
 /* Застава DS v4 — живой маскот, значок проверок и 9 реакций. */
 
-.za-mascot {
+.za-mascot-btn {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 48px;
   height: 48px;
   flex: none;
@@ -12,13 +15,28 @@
   border-radius: var(--radius-md);
 }
 
+.za-mascot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: var(--radius-md);
+}
+
 .za-mascot svg {
   display: block;
-  width: 48px;
-  height: 48px;
+  width: 100%;
+  height: 100%;
   overflow: visible;
   animation: za-breathe 3.4s ease-in-out infinite;
   transition: filter 0.3s, opacity 0.3s;
+}
+
+.za-side .za-mascot,
+.za-side .za-mascot svg {
+  width: 48px;
+  height: 48px;
 }
 
 .za-mascot .m-head {
@@ -40,28 +58,42 @@
 }
 
 .za-mascot .m-zz { opacity: 0; }
-.m-cape { transition: fill 0.35s; }
+.m-cape, .m-cape-shade { transition: fill 0.35s; }
+
+/* Облики плаща Стража (перекрываются состояниями тревоги и выключенной защиты ниже). */
+.za-mascot--emerald .m-cape { fill: var(--mascot-cloak); }
+.za-mascot--emerald .m-cape-shade { fill: var(--mascot-cloak-shade); }
+.za-mascot--gold .m-cape { fill: var(--mascot-gold); }
+.za-mascot--gold .m-cape-shade { fill: var(--mascot-gold-shade); }
+.za-mascot--obsidian .m-cape { fill: var(--mascot-obsidian); }
+.za-mascot--obsidian .m-cape-shade { fill: var(--mascot-obsidian-shade); }
+.za-mascot--obsidian .zs-mascot__guardian-shield { stroke: var(--mascot-obsidian-glow); }
 
 .za-mascot--warn .m-head { transform: rotate(-7deg); }
 .za-mascot--scan .m-head { animation: za-look 1.1s ease-in-out infinite; }
 .za-mascot--off svg { filter: grayscale(0.9); opacity: 0.6; animation-duration: 6s; }
 .za-mascot--off .m-eyes { animation: none; transform: scaleY(0.12); }
 .za-mascot--off .m-zz { opacity: 1; animation: za-zz 2.4s ease-in-out infinite; }
-.za-mascot:hover .m-head { transform: translateY(-2px) rotate(4deg); }
-.za-mascot--off:hover .m-head { transform: none; }
+.za-mascot.za-mascot--off .m-cape { fill: var(--mascot-sleep-cloak); }
+.za-mascot.za-mascot--off .m-cape-shade { fill: var(--bg-2); }
+.za-mascot:hover .m-head,
+.za-mascot-btn:hover .m-head { transform: translateY(-2px) rotate(4deg); }
+.za-mascot--off:hover .m-head,
+.za-mascot-btn:hover .za-mascot--off .m-head { transform: none; }
 
 .za-mascot--happy svg { animation: za-hop 0.7s var(--spring); }
 .za-mascot--perk .m-head { transform: translateY(-3px) rotate(8deg) !important; }
 .za-mascot--perk .m-ear-l { animation: none; transform: rotate(-14deg); }
-.za-mascot--alert .m-cape { fill: var(--danger); }
+.za-mascot.za-mascot--alert .m-cape { fill: var(--danger); }
+.za-mascot.za-mascot--alert .m-cape-shade { fill: var(--danger-soft); }
 .za-mascot--alert .m-head { transform: translateY(-3px); }
 .za-mascot--alert svg { animation: za-shake 0.5s ease-in-out 2; }
-.za-mascot--gold .m-cape { fill: var(--mascot-gold); }
 .za-mascot--look .m-head { transform: rotate(9deg) translateY(1px); }
 .za-mascot--talk .m-head { animation: za-talk 0.5s ease-in-out infinite; }
 
-.za-win--compact .za-mascot,
-.za-win--compact .za-mascot svg {
+.za-win--compact .za-mascot-btn,
+.za-win--compact .za-side .za-mascot,
+.za-win--compact .za-side .za-mascot svg {
   width: 44px;
   height: 44px;
 }

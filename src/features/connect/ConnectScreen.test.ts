@@ -478,7 +478,7 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     expect(salesHtml).toContain("РФ-узел для Каскада");
   });
 
-  it("рендерит карточку подарка 3 дня VPN вертикальным стеком без сжатия заголовка в Row trail", () => {
+  it("рендерит карточку подарка 5 дней Прокси для ИИ вертикальным стеком без сжатия заголовка в Row trail", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectScreen, {
         state: null,
@@ -490,8 +490,8 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
         onToast: vi.fn(),
       }),
     );
-    expect(html).toContain("Подарить другу 3 дня VPN для ИИ");
-    expect(html).toContain("Подарить 3 дня в Telegram");
+    expect(html).toContain("Подарить другу 5 дней Прокси для ИИ");
+    expect(html).toContain("Подарить 5 дней в Telegram");
     expect(html).not.toMatch(/zs-row__trail[^>]*>[^<]*<button[^>]*>Подарить/);
   });
 

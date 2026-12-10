@@ -53,7 +53,7 @@ export const connect = {
       dedicated_isp: "Личный IP",
       isp: "Shared ISP",
       residential: "Residential",
-      trial: "Триал 72ч",
+      trial: "Триал",
     },
     refreshSub: "Обновить статус",
     refreshingSub: "Обновляем…",

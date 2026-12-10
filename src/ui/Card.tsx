@@ -10,6 +10,8 @@ export interface CardProps {
   as?: ElementType;
   className?: string;
   "aria-label"?: string;
+  "data-tour"?: string;
+  "data-testid"?: string;
 }
 
 /** Контейнер раздела: bg-1, radius-lg, без рамки и тени. Карточки не вкладываются. */

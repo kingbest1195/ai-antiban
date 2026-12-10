@@ -440,3 +440,43 @@ pub fn terminate_all_sandboxes_on_exit(
     });
     wait_and_force_kill_live(live, EXIT_TERMINATE_WAIT_TIMEOUT_MS);
 }
+
+/// Checks OS liveness for a tracked sandbox PID without spawning `ps`, `sfltool`, or any LOLBin.
+pub fn is_sandbox_pid_alive(pid: u32) -> bool {
+    if pid == 0 || pid == std::process::id() {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::win_native::process::is_pid_alive(pid)
+    }
+    #[cfg(unix)]
+    {
+        let Ok(pid_t) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        if pid_t <= 0 {
+            return false;
+        }
+        let mut status: libc::c_int = 0;
+        // SAFETY: `waitpid` with `WNOHANG` on validated positive `pid_t` is non-blocking and writes only to stack `status`.
+        let w = unsafe { libc::waitpid(pid_t, &mut status, libc::WNOHANG) };
+        if w == pid_t {
+            return false;
+        }
+        if w == 0 {
+            return true;
+        }
+        // SAFETY: `kill(pid_t, 0)` with validated positive `pid_t` only probes process existence without delivering a signal.
+        let rc = unsafe { libc::kill(pid_t, 0) };
+        if rc == 0 {
+            true
+        } else {
+            std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        }
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        false
+    }
+}

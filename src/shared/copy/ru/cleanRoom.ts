@@ -272,6 +272,7 @@ export const cleanRoom = {
           detail: "Не открывайте новый аккаунт в личном Chrome/Safari и не смешивайте его cookies с другими учётными записями.",
         },
       ],
+      smsGuideBtn: "Как решить вопрос с номером SMS",
       nextBtn: "Перейти к шагу 3: Прогрев 96 ч",
     },
     step3: {

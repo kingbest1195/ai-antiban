@@ -338,6 +338,7 @@ describe("LaunchpadSteps — Шаги 2, 3 и 4", () => {
         initialStep: 2,
         initialAudit: makeAudit(),
         initialBrowsers: AVAILABLE_BROWSERS,
+        onNavigateToGuide: () => {},
       }),
     );
 
@@ -346,6 +347,7 @@ describe("LaunchpadSteps — Шаги 2, 3 и 4", () => {
     expect(html).toContain("cr-inline-note");
     expect(html).toContain("gmail.com");
     expect(html).toContain("VoIP/SMS-активаторы");
+    expect(html).toContain("Как решить вопрос с номером SMS");
   });
 
   it("warmupProgress корректно работает и с Unix-секундами, и с миллисекундами", () => {

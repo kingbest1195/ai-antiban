@@ -14,7 +14,7 @@ use crate::state::{AI_DNA_STATS_FILE_NAME, AiRhythmStats, AiRhythmSummary};
 use super::sanitize::write_private_file;
 use super::{WebExportConvertResult, bunker_web_exports_dir};
 
-pub const WEB_EXPORT_FRESH_DAYS: u64 = 14;
+pub const WEB_EXPORT_FRESH_DAYS: u64 = 7;
 pub const DOWNLOADS_SCAN_WINDOW_SECS: u64 = 48 * 3600;
 const IMPORT_LEDGER_FILENAME: &str = "web_export_imports.json";
 const MAX_LEDGER_ENTRIES: usize = 100;
@@ -112,7 +112,7 @@ pub fn check_web_export_nudge_at(
     check_web_export_nudge_with_summary(app_data_dir, &summary, now_secs)
 }
 
-/// Evaluates Web-Export nudge from an `AiRhythmSummary` (over last 14d) + Bunker web exports.
+/// Evaluates Web-Export nudge from an `AiRhythmSummary` (over last 7d) + Bunker web exports.
 pub fn check_web_export_nudge_with_summary(
     app_data_dir: &Path,
     summary_14d: &AiRhythmSummary,

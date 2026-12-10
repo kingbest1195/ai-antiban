@@ -83,6 +83,7 @@ pub async fn apply_preflight_autofixes(
         claude_telemetry_changed: false,
         prev_sync_ai_tz_enabled: None,
         prev_synced_ai_timezone: data.synced_ai_timezone.clone(),
+        claude_autostart_rollback: None,
     };
 
     // Step 1: bind usable route if missing / blocked, and enable sysproxy if needed.
@@ -180,17 +181,33 @@ pub async fn apply_preflight_autofixes(
 
     // Step 4: NEVER auto-kill 3rd-party VPN processes (`NeedsUserAction` stays untouched).
 
-    // Step 5: apply Claude Telemetry "Safe" ("Безопасная тишина") without breaking Remote Control.
+    // Step 5: apply Claude Telemetry "Safe" ("Безопасная тишина") and disable Claude autostart
+    // on Windows when reversible (strictly for `target == Claude`, never overriding policy locks).
     if let Some(s5) = steps.iter_mut().find(|s| s.step == 5)
         && s5.status != PreflightStepStatus::Ok
     {
+        let mut telemetry_fixed = false;
         let include_shell = data.v4.claude_telemetry.include_shell_env;
-        if let Ok(report) = env.apply_claude_privacy(
+        let cur_privacy = env.inspect_claude_privacy(
             data_dir,
-            ClaudeTelemetryProfile::Safe,
-            include_shell,
+            &data.v4.claude_telemetry,
+            env.is_sysproxy_active(),
             ctx.now_unix,
-        ) {
+        );
+        let telemetry_already_ok = matches!(
+            cur_privacy.verification,
+            crate::claude_telemetry::ClaudePrivacyVerificationStatus::Protected
+                | crate::claude_telemetry::ClaudePrivacyVerificationStatus::PartialRestartNeeded
+        ) && cur_privacy.profile.is_active();
+
+        if !telemetry_already_ok
+            && let Ok(report) = env.apply_claude_privacy(
+                data_dir,
+                ClaudeTelemetryProfile::Safe,
+                include_shell,
+                ctx.now_unix,
+            )
+        {
             let next_cfg = ClaudeTelemetryState {
                 profile: report.profile,
                 applied_at_unix: report.applied_at_unix,
@@ -199,12 +216,52 @@ pub async fn apply_preflight_autofixes(
             };
             let _ = state.set_claude_telemetry_state(next_cfg).await;
             snap.claude_telemetry_changed = true;
+            telemetry_fixed = true;
+        }
+
+        let mut autostart_fixed = false;
+        let mut autostart_still_warn = false;
+        let mut autostart_policy_locked = false;
+        let ca = (ctx.target == PreflightTargetAi::Claude).then(|| env.inspect_claude_autostart());
+        if super::steps::should_warn_claude_autostart(ctx.target, ca.as_ref()) {
+            let ca_ref = ca
+                .as_ref()
+                .expect("checked in should_warn_claude_autostart");
+            if ca_ref.can_disable_one_click {
+                if let Ok(rb_opt) = env.disable_claude_autostart() {
+                    snap.claude_autostart_rollback = rb_opt;
+                    autostart_fixed = true;
+                } else {
+                    autostart_still_warn = true;
+                }
+            } else {
+                autostart_still_warn = true;
+                autostart_policy_locked = ca_ref.policy_locked;
+            }
+        }
+
+        let telemetry_now_ok = telemetry_already_ok || telemetry_fixed;
+        if telemetry_now_ok && !autostart_still_warn {
             s5.status = PreflightStepStatus::Fixed;
             s5.auto_fixed = true;
             s5.action_hint = None;
-            s5.summary =
+            s5.summary = if autostart_fixed {
+                "«Безопасная тишина» включена, автозапуск Claude Desktop отключён (с сохранением отката)."
+                    .to_string()
+            } else {
                 "Включена «Безопасная тишина» в settings.json (Remote Control и кэш сохранены)."
-                    .to_string();
+                    .to_string()
+            };
+        } else if telemetry_now_ok && autostart_still_warn {
+            s5.auto_fixed = telemetry_fixed;
+            s5.status = PreflightStepStatus::Warning;
+            s5.summary = if autostart_policy_locked {
+                "«Безопасная тишина» включена, но автозапуск Claude задан системной политикой."
+                    .to_string()
+            } else {
+                "«Безопасная тишина» включена, но автозапуск Claude отключить не удалось."
+                    .to_string()
+            };
         }
     }
 
@@ -261,6 +318,13 @@ pub async fn rollback_last_preflight_with_env(
         };
         let _ = state.set_claude_telemetry_state(next_cfg).await;
         restored_items.push("Настройки приватности Claude (settings.json)".to_string());
+    }
+
+    if let Some(ref ca_rb) = snap.claude_autostart_rollback
+        && !ca_rb.is_empty()
+    {
+        env.restore_claude_autostart(ca_rb)?;
+        restored_items.push("Автозапуск Claude Desktop".to_string());
     }
 
     if let Some(provider) = snap.route_provider_changed.as_deref() {

@@ -70,9 +70,12 @@ fn test_provider_geo_matrix_turkey_gemini_allowed() {
     assert_eq!(res_gemini.status, CheckStatus::Ok);
     assert_eq!(res_gemini.code, "GEO_ALLOWED");
 
-    // Anthropic in Turkey -> Warning
+    // Anthropic in Turkey & Thailand -> Warning
     let res_anthropic = evaluate_provider_geo(&matrix, ProviderId::Anthropic, "TR");
     assert_eq!(res_anthropic.status, CheckStatus::Warning);
+
+    let res_anthropic_th = evaluate_provider_geo(&matrix, ProviderId::Anthropic, "TH");
+    assert_eq!(res_anthropic_th.status, CheckStatus::Warning);
 
     // OpenAI in Turkey -> Ok
     let res_openai = evaluate_provider_geo(&matrix, ProviderId::Openai, "TR");

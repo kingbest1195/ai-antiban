@@ -44,15 +44,15 @@ import { getClaudeTelemetryStatus } from "../utils/api/claudeTelemetry";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
+import { useV4Tour } from "../features/tour";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
-import { readInitialV4Section } from "./shellV4Status";
+import { isValidV4Section, readInitialV4Section } from "./shellV4Status";
 import { applyRouteRecovered, useAppShellEvents } from "./useAppShellEvents";
 
 export { applyRouteRecovered };
 
 export function useAppShellController() {
   const nav = useNavigation();
-  const onboarding = useOnboarding();
   const { toasts, showToast, dismissToast, dismissByPrefix, clearAll } = useToasts();
 
   const [section, setSection] = useState<ShellV4SectionId>(readInitialV4Section);
@@ -65,8 +65,6 @@ export function useAppShellController() {
   const [guideNavKey, setGuideNavKey] = useState(0);
   const [checksProvider, setChecksProvider] = useState<ProviderId | undefined>(undefined);
   const [quitModalOpen, setQuitModalOpen] = useState(false);
-  const [welcomeForceOpen, setWelcomeForceOpen] = useState(false);
-  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [crashTestOpen, setCrashTestOpen] = useState(false);
@@ -116,7 +114,11 @@ export function useAppShellController() {
     hideIpMode,
   });
   const tz = useTimezoneSync({ activeReport: gw.activeReport, runFullAudit, showToast });
-  const updater = useUpdater({ showToast, setAutoUpdateEnabled: gw.setAutoUpdateEnabled });
+  const updater = useUpdater({
+    showToast,
+    setAutoUpdateEnabled: gw.setAutoUpdateEnabled,
+    startupPending: gw.startupPending,
+  });
   const intercept = useInterception({
     runFullAudit,
     showToast,
@@ -153,20 +155,58 @@ export function useAppShellController() {
     setSection("sos");
   };
 
-  const welcomeOpen = welcomeForceOpen || Boolean(gw.state && !gw.state.onboarding_v3_done && !welcomeDismissed);
-  const openWelcome = () => {
-    setWelcomeDismissed(false);
-    setWelcomeForceOpen(true);
-  };
+  const onboarding = useOnboarding({ onboardingDone: gw.state?.onboarding_v3_done });
+  const welcomeOpen = Boolean(onboarding.open);
+  const openWelcome = onboarding.start;
   const closeWelcome = () => {
-    setWelcomeForceOpen(false);
-    setWelcomeDismissed(true);
+    if (onboarding.dismiss) onboarding.dismiss();
+    else void onboarding.finish();
   };
+
+  const hasActiveAlertWindow = isTauri() && Boolean(intercept.interceptPayload);
+  const showWhatsNew = Boolean(
+    gw.state && gw.state.onboarding_v3_done && !gw.state.whats_new_v3_seen && !welcomeOpen,
+  );
+  const hasBlockingModal = Boolean(
+    quitModalOpen ||
+      shutdownProgress ||
+      pendingDeepLinkKey ||
+      v33.presetDeepLink ||
+      updater.showUpdateModal ||
+      showWhatsNew ||
+      crashTestOpen ||
+      timezoneOpen ||
+      aboutOpen ||
+      eventsOpen ||
+      v33.supporterOpen ||
+      v33.supporterDeepLink ||
+      v33.aiRhythmOpen ||
+      browserSimulation ||
+      intercept.interceptPayload,
+  );
+  const tourCrisis = Boolean(
+    hasActiveAlertWindow ||
+      routeUnavailableBanner ||
+      toggles.killswitchFrozen ||
+      gw.guardPauseStatus?.gate === "blocked",
+  );
+  const tour = useV4Tour({
+    section,
+    onSelectSection: selectSection,
+    welcomeOpen,
+    isCrisis: tourCrisis,
+    hasBlockingModal,
+    onboardingDone: Boolean(gw.state?.onboarding_v3_done),
+  });
 
   useTrayEvents({
     showToast,
     openGuide,
     openBackup: () => selectSection("bunker"),
+    navigateSection: (next) => {
+      if (next === "cleanroom") openCleanRoom();
+      else if (isValidV4Section(next)) selectSection(next);
+    },
     runFullAudit,
     refreshState,
     refreshRoutes: gw.refreshRoutes,
@@ -413,11 +453,12 @@ export function useAppShellController() {
   }, [gw.refreshing, updater.checkingUpdate, updater.updateInfo, mock.scenario, runFullAudit, nav.openSubscription, onboarding.start]);
 
   return {
-    nav, onboarding, toasts, showToast, dismissToast, dismissByPrefix, clearAll,
+    nav, onboarding, tour, toasts, showToast, dismissToast, dismissByPrefix, clearAll,
     section, selectSection, cleanRoomTab, cleanRoomStep, cleanRoomNavKey,
     sosBranch, sosNavKey, guideTarget, guideNavKey, checksProvider,
     openCleanRoom, openGuide, openChecks, openSos,
     quitModalOpen, setQuitModalOpen, welcomeOpen, openWelcome, closeWelcome,
+    hasActiveAlertWindow,
     settingsOpen, setSettingsOpen, crashTestOpen, setCrashTestOpen,
     timezoneOpen, setTimezoneOpen, aboutOpen, setAboutOpen, eventsOpen, setEventsOpen,
     browserSimulation, setBrowserSimulation, pendingDeepLinkKey, submittingDeepLink,

@@ -35,6 +35,10 @@ const PATTERN_RULES: PatternRule[] = [
     patterns: [/Connection refused/i, /Connection not allowed by ruleset/i, /Connection reset/i],
   },
   {
+    code: "ROUTE_EXPIRED",
+    patterns: [/route key has expired/i, /срок действия ключа истёк/i],
+  },
+  {
     code: "UPSTREAM_TIMEOUT",
     patterns: [/chained proxy connect timed out/i, /timed out/i, /\bETIMEDOUT\b/i],
   },

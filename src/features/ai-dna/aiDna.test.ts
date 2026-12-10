@@ -82,6 +82,7 @@ const RGB_RE = /\brgba?\s*\(/i;
 
 function createMockCanvas() {
   const calls: string[] = [];
+  const fills: string[] = [];
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
@@ -99,15 +100,19 @@ function createMockCanvas() {
     bezierCurveTo: () => {},
     arc: () => {},
     ellipse: () => {},
+    quadraticCurveTo: () => {},
     roundRect: () => {},
     fillRect: () => calls.push("fillRect"),
-    fill: () => calls.push("fill"),
+    fill: () => {
+      calls.push("fill");
+      fills.push(String(ctx.fillStyle));
+    },
     stroke: () => calls.push("stroke"),
     fillText: (text: string) => calls.push(`text:${text}`),
     measureText: (text: string) => ({ width: text.length * 10 }),
   };
   const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
-  return { canvas, calls };
+  return { canvas, calls, fills };
 }
 
 describe("aiDnaModel: архетипы, 4 метрики и гейт перехватов", () => {
@@ -296,6 +301,35 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(c2.height).toBe(1350);
     expect(calls2.some((c) => c.startsWith("text:Предательства моего VPN"))).toBe(true);
     expect(calls2.some((c) => c === "text:ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN")).toBe(true);
+    expect(calls2.some((c) => c === "text:Страж Заставы")).toBe(false);
+
+    const { canvas: cGuardian, calls: callsGuardian, fills: fillsGuardian } = createMockCanvas();
+    renderShareCardToCanvas(
+      cGuardian,
+      { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, false), guardian: true },
+      palette,
+    );
+    expect(callsGuardian.some((c) => c === "text:Страж Заставы")).toBe(true);
+    expect(fillsGuardian).toContain(palette.mascotGold);
+    expect(fillsGuardian).toContain(palette.mascotGoldShade);
+
+    const { canvas: cObsidian, calls: callsObsidian, fills: fillsObsidian } = createMockCanvas();
+    renderShareCardToCanvas(
+      cObsidian,
+      { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, false), guardian: true, cloak: "obsidian" },
+      palette,
+    );
+    expect(callsObsidian.some((c) => c === "text:Страж Заставы")).toBe(true);
+    expect(fillsObsidian).toContain(palette.mascotObsidian);
+    expect(fillsObsidian).toContain(palette.mascotObsidianShade);
+
+    const { canvas: cBetrayalGuardian, calls: callsBetrayalGuardian } = createMockCanvas();
+    renderShareCardToCanvas(
+      cBetrayalGuardian,
+      { variant: "vpn-betrayals", model: buildVpnBetrayalsViewModel(summary, false), guardian: true, cloak: "obsidian" },
+      palette,
+    );
+    expect(callsBetrayalGuardian.some((c) => c === "text:Страж Заставы")).toBe(true);
   });
 
   it("обёртки src/utils/api/aiDna.ts работают в браузерном режиме без Tauri", async () => {

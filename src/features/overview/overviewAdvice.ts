@@ -1,5 +1,7 @@
 import type { AppStateData, OsTzSyncStatus, ProviderId, RiskReport } from "../../types";
 import type { HeroTone } from "../../ui";
+import type { ClaudeAutostartStatus } from "../../utils/api/autostart";
+import { isClaudeAutostartDismissed } from "../../shared/lib/claudeAutostartDismiss";
 import { failedChecks, pickWorstReport } from "../checks/checksModel";
 import type { OverviewAdviceItem } from "./OverviewCardsV4";
 
@@ -12,8 +14,12 @@ export interface BuildOverviewAdviceInput {
   sysproxyActive: boolean;
   startupPending?: boolean;
   killswitchFrozen?: boolean;
+  claudeAutostart?: ClaudeAutostartStatus | null;
+  zastavaAutostartEnabled?: boolean;
   onSyncOsTimezone: () => void;
   onOpenClaudeSection?: () => void;
+  onDisableClaudeAutostart?: () => void;
+  onOpenOsLoginItems?: () => void;
   onOpenChecks: () => void;
 }
 
@@ -31,8 +37,12 @@ export function buildOverviewAdviceItems({
   sysproxyActive,
   startupPending = false,
   killswitchFrozen = false,
+  claudeAutostart = null,
+  zastavaAutostartEnabled = true,
   onSyncOsTimezone,
   onOpenClaudeSection,
+  onDisableClaudeAutostart,
+  onOpenOsLoginItems,
   onOpenChecks,
 }: BuildOverviewAdviceInput): OverviewAdviceItem[] {
   const items: OverviewAdviceItem[] = [];
@@ -57,6 +67,42 @@ export function buildOverviewAdviceItems({
       action: "Открыть тишину Claude",
       onAction: onOpenClaudeSection,
     });
+  }
+
+  if (
+    claudeAutostart?.installed &&
+    claudeAutostart.startup_proof !== "after_protection" &&
+    !isClaudeAutostartDismissed(claudeAutostart)
+  ) {
+    if (claudeAutostart.platform === "windows" && claudeAutostart.enabled === true) {
+      const canOneClick = claudeAutostart.can_disable_one_click && !claudeAutostart.policy_locked;
+      items.push({
+        id: "claude-autostart",
+        icon: "alert",
+        title: canOneClick
+          ? "Claude Desktop запускается при входе в систему"
+          : "Автозапуск Claude зафиксирован политикой",
+        sub: canOneClick
+          ? "Может стартовать до VPN и Заставы. Отключите в один клик."
+          : "Управляется политикой администратора. Проверьте параметры автозапуска Windows.",
+        action: canOneClick ? "Отключить" : "Параметры ОС",
+        onAction: canOneClick
+          ? (onDisableClaudeAutostart ?? onOpenOsLoginItems ?? onOpenChecks)
+          : (onOpenOsLoginItems ?? onOpenChecks),
+      });
+    } else if (
+      claudeAutostart.platform === "macos" &&
+      (claudeAutostart.startup_proof === "before_protection" || !zastavaAutostartEnabled)
+    ) {
+      items.push({
+        id: "claude-autostart",
+        icon: "shield",
+        title: "Claude Desktop может запуститься до Заставы",
+        sub: "Проверьте «Объекты входа» в настройках macOS, чтобы Застава стартовала первой.",
+        action: "Открыть Объекты входа",
+        onAction: onOpenOsLoginItems ?? onOpenChecks,
+      });
+    }
   }
 
   if (tone !== "ok" && items.length === 0) {

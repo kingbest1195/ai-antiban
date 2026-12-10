@@ -130,7 +130,7 @@ export function OverviewFeedV4({
   const newEvClass = animSeq > 0 ? (animSeq % 2 ? "za-ev--b" : "za-ev--new") : "";
 
   return (
-    <section ref={cardRef} className="zs-card za-fill" aria-label="Лента шлюза">
+    <section ref={cardRef} className="zs-card za-fill" aria-label="Лента шлюза" data-tour="overview-feed">
       <div className="zs-card__head">
         <h3 className="zs-card__title">Лента шлюза</h3>
         <span className="za-live">

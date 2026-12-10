@@ -126,6 +126,7 @@ export function BunkerV4Screen({
   return (
     <div className="za-page" data-testid="bunker-v4-screen">
       <Card
+        data-tour="bunker-summary"
         title="Копии ваших чатов и правил"
         aside={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -234,6 +235,7 @@ export function BunkerV4Screen({
           />
 
           <Card
+            data-tour="bunker-history"
             title={copy.historyTitle}
             aside={<span className="zs-card__aside">Восстановление вернёт файлы правил и истории на место</span>}
           >

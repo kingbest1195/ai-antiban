@@ -1,12 +1,19 @@
+import { useEffect, useState } from "react";
 import { useMascotPause } from "./useMascotPause";
 import {
   DEFAULT_MASCOT_LABELS,
+  GUARDIAN_CLOAK_CHANGED_EVENT,
+  GUARDIAN_CLOAK_STORAGE_KEY,
   MASCOT_REACTIONS,
   badgeClassName,
+  isGuardianCloak,
   paletteForMascot,
+  readStoredGuardianCloak,
   resolveMascotReactions,
+  resolveV4CapeColors,
 } from "./mascotModel";
 import type {
+  GuardianCloak,
   MascotBadgeTone,
   MascotExpressiveMood,
   MascotReaction,
@@ -16,7 +23,14 @@ import type {
 import "./mascot.css";
 
 export { MASCOT_REACTIONS, resolveMascotReactions };
-export type { MascotBadgeTone, MascotExpressiveMood, MascotReaction, MascotSize, MascotState };
+export type {
+  GuardianCloak,
+  MascotBadgeTone,
+  MascotExpressiveMood,
+  MascotReaction,
+  MascotSize,
+  MascotState,
+};
 
 export interface WatchdogMascotProps {
   state: MascotState;
@@ -27,6 +41,8 @@ export interface WatchdogMascotProps {
   decorative?: boolean;
   /** Отображать золотой щит «Стража Заставы» (добровольная поддержка). */
   guardian?: boolean;
+  /** Облик плаща Стража (`"gold" | "emerald" | "obsidian"`). По умолчанию читается из `localStorage`. */
+  cloak?: GuardianCloak;
   /** Выразительное настроение персонажа (для подсказок и диалогов). */
   expressive?: MascotExpressiveMood;
   /** Вариант рендера: `v4` использует компактный силуэт `mascot.svg` без ореола; по умолчанию `v3` для совместимости. */
@@ -51,6 +67,7 @@ export function WatchdogMascot({
   paused = false,
   decorative = false,
   guardian = false,
+  cloak,
   expressive,
   variant = "v3",
   reactions,
@@ -60,14 +77,44 @@ export function WatchdogMascot({
   className,
 }: WatchdogMascotProps) {
   const { paused: autoPaused } = useMascotPause(paused);
-  const p = paletteForMascot(state, guardian);
-  const activeReactions = resolveMascotReactions(state, guardian, expressive, reactions);
+  const [storedCloak, setStoredCloak] = useState<GuardianCloak>(() => readStoredGuardianCloak());
+
+  useEffect(() => {
+    if (!guardian || cloak !== undefined || typeof window === "undefined") return;
+    setStoredCloak(readStoredGuardianCloak());
+    if (typeof window.addEventListener !== "function") return;
+
+    const onCloakChanged = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (isGuardianCloak(detail)) setStoredCloak(detail);
+      else setStoredCloak(readStoredGuardianCloak());
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === GUARDIAN_CLOAK_STORAGE_KEY) {
+        setStoredCloak(readStoredGuardianCloak());
+      }
+    };
+
+    window.addEventListener(GUARDIAN_CLOAK_CHANGED_EVENT, onCloakChanged);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(GUARDIAN_CLOAK_CHANGED_EVENT, onCloakChanged);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [guardian, cloak]);
+
+  const resolvedCloak: GuardianCloak = cloak ?? storedCloak;
+  const p = paletteForMascot(state, guardian, resolvedCloak);
+  const activeReactions = resolveMascotReactions(state, guardian, expressive, reactions, resolvedCloak);
+  const v4Cape = resolveV4CapeColors(state, guardian, activeReactions, resolvedCloak);
+  const cloakClass = guardian && resolvedCloak !== "gold" ? `za-mascot--${resolvedCloak}` : "";
 
   const rootClass = [
     "za-mascot",
     "zs-mascot",
     `zs-mascot--${state}`,
     ...activeReactions.map((r) => `za-mascot--${r}`),
+    cloakClass,
     guardian ? "zs-mascot--guardian" : "",
     expressive ? `zs-mascot--expressive zs-mascot--expressive-${expressive}` : "",
     autoPaused ? "zs-mascot--paused" : "",
@@ -86,6 +133,7 @@ export function WatchdogMascot({
       style={{ width: size, height: size }}
       data-mascot-state={state}
       data-mascot-guardian={guardian ? "true" : undefined}
+      data-mascot-cloak={guardian ? resolvedCloak : undefined}
       data-mascot-expressive={expressive}
       data-mascot-paused={autoPaused ? "true" : "false"}
       role={decorative ? undefined : "img"}
@@ -126,11 +174,12 @@ export function WatchdogMascot({
               <path
                 className="m-cape"
                 d="M27 76L34 52H62L69 76C63 80 55.5 82.5 48 83.5C40.5 82.5 33 80 27 76Z"
-                fill={isV4 ? "var(--mascot-cloak)" : p.cloak}
+                fill={isV4 ? v4Cape.cape : p.cloak}
               />
               <path
+                className="m-cape-shade"
                 d="M48 52H62L69 76C63 80 55.5 82.5 48 83.5V52Z"
-                fill={isV4 ? "var(--mascot-cloak-shade)" : p.cloakShade}
+                fill={isV4 ? v4Cape.shade : p.cloakShade}
                 opacity="0.45"
               />
               <path d="M40 55L48 74L56 55H40Z" fill={isV4 ? "var(--mascot-muzzle)" : p.muzzle} />

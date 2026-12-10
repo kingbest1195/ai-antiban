@@ -80,6 +80,37 @@ pub struct PreflightReport {
     pub steps: Vec<PreflightStepResult>,
 }
 
+/// Rollback record for a single Windows MSIX `ClaudeStartup\State` entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeAutostartMsixRollback {
+    pub package_family_name: String,
+    pub previous_state: u32,
+}
+
+/// Rollback record for a single Windows `HKCU\...\Run` entry removed for Claude Desktop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeAutostartRunRollback {
+    pub name: String,
+    pub value: String,
+    #[serde(default)]
+    pub is_expand_sz: bool,
+}
+
+/// Reversible rollback payload for Claude Desktop autostart disabled during Pre-Flight.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeAutostartRollback {
+    #[serde(default)]
+    pub msix_entries: Vec<ClaudeAutostartMsixRollback>,
+    #[serde(default)]
+    pub run_entries: Vec<ClaudeAutostartRunRollback>,
+}
+
+impl ClaudeAutostartRollback {
+    pub fn is_empty(&self) -> bool {
+        self.msix_entries.is_empty() && self.run_entries.is_empty()
+    }
+}
+
 /// Snapshot persisted to `app_data_dir/preflight_rollback.json` before applying auto-fixes (§10.2).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreflightRollbackSnapshot {
@@ -107,6 +138,8 @@ pub struct PreflightRollbackSnapshot {
     pub prev_sync_ai_tz_enabled: Option<bool>,
     #[serde(default)]
     pub prev_synced_ai_timezone: Option<String>,
+    #[serde(default)]
+    pub claude_autostart_rollback: Option<ClaudeAutostartRollback>,
 }
 
 impl PreflightRollbackSnapshot {
@@ -117,6 +150,10 @@ impl PreflightRollbackSnapshot {
             || self.route_provider_changed.is_some()
             || self.claude_telemetry_changed
             || self.prev_sync_ai_tz_enabled.is_some()
+            || self
+                .claude_autostart_rollback
+                .as_ref()
+                .is_some_and(|rb| !rb.is_empty())
     }
 }
 

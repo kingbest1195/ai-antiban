@@ -2,15 +2,24 @@ import { useState } from "react";
 import { Badge, Button, Card, Icon, Row, Rows, cx } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
 import { openExternal } from "../../utils/opener";
+import { GuidesV4SmsCard } from "./GuidesV4SmsCard";
 import { BLACKLISTED_PROVIDERS, VIRTUAL_CARD_PROVIDERS } from "./providers";
 import { Rich } from "./Rich";
 
 export interface GuidesV4PayTabProps {
+  focusSms?: boolean;
+  focusSmsKey?: number;
   onOpenPaymentTools?: () => void;
+  onNavigateToCleanRoom?: (step?: number) => void;
 }
 
-/** Вкладка «Чем оплатить» в DS v4: карты, альтернативы, нюансы, правила 96ч/72ч и чёрный список. */
-export function GuidesV4PayTab({ onOpenPaymentTools }: GuidesV4PayTabProps) {
+/** Вкладка «Чем оплатить» в DS v4: карты, блок выбора номера SMS, нюансы, правила 96ч/72ч и чёрный список. */
+export function GuidesV4PayTab({
+  focusSms = false,
+  focusSmsKey,
+  onOpenPaymentTools,
+  onNavigateToCleanRoom,
+}: GuidesV4PayTabProps) {
   const [openCardSteps, setOpenCardSteps] = useState<Record<string, boolean>>({});
   const [blackOpen, setBlackOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -115,6 +124,12 @@ export function GuidesV4PayTab({ onOpenPaymentTools }: GuidesV4PayTabProps) {
           </Rows>
         </Card>
       )}
+
+      <GuidesV4SmsCard
+        focused={focusSms}
+        focusKey={focusSmsKey}
+        onNavigateToCleanRoom={onNavigateToCleanRoom}
+      />
 
       <Card>
         <button

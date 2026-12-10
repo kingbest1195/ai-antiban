@@ -138,6 +138,11 @@ export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }
     deepLinks.clearSupporterDeepLink();
   }, [deepLinks.clearSupporterDeepLink]);
 
+  const consumeSupporterDeepLink = useCallback(() => {
+    setSupporterOpen(true);
+    deepLinks.clearSupporterDeepLink();
+  }, [deepLinks.clearSupporterDeepLink]);
+
   const clearPresetDeepLink = useCallback(() => {
     setPendingPreset(null);
     deepLinks.clearPresetDeepLink();
@@ -152,6 +157,8 @@ export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }
     supporterOpen,
     setSupporterOpen,
     closeSupporter,
+    consumeSupporterDeepLink,
+    clearSupporterDeepLink: deepLinks.clearSupporterDeepLink,
     supporterDeepLink: deepLinks.supporterDeepLink,
     presetDeepLink: deepLinks.presetDeepLink,
     pendingPresetUrl,

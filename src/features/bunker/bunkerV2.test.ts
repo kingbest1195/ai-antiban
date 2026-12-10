@@ -462,6 +462,8 @@ describe("Bunker 2.0 UI & API (Safe Restore, Web-Export Nudge, Downloads Auto-De
 
     const html = renderMarkup(tree);
     expect(html).toContain("Сделай страховку веб-чатов за 1 минуту — при бане экспорт станет недоступен");
+    expect(html).toContain("За последние 7 дней");
+    expect(html).toContain("пустой users.json без истории чатов");
     expect(html).toContain("data-2026-12-01.zip");
     expect(html).toContain("Импортировать в 1 клик");
 

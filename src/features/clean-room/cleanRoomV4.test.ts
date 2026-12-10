@@ -1,7 +1,10 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { CleanRoomAuditReport, CleanRoomProfile, RouteView } from "../../types";
+import { createCleanProfile, listCleanProfiles, selectCleanProfile } from "../../utils/api/cleanRoom";
 import { ConnectV4Screen } from "../connect/ConnectV4Screen";
 import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
 import { CleanRoomV4ProfileItem } from "./CleanRoomV4ProfileItem";
@@ -233,8 +236,10 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(html).toContain("769 ₽");
     expect(html).toContain("1 949 ₽");
     expect(html).toContain("790 ₽");
-    expect(html).toContain("1 790 ₽");
+    expect(html).toContain("1 190 ₽");
     expect(html).toContain("1 390 ₽");
+    expect(html).toContain("Профи 12 ГБ");
+    expect(html).toContain("Подарить другу 5 дней");
     expect(html).toContain("4 990 ₽");
     expect(html).toContain("6 990 ₽");
     expect(html).toContain("1 490 ₽");
@@ -248,7 +253,7 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(html).not.toContain('<div data-tour="connect-key" data-explain="key">');
   });
 
-  it("shows free VPN status when routes exist but 0 providers use a saved key", () => {
+  it("does not render misleading 'Сейчас:' card when routes exist and providers use direct VPN", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectV4Screen, {
         state: null,
@@ -271,8 +276,10 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
       }),
     );
 
-    expect(html).toContain("Сейчас: все ИИ идут через ваш VPN — бесплатно");
-    expect(html).toContain("Сохранённые ключи не активны — при необходимости назначьте их любому сервису выше.");
+    expect(html).not.toContain("Сейчас:");
+    expect(html).not.toContain("Маршруты настроены ниже");
+    expect(html).toContain("Маршруты по сервисам");
+    expect(html).toContain("Через текущий VPN");
   });
 
   it("buildRadarLayers: personal_browsers_present -> ok; real browser critical/warn -> critical/warn; ip_seen_in_history tip clarifies severity", () => {
@@ -357,12 +364,73 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
 
     const activeHtml = renderToStaticMarkup(createElement(CleanRoomV4ProfileItem, { ...commonProps, isActive: true }));
     expect(activeHtml).toContain("Открыть песочницу");
+    expect(activeHtml).toContain("cr-profile-card--active");
+    expect(activeHtml).not.toContain("cr-profile-card--tainted");
     expect(activeHtml).not.toContain("Выбрать");
     expect(activeHtml).not.toContain("Маршрут:</span>");
 
+    const taintedActiveHtml = renderToStaticMarkup(
+      createElement(CleanRoomV4ProfileItem, {
+        ...commonProps,
+        profile: { ...PROFILES[0], status: "tainted" },
+        isActive: true,
+      }),
+    );
+    expect(taintedActiveHtml).toContain("cr-profile-card--active");
+    expect(taintedActiveHtml).toContain("cr-profile-card--tainted");
+
     const inactiveHtml = renderToStaticMarkup(createElement(CleanRoomV4ProfileItem, { ...commonProps, isActive: false }));
     expect(inactiveHtml).not.toContain("Открыть песочницу");
+    expect(inactiveHtml).not.toContain("cr-profile-card--active");
     expect(inactiveHtml).toContain("Выбрать");
     expect(inactiveHtml).not.toContain("Маршрут:</span>");
+  });
+
+  it("R4: selectCleanProfile updates active_profile_id in mock state and rejects unknown profiles", async () => {
+    const first = await createCleanProfile({
+      label: "Комната 1",
+      provider: "anthropic",
+      browser_engine: "chrome",
+      bound_route_id: null,
+    });
+    const second = await createCleanProfile({
+      label: "Комната 2",
+      provider: "openai",
+      browser_engine: "chrome",
+      bound_route_id: null,
+    });
+    expect((await listCleanProfiles()).active_profile_id).toBe(second.id);
+
+    await selectCleanProfile(first.id);
+    expect((await listCleanProfiles()).active_profile_id).toBe(first.id);
+
+    await expect(selectCleanProfile("missing-profile-id")).rejects.toThrow(/не найден/i);
+  });
+
+  it("рендерит переключатель режимов «Новый аккаунт (4 шага) | Оплата и прогрев» без обрезающего контейнера 320px", () => {
+    const html = renderToStaticMarkup(
+      createElement(CleanRoomV4Screen, {
+        initialAudit: null,
+        initialBrowsers: [],
+        routesSnapshot: { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [], profile_route_error: null },
+        state: { clean_room: { profiles: [], active_profile_id: null, tainted_ips: {} } } as never,
+      }),
+    );
+
+    expect(html).toContain("cr-header");
+    expect(html).toContain("cr-header__lead");
+    expect(html).toContain("cr-header__tabs");
+    expect(html).toContain("cr-mode-seg");
+    expect(html).toContain("Новый аккаунт (4 шага)");
+    expect(html).toContain("Оплата и прогрев");
+    expect(html).not.toContain("320px");
+
+    const cleanRoomCss = readFileSync(new URL("./cleanRoom.css", import.meta.url), "utf8");
+    const zaComponentsCss = readFileSync(new URL("../../styles/za-components.css", import.meta.url), "utf8");
+    expect(cleanRoomCss).toContain(".cr-header");
+    expect(cleanRoomCss).toContain("flex-wrap: wrap");
+    expect(cleanRoomCss).toContain(".za-win--compact .cr-header__tabs");
+    expect(zaComponentsCss).toContain("padding: 5px var(--space-3)");
+    expect(zaComponentsCss).toContain(".za-win--compact .za-seg button");
   });
 });

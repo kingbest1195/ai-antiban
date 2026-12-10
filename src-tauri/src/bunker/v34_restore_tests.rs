@@ -84,11 +84,16 @@ fn web_export_nudge_and_downloads_auto_detect_work_locally() {
     .unwrap();
     assert!(tp.sources_used.contains(&"web_export".to_string()));
 
-    // No longer re-suggested in Downloads, and nudge clears because fresh web_export < 14d exists
+    // No longer re-suggested in Downloads, and nudge clears because fresh web_export < 7d exists
     assert!(scan_downloads_web_exports_in(&app_data, &downloads, now).is_empty());
     let nudge_after = check_web_export_nudge_at(&app_data, today, now);
     assert!(!nudge_after.should_nudge);
     assert_eq!(nudge_after.days_since_export, Some(0));
+
+    // After 8 days (> 7d threshold), nudge triggers again
+    let nudge_stale = check_web_export_nudge_at(&app_data, today, now + 8 * 86_400);
+    assert!(nudge_stale.should_nudge);
+    assert_eq!(nudge_stale.days_since_export, Some(8));
 
     // Also verify ChatGPT URL when chatgpt hits dominate and no export exists
     let _ = CHATGPT_EXPORT_URL;

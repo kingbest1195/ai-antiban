@@ -377,7 +377,7 @@ pub fn open_os_network_settings() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn open_windows_settings_uri(uri: &str, label: &str) -> Result<(), String> {
+pub fn open_windows_settings_uri(uri: &str, label: &str) -> Result<(), String> {
     use core::ffi::c_void;
 
     if !os_effects_enabled() {

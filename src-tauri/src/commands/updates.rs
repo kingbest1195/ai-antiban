@@ -19,9 +19,10 @@ pub async fn install_update(
 
 /// Lists signed GitHub releases strictly older than the running version that have a `latest.json` manifest.
 #[tauri::command]
-pub async fn list_rollback_versions()
--> Result<Vec<updater::RollbackReleaseInfo>, updater::UpdateFailure> {
-    updater::list_rollback_versions().await
+pub async fn list_rollback_versions(
+    app: tauri::AppHandle,
+) -> Result<Vec<updater::RollbackReleaseInfo>, updater::UpdateFailure> {
+    updater::list_rollback_versions(&app).await
 }
 
 /// Downloads, verifies (minisign), and installs a signed older release for rollback.

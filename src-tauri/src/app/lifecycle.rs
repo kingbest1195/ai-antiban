@@ -110,6 +110,9 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             }
             _ => {}
         },
+        tauri::WindowEvent::Focused(true) if window.label() == "main" => {
+            super::watchers::trigger_focus_route_subscription_refresh(window.app_handle());
+        }
         tauri::WindowEvent::Focused(false) if window.label() == "tray-popover" => {
             crate::tray::hide_tray_popover_on_blur(window.app_handle());
         }

@@ -1,71 +1,29 @@
 import { useState } from "react";
-import type { ProviderId, RouteView, RoutesSnapshot } from "../../types";
+import type { RouteView, RoutesSnapshot } from "../../types";
 import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { common, connect as copy } from "../../shared/copy/ru";
-import { DIRECT_ROUTE_ID } from "../../utils/api";
 import { openExternal } from "../../utils/opener";
 import { HOSTINGS } from "./hostings";
 import { Button, Collapse, Icon, Row, Rows } from "../../ui";
 
-const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
-
 export interface ConnectV4ShowcaseProps {
-  routes: RouteView[];
+  routes?: RouteView[];
   snapshot?: RoutesSnapshot | null;
-  hasRoutes: boolean;
-  isLegacyConfigured: boolean;
+  hasRoutes?: boolean;
+  isLegacyConfigured?: boolean;
   onOpenGuide: (guideId: string) => void;
 }
 
-/** Определяет первый маршрут из `routes`, реально используемый хотя бы одним провайдером. */
-function findBoundRoute(routes: RouteView[], snapshot: RoutesSnapshot | null | undefined): RouteView | null {
-  if (snapshot === undefined) {
-    return routes.find((r) => r.enabled && r.status === "active") ?? routes[0] ?? null;
-  }
-  for (const pid of PROVIDER_IDS) {
-    const explicit = snapshot?.provider_routes?.[pid];
-    if (explicit === DIRECT_ROUTE_ID) continue;
-    const boundId = explicit || snapshot?.default_route_id || null;
-    if (!boundId) continue;
-    const matched = routes.find((r) => r.id === boundId);
-    if (matched) return matched;
-  }
-  return null;
-}
-
 /** Витрина DS v4 «Ваш VPN / ключ / прокси» с тарифами §11.6 и диплинками zastava-bot. */
-export function ConnectV4Showcase({
-  routes,
-  snapshot,
-  hasRoutes,
-  isLegacyConfigured,
-  onOpenGuide,
-}: ConnectV4ShowcaseProps) {
+export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(
     V4_TARIFFS_COPY.proxyForAi.plans[0].id,
   );
   const [vpsOpen, setVpsOpen] = useState<boolean>(false);
 
-  const boundRoute = hasRoutes ? findBoundRoute(routes, snapshot) : null;
   const currentPlan =
     V4_TARIFFS_COPY.proxyForAi.plans.find((p) => p.id === selectedPlanId) ??
     V4_TARIFFS_COPY.proxyForAi.plans[0];
-
-  const heroTitle = hasRoutes
-    ? boundRoute
-      ? `Сейчас: ${boundRoute.label || copy.key.defaultLabel}`
-      : "Сейчас: все ИИ идут через ваш VPN — бесплатно"
-    : isLegacyConfigured
-      ? "Сейчас: через ваш прокси"
-      : "Сейчас: через ваш VPN — бесплатно";
-
-  const heroSub = hasRoutes
-    ? boundRoute
-      ? "Маршруты настроены ниже. Можно добавить запасной ключ или переключить сервисы."
-      : "Сохранённые ключи не активны — при необходимости назначьте их любому сервису выше."
-    : isLegacyConfigured
-      ? "Маршруты настроены ниже. Можно добавить запасной ключ или переключить сервисы."
-      : "Застава работает поверх любого VPN и не даёт запросам к ИИ уйти с российского адреса. Покупать ничего не обязательно.";
 
   const planBotUrl =
     currentPlan.id === "team"
@@ -74,18 +32,26 @@ export function ConnectV4Showcase({
 
   return (
     <>
-      <section className="zs-card" style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <span className="zs-row__icon zs-row__icon--ok">
-          <Icon name="shield" />
-        </span>
-        <div className="zs-row__body">
-          <p className="zs-row__title">{heroTitle}</p>
-          <p className="zs-row__sub">{heroSub}</p>
-        </div>
-      </section>
-
       <section className="za-section">
         <h2 className="zs-overline">Если нужен свой чистый адрес</h2>
+        <div className="zs-card" style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
+          <span className="zs-row__icon zs-row__icon--ok">
+            <Icon name="zap" />
+          </span>
+          <div className="zs-row__body">
+            <p className="zs-row__title">Попробовать Прокси для ИИ бесплатно (5 дней)</p>
+            <p className="zs-row__sub">
+              5 дней и 2 ГБ на чистом адресе США в {V4_TARIFFS_COPY.botHandle} — при продлении IP и ключ сохраняются.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.trial72h)}
+          >
+            Получить 5 дней
+          </Button>
+        </div>
         <div className="za-offers">
           <article className="za-offer">
             <div className="za-offer__head">
@@ -295,7 +261,7 @@ export function ConnectV4Showcase({
           </span>
           <span className="zs-row__body">
             <span className="zs-row__title" style={{ display: "block" }}>
-              Подарить другу 3 дня
+              Подарить другу 5 дней
             </span>
             <span className="zs-row__sub" style={{ display: "block" }}>
               Пропуск Прокси для ИИ в Telegram

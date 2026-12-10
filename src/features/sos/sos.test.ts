@@ -45,11 +45,33 @@ describe("sos feature: 4-branch decision tree & Safety Charter", () => {
     expect(html).toContain("4. Реальная камера, ровный свет, без OBS Virtual Camera");
   });
 
-  it("Branch 2 (SMS): предупреждение о VoIP-пулах и рекомендации по физической SIM/eSIM", () => {
-    const html = renderToStaticMarkup(createElement(SmsBranch));
+  it("Branch 2 (SMS): предупреждение о VoIP-пулах, рекомендации по физической SIM/eSIM и кнопка перехода к гайду", () => {
+    const onNavigateToSmsGuide = vi.fn();
+    const html = renderToStaticMarkup(createElement(SmsBranch, { onNavigateToSmsGuide }));
     expect(html).toContain("Не приходит SMS или номер отклонён");
     expect(html).toContain("интернет-телефония");
     expect(html).toContain("физическую SIM-карту или легальную eSIM");
+    expect(html).toContain("Как решить вопрос с номером SMS");
+
+    const tree = SmsBranch({ onNavigateToSmsGuide });
+    const stack: unknown[] = [tree];
+    let clicked = false;
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (Array.isArray(node)) {
+        stack.push(...node);
+        continue;
+      }
+      const el = node as { props?: { children?: unknown; onClick?: () => void } };
+      if (typeof el.props?.onClick === "function" && el.props.children === "Как решить вопрос с номером SMS") {
+        el.props.onClick();
+        clicked = true;
+      }
+      if (el.props?.children) stack.push(el.props.children);
+    }
+    expect(clicked).toBe(true);
+    expect(onNavigateToSmsGuide).toHaveBeenCalledTimes(1);
   });
 
   it("Branch 3 (Оплата / 3DS): содержит CardCheck, AddressCard (без US-штатов по умолчанию) и не подставляет NL при --", () => {

@@ -23,7 +23,7 @@ export interface OverviewAdviceCardProps {
 export function OverviewAdviceCard({ items, riskTone = "ok", cardRef }: OverviewAdviceCardProps) {
   const hasAttention = items.length > 0 || riskTone !== "ok";
   return (
-    <section ref={cardRef} className="zs-card za-fill" aria-label="Советы">
+    <section ref={cardRef} className="zs-card za-fill" aria-label="Советы" data-tour="overview-advice">
       <div className="zs-card__head">
         <h3 className="zs-card__title">Советы</h3>
         <span className="zs-card__aside">

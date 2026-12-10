@@ -50,23 +50,24 @@ function collectButtons(node: unknown, out: Array<{ label: string; onClick?: () 
 }
 
 describe("KeyV2 UX & routeExpiry", () => {
-  it("classifies fresh 72h trial keys as 'none' (>=12h) and transitions to 'soon' at <12h", () => {
+  it("classifies fresh 5d/72h trial keys as 'none' (>=24h) and transitions to 'soon' at <24h", () => {
     const now = 1_760_000_000;
-    const trialByTier = makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 72 * 3600 });
+    const trialByTier = makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 120 * 3600 });
     expect(isTrialRoute(trialByTier)).toBe(true);
     expect(classifyRouteExpiry(trialByTier, now)).toBe("none");
-    expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 12 * 3600 }), now)).toBe("none");
-    expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 11 * 3600 + 59 * 60 }), now)).toBe("soon");
+    expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 24 * 3600 }), now)).toBe("none");
+    expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 23 * 3600 + 59 * 60 }), now)).toBe("soon");
+    expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now + 12 * 3600 }), now)).toBe("soon");
     expect(classifyRouteExpiry(makeRoute({ id: "r-trial-1", tier: "trial", expires_at: now - 1 }), now)).toBe("expired");
 
     const trialByDuration = makeRoute({
-      id: "r-short-72h",
+      id: "r-short-5d",
       issued_at: now,
-      expires_at: now + 72 * 3600,
+      expires_at: now + 5 * 86_400,
     });
     expect(isTrialRoute(trialByDuration)).toBe(true);
-    expect(classifyRouteExpiry(trialByDuration, now)).toBe("none");
-    expect(classifyRouteExpiry(trialByDuration, now + 61 * 3600)).toBe("soon");
+    expect(classifyRouteExpiry(trialByDuration, now + 4 * 86_400)).toBe("none");
+    expect(classifyRouteExpiry(trialByDuration, now + 4 * 86_400 + 3600)).toBe("soon");
 
     expect(isTrialRoute(makeRoute({ id: "gift_abc" }))).toBe(true);
     expect(isTrialRoute(makeRoute({ id: "zst_gift_abc" }))).toBe(true);
@@ -102,7 +103,7 @@ describe("KeyV2 UX & routeExpiry", () => {
     expect(getRouteTierLabel("dedicated_isp")).toBe("Личный IP");
     expect(getRouteTierLabel("isp")).toBe("Shared ISP");
     expect(getRouteTierLabel("residential")).toBe("Residential");
-    expect(getRouteTierLabel("trial")).toBe("Триал 72ч");
+    expect(getRouteTierLabel("trial")).toBe("Триал");
     expect(getRouteTierLabel("unknown_future_tier")).toBeNull();
 
     expect(formatQuotaGb(2)).toBe("2 ГБ");
@@ -112,7 +113,7 @@ describe("KeyV2 UX & routeExpiry", () => {
     expect(formatQuotaGb(null)).toBeNull();
   });
 
-  it("RouteListSection renders calm badge for fresh 72h trial, warning at <12h, tier/quota badges and bot renew CTA", async () => {
+  it("RouteListSection renders calm badge for fresh 5d trial, warning at <24h, tier/quota badges and bot keepip CTA", async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const freshTrial = makeRoute({
       id: "trial-72h",
@@ -173,7 +174,7 @@ describe("KeyV2 UX & routeExpiry", () => {
     const html = renderToStaticMarkup(createElement(RouteListSection, props));
     expect(html).not.toContain("Истекает");
     expect(html).toContain("Триал ·");
-    expect(html).toContain("Триал 72ч");
+    expect(html).toContain("Триал");
     expect(html).toContain("Личный IP");
     expect(html).toContain("5 ГБ");
     expect(html).toContain("Shared ISP");
@@ -187,14 +188,16 @@ describe("KeyV2 UX & routeExpiry", () => {
     const botBtn = collectButtons(tree).find((b) => b.label === copy.key.botRenew);
     expect(botBtn).toBeDefined();
     botBtn!.onClick?.();
-    expect(openUrl).toHaveBeenCalledWith(getBotRenewUrl(dedicated.id));
-    expect(getBotRenewUrl(dedicated.id)).toBe("https://t.me/zastava_app_bot?start=renew_p_ded_01badchars");
+    expect(openUrl).toHaveBeenCalledWith(getBotRenewUrl(dedicated.id, { tier: dedicated.tier }));
+    expect(getBotRenewUrl(dedicated.id, { tier: dedicated.tier })).toBe(
+      "https://t.me/zastava_app_bot?start=keepip_p_ded_01badchars",
+    );
 
-    // Trial key at <12h transitions to warning "Истекает"
+    // Trial key at <24h transitions to warning "Истекает"
     const soonTrialHtml = renderToStaticMarkup(
       createElement(RouteListSection, {
         ...props,
-        routes: [makeRoute({ id: "trial-soon", tier: "trial", issued_at: nowSec - 62 * 3600, expires_at: nowSec + 10 * 3600 })],
+        routes: [makeRoute({ id: "trial-soon", tier: "trial", issued_at: nowSec - 102 * 3600, expires_at: nowSec + 18 * 3600 })],
       }),
     );
     expect(soonTrialHtml).toContain("Истекает");
@@ -299,7 +302,7 @@ describe("KeyV2 UX & routeExpiry", () => {
     const html = renderToStaticMarkup(
       createElement(AlertWindow, { initialPayload: payload, hideIpMode: false, onResolved: vi.fn() }),
     );
-    for (const forbidden of ["Остаток / продлить", "Личный IP", "Shared ISP", "Триал 72ч", "t.me/zastava_app_bot", "донат", "апселл"]) {
+    for (const forbidden of ["Остаток / продлить", "Личный IP", "Shared ISP", "Триал", "t.me/zastava_app_bot", "донат", "апселл"]) {
       expect(html.toLowerCase()).not.toContain(forbidden.toLowerCase());
     }
   });

@@ -11,9 +11,54 @@ export function sanitizeRouteIdForBot(routeId?: string | null): string {
   return clean.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 58);
 }
 
-export function getBotRenewUrl(routeId?: string | null): string {
+export interface BotRenewUrlOptions {
+  tier?: string | null;
+  keepIp?: boolean;
+}
+
+export function isVpnRoute(routeId?: string | null): boolean {
+  const id = routeId?.trim().toLowerCase();
+  return Boolean(id && id.startsWith("zst_vpn_"));
+}
+
+export function isAiProxyRoute(routeId?: string | null, tier?: string | null): boolean {
+  if (isVpnRoute(routeId)) return false;
+  const normalizedTier = tier?.trim().toLowerCase();
+  if (
+    normalizedTier &&
+    ["trial", "isp", "dedicated_isp", "residential"].includes(normalizedTier)
+  ) {
+    return true;
+  }
+  const id = routeId?.trim().toLowerCase() ?? "";
+  return (
+    id.startsWith("zst_gift_") ||
+    id.startsWith("gift_") ||
+    id.startsWith("zst_isp_") ||
+    id.startsWith("p_") ||
+    id.startsWith("g_") ||
+    id.startsWith("trial")
+  );
+}
+
+export function getBotKeepIpUrl(routeId?: string | null): string {
   const clean = sanitizeRouteIdForBot(routeId);
   if (!clean) return ZASTAVA_BOT_URL;
+  if (isVpnRoute(clean)) {
+    return `${ZASTAVA_BOT_URL}?start=renew_${encodeURIComponent(clean)}`;
+  }
+  return `${ZASTAVA_BOT_URL}?start=keepip_${encodeURIComponent(clean)}`;
+}
+
+export function getBotRenewUrl(routeId?: string | null, options?: BotRenewUrlOptions): string {
+  const clean = sanitizeRouteIdForBot(routeId);
+  if (!clean) return ZASTAVA_BOT_URL;
+  if (isVpnRoute(clean)) {
+    return `${ZASTAVA_BOT_URL}?start=renew_${encodeURIComponent(clean)}`;
+  }
+  if (options?.keepIp || isAiProxyRoute(clean, options?.tier)) {
+    return `${ZASTAVA_BOT_URL}?start=keepip_${encodeURIComponent(clean)}`;
+  }
   return `${ZASTAVA_BOT_URL}?start=renew_${encodeURIComponent(clean)}`;
 }
 
@@ -34,8 +79,8 @@ export type ExpiryUrgency = "none" | "soon" | "critical" | "expired";
 
 const DAY_SECONDS = 86_400;
 export const EXPIRING_SOON_SECONDS = 3 * DAY_SECONDS;
-export const TRIAL_DURATION_CAP_SECONDS = 72 * 3600;
-export const TRIAL_EXPIRING_SOON_SECONDS = 12 * 3600;
+export const TRIAL_DURATION_CAP_SECONDS = 7 * DAY_SECONDS;
+export const TRIAL_EXPIRING_SOON_SECONDS = 24 * 3600;
 
 export function isGiftRoute(routeId?: string | null): boolean {
   const id = routeId?.trim().toLowerCase();
@@ -48,7 +93,9 @@ export function isTrialKeyMeta(meta?: {
   expiresAt?: number | null;
   issuedAt?: number | null;
 }): boolean {
-  if (meta?.tier?.trim().toLowerCase() === "trial") return true;
+  const tier = meta?.tier?.trim().toLowerCase();
+  if (tier === "trial") return true;
+  if (tier && tier !== "trial") return false;
   if (isGiftRoute(meta?.routeId)) return true;
   const issuedAt = meta?.issuedAt;
   const expiresAt = meta?.expiresAt;

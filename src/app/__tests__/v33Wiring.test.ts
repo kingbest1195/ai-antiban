@@ -384,16 +384,16 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     }
   });
 
-  it("GuidesScreen и Connect flow содержат подарок 3 дня VPN для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
+  it("GuidesScreen и Connect flow содержат подарок 5 дней Прокси для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
     const guidesHtml = renderToStaticMarkup(createElement(GuidesScreen));
-    expect(guidesHtml).toContain("Подарить другу 3 дня VPN для ИИ");
-    expect(guidesHtml).toContain("Подарить 3 дня в Telegram");
+    expect(guidesHtml).toContain("Подарить другу 5 дней Прокси для ИИ");
+    expect(guidesHtml).toContain("Подарить 5 дней в Telegram");
     expect(guidesHtml).not.toMatch(
-      /zs-row__trail[^>]*>[^<]*<button[^>]*>(?:Подарить|Получить 3 дня|Выбрать пакет|Открыть сценарий|Оставить заявку|Перейти в Kupikod)/,
+      /zs-row__trail[^>]*>[^<]*<button[^>]*>(?:Подарить|Получить 5 дней|Выбрать пакет|Открыть сценарий|Оставить заявку|Перейти в Kupikod)/,
     );
     expect(GIFT_72H_BOT_URL).toBe(ZASTAVA_GIFT_72H_URL);
     expect(ZASTAVA_GIFT_72H_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
-    expect(guidesHtml).toContain("Прокси для ИИ — 3 дня бесплатно");
+    expect(guidesHtml).toContain("Прокси для ИИ — 5 дней бесплатно");
     expect(guidesHtml).toContain("IPRoyal");
     expect(guidesHtml).toContain("Gemini / Antigravity");
     expect(guidesHtml).toContain("Настройка под ключ");
@@ -433,7 +433,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
         onToast: vi.fn(),
       }),
     );
-    expect(connectHtml).toContain("Подарить другу 3 дня VPN для ИИ");
+    expect(connectHtml).toContain("Подарить другу 5 дней Прокси для ИИ");
     expect((connectHtml.match(/zs-btn--primary/g) ?? []).length).toBeLessThanOrEqual(1);
   });
 

@@ -1,5 +1,6 @@
 export * from "./api/antigravityShield";
 export * from "./api/audit";
+export * from "./api/autostart";
 export * from "./api/bunker";
 export * from "./api/cleanRoom";
 export * from "./api/coverage";
@@ -15,6 +16,7 @@ export * from "./api/sos";
 export * from "./api/startupProof";
 export * from "./api/state";
 export * from "./api/sysproxy";
+export * from "./api/trayPopover";
 export * from "./api/updater";
 
 export {

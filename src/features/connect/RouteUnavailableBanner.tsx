@@ -2,12 +2,16 @@ import { useState } from "react";
 import type { ProviderId, RouteUnavailablePayload, RoutesSnapshot } from "../../types";
 import { Banner, Button, ConfirmModal } from "../../ui";
 import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
-import { ErrorDetailsSpoiler, humanizeAppError, humanizeErrorText } from "../../shared/errors";
-import { connect as copy } from "../../shared/copy/ru";
+import { ERROR_CATALOG, ErrorDetailsSpoiler, humanizeAppError, humanizeErrorText } from "../../shared/errors";
+import { connect as copy, overview as overviewCopy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
+import { isVpnRoute } from "../../shared/lib/zastavaKey";
+import { openZastavaBot } from "../../utils/opener";
 import {
   ALL_PROVIDERS,
   isRouteDisabledReason,
+  isRouteExpiredReason,
+  refreshExpiredRouteAndSync,
   switchUnavailableBannerToDirect,
 } from "./routeDisableModel";
 
@@ -42,10 +46,14 @@ export function RouteUnavailableBanner({
   onToast,
 }: RouteUnavailableBannerProps) {
   const [switching, setSwitching] = useState(false);
+  const [refreshingSub, setRefreshingSub] = useState(false);
   const [confirmProfileReset, setConfirmProfileReset] = useState(false);
 
   const title = copy.routes.bannerTitle(banner.provider);
   const showDirectSwitch = isRouteDisabledReason(banner.reason);
+  const isExpired = isRouteExpiredReason(banner.reason);
+  const matchedRoute = routesSnapshot?.routes.find((r) => r.id === banner.route_id) ?? null;
+  const canKeepExpiredIp = isExpired && Boolean(banner.route_id?.trim());
   const isCustomRoute = banner.route_id.startsWith("r-");
   const conflictLabel = !isCustomRoute ? banner.vpn_conflict?.trim() : "";
   const conflictText = conflictLabel
@@ -60,11 +68,13 @@ export function RouteUnavailableBanner({
     humanized?.code === "UNKNOWN_ERROR" &&
     /[А-Яа-яЁё]/.test(rawMessage) &&
     !/[A-Za-z]{3,}/.test(rawMessage);
-  const displayMessage = isAlreadyCalmRussian
-    ? rawMessage
-    : humanized
-      ? humanized.description
-      : copy.routes.unavailableFallback;
+  const displayMessage = isExpired && (!rawMessage || humanized?.code === "ROUTE_EXPIRED")
+    ? ERROR_CATALOG.ROUTE_EXPIRED.description
+    : isAlreadyCalmRussian
+      ? rawMessage
+      : humanized
+        ? humanized.description
+        : copy.routes.unavailableFallback;
   const rawDetail = isAlreadyCalmRussian ? "" : rawMessage;
   const logMessage = conflictText ? `${conflictText}\n${displayMessage}` : displayMessage;
 
@@ -81,6 +91,25 @@ export function RouteUnavailableBanner({
       "info",
     );
     onDismiss();
+  };
+
+  const handleRefreshExpiredSub = async () => {
+    if (refreshingSub || !banner.route_id?.trim()) return;
+    setRefreshingSub(true);
+    try {
+      await refreshExpiredRouteAndSync({
+        routeId: banner.route_id,
+        provider: banner.provider,
+        hideIpMode,
+        onRefreshRoutes,
+        onRefreshState,
+        onAuditRefresh,
+        onToast,
+        onRecovered: onDismiss,
+      });
+    } finally {
+      setRefreshingSub(false);
+    }
   };
 
   const handleQuickSwitchDirect = async (allowProfileReset = false) => {
@@ -122,9 +151,36 @@ export function RouteUnavailableBanner({
                 {switching ? copy.routes.disableModal.busy : copy.routes.switchToDirect}
               </Button>
             )}
-            <Button size="sm" variant={showDirectSwitch ? "secondary" : "primary"} onClick={onOpenConnect}>
-              {copy.routes.openConnect}
-            </Button>
+            {canKeepExpiredIp ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() =>
+                    void openZastavaBot(banner.route_id, {
+                      tier: matchedRoute?.tier,
+                      keepIp: !isVpnRoute(banner.route_id),
+                    })
+                  }
+                >
+                  {overviewCopy.banner.expiringKey.keepIpRenew}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={refreshingSub}
+                  onClick={() => void handleRefreshExpiredSub()}
+                >
+                  {refreshingSub
+                    ? overviewCopy.banner.expiringKey.refreshingSub
+                    : overviewCopy.banner.expiringKey.refreshSub}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant={showDirectSwitch ? "secondary" : "primary"} onClick={onOpenConnect}>
+                {copy.routes.openConnect}
+              </Button>
+            )}
             <CopyErrorLogButton title={title} message={logMessage} variant="secondary" />
             <Button size="sm" variant="quiet" onClick={onDismiss}>
               {dismissLabel}

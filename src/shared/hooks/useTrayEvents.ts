@@ -32,6 +32,8 @@ export interface TrayEventHandlers {
   openGuide: (guideId: string) => void;
   /** tray://open-profiles: открыть «Бэкап». */
   openBackup: () => void;
+  /** tray://navigate-section: перейти к указанному разделу v4 (например, «cleanroom»). */
+  navigateSection?: (section: string) => void;
   runFullAudit: (force?: boolean, silentError?: boolean) => Promise<void>;
   /** Перечитать AppStateData (tray://state-changed, tray://profile-switched). */
   refreshState: () => Promise<unknown>;
@@ -283,6 +285,12 @@ export function useTrayEvents(handlers: TrayEventHandlers) {
 
     on("tray://open-profiles", () => {
       ref.current.openBackup();
+    });
+
+    on<string>("tray://navigate-section", (section) => {
+      if (typeof section === "string" && section.trim()) {
+        ref.current.navigateSection?.(section.trim());
+      }
     });
 
     on<UpdateProgressPayload>("updater://progress", (payload) => {

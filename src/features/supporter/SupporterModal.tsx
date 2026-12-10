@@ -245,7 +245,7 @@ export function SupporterModal({
                 Открыть сбор в Telegram
               </Button>
               <Button variant="quiet" onClick={() => openExternal(GIFT_72H_BOT_URL)}>
-                Подарить другу 3 дня VPN для ИИ
+                Подарить другу 5 дней Прокси для ИИ
               </Button>
             </div>
           </div>

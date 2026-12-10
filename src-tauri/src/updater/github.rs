@@ -1,13 +1,16 @@
 //! SemVer helpers, GitHub release discovery, and rollback manifest validation.
 
-use super::{CURRENT_VERSION, GITHUB_REPO, RollbackReleaseInfo, UpdateFailure};
+use super::{
+    CURRENT_VERSION, GITHUB_REPO, RollbackReleaseInfo, UPDATE_CHECK_TIMEOUT, UpdateFailure,
+};
+use crate::routing::Route;
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::time::Duration;
 
 const GITHUB_RELEASES_API_URL: &str =
     "https://api.github.com/repos/kingbest1195/ai-antiban/releases?per_page=15";
-const ROLLBACK_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+const ROLLBACK_HTTP_TIMEOUT: Duration = UPDATE_CHECK_TIMEOUT;
 pub const ROLLBACK_MAX_RELEASES: usize = 8;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -221,17 +224,12 @@ pub(super) fn latest_release_url() -> String {
     format!("https://github.com/{GITHUB_REPO}/releases/latest")
 }
 
-/// Fetches recent GitHub Releases and returns signed releases strictly older than
-/// [`CURRENT_VERSION`] (newest-first, up to 8 entries) that include a `latest.json` asset.
-pub async fn list_rollback_versions() -> Result<Vec<RollbackReleaseInfo>, UpdateFailure> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(ROLLBACK_HTTP_TIMEOUT)
-        .build()
-        .map_err(|_| UpdateFailure::Network)?;
-
+async fn fetch_rollback_releases_json(
+    client: &reqwest::Client,
+    api_url: &str,
+) -> Result<Vec<RollbackReleaseInfo>, UpdateFailure> {
     let resp = client
-        .get(GITHUB_RELEASES_API_URL)
+        .get(api_url)
         .header(reqwest::header::USER_AGENT, "Zastava-Updater")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
@@ -244,4 +242,50 @@ pub async fn list_rollback_versions() -> Result<Vec<RollbackReleaseInfo>, Update
 
     let body = resp.text().await.map_err(|_| UpdateFailure::Network)?;
     parse_rollback_releases(&body, CURRENT_VERSION)
+}
+
+/// Fetches releases from `api_url`: tries the direct/system client first, then falls back
+/// through `route` (if provided) on network failure.
+pub async fn list_rollback_versions_from_url_with_route(
+    api_url: &str,
+    route: Option<&Route>,
+    gateway_port: u16,
+) -> Result<Vec<RollbackReleaseInfo>, UpdateFailure> {
+    let direct_client = reqwest::Client::builder()
+        .timeout(ROLLBACK_HTTP_TIMEOUT)
+        .build()
+        .map_err(|_| UpdateFailure::Network)?;
+
+    match fetch_rollback_releases_json(&direct_client, api_url).await {
+        Ok(items) => Ok(items),
+        Err(UpdateFailure::Network) => {
+            let Some(active_route) = route else {
+                return Err(UpdateFailure::Network);
+            };
+            let route_client = crate::auditor::network::build_route_client(
+                active_route,
+                gateway_port,
+                ROLLBACK_HTTP_TIMEOUT,
+            )
+            .await
+            .map_err(|_| UpdateFailure::Network)?;
+            fetch_rollback_releases_json(&route_client, api_url).await
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// Fetches recent GitHub Releases and returns signed releases strictly older than
+/// [`CURRENT_VERSION`] (newest-first, up to 8 entries) that include a `latest.json` asset.
+/// Tries direct/system first and falls back to the active Zastava route on network errors.
+pub async fn list_rollback_versions<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Vec<RollbackReleaseInfo>, UpdateFailure> {
+    let (route, gateway_port) = super::active_route_context(app).await;
+    list_rollback_versions_from_url_with_route(
+        GITHUB_RELEASES_API_URL,
+        route.as_ref(),
+        gateway_port,
+    )
+    .await
 }

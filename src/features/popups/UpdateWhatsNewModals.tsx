@@ -5,6 +5,7 @@ import { WatchdogMascot } from "../mascot";
 import { checkForUpdates, installUpdate } from "../../utils/api/updater";
 import { openExternal } from "../../utils/opener";
 import type { AppStateData, UpdateCheckResult } from "../../types";
+import { ReleaseNotesView } from "./ReleaseNotesView";
 import "./popups.css";
 
 export interface UpdateModalProps {
@@ -22,34 +23,58 @@ export function UpdateModal({
   onClose,
 }: UpdateModalProps) {
   const [info, setInfo] = useState<UpdateCheckResult | null>(initialUpdate ?? null);
+  const [checking, setChecking] = useState<boolean>(!initialUpdate);
   const [stage, setStage] = useState<"idle" | "downloading" | "ready">(initialStage);
   const [progress, setProgress] = useState(initialProgress);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialUpdate) return;
+    if (initialUpdate) {
+      setInfo(initialUpdate);
+      setChecking(false);
+      return;
+    }
     let active = true;
+    setChecking(true);
+    setError(null);
     void checkForUpdates()
       .then((res) => {
         if (active) setInfo(res);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setError(humanizeErrorText(err));
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
     return () => {
       active = false;
     };
   }, [initialUpdate]);
 
   const busy = stage === "downloading";
-  const currentVer = info?.current_version ?? "4.0.1";
-  const latestVer = info?.latest_version ?? "4.0.2";
-  const notesLines = (info?.release_notes ?? "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 4);
+  const hasUpdate = Boolean(info?.update_available);
+  const isUpToDate = Boolean(info && !info.update_available);
+  const currentVer = info?.current_version;
+  const latestVer = info?.latest_version;
+  const releaseNotesText = hasUpdate ? (info?.release_notes ?? "").trim() : "";
+
+  const handleRecheck = async () => {
+    if (checking || busy) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const res = await checkForUpdates();
+      setInfo(res);
+    } catch (err) {
+      setError(humanizeErrorText(err));
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const handleStart = async () => {
-    if (busy) return;
+    if (busy || !hasUpdate) return;
     setError(null);
     setStage("downloading");
     setProgress(35);
@@ -67,25 +92,37 @@ export function UpdateModal({
     }
   };
 
+  const titleText = !info
+    ? checking
+      ? "Проверяем обновления…"
+      : "Не удалось проверить обновления"
+    : isUpToDate
+      ? `Установлена актуальная версия v${currentVer}`
+      : stage === "ready"
+        ? "Готово — перезапускаем"
+        : busy
+          ? `Скачиваем Заставу ${latestVer}`
+          : `Вышла Застава ${latestVer}`;
+
+  const reasonText = !info
+    ? checking
+      ? "Сверяем текущую версию с релизом на GitHub"
+      : "Проверьте интернет или VPN и попробуйте снова"
+    : isUpToDate
+      ? "Вы используете последний стабильный релиз"
+      : stage === "ready"
+        ? `Застава ${latestVer} · защита на паузе на 3 секунды`
+        : busy
+          ? "Можно продолжать работать"
+          : `У вас ${currentVer} · пара минут`;
+
   return (
     <section className="zp-win zp-win--inline zp-pad" role="dialog" aria-label="Обновление">
       <div className="zp-head">
-        <WatchdogMascot state={busy ? "scanning" : "protected"} reactions={busy ? ["scan"] : ["happy"]} size={40} variant="v4" decorative />
+        <WatchdogMascot state={busy || checking ? "scanning" : "protected"} reactions={busy || checking ? ["scan"] : ["happy"]} size={40} variant="v4" decorative />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 className="zp-title">
-            {stage === "ready"
-              ? "Готово — перезапускаем"
-              : busy
-                ? `Скачиваем Заставу ${latestVer}`
-                : `Вышла Застава ${latestVer}`}
-          </h2>
-          <p className="zp-reason">
-            {stage === "ready"
-              ? `Застава ${latestVer} · защита на паузе на 3 секунды`
-              : busy
-                ? "Можно продолжать работать"
-                : `У вас ${currentVer} · пара минут`}
-          </p>
+          <h2 className="zp-title">{titleText}</h2>
+          <p className="zp-reason">{reasonText}</p>
         </div>
         {onClose && (
           <div className="zp-tools">
@@ -94,18 +131,9 @@ export function UpdateModal({
         )}
       </div>
 
-      {notesLines.length > 0 && (
-        <ul className="zp-rel">
-          {notesLines.map((line) => (
-            <li key={line}>
-              <Icon name="check" size={14} />
-              <span>{line}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {releaseNotesText.length > 0 && <ReleaseNotesView notes={releaseNotesText} />}
 
-      {(busy || stage === "ready") && (
+      {hasUpdate && (busy || stage === "ready") && (
         <>
           <div
             className="zp-prog"
@@ -124,25 +152,42 @@ export function UpdateModal({
 
       {error && (
         <div style={{ marginTop: "12px" }}>
-          <Banner tone="danger" icon="alert" title="Не удалось обновить">
+          <Banner tone="danger" icon="alert" title={hasUpdate ? "Не удалось обновить" : "Ошибка проверки обновлений"}>
             {error}
           </Banner>
         </div>
       )}
 
-      <div style={{ marginTop: "14px" }}>
-        <Banner tone="info" icon="shield" title="Защита не прерывается">
-          Пока Застава перезапускается, запросы к ИИ ждут на паузе — около 3 секунд.
-        </Banner>
-      </div>
+      {hasUpdate && (
+        <div style={{ marginTop: "14px" }}>
+          <Banner tone="info" icon="shield" title="Защита не прерывается">
+            Пока Застава перезапускается, запросы к ИИ ждут на паузе — около 3 секунд.
+          </Banner>
+        </div>
+      )}
 
       <div className="zp-btns">
-        <Button variant="quiet" disabled={busy} onClick={onClose}>
-          Позже
-        </Button>
-        <Button variant="primary" disabled={busy} onClick={() => void handleStart()}>
-          {stage === "ready" ? "Перезапустить сейчас" : busy ? "Скачиваем…" : "Обновить и перезапустить"}
-        </Button>
+        {hasUpdate ? (
+          <>
+            <Button variant="quiet" disabled={busy} onClick={onClose}>
+              Позже
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={() => void handleStart()}>
+              {stage === "ready" ? "Перезапустить сейчас" : busy ? "Скачиваем…" : "Обновить и перезапустить"}
+            </Button>
+          </>
+        ) : (
+          <>
+            {onClose && (
+              <Button variant="quiet" disabled={checking} onClick={onClose}>
+                Закрыть
+              </Button>
+            )}
+            <Button variant="secondary" disabled={checking} onClick={() => void handleRecheck()}>
+              {checking ? "Проверяем…" : "Проверить снова"}
+            </Button>
+          </>
+        )}
       </div>
 
       <div className="zp-foot">

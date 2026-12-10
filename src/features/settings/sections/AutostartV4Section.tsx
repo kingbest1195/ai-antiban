@@ -2,6 +2,7 @@ import type { AutostartStatus, CoworkGuardStatus } from "../../../types";
 import type { ShowToast } from "../../../shared/hooks";
 import { Badge, Banner, Mono, Row, Rows, Switch } from "../../../ui";
 import { settings as copy } from "../../../shared/copy/ru";
+import { ClaudeAutostartBlock } from "./ClaudeAutostartBlock";
 import { StartupProofBlock } from "./StartupProofBlock";
 
 const DMG_OR_TRANSLOCATION_RE = /\/Volumes\/|\/AppTranslocation\//i;
@@ -52,6 +53,7 @@ export function AutostartV4Section({
   onToast,
 }: AutostartV4SectionProps) {
   const autostartIssue = resolveAutostartIssue(autostartStatus);
+  const zastavaAutostartEnabled = Boolean(autostartStatus?.active_in_os ?? autostartStatus?.enabled);
   const detectedApps = coworkStatus?.detected_ai_apps ?? [];
 
   return (
@@ -88,6 +90,11 @@ export function AutostartV4Section({
           onToast={onToast}
           onRecheckExtra={onRefreshCoworkGuard}
           recheckBusy={coworkBusy}
+        />
+
+        <ClaudeAutostartBlock
+          zastavaAutostartEnabled={zastavaAutostartEnabled}
+          onToast={onToast}
         />
 
         {detectedApps.length > 0 && (

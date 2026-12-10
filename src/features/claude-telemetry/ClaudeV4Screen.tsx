@@ -46,24 +46,28 @@ export function ClaudeV4Screen({
 
   return (
     <div className="za-page" data-testid="claude-v4-screen">
-      <ClaudePrivacyV4Card
-        initialStatus={initialTelemetryStatus}
-        onToast={onToast}
-        getExplainProps={resolvedExplainProps}
-      />
+      <div data-tour="claude-privacy">
+        <ClaudePrivacyV4Card
+          initialStatus={initialTelemetryStatus}
+          onToast={onToast}
+          getExplainProps={resolvedExplainProps}
+        />
+      </div>
 
-      <ProfilesSection
-        currentIp={currentIp}
-        currentCountry={currentCountry}
-        hideIpMode={hideIpMode}
-        routesSnapshot={routesSnapshot}
-        refreshTrigger={refreshTrigger}
-        visible={visible}
-        onRoutesUpdated={onRoutesUpdated}
-        onProfileSwitched={onProfileSwitched}
-        onToast={onToast}
-        getExplainProps={resolvedExplainProps}
-      />
+      <div data-tour="claude-profiles">
+        <ProfilesSection
+          currentIp={currentIp}
+          currentCountry={currentCountry}
+          hideIpMode={hideIpMode}
+          routesSnapshot={routesSnapshot}
+          refreshTrigger={refreshTrigger}
+          visible={visible}
+          onRoutesUpdated={onRoutesUpdated}
+          onProfileSwitched={onProfileSwitched}
+          onToast={onToast}
+          getExplainProps={resolvedExplainProps}
+        />
+      </div>
     </div>
   );
 }
