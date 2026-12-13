@@ -437,11 +437,24 @@ pub async fn spawn_mock_guard_server() -> MockGuardServer {
                             r#"{"detail":"invalid GuardEventRequest"}"#.to_string(),
                         )
                     } else {
-                        let prev_fail =
-                            fail_ev.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-                                if v > 0 { Some(v - 1) } else { None }
-                            });
-                        if prev_fail.is_ok() {
+                        let should_fail = {
+                            let mut cur = fail_ev.load(Ordering::SeqCst);
+                            loop {
+                                if cur == 0 {
+                                    break false;
+                                }
+                                match fail_ev.compare_exchange(
+                                    cur,
+                                    cur - 1,
+                                    Ordering::SeqCst,
+                                    Ordering::SeqCst,
+                                ) {
+                                    Ok(_) => break true,
+                                    Err(next) => cur = next,
+                                }
+                            }
+                        };
+                        if should_fail {
                             (
                                 503,
                                 "503 Service Unavailable",

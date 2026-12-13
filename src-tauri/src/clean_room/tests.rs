@@ -3,9 +3,9 @@ use super::browser_discovery::{
 };
 use super::browser_sandbox::{
     RunningSandboxProcess, SandboxMeta, SandboxProcessRegistry, accept_languages_for_country,
-    build_hardened_chromium_args, build_hardened_chromium_args_for_engine, launch_hardened_sandbox,
-    read_sandbox_meta, write_fail_closed_preferences, write_fail_closed_preferences_with_country,
-    write_sandbox_meta,
+    build_hardened_chromium_args, build_hardened_chromium_args_for_engine,
+    build_hardened_chromium_args_for_os, launch_hardened_sandbox, read_sandbox_meta,
+    write_fail_closed_preferences, write_fail_closed_preferences_with_country, write_sandbox_meta,
 };
 use super::detector::{DetectorEnv, DetectorInput, run_clean_room_audit_with};
 use super::detector_env::parse_windows_running_ai_processes;
@@ -555,19 +555,25 @@ fn parse_ps_pids_for_profile_finds_only_matching_sandbox_browser_pids() {
 
 #[test]
 fn sandbox_args_suppress_chromium_self_updater_and_keychain_prompts() {
-    let profile_dir = Path::new("/tmp/zastava-test/clean-profiles/cr-updater");
-    let args = build_hardened_chromium_args(profile_dir, 43210, Some("https://claude.ai"));
-    assert!(args.iter().any(|a| a == "--disable-component-update"));
-    assert!(args.iter().any(|a| a == "--disable-background-networking"));
-    assert!(
-        args.iter()
-            .any(|a| a.starts_with("--simulate-outdated-no-au="))
-    );
-    assert!(args.iter().any(|a| a == "--no-service-autorun"));
+    let dir = Path::new("/tmp/zastava-test/clean-profiles/cr-updater");
+    let args = build_hardened_chromium_args(dir, 43210, Some("https://claude.ai"));
+    let has = |v: &[String], f: &str| v.iter().any(|a| a == f);
+    let outdated = |v: &[String]| v.iter().any(|a| a.starts_with("--simulate-outdated-no-au"));
+    assert!(has(&args, "--disable-component-update"));
+    assert!(has(&args, "--disable-background-networking"));
+    assert!(has(&args, "--no-service-autorun"));
+    assert_eq!(outdated(&args), !cfg!(target_os = "windows"));
     #[cfg(target_os = "macos")]
-    assert!(args.iter().any(|a| a == "--use-mock-keychain"));
+    assert!(has(&args, "--use-mock-keychain"));
     #[cfg(target_os = "linux")]
-    assert!(args.iter().any(|a| a == "--password-store=basic"));
+    assert!(has(&args, "--password-store=basic"));
+
+    for is_win in [true, false] {
+        let os = build_hardened_chromium_args_for_os(dir, 43210, None, "chrome", false, is_win);
+        assert_eq!(outdated(&os), !is_win);
+        assert!(has(&os, "--disable-component-update") && has(&os, "--disable-quic"));
+        assert!(!os.iter().any(|a| a.starts_with("--remote-debugging-port")));
+    }
 }
 
 #[test]
