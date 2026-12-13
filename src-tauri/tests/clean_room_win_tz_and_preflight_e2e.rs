@@ -150,22 +150,64 @@ async fn spawn_socks_echo() -> u16 {
     tokio::spawn(async move {
         while let Ok((mut s, _)) = l.accept().await {
             tokio::spawn(async move {
-                let mut g = [0u8; 3];
+                let mut g = [0u8; 2];
                 if s.read_exact(&mut g).await.is_err() {
                     return;
                 }
-                let _ = s.write_all(&[0x05, 0x00]).await;
+                let mut methods = vec![0u8; g[1] as usize];
+                if s.read_exact(&mut methods).await.is_err() {
+                    return;
+                }
+                if s.write_all(&[0x05, 0x00]).await.is_err() || s.flush().await.is_err() {
+                    return;
+                }
                 let mut head = [0u8; 4];
                 if s.read_exact(&mut head).await.is_err() {
                     return;
                 }
-                let mut len = [0u8; 1];
-                let _ = s.read_exact(&mut len).await;
-                let mut rest = vec![0u8; len[0] as usize + 2];
-                let _ = s.read_exact(&mut rest).await;
-                let _ = s
-                    .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                    .await;
+                match head[3] {
+                    0x01 => {
+                        let mut rest = [0u8; 6];
+                        if s.read_exact(&mut rest).await.is_err() {
+                            return;
+                        }
+                    }
+                    0x03 => {
+                        let mut len = [0u8; 1];
+                        if s.read_exact(&mut len).await.is_err() {
+                            return;
+                        }
+                        let mut rest = vec![0u8; len[0] as usize + 2];
+                        if s.read_exact(&mut rest).await.is_err() {
+                            return;
+                        }
+                    }
+                    0x04 => {
+                        let mut rest = [0u8; 18];
+                        if s.read_exact(&mut rest).await.is_err() {
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+                if s.write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                    .await
+                    .is_err()
+                    || s.flush().await.is_err()
+                {
+                    return;
+                }
+                // Keep reading until the client closes so Windows never sends RST
+                // (WSAECONNRESET / os error 10054) while unread bytes or pending writes exist.
+                let mut buf = [0u8; 512];
+                while let Ok(n) = s.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    if s.write_all(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
             });
         }
     });
