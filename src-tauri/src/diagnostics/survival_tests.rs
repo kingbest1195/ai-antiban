@@ -87,17 +87,34 @@ fn classify_address_purity_distinguishes_residential_hosting_and_risk() {
         },
     );
 
-    let res = make_tel("81.200.1.5", "NL", Some(3265), Some("KPN Telecom Broadband"));
-    assert_eq!(classify_address_purity(Some(&res), &asns), AddressPurity::Residential);
+    let res = make_tel(
+        "81.200.1.5",
+        "NL",
+        Some(3265),
+        Some("KPN Telecom Broadband"),
+    );
+    assert_eq!(
+        classify_address_purity(Some(&res), &asns),
+        AddressPurity::Residential
+    );
 
     let vps = make_tel("165.22.10.5", "NL", Some(14061), Some("DigitalOcean"));
-    assert_eq!(classify_address_purity(Some(&vps), &asns), AddressPurity::Hosting);
+    assert_eq!(
+        classify_address_purity(Some(&vps), &asns),
+        AddressPurity::Hosting
+    );
 
     let mass_vpn = make_tel("45.10.20.30", "NL", Some(212238), Some("Datacamp"));
-    assert_eq!(classify_address_purity(Some(&mass_vpn), &asns), AddressPurity::DatacenterRisk);
+    assert_eq!(
+        classify_address_purity(Some(&mass_vpn), &asns),
+        AddressPurity::DatacenterRisk
+    );
 
     let ru = make_tel("95.10.20.30", "RU", Some(12389), Some("Rostelecom"));
-    assert_eq!(classify_address_purity(Some(&ru), &asns), AddressPurity::DatacenterRisk);
+    assert_eq!(
+        classify_address_purity(Some(&ru), &asns),
+        AddressPurity::DatacenterRisk
+    );
 
     assert_eq!(classify_address_purity(None, &asns), AddressPurity::Unknown);
 }
@@ -113,15 +130,30 @@ fn streak_advances_without_leaks_and_resets_only_on_confirmed_leak() {
     assert_eq!(stats.streak_started_at, Some(t0 - 6 * SECS_PER_DAY));
 
     // Two more clean days elapse -> streak advances to 8.
-    assert!(refresh_survival_streak(&mut stats, 6, false, t0 + 2 * SECS_PER_DAY));
+    assert!(refresh_survival_streak(
+        &mut stats,
+        6,
+        false,
+        t0 + 2 * SECS_PER_DAY
+    ));
     assert_eq!(stats.zero_leak_streak_days, 8);
 
     // Normal operation without new day does not mutate or reset.
-    assert!(!refresh_survival_streak(&mut stats, 6, false, t0 + 2 * SECS_PER_DAY + 60));
+    assert!(!refresh_survival_streak(
+        &mut stats,
+        6,
+        false,
+        t0 + 2 * SECS_PER_DAY + 60
+    ));
     assert_eq!(stats.zero_leak_streak_days, 8);
 
     // Confirmed leak resets streak to 0 and restarts clock.
-    assert!(refresh_survival_streak(&mut stats, 8, true, t0 + 3 * SECS_PER_DAY));
+    assert!(refresh_survival_streak(
+        &mut stats,
+        8,
+        true,
+        t0 + 3 * SECS_PER_DAY
+    ));
     assert_eq!(stats.zero_leak_streak_days, 0);
     assert_eq!(stats.streak_started_at, Some(t0 + 3 * SECS_PER_DAY));
 }
@@ -146,7 +178,11 @@ fn confirmed_leak_detector_ignores_offline_timeouts_and_disabled_sysproxy() {
         can_rollback: false,
         steps: vec![
             mk("connection_exit", PreflightStepStatus::Ok, "Ок"),
-            mk("dns_webrtc", PreflightStepStatus::Warning, "Проверка DNS не успела за 2.8 с."),
+            mk(
+                "dns_webrtc",
+                PreflightStepStatus::Warning,
+                "Проверка DNS не успела за 2.8 с.",
+            ),
         ],
     };
     assert!(!is_confirmed_leak_from_preflight(true, &timeout_rep));
@@ -154,7 +190,11 @@ fn confirmed_leak_detector_ignores_offline_timeouts_and_disabled_sysproxy() {
     let real_dns_leak = PreflightReport {
         steps: vec![
             mk("connection_exit", PreflightStepStatus::Ok, "Ок"),
-            mk("dns_webrtc", PreflightStepStatus::Warning, "DNS запросы уходят на провайдера РФ"),
+            mk(
+                "dns_webrtc",
+                PreflightStepStatus::Warning,
+                "DNS запросы уходят на провайдера РФ",
+            ),
         ],
         ..timeout_rep
     };
@@ -174,8 +214,10 @@ async fn killswitch_blocked_leaks_sync_into_survival_summary_and_never_expose_pi
         let r2 = make_route("r2", "socks5://user:pass@185.10.10.3:1080#Backup");
         w.routes = vec![r1, r2];
         w.default_route_id = Some("r1".to_string());
-        w.provider_routes.insert("antigravity".to_string(), "r1".to_string());
-        w.provider_routes.insert("gemini".to_string(), "r1".to_string());
+        w.provider_routes
+            .insert("antigravity".to_string(), "r1".to_string());
+        w.provider_routes
+            .insert("gemini".to_string(), "r1".to_string());
         w.v4.claude_telemetry.profile = ClaudeTelemetryProfile::Safe;
         w.split_tunnel_mode = true;
         w.synced_ai_timezone = Some("Europe/Amsterdam".to_string());
@@ -184,20 +226,38 @@ async fn killswitch_blocked_leaks_sync_into_survival_summary_and_never_expose_pi
     state.save_async().await.unwrap();
 
     // Simulate 2 real Kill-Switch interceptions + 1 canary probe (must be ignored).
-    state.stats().record_intercepted("api.anthropic.com", "anthropic", "BLOCKED", "??");
-    state.stats().record_intercepted("canary-test.anthropic.zastava.local", "anthropic", "BLOCKED", "??");
-    state.stats().record_intercepted("api.openai.com", "openai", "BLOCKED", "??");
+    state
+        .stats()
+        .record_intercepted("api.anthropic.com", "anthropic", "BLOCKED", "??");
+    state.stats().record_intercepted(
+        "canary-test.anthropic.zastava.local",
+        "anthropic",
+        "BLOCKED",
+        "??",
+    );
+    state
+        .stats()
+        .record_intercepted("api.openai.com", "openai", "BLOCKED", "??");
 
     let auditor = Auditor::new().unwrap();
     auditor
         .resolver
         .set_cached_for_route(
             Some("r1".to_string()),
-            make_tel("185.10.10.2", "NL", Some(3265), Some("KPN Telecom Broadband")),
+            make_tel(
+                "185.10.10.2",
+                "NL",
+                Some(3265),
+                Some("KPN Telecom Broadband"),
+            ),
         )
         .await;
     let ai_dna = AiDnaStore::new_in_memory();
-    ai_dna.record_domain_hit_at("claude.ai", chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(), 14);
+    ai_dna.record_domain_hit_at(
+        "claude.ai",
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+        14,
+    );
 
     let summary = collect_survival_summary(&state, &auditor, &ai_dna).await;
     assert_eq!(summary.blocked_leaks_count, 2);
@@ -209,8 +269,18 @@ async fn killswitch_blocked_leaks_sync_into_survival_summary_and_never_expose_pi
 
     // Zero-Leak check on serialized summary JSON
     let json = serde_json::to_string(&summary).unwrap();
-    for forbidden in ["185.10.10.2", "KPN", "NL", "3265", "anthropic.com", "user:pass"] {
-        assert!(!json.contains(forbidden), "Zero-Leak violated: {forbidden} in {json}");
+    for forbidden in [
+        "185.10.10.2",
+        "KPN",
+        "NL",
+        "3265",
+        "anthropic.com",
+        "user:pass",
+    ] {
+        assert!(
+            !json.contains(forbidden),
+            "Zero-Leak violated: {forbidden} in {json}"
+        );
     }
 
     // Persisted to state.json

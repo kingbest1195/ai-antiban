@@ -74,7 +74,11 @@ fn clean_antigravity_session_in_dirs_backs_up_and_preserves_user_data_on_macos_a
             r#"{"folder":"demo"}"#,
         )
         .unwrap();
-        fs::write(ed.join("extensions/my-ext/package.json"), r#"{"name":"ext"}"#).unwrap();
+        fs::write(
+            ed.join("extensions/my-ext/package.json"),
+            r#"{"name":"ext"}"#,
+        )
+        .unwrap();
         fs::write(ed.join("projects/demo/README.md"), "# Demo").unwrap();
         fs::write(
             ed.join("IndexedDB/vscode-webview_ext_demo/state.bin"),
@@ -86,11 +90,19 @@ fn clean_antigravity_session_in_dirs_backs_up_and_preserves_user_data_on_macos_a
     fs::create_dir_all(dot_gemini.join("rules")).unwrap();
     fs::create_dir_all(dot_gemini.join("skills/my-skill")).unwrap();
     fs::create_dir_all(dot_anti.join("extensions")).unwrap();
-    fs::write(dot_gemini.join("oauth_creds.json"), r#"{"access_token":"t1"}"#).unwrap();
+    fs::write(
+        dot_gemini.join("oauth_creds.json"),
+        r#"{"access_token":"t1"}"#,
+    )
+    .unwrap();
     fs::write(dot_gemini.join("GEMINI.md"), "# Keep GEMINI.md").unwrap();
     fs::write(dot_gemini.join("rules/rust.md"), "Keep rules").unwrap();
     fs::write(dot_gemini.join("skills/my-skill/SKILL.md"), "Keep skill").unwrap();
-    fs::write(dot_anti.join("google_accounts.json"), r#"{"email":"a@b.c"}"#).unwrap();
+    fs::write(
+        dot_anti.join("google_accounts.json"),
+        r#"{"email":"a@b.c"}"#,
+    )
+    .unwrap();
     fs::write(dot_anti.join("mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
     fs::write(dot_anti.join("extensions/ext.json"), "{}").unwrap();
 
@@ -156,10 +168,16 @@ fn clean_antigravity_session_in_dirs_backs_up_and_preserves_user_data_on_macos_a
             fs::read_to_string(ed.join("User/globalStorage/state.vscdb")).unwrap(),
             "sqlite-user-db"
         );
-        assert!(ed.join("User/workspaceStorage/ws-1/workspace.json").is_file());
+        assert!(
+            ed.join("User/workspaceStorage/ws-1/workspace.json")
+                .is_file()
+        );
         assert!(ed.join("extensions/my-ext/package.json").is_file());
         assert!(ed.join("projects/demo/README.md").is_file());
-        assert!(ed.join("IndexedDB/vscode-webview_ext_demo/state.bin").is_file());
+        assert!(
+            ed.join("IndexedDB/vscode-webview_ext_demo/state.bin")
+                .is_file()
+        );
     }
 
     assert!(!dot_gemini.join("oauth_creds.json").exists());

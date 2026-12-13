@@ -1,15 +1,16 @@
 //! Tauri commands for Clean Room audit, browser discovery, sandbox lifecycle, and tainted IP tracking.
 
+pub mod profile_delete;
 pub mod profiles;
 #[cfg(test)]
 mod profiles_tests;
 
+pub use profile_delete::{delete_clean_profile, delete_clean_profile_in};
 pub use profiles::{
-    create_clean_profile, create_clean_profile_in, delete_clean_profile, delete_clean_profile_in,
-    launch_clean_browser, list_clean_profiles, mark_clean_profile_tainted,
-    prepare_clean_browser_launch_with_env, start_clean_profile_warmup, update_clean_profile_route,
-    update_clean_profile_route_in, update_clean_profile_route_with_sandbox,
-    update_clean_profile_step,
+    create_clean_profile, create_clean_profile_in, launch_clean_browser, list_clean_profiles,
+    mark_clean_profile_tainted, prepare_clean_browser_launch_with_env, start_clean_profile_warmup,
+    update_clean_profile_route, update_clean_profile_route_in,
+    update_clean_profile_route_with_sandbox, update_clean_profile_step,
 };
 
 pub async fn select_clean_profile_in(profile_id: &str, state: &AppContext) -> Result<(), String> {
@@ -94,8 +95,8 @@ use crate::clean_room::route_preflight::{
     preflight_route_entry_for_audit, preflight_route_selection,
 };
 use crate::clean_room::{
-    CleanProfileId, CleanProfileRoutePreflight, CleanRoomAuditReport, CleanRoomFixAction,
-    CleanRoomFinding, CleanRoomProfile, CleanRoomState, DetectedBrowser, TraceSeverity,
+    CleanProfileId, CleanProfileRoutePreflight, CleanRoomAuditReport, CleanRoomFinding,
+    CleanRoomFixAction, CleanRoomProfile, CleanRoomState, DetectedBrowser, TraceSeverity,
 };
 use crate::routing::{DIRECT_ROUTE_ID, RouteSelection, select_route_id};
 use crate::state::AppStateData;

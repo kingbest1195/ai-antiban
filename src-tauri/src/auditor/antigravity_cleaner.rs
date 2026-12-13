@@ -114,7 +114,11 @@ pub fn resolve_antigravity_electron_dirs_for_platform(
     match os {
         "macos" => {
             if let Some(h) = home {
-                dirs.push(h.join("Library").join("Application Support").join("Antigravity"));
+                dirs.push(
+                    h.join("Library")
+                        .join("Application Support")
+                        .join("Antigravity"),
+                );
             }
         }
         "windows" => {
@@ -186,7 +190,9 @@ fn backup_file(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 fn create_unique_backup_dir(backup_root: &Path) -> std::io::Result<PathBuf> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let base = format!("antigravity-session-{}", now.as_secs());
     let first = backup_root.join(&base);
     let chosen = if !first.exists() {
@@ -431,7 +437,11 @@ pub fn clean_antigravity_auth_cache_with_backup_root(backup_root: Option<&Path>)
     let cli_dirs = [home.join(".gemini"), home.join(".antigravity")];
     let electron_dirs = resolve_antigravity_electron_dirs();
     let fallback_backup = home.join(".zastava").join("backups");
-    clean_antigravity_session_in_dirs(&cli_dirs, &electron_dirs, backup_root.unwrap_or(&fallback_backup))
+    clean_antigravity_session_in_dirs(
+        &cli_dirs,
+        &electron_dirs,
+        backup_root.unwrap_or(&fallback_backup),
+    )
 }
 
 pub fn clean_antigravity_auth_cache() -> CleanResult {
@@ -442,7 +452,10 @@ pub fn clean_antigravity_auth_cache() -> CleanResult {
 pub fn clean_antigravity_auth_cache_in_home(home_dir: &Path) -> CleanResult {
     let cli_dirs = [home_dir.join(".gemini"), home_dir.join(".antigravity")];
     let electron_dirs = vec![
-        home_dir.join("Library").join("Application Support").join("Antigravity"),
+        home_dir
+            .join("Library")
+            .join("Application Support")
+            .join("Antigravity"),
         home_dir.join("AppData").join("Roaming").join("Antigravity"),
         home_dir.join(".config").join("Antigravity"),
     ];

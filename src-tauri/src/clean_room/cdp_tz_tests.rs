@@ -16,8 +16,8 @@ use super::browser_sandbox::{
     write_local_state,
 };
 use super::cdp_tz::{
-    DEVTOOLS_ACTIVE_PORT_FILE, is_excluded_cdp_target, run_cdp_tz_sync_with_url,
-    spawn_cdp_tz_sync, spawn_cdp_tz_sync_with_fallback,
+    DEVTOOLS_ACTIVE_PORT_FILE, is_excluded_cdp_target, run_cdp_tz_sync_with_url, spawn_cdp_tz_sync,
+    spawn_cdp_tz_sync_with_fallback,
 };
 use super::detector::{DetectorInput, run_clean_room_audit_with};
 use super::tests::{FakeDetectorEnv, sample_report};
@@ -656,6 +656,9 @@ fn windows_default_flags_omit_cdp_and_simulate_outdated_opt_in_enables_cdp() {
         "iframe",
         "https://turnstile.cloudflare.com/v0/api.js"
     ));
-    assert!(!is_excluded_cdp_target("iframe", "https://example.com/embed"));
+    assert!(!is_excluded_cdp_target(
+        "iframe",
+        "https://example.com/embed"
+    ));
     assert!(!is_excluded_cdp_target("page", "https://claude.ai/new"));
 }

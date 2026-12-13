@@ -43,7 +43,8 @@ pub fn current_os_name() -> &'static str {
 }
 
 pub fn compute_guard_protection_score(data: &AppStateData) -> u8 {
-    let sys_on = crate::sysproxy::is_sysproxy_active() || crate::sysproxy::is_cli_protection_enabled();
+    let sys_on =
+        crate::sysproxy::is_sysproxy_active() || crate::sysproxy::is_cli_protection_enabled();
     let usable_routes = data.routes.iter().filter(|r| r.enabled).count();
     data.v42
         .survival
@@ -83,7 +84,9 @@ pub fn summarize_provider_routes(data: &AppStateData) -> Option<String> {
                     "ключ отключён".to_string()
                 }
             }
-            RouteSelection::Missing(_) | RouteSelection::Invalid(_) => "ключ недоступен".to_string(),
+            RouteSelection::Missing(_) | RouteSelection::Invalid(_) => {
+                "ключ недоступен".to_string()
+            }
         };
         parts.push(format!("{service_name}: {mode_label}"));
     }
@@ -91,9 +94,8 @@ pub fn summarize_provider_routes(data: &AppStateData) -> Option<String> {
 }
 
 pub fn count_active_quarantine_profiles(data: &AppStateData, now: u64) -> u32 {
-    let is_active = |q: &crate::state::PostPaymentQuarantine| {
-        q.overridden_at.is_none() && now < q.expires_at
-    };
+    let is_active =
+        |q: &crate::state::PostPaymentQuarantine| q.overridden_at.is_none() && now < q.expires_at;
     let mut count = data
         .clean_room
         .profiles
@@ -201,7 +203,10 @@ pub fn build_ack_result(
 
 pub fn build_status_snapshot(data: &AppStateData, guard: &NetworkGuard) -> GuardStatusSnapshot {
     let gb = &data.v42.guard_bridge;
-    let has_token = gb.device_token_enc.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let has_token = gb
+        .device_token_enc
+        .as_deref()
+        .is_some_and(|t| !t.trim().is_empty());
     let device_label = if gb.device_label.trim().is_empty() {
         super::default_device_label()
     } else {

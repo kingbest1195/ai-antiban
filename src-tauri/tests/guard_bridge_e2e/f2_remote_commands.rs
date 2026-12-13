@@ -95,8 +95,15 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
 
     // Imported Zastava route exists, but user is on System VPN (`default_route_id = None`).
     let mut initial = AppStateData::default();
-    initial.routes.push(make_route("r-se", "Zastava · Швеция", "93.184.216.34", true));
-    initial.routes.push(make_route("r-de", "Резервный DE", "198.51.100.77", true));
+    initial.routes.push(make_route(
+        "r-se",
+        "Zastava · Швеция",
+        "93.184.216.34",
+        true,
+    ));
+    initial
+        .routes
+        .push(make_route("r-de", "Резервный DE", "198.51.100.77", true));
     initial.default_route_id = None;
     initial.v42.survival.last_xray_score = Some(91);
     initial.v42.survival.zero_leak_streak_days = 7;
@@ -127,7 +134,11 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
     .await;
 
     // 0) Quarantine sync is strictly no-op while GuardBridge is disabled.
-    assert!(!send_quarantine_sync(&state, "start", "Профиль А", Some(1_796_860_800), 0).await.unwrap());
+    assert!(
+        !send_quarantine_sync(&state, "start", "Профиль А", Some(1_796_860_800), 0)
+            .await
+            .unwrap()
+    );
     assert_eq!(srv.requests.lock().await.len(), 0);
 
     // 1) Pair sends device_fingerprint_hash; heartbeat honestly reports system_vpn (NOT Zastava · Швеция!).
@@ -136,17 +147,35 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
         .unwrap();
     assert!(paired.connected);
     assert!(send_heartbeat(&state, &guard, 0).await.unwrap());
-    assert!(send_quarantine_sync(&state, "start", "Профиль А", Some(1_796_860_800), 0).await.unwrap());
-    assert!(send_quarantine_sync(&state, "stop", "Профиль А", None, 0).await.unwrap());
+    assert!(
+        send_quarantine_sync(&state, "start", "Профиль А", Some(1_796_860_800), 0)
+            .await
+            .unwrap()
+    );
+    assert!(
+        send_quarantine_sync(&state, "stop", "Профиль А", None, 0)
+            .await
+            .unwrap()
+    );
 
     {
         let reqs = srv.requests.lock().await;
-        let pair_req = reqs.iter().find(|r| r.method_path == "POST /guard/pair").unwrap();
+        let pair_req = reqs
+            .iter()
+            .find(|r| r.method_path == "POST /guard/pair")
+            .unwrap();
         assert_eq!(pair_req.status_code, 200);
-        if let Some(fp) = pair_req.body.get("device_fingerprint_hash").and_then(|v| v.as_str()) {
+        if let Some(fp) = pair_req
+            .body
+            .get("device_fingerprint_hash")
+            .and_then(|v| v.as_str())
+        {
             assert!(fp.len() <= 64);
         }
-        let hb_req = reqs.iter().find(|r| r.method_path == "POST /guard/heartbeat").unwrap();
+        let hb_req = reqs
+            .iter()
+            .find(|r| r.method_path == "POST /guard/heartbeat")
+            .unwrap();
         assert_eq!(hb_req.status_code, 200);
         assert_eq!(hb_req.body["route_kind"], "system_vpn");
         assert_eq!(hb_req.body["active_route_label"], SYSTEM_VPN_LABEL);
@@ -164,7 +193,9 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
         q.push(serde_json::json!({"id": 202, "command": "switch_provider_route", "args": {"provider": "claude", "route": "zastava_route"}}));
         q.push(serde_json::json!({"id": 203, "command": "switch_provider_route", "args": {"provider": "codex", "route": "system_vpn"}}));
         q.push(serde_json::json!({"id": 204, "command": "switch_route", "args": {}}));
-        q.push(serde_json::json!({"id": 205, "command": "restart_ai_app", "args": {"app": "cursor"}}));
+        q.push(
+            serde_json::json!({"id": 205, "command": "restart_ai_app", "args": {"app": "cursor"}}),
+        );
         q.push(serde_json::json!({"id": 206, "command": "create_bunker_backup", "args": {}}));
         q.push(serde_json::json!({"id": 207, "command": "export_teleport_prompt", "args": {}}));
         q.push(serde_json::json!({"id": 208, "command": "gateway_feed", "args": {}}));
@@ -174,7 +205,12 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
 
     for _ in 0..300 {
         let reqs = srv.requests.lock().await;
-        if reqs.iter().filter(|r| r.method_path == "POST /guard/ack").count() >= 10 {
+        if reqs
+            .iter()
+            .filter(|r| r.method_path == "POST /guard/ack")
+            .count()
+            >= 10
+        {
             break;
         }
         drop(reqs);
@@ -184,22 +220,44 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
 
     let reqs = srv.requests.lock().await.clone();
     for r in &reqs {
-        assert_eq!(r.status_code, 200, "unexpected HTTP {} for {} body={}", r.status_code, r.method_path, r.body);
+        assert_eq!(
+            r.status_code, 200,
+            "unexpected HTTP {} for {} body={}",
+            r.status_code, r.method_path, r.body
+        );
     }
 
-    let acks: Vec<_> = reqs.iter().filter(|r| r.method_path == "POST /guard/ack").collect();
+    let acks: Vec<_> = reqs
+        .iter()
+        .filter(|r| r.method_path == "POST /guard/ack")
+        .collect();
     assert_eq!(acks.len(), 10);
-    let find_ack = |id: u64| acks.iter().find(|a| a.body["command_id"].as_u64() == Some(id)).unwrap();
+    let find_ack = |id: u64| {
+        acks.iter()
+            .find(|a| a.body["command_id"].as_u64() == Some(id))
+            .unwrap()
+    };
 
     assert_eq!(find_ack(201).body["result"]["route_kind"], "system_vpn");
-    assert_eq!(find_ack(201).body["result"]["route_label"], SYSTEM_VPN_LABEL);
+    assert_eq!(
+        find_ack(201).body["result"]["route_label"],
+        SYSTEM_VPN_LABEL
+    );
 
     assert_eq!(find_ack(202).body["ok"], true);
-    assert!(find_ack(202).body["result"]["provider_routes_summary"].as_str().unwrap().contains("Claude: Zastava · Швеция"));
+    assert!(
+        find_ack(202).body["result"]["provider_routes_summary"]
+            .as_str()
+            .unwrap()
+            .contains("Claude: Zastava · Швеция")
+    );
 
     assert_eq!(find_ack(203).body["ok"], true);
     let data_after = state.get_data().await;
-    assert_eq!(data_after.provider_routes.get("openai").map(String::as_str), Some(DIRECT_ROUTE_ID));
+    assert_eq!(
+        data_after.provider_routes.get("openai").map(String::as_str),
+        Some(DIRECT_ROUTE_ID)
+    );
 
     assert_eq!(find_ack(204).body["ok"], true);
     assert_eq!(find_ack(204).body["result"]["route_kind"], "zastava_route");
@@ -208,19 +266,36 @@ async fn system_vpn_honest_status_and_all_9_remote_commands_pass_strict_contract
     assert_eq!(find_ack(205).body["result"]["restarted_app"], "Cursor");
     assert_eq!(*host_ops.restarted.lock().await, vec!["cursor"]);
 
-    let backup_lbl = find_ack(206).body["result"]["backup_path_label"].as_str().unwrap();
+    let backup_lbl = find_ack(206).body["result"]["backup_path_label"]
+        .as_str()
+        .unwrap();
     assert!(!backup_lbl.is_empty());
-    assert!(!has_forbidden_markers(backup_lbl), "backup label leaked path: {backup_lbl}");
+    assert!(
+        !has_forbidden_markers(backup_lbl),
+        "backup label leaked path: {backup_lbl}"
+    );
 
-    let teleport = find_ack(207).body["result"]["teleport_summary"].as_str().unwrap();
+    let teleport = find_ack(207).body["result"]["teleport_summary"]
+        .as_str()
+        .unwrap();
     assert!(!teleport.is_empty() && teleport.chars().count() <= 1024);
-    assert!(!has_forbidden_markers(teleport), "teleport leaked forbidden marker: {teleport}");
+    assert!(
+        !has_forbidden_markers(teleport),
+        "teleport leaked forbidden marker: {teleport}"
+    );
 
-    let feed = find_ack(208).body["result"]["gateway_feed_lines"].as_str().unwrap();
+    let feed = find_ack(208).body["result"]["gateway_feed_lines"]
+        .as_str()
+        .unwrap();
     assert!(feed.contains("api.anthropic.com"));
-    assert!(!has_forbidden_markers(feed), "feed leaked forbidden marker: {feed}");
+    assert!(
+        !has_forbidden_markers(feed),
+        "feed leaked forbidden marker: {feed}"
+    );
 
-    let verdict = find_ack(209).body["result"]["preflight_verdict"].as_str().unwrap();
+    let verdict = find_ack(209).body["result"]["preflight_verdict"]
+        .as_str()
+        .unwrap();
     assert!(!verdict.is_empty());
 
     assert_eq!(find_ack(210).body["ok"], true);

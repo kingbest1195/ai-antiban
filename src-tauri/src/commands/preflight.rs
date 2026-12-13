@@ -27,6 +27,7 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn run_preflight_guard(
     target: Option<PreflightTargetAi>,
     auto_fix: Option<bool>,

@@ -90,11 +90,7 @@ pub async fn update_persona_self_check(
 pub async fn clean_antigravity_auth_cache(
     app: tauri::AppHandle,
 ) -> Result<crate::auditor::cache_cleaner::CleanResult, String> {
-    let backup_root = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("backups"));
+    let backup_root = app.path().app_data_dir().ok().map(|d| d.join("backups"));
     tokio::task::spawn_blocking(move || {
         crate::auditor::cache_cleaner::clean_antigravity_auth_cache_with_backup_root(
             backup_root.as_deref(),

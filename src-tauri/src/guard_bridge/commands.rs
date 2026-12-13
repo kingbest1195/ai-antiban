@@ -5,21 +5,18 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use chrono::{DateTime, Local};
-
 use crate::auditor::Auditor;
 use crate::auditor::network::current_timestamp;
-use crate::auditor::preflight::{RealPreflightEnv, run_preflight_guard_with_env};
-use crate::bunker::run_bunker_backup_in;
-use crate::bunker::teleport::run_context_teleport_in;
-use crate::core::context_teleport::TeleportTarget;
-use crate::core::preflight::PreflightTargetAi;
 use crate::proxy::NetworkGuard;
 use crate::routing::{DIRECT_ROUTE_ID, RouteSelection};
 use crate::state::{AppState, AppStateData, KNOWN_PROVIDERS};
 
+use super::commands_ops::{
+    handle_create_bunker_backup, handle_export_teleport_prompt, handle_gateway_feed,
+    handle_preflight_check,
+};
 use super::contract::{GuardAckPayload, GuardCommandKind, GuardPolledCommand};
-use super::sanitize::{sanitize_safe_short_text, scrub_to_safe_multiline_text};
+use super::sanitize::sanitize_safe_short_text;
 use super::status::build_ack_result;
 
 pub type GuardBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -31,7 +28,11 @@ pub trait GuardBridgeHostOps: Send + Sync {
         None
     }
     fn auditor(&self) -> Option<Auditor>;
-    fn restart_ai_app(&self, app_id: &str, gateway: Option<SocketAddr>) -> GuardBoxFuture<'_, Result<String, String>>;
+    fn restart_ai_app(
+        &self,
+        app_id: &str,
+        gateway: Option<SocketAddr>,
+    ) -> GuardBoxFuture<'_, Result<String, String>>;
 }
 
 pub struct GuardBridgeExecCtx<'a> {
@@ -44,7 +45,7 @@ pub struct GuardBridgeExecCtx<'a> {
     pub host_ops: Option<&'a dyn GuardBridgeHostOps>,
 }
 
-fn make_ack(
+pub(super) fn make_ack(
     cmd_id: u64,
     ok: bool,
     status_text: &str,
@@ -86,32 +87,31 @@ fn canonical_restart_app_display(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn resolve_data_dir<'a>(ctx: &'a GuardBridgeExecCtx<'a>) -> Option<PathBuf> {
-    ctx.data_dir
-        .map(Path::to_path_buf)
-        .or_else(|| ctx.host_ops.and_then(|h| h.app_data_dir()))
-}
-
-fn resolve_home_dir(ctx: &GuardBridgeExecCtx<'_>) -> Option<PathBuf> {
-    ctx.host_ops
-        .and_then(|h| h.home_dir())
-        .or_else(crate::auditor::claude_exporter::get_home_dir)
-}
-
 fn pick_best_zastava_route_id(state: &AppState, data: &AppStateData) -> Option<String> {
     let now = current_timestamp();
     let health = state.route_health();
-    if let Some(def_id) = data.default_route_id.as_deref().filter(|id| *id != DIRECT_ROUTE_ID)
+    if let Some(def_id) = data
+        .default_route_id
+        .as_deref()
+        .filter(|id| *id != DIRECT_ROUTE_ID)
         && let Some(r) = data.routes.iter().find(|r| r.id == def_id)
         && r.check_usable(now).is_ok()
-        && !health.get(&r.id).is_some_and(|h| h.reachable == Some(false))
+        && health.get(&r.id).is_none_or(|h| h.reachable != Some(false))
     {
         return Some(r.id.clone());
     }
     data.routes
         .iter()
-        .find(|r| r.id != DIRECT_ROUTE_ID && r.check_usable(now).is_ok() && !health.get(&r.id).is_some_and(|h| h.reachable == Some(false)))
-        .or_else(|| data.routes.iter().find(|r| r.id != DIRECT_ROUTE_ID && r.check_usable(now).is_ok()))
+        .find(|r| {
+            r.id != DIRECT_ROUTE_ID
+                && r.check_usable(now).is_ok()
+                && health.get(&r.id).is_none_or(|h| h.reachable != Some(false))
+        })
+        .or_else(|| {
+            data.routes
+                .iter()
+                .find(|r| r.id != DIRECT_ROUTE_ID && r.check_usable(now).is_ok())
+        })
         .map(|r| r.id.clone())
 }
 
@@ -130,7 +130,13 @@ async fn handle_switch_route(
                     .iter()
                     .any(|r| r.id == explicit && r.enabled && !r.entries.is_empty());
             if !trusted {
-                return make_ack(cmd_id, false, "Указанный маршрут не найден или отключён.", &data, ctx);
+                return make_ack(
+                    cmd_id,
+                    false,
+                    "Указанный маршрут не найден или отключён.",
+                    &data,
+                    ctx,
+                );
             }
             explicit.to_string()
         }
@@ -145,15 +151,23 @@ async fn handle_switch_route(
                     r.id != DIRECT_ROUTE_ID
                         && Some(r.id.as_str()) != cur
                         && r.check_usable(now).is_ok()
-                        && !health.get(&r.id).is_some_and(|h| h.reachable == Some(false))
+                        && health.get(&r.id).is_none_or(|h| h.reachable != Some(false))
                 })
                 .or_else(|| {
-                    data.routes
-                        .iter()
-                        .find(|r| r.id != DIRECT_ROUTE_ID && Some(r.id.as_str()) != cur && r.check_usable(now).is_ok())
+                    data.routes.iter().find(|r| {
+                        r.id != DIRECT_ROUTE_ID
+                            && Some(r.id.as_str()) != cur
+                            && r.check_usable(now).is_ok()
+                    })
                 });
             let Some(route) = backup else {
-                return make_ack(cmd_id, false, "Нет доступного запасного маршрута.", &data, ctx);
+                return make_ack(
+                    cmd_id,
+                    false,
+                    "Нет доступного запасного маршрута.",
+                    &data,
+                    ctx,
+                );
             };
             route.id.clone()
         }
@@ -171,10 +185,19 @@ async fn handle_switch_route(
         ctx.guard.open_routed_providers(&routed);
     }
     for provider in KNOWN_PROVIDERS {
-        let is_routed = matches!(ctx.state.route_selection(provider).await, RouteSelection::Route(_));
+        let is_routed = matches!(
+            ctx.state.route_selection(provider).await,
+            RouteSelection::Route(_)
+        );
         ctx.guard.sync_provider_route_change(provider, is_routed);
     }
-    make_ack(cmd_id, true, "Переключено на запасной маршрут", &ctx.state.get_data().await, ctx)
+    make_ack(
+        cmd_id,
+        true,
+        "Переключено на запасной маршрут",
+        &ctx.state.get_data().await,
+        ctx,
+    )
 }
 
 async fn handle_switch_provider_route(
@@ -185,14 +208,26 @@ async fn handle_switch_provider_route(
 ) -> GuardAckPayload {
     let data = ctx.state.get_data().await;
     let Some((canonical_provider, display_name)) = map_service_to_provider_key(provider_raw) else {
-        return make_ack(cmd_id, false, "Неизвестный ИИ-сервис для маршрутизации.", &data, ctx);
+        return make_ack(
+            cmd_id,
+            false,
+            "Неизвестный ИИ-сервис для маршрутизации.",
+            &data,
+            ctx,
+        );
     };
     let route_mode = route_raw.trim().to_ascii_lowercase();
     let target_route_id: String = match route_mode.as_str() {
         "system_vpn" | "direct" => DIRECT_ROUTE_ID.to_string(),
         "zastava_route" => {
             let Some(rid) = pick_best_zastava_route_id(ctx.state, &data) else {
-                return make_ack(cmd_id, false, "Нет активного ключа Заставы для переключения.", &data, ctx);
+                return make_ack(
+                    cmd_id,
+                    false,
+                    "Нет активного ключа Заставы для переключения.",
+                    &data,
+                    ctx,
+                );
             };
             rid
         }
@@ -203,7 +238,13 @@ async fn handle_switch_provider_route(
                 .iter()
                 .any(|r| r.id == route_raw.trim() && r.check_usable(now).is_ok());
             if !exists {
-                return make_ack(cmd_id, false, "Указанный маршрут не найден или отключён.", &data, ctx);
+                return make_ack(
+                    cmd_id,
+                    false,
+                    "Указанный маршрут не найден или отключён.",
+                    &data,
+                    ctx,
+                );
             }
             route_raw.trim().to_string()
         }
@@ -223,11 +264,15 @@ async fn handle_switch_provider_route(
         ctx.state.route_selection(canonical_provider).await,
         RouteSelection::Route(_)
     );
-    if is_routed && !ctx.guard.is_manual_killswitch() && !ctx.state.is_manual_killswitch_saved().await {
+    if is_routed
+        && !ctx.guard.is_manual_killswitch()
+        && !ctx.state.is_manual_killswitch_saved().await
+    {
         let _ = ctx.state.unblock_provider(canonical_provider).await;
         ctx.guard.open_routed_providers(&[canonical_provider]);
     }
-    ctx.guard.sync_provider_route_change(canonical_provider, is_routed);
+    ctx.guard
+        .sync_provider_route_change(canonical_provider, is_routed);
     let msg = if target_route_id == DIRECT_ROUTE_ID {
         format!("{display_name} переключён на ваш системный VPN")
     } else {
@@ -243,7 +288,13 @@ async fn handle_restart_ai_app(
 ) -> GuardAckPayload {
     let data = ctx.state.get_data().await;
     let Some(display_name) = canonical_restart_app_display(app_raw) else {
-        return make_ack(cmd_id, false, "Перезапуск этого приложения не поддерживается.", &data, ctx);
+        return make_ack(
+            cmd_id,
+            false,
+            "Перезапуск этого приложения не поддерживается.",
+            &data,
+            ctx,
+        );
     };
     let gw = (ctx.gateway_port > 0)
         .then(|| SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), ctx.gateway_port));
@@ -278,153 +329,6 @@ async fn handle_restart_ai_app(
     }
 }
 
-async fn handle_create_bunker_backup(cmd_id: u64, ctx: &GuardBridgeExecCtx<'_>) -> GuardAckPayload {
-    let data = ctx.state.get_data().await;
-    let Some(data_dir) = resolve_data_dir(ctx) else {
-        return make_ack(cmd_id, false, "Каталог Бункера недоступен.", &data, ctx);
-    };
-    let Some(home_dir) = resolve_home_dir(ctx) else {
-        return make_ack(cmd_id, false, "Домашний каталог пользователя не найден.", &data, ctx);
-    };
-    let settings = data.bunker.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        run_bunker_backup_in(&data_dir, &home_dir, &settings, "telegram_guard", None)
-    })
-    .await;
-
-    match res {
-        Ok(Ok(backup)) => {
-            {
-                let mut w = ctx.state.write().await;
-                w.bunker.last_backup_at = Some(backup.snapshot.created_at);
-                w.bunker.last_backup_size_bytes = Some(backup.snapshot.total_bytes);
-            }
-            let _ = ctx.state.save_async().await;
-            let label = Path::new(&backup.snapshot.snapshot_dir)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&backup.snapshot.id);
-            let updated_data = ctx.state.get_data().await;
-            let mut ack = make_ack(cmd_id, true, "Резервная копия в Бункере создана", &updated_data, ctx);
-            if let Some(ref mut r) = ack.result {
-                r.backup_path_label = sanitize_safe_short_text(label, 128);
-            }
-            ack
-        }
-        Ok(Err(err)) => {
-            let msg = sanitize_safe_short_text(&err, 256)
-                .unwrap_or_else(|| "Не удалось создать копию в Бункере.".to_string());
-            make_ack(cmd_id, false, &msg, &data, ctx)
-        }
-        Err(_) => make_ack(cmd_id, false, "Фоновая задача Бункера прервана.", &data, ctx),
-    }
-}
-
-async fn handle_export_teleport_prompt(cmd_id: u64, ctx: &GuardBridgeExecCtx<'_>) -> GuardAckPayload {
-    let data = ctx.state.get_data().await;
-    let Some(data_dir) = resolve_data_dir(ctx) else {
-        return make_ack(cmd_id, false, "Каталог Бункера для переноса недоступен.", &data, ctx);
-    };
-    let Some(home_dir) = resolve_home_dir(ctx) else {
-        return make_ack(cmd_id, false, "Домашний каталог пользователя не найден.", &data, ctx);
-    };
-    let res = tokio::task::spawn_blocking(move || {
-        run_context_teleport_in(&data_dir, &home_dir, TeleportTarget::Universal, None, Some(true))
-    })
-    .await;
-
-    match res {
-        Ok(Ok(teleport)) => {
-            if crate::sysproxy::os_effects_enabled() && !teleport.primary_paste_text.trim().is_empty() {
-                let clip = teleport.primary_paste_text.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    crate::sysproxy::platform::write_text_to_clipboard(&clip)
-                })
-                .await;
-            }
-            let safe_summary = scrub_to_safe_multiline_text(&teleport.primary_paste_text, 1024)
-                .unwrap_or_else(|| "Контекст перенесён (без секретов и локальных путей).".to_string());
-            let mut ack = make_ack(cmd_id, true, "Контекст переноса подготовлен", &data, ctx);
-            if let Some(ref mut r) = ack.result {
-                r.teleport_summary = Some(safe_summary);
-            }
-            ack
-        }
-        Ok(Err(err)) => {
-            let msg = sanitize_safe_short_text(&err, 256)
-                .unwrap_or_else(|| "Не удалось собрать контекст переноса.".to_string());
-            make_ack(cmd_id, false, &msg, &data, ctx)
-        }
-        Err(_) => make_ack(cmd_id, false, "Задача переноса контекста прервана.", &data, ctx),
-    }
-}
-
-async fn handle_gateway_feed(cmd_id: u64, ctx: &GuardBridgeExecCtx<'_>) -> GuardAckPayload {
-    let data = ctx.state.get_data().await;
-    let snap = ctx.state.stats().snapshot_sync();
-    let lines: Vec<String> = snap
-        .recent_events
-        .iter()
-        .rev()
-        .take(12)
-        .map(|ev| {
-            let hhmm = DateTime::from_timestamp(ev.timestamp as i64, 0)
-                .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
-                .unwrap_or_else(|| "--:--".to_string());
-            format!("{hhmm} · {} · {} ({})", ev.action, ev.host, ev.country)
-        })
-        .collect();
-    let feed_text = if lines.is_empty() {
-        "Событий шлюза пока нет.".to_string()
-    } else {
-        scrub_to_safe_multiline_text(&lines.join("\n"), 1024)
-            .unwrap_or_else(|| "События шлюза скрыты фильтром безопасности.".to_string())
-    };
-    let mut ack = make_ack(cmd_id, true, "Лента шлюза обновлена", &data, ctx);
-    if let Some(ref mut r) = ack.result {
-        r.gateway_feed_lines = Some(feed_text);
-    }
-    ack
-}
-
-async fn handle_preflight_check(cmd_id: u64, ctx: &GuardBridgeExecCtx<'_>) -> GuardAckPayload {
-    let data = ctx.state.get_data().await;
-    let data_dir = resolve_data_dir(ctx);
-    let owned_auditor = ctx.auditor.cloned().or_else(|| ctx.host_ops.and_then(|h| h.auditor()));
-    let (ok, verdict) = if let (Some(dir), Some(aud)) = (data_dir.as_deref(), owned_auditor.as_ref()) {
-        let pac_url = (ctx.gateway_port > 0)
-            .then(|| format!("http://127.0.0.1:{}/proxy.pac", ctx.gateway_port));
-        let report = run_preflight_guard_with_env(
-            &RealPreflightEnv,
-            PreflightTargetAi::Claude,
-            false,
-            false,
-            pac_url.as_deref(),
-            dir,
-            ctx.state,
-            aud,
-        )
-        .await;
-        let total = report.steps.len();
-        let passed = report.steps.iter().filter(|s| s.status.is_green()).count();
-        let text = if report.green_light {
-            format!("Зелёный свет ({passed}/{total} шагов)")
-        } else {
-            format!("Нужно внимание ({passed}/{total} шагов)")
-        };
-        (true, text)
-    } else {
-        let score = super::status::compute_guard_protection_score(&data);
-        (true, format!("Базовая готовность (защита {score}/100)"))
-    };
-    let mut ack = make_ack(cmd_id, ok, &verdict, &data, ctx);
-    if let Some(ref mut r) = ack.result {
-        r.preflight_verdict = sanitize_safe_short_text(&verdict, 128);
-    }
-    ack
-}
-
 pub async fn execute_command_with_ctx(
     cmd: &GuardPolledCommand,
     ctx: &GuardBridgeExecCtx<'_>,
@@ -438,11 +342,18 @@ pub async fn execute_command_with_ctx(
         }
         GuardCommandKind::EnableKillswitch => {
             ctx.guard.set_manual_killswitch(true, ctx.state).await;
-            make_ack(cmd.id, true, "Сеть на компьютере заблокирована", &ctx.state.get_data().await, ctx)
+            make_ack(
+                cmd.id,
+                true,
+                "Сеть на компьютере заблокирована",
+                &ctx.state.get_data().await,
+                ctx,
+            )
         }
         GuardCommandKind::StatusSnapshot => {
             let data = ctx.state.get_data().await;
-            let text = if ctx.guard.is_manual_killswitch() || ctx.guard.any_provider_gate_blocked() {
+            let text = if ctx.guard.is_manual_killswitch() || ctx.guard.any_provider_gate_blocked()
+            {
                 "Сеть на паузе (защита активна)"
             } else {
                 "Защита активна"

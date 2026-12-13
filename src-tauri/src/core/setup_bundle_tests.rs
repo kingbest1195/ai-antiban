@@ -11,7 +11,11 @@ fn test_keypair() -> (Ed25519KeyPair, [u8; 32]) {
     (pair, pubkey)
 }
 
-fn sign_payload(pair: &Ed25519KeyPair, payload_json: &str, key_id: &str) -> SignedSetupBundleEnvelope {
+fn sign_payload(
+    pair: &Ed25519KeyPair,
+    payload_json: &str,
+    key_id: &str,
+) -> SignedSetupBundleEnvelope {
     let mut msg = Vec::with_capacity(SETUP_BUNDLE_DOMAIN_PREFIX.len() + payload_json.len());
     msg.extend_from_slice(SETUP_BUNDLE_DOMAIN_PREFIX);
     msg.extend_from_slice(payload_json.as_bytes());
@@ -62,14 +66,23 @@ fn sample_bundle_json(raw_key: &str, sub_url: Option<&str>, expires_at: &str) ->
 fn parses_and_normalizes_codes_and_setup_deep_links() {
     assert_eq!(
         parse_setup_code_or_link(" zstv-ab29-xy7z ").unwrap(),
-        SetupBundleSource { code: "ZSTV-AB29-XY7Z".into(), explicit_fetch_url: None }
+        SetupBundleSource {
+            code: "ZSTV-AB29-XY7Z".into(),
+            explicit_fetch_url: None
+        }
     );
     assert_eq!(
         parse_setup_code_or_link("ZASTAVA://setup/zstv-ab29-xy7z/").unwrap(),
-        SetupBundleSource { code: "ZSTV-AB29-XY7Z".into(), explicit_fetch_url: None }
+        SetupBundleSource {
+            code: "ZSTV-AB29-XY7Z".into(),
+            explicit_fetch_url: None
+        }
     );
     assert_eq!(
-        parse_setup_code_or_link("zastava://setup/https://zastava.site/setup-bundle/ZSTV-AB29-XY7Z").unwrap(),
+        parse_setup_code_or_link(
+            "zastava://setup/https://zastava.site/setup-bundle/ZSTV-AB29-XY7Z"
+        )
+        .unwrap(),
         SetupBundleSource {
             code: "ZSTV-AB29-XY7Z".into(),
             explicit_fetch_url: Some("https://zastava.site/setup-bundle/ZSTV-AB29-XY7Z".into()),
@@ -77,22 +90,35 @@ fn parses_and_normalizes_codes_and_setup_deep_links() {
     );
     // Rejects ambiguous 0/1/O/I/L? Wait: prompt regex is [A-Z2-9], so 0 and 1 are rejected!
     assert!(parse_setup_code_or_link("ZSTV-0000-1111").is_err());
-    assert!(parse_setup_code_or_link("zastava://setup/http://127.0.0.1/setup-bundle/ZSTV-AB29-XY7Z").is_err());
-    assert!(parse_setup_code_or_link("zastava://setup/https://localhost/setup-bundle/ZSTV-AB29-XY7Z").is_err());
+    assert!(
+        parse_setup_code_or_link("zastava://setup/http://127.0.0.1/setup-bundle/ZSTV-AB29-XY7Z")
+            .is_err()
+    );
+    assert!(
+        parse_setup_code_or_link("zastava://setup/https://localhost/setup-bundle/ZSTV-AB29-XY7Z")
+            .is_err()
+    );
 }
 
 #[test]
 fn verifies_ed25519_before_json_parse_and_rejects_tampering_or_unknown_key_id() {
     let (pair, pubkey) = test_keypair();
-    let payload = sample_bundle_json("socks5://user:pass@93.184.216.34:1080", Some("https://zastava.site/sub/1"), "2026-12-12T20:00:00Z");
+    let payload = sample_bundle_json(
+        "socks5://user:pass@93.184.216.34:1080",
+        Some("https://zastava.site/sub/1"),
+        "2026-12-12T20:00:00Z",
+    );
     let env = sign_payload(&pair, &payload, "b1");
     let now = 1_797_020_000u64; // ~2026-12-11T20:13:20Z? Let's use chrono timestamp!
-    let now_dt = chrono::DateTime::parse_from_rfc3339("2026-12-11T21:00:00Z").unwrap().timestamp() as u64;
+    let now_dt = chrono::DateTime::parse_from_rfc3339("2026-12-11T21:00:00Z")
+        .unwrap()
+        .timestamp() as u64;
     let _ = now;
 
     let parsed = verify_and_parse_setup_bundle_with_lookup(&env, now_dt, |kid| {
         (kid == "b1").then_some(pubkey)
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(parsed.version, 1);
     assert_eq!(parsed.routes.len(), 1);
 
@@ -100,7 +126,8 @@ fn verifies_ed25519_before_json_parse_and_rejects_tampering_or_unknown_key_id() 
     let mut bad_kid = env.clone();
     bad_kid.key_id = "b99".into();
     assert!(matches!(
-        verify_and_parse_setup_bundle_with_lookup(&bad_kid, now_dt, |kid| (kid == "b1").then_some(pubkey)),
+        verify_and_parse_setup_bundle_with_lookup(&bad_kid, now_dt, |kid| (kid == "b1")
+            .then_some(pubkey)),
         Err(SetupBundleError::UnknownKeyId(_))
     ));
 
@@ -108,7 +135,8 @@ fn verifies_ed25519_before_json_parse_and_rejects_tampering_or_unknown_key_id() 
     let mut tampered = env.clone();
     tampered.payload_json = "{not-even-valid-json".into();
     assert_eq!(
-        verify_and_parse_setup_bundle_with_lookup(&tampered, now_dt, |kid| (kid == "b1").then_some(pubkey)),
+        verify_and_parse_setup_bundle_with_lookup(&tampered, now_dt, |kid| (kid == "b1")
+            .then_some(pubkey)),
         Err(SetupBundleError::InvalidSignature)
     );
 
@@ -116,25 +144,35 @@ fn verifies_ed25519_before_json_parse_and_rejects_tampering_or_unknown_key_id() 
     let mut one_byte = env.clone();
     one_byte.payload_json = one_byte.payload_json.replacen("\"safe\"", "\"strict\"", 1);
     assert_eq!(
-        verify_and_parse_setup_bundle_with_lookup(&one_byte, now_dt, |kid| (kid == "b1").then_some(pubkey)),
+        verify_and_parse_setup_bundle_with_lookup(&one_byte, now_dt, |kid| (kid == "b1")
+            .then_some(pubkey)),
         Err(SetupBundleError::InvalidSignature)
     );
 
     // 4) Embedded b1 pubkey lookup works for "b1" and rejects unknown
-    assert_eq!(resolve_setup_bundle_pubkey("b1"), Some(SETUP_BUNDLE_PUBKEY_B1));
+    assert_eq!(
+        resolve_setup_bundle_pubkey("b1"),
+        Some(SETUP_BUNDLE_PUBKEY_B1)
+    );
     assert_eq!(resolve_setup_bundle_pubkey("b2"), None);
 }
 
 #[test]
 fn rejects_expired_unknown_fields_and_ssrf_private_loopback_urls() {
     let (pair, pubkey) = test_keypair();
-    let now_dt = chrono::DateTime::parse_from_rfc3339("2026-12-11T21:00:00Z").unwrap().timestamp() as u64;
+    let now_dt = chrono::DateTime::parse_from_rfc3339("2026-12-11T21:00:00Z")
+        .unwrap()
+        .timestamp() as u64;
     let lookup = |kid: &str| (kid == "b1").then_some(pubkey);
 
     // Expired bundle
     let expired = sign_payload(
         &pair,
-        &sample_bundle_json("socks5://u:p@93.184.216.34:1080", None, "2026-12-11T20:30:00Z"),
+        &sample_bundle_json(
+            "socks5://u:p@93.184.216.34:1080",
+            None,
+            "2026-12-11T20:30:00Z",
+        ),
         "b1",
     );
     assert_eq!(
@@ -145,8 +183,12 @@ fn rejects_expired_unknown_fields_and_ssrf_private_loopback_urls() {
     // Unknown field denied by #[serde(deny_unknown_fields)]
     let unknown = sign_payload(
         &pair,
-        &sample_bundle_json("socks5://u:p@93.184.216.34:1080", None, "2026-12-12T20:00:00Z")
-            .replacen("\"version\":1", "\"version\":1,\"evil_exec\":\"calc\"", 1),
+        &sample_bundle_json(
+            "socks5://u:p@93.184.216.34:1080",
+            None,
+            "2026-12-12T20:00:00Z",
+        )
+        .replacen("\"version\":1", "\"version\":1,\"evil_exec\":\"calc\"", 1),
         "b1",
     );
     assert!(matches!(
@@ -157,7 +199,8 @@ fn rejects_expired_unknown_fields_and_ssrf_private_loopback_urls() {
     // Loopback / RFC1918 / link-local / localhost in raw_key and sub_url
     let bad_zastava_loopback = format!(
         "zastava://{}",
-        URL_SAFE_NO_PAD.encode(r#"{"v":2,"entry":[{"proto":"https","host":"127.0.0.1","port":443}]}"#)
+        URL_SAFE_NO_PAD
+            .encode(r#"{"v":2,"entry":[{"proto":"https","host":"127.0.0.1","port":443}]}"#)
     );
     for (raw_key, sub_url) in [
         ("socks5://127.0.0.1:1080", None),
@@ -168,8 +211,14 @@ fn rejects_expired_unknown_fields_and_ssrf_private_loopback_urls() {
         ("socks5://192.168.1.1:1080", None),
         ("socks5://169.254.169.254:80", None),
         (bad_zastava_loopback.as_str(), None),
-        ("socks5://93.184.216.34:1080", Some("http://zastava.site/sub/1")),
-        ("socks5://93.184.216.34:1080", Some("https://192.168.0.1/sub/1")),
+        (
+            "socks5://93.184.216.34:1080",
+            Some("http://zastava.site/sub/1"),
+        ),
+        (
+            "socks5://93.184.216.34:1080",
+            Some("https://192.168.0.1/sub/1"),
+        ),
     ] {
         let env = sign_payload(
             &pair,

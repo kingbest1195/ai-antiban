@@ -99,15 +99,13 @@ pub fn resolve_main_close_action() -> MainCloseAction {
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     match event {
         tauri::WindowEvent::CloseRequested { api, .. } => match window.label() {
-            "main" => {
-                match resolve_main_close_action() {
-                    MainCloseAction::HideToTray => {
-                        api.prevent_close();
-                        crate::tray::hide_tray_popover_cmd(window.app_handle());
-                        let _ = window.hide();
-                    }
+            "main" => match resolve_main_close_action() {
+                MainCloseAction::HideToTray => {
+                    api.prevent_close();
+                    crate::tray::hide_tray_popover_cmd(window.app_handle());
+                    let _ = window.hide();
                 }
-            }
+            },
             "alert-popup" => {
                 let _ = window.set_ignore_cursor_events(true);
                 let _ = window.hide();

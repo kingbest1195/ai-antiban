@@ -2,14 +2,16 @@
 //! Strictly disabled by default (`v42.guard_bridge.enabled == false`): zero background tasks and zero HTTP calls.
 
 pub mod commands;
+mod commands_ops;
 pub mod contract;
 pub mod sanitize;
 pub mod status;
-pub mod transport;
-pub mod worker;
 #[cfg(test)]
 #[path = "bridge_tests.rs"]
 mod tests;
+pub mod transport;
+pub mod worker;
+mod worker_events;
 
 use std::time::Duration;
 
@@ -19,7 +21,9 @@ use crate::auditor::network::current_timestamp;
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, AppStateData};
 
-pub use commands::{GuardBoxFuture, GuardBridgeExecCtx, GuardBridgeHostOps, execute_command_with_ctx};
+pub use commands::{
+    GuardBoxFuture, GuardBridgeExecCtx, GuardBridgeHostOps, execute_command_with_ctx,
+};
 pub use contract::{
     GuardAckPayload, GuardAckResult, GuardBridgeStatus, GuardCommandKind, GuardHeartbeatPayload,
     GuardPolledCommand, GuardQuarantinePayload, GuardRouteSummary, GuardStatusSnapshot,
@@ -36,7 +40,8 @@ pub use status::{
     resolve_effective_guard_route, summarize_provider_routes,
 };
 pub(crate) use transport::{
-    is_permanent_client_error, ordered_enabled_routes, send_heartbeat_with_uptime, send_with_cascade,
+    is_permanent_client_error, ordered_enabled_routes, send_heartbeat_with_uptime,
+    send_with_cascade,
 };
 pub use transport::{poll_once, send_ack, send_event, send_heartbeat, send_quarantine_sync};
 pub use worker::GuardBridgeRuntime;
@@ -66,8 +71,14 @@ pub fn resolve_guard_api_base(override_base: Option<&str>) -> String {
     if let Some(b) = override_base.map(str::trim).filter(|s| !s.is_empty()) {
         return b.trim_end_matches('/').to_string();
     }
-    for key in ["ZASTAVA_GUARD_API_BASE", "ZASTAVA_SETUP_BUNDLE_API_BASE", "ZASTAVA_BOT_API_URL"] {
-        if let Ok(val) = std::env::var(key) && !val.trim().is_empty() {
+    for key in [
+        "ZASTAVA_GUARD_API_BASE",
+        "ZASTAVA_SETUP_BUNDLE_API_BASE",
+        "ZASTAVA_BOT_API_URL",
+    ] {
+        if let Ok(val) = std::env::var(key)
+            && !val.trim().is_empty()
+        {
             return val.trim().trim_end_matches('/').to_string();
         }
     }
@@ -89,7 +100,10 @@ pub fn validate_pairing_code(raw: &str) -> Result<String, String> {
 
 pub fn status_from_state(data: &AppStateData) -> GuardBridgeStatus {
     let gb = &data.v42.guard_bridge;
-    let has_token = gb.device_token_enc.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let has_token = gb
+        .device_token_enc
+        .as_deref()
+        .is_some_and(|t| !t.trim().is_empty());
     GuardBridgeStatus {
         enabled: gb.enabled,
         connected: gb.enabled && has_token,
@@ -121,18 +135,19 @@ pub async fn pair_with_code(
     if let Some(fp) = fingerprint
         && let Some(obj) = body.as_object_mut()
     {
-        obj.insert("device_fingerprint_hash".to_string(), serde_json::Value::String(fp));
+        obj.insert(
+            "device_fingerprint_hash".to_string(),
+            serde_json::Value::String(fp),
+        );
     }
     let routes = ordered_enabled_routes(&state.get_data().await);
     let try_req = |client: reqwest::Client| {
         let (url, body) = (url.clone(), body.clone());
         async move {
-            let resp = client
-                .post(&url)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| "Не удалось подключиться к серверу Telegram-пульта.".to_string())?;
+            let resp =
+                client.post(&url).json(&body).send().await.map_err(|_| {
+                    "Не удалось подключиться к серверу Telegram-пульта.".to_string()
+                })?;
             if !resp.status().is_success() {
                 let c = resp.status().as_u16();
                 return Err(if matches!(c, 400 | 404 | 410) {

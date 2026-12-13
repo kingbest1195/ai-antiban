@@ -324,11 +324,9 @@ pub async fn activate_post_payment_quarantine(
     )
     .await?;
     if status.active {
-        let label = super::clean_room::resolve_quarantine_profile_label(
-            &state,
-            pid_for_label.as_deref(),
-        )
-        .await;
+        let label =
+            super::clean_room::resolve_quarantine_profile_label(&state, pid_for_label.as_deref())
+                .await;
         let started_at = status.quarantine.as_ref().map(|q| q.started_at);
         super::clean_room::notify_guard_quarantine_async(&app, &state, "start", label, started_at)
             .await;

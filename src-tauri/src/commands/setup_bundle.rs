@@ -94,7 +94,9 @@ async fn fetch_envelope_with_fallback(
     gateway_port: u16,
 ) -> Result<SignedSetupBundleEnvelope, String> {
     let direct = reqwest::Client::builder()
-        .timeout(BUNDLE_HTTP_TIMEOUT).user_agent(NEUTRAL_USER_AGENT).build()
+        .timeout(BUNDLE_HTTP_TIMEOUT)
+        .user_agent(NEUTRAL_USER_AGENT)
+        .build()
         .map_err(|_| "Не удалось создать HTTP-клиент.".to_string())?;
     let first_err = match send_get_envelope_once(&direct, url).await {
         Ok(Ok(env)) => return Ok(env),
@@ -102,9 +104,13 @@ async fn fetch_envelope_with_fallback(
         Ok(Err(msg)) => msg,
         Err(_) => "Не удалось подключиться к серверу настроек.".to_string(),
     };
-    let Some(active_route) = route else { return Err(first_err); };
+    let Some(active_route) = route else {
+        return Err(first_err);
+    };
     let route_client = build_route_client(active_route, gateway_port, BUNDLE_HTTP_TIMEOUT).await?;
-    send_get_envelope_once(&route_client, url).await.unwrap_or(Err(first_err))
+    send_get_envelope_once(&route_client, url)
+        .await
+        .unwrap_or(Err(first_err))
 }
 
 async fn post_json_with_fallback(
@@ -114,12 +120,21 @@ async fn post_json_with_fallback(
     gateway_port: u16,
 ) -> Option<reqwest::StatusCode> {
     let direct = reqwest::Client::builder()
-        .timeout(BUNDLE_HTTP_TIMEOUT).user_agent(NEUTRAL_USER_AGENT).build().ok()?;
+        .timeout(BUNDLE_HTTP_TIMEOUT)
+        .user_agent(NEUTRAL_USER_AGENT)
+        .build()
+        .ok()?;
     if let Ok(resp) = direct.post(url).json(body).send().await {
-        if resp.status().is_success() { return Some(resp.status()); }
-        if !resp.status().is_server_error() { return None; }
+        if resp.status().is_success() {
+            return Some(resp.status());
+        }
+        if !resp.status().is_server_error() {
+            return None;
+        }
     }
-    let route_client = build_route_client(route?, gateway_port, BUNDLE_HTTP_TIMEOUT).await.ok()?;
+    let route_client = build_route_client(route?, gateway_port, BUNDLE_HTTP_TIMEOUT)
+        .await
+        .ok()?;
     let resp = route_client.post(url).json(body).send().await.ok()?;
     resp.status().is_success().then_some(resp.status())
 }
@@ -196,7 +211,10 @@ where
     let bundle = verify_and_parse_setup_bundle_with_lookup(&env, now, pubkey_lookup)
         .map_err(|e| e.to_string())?;
     let data = state.get_data().await;
-    Ok((build_setup_bundle_preview(&code, &bundle, &data, now), bundle))
+    Ok((
+        build_setup_bundle_preview(&code, &bundle, &data, now),
+        bundle,
+    ))
 }
 /// Fetches, Ed25519-verifies, saves a rollback snapshot, merges into `AppState`, and confirms best-effort.
 pub async fn apply_setup_bundle_with_env<F>(
@@ -219,13 +237,14 @@ where
     let bundle = verify_and_parse_setup_bundle_with_lookup(&env, now, pubkey_lookup)
         .map_err(|e| e.to_string())?;
     let guard_token = match (pair_guard, bundle.guard_pairing_code.as_deref()) {
-        (true, Some(pc)) => pair_guard_best_effort(&api_base, pc, active_route.as_ref(), gateway_port).await,
+        (true, Some(pc)) => {
+            pair_guard_best_effort(&api_base, pc, active_route.as_ref(), gateway_port).await
+        }
         _ => None,
     };
     let prev = state.get_data().await;
-    let (next, added_routes, created_clean_room, guard_paired) = merge_setup_bundle_into_state(
-        &prev, &bundle, &api_base, pair_guard, guard_token, now,
-    )?;
+    let (next, added_routes, created_clean_room, guard_paired) =
+        merge_setup_bundle_into_state(&prev, &bundle, &api_base, pair_guard, guard_token, now)?;
     let rollback_dir = data_dir.cloned().or_else(|| state.storage_dir());
     let can_rollback = if let Some(ref dir) = rollback_dir {
         save_setup_bundle_rollback(dir, &code, &bundle.bundle_id, &prev, now)?;
@@ -233,21 +252,35 @@ where
     } else {
         false
     };
-    state.replace_data_and_save(next.clone()).await.map_err(|e| e.to_string())?;
+    state
+        .replace_data_and_save(next.clone())
+        .await
+        .map_err(|e| e.to_string())?;
     if let Some(dir) = rollback_dir {
         let profile = next.v4.claude_telemetry.profile;
         let include_shell = next.v4.claude_telemetry.include_shell_env;
         let _ = tokio::task::spawn_blocking(move || {
             let _ = apply_claude_telemetry(&dir, profile, include_shell, now);
-        }).await;
+        })
+        .await;
     }
     let confirm_body = serde_json::json!({ "os": current_os_name() });
-    let confirm_sent =
-        post_json_with_fallback(&confirm_url, &confirm_body, active_route.as_ref(), gateway_port)
-            .await.is_some();
+    let confirm_sent = post_json_with_fallback(
+        &confirm_url,
+        &confirm_body,
+        active_route.as_ref(),
+        gateway_port,
+    )
+    .await
+    .is_some();
     Ok(SetupBundleApplyResult {
-        code, bundle_id: bundle.bundle_id, added_routes, created_clean_room,
-        guard_paired, confirm_sent, can_rollback,
+        code,
+        bundle_id: bundle.bundle_id,
+        added_routes,
+        created_clean_room,
+        guard_paired,
+        confirm_sent,
+        can_rollback,
     })
 }
 
@@ -281,13 +314,23 @@ pub async fn apply_setup_bundle(
     auditor: tauri::State<'_, Auditor>,
 ) -> Result<SetupBundleApplyResult, String> {
     let data_dir = app.path().app_data_dir().ok();
-    let gateway_port = app.try_state::<crate::proxy::ProxyManager>()
-        .map(|pm| pm.server.bound_addr.port()).unwrap_or(0);
+    let gateway_port = app
+        .try_state::<crate::proxy::ProxyManager>()
+        .map(|pm| pm.server.bound_addr.port())
+        .unwrap_or(0);
     let res = apply_setup_bundle_with_env(
-        &code_or_link, pair_guard, data_dir.as_ref(), &state, None, gateway_port,
+        &code_or_link,
+        pair_guard,
+        data_dir.as_ref(),
+        &state,
+        None,
+        gateway_port,
         resolve_setup_bundle_pubkey,
-    ).await?;
-    for r in state.get_routes().await { auditor.resolver.invalidate_route(&r.id).await; }
+    )
+    .await?;
+    for r in state.get_routes().await {
+        auditor.resolver.invalidate_route(&r.id).await;
+    }
     if let Some(gb) = app.try_state::<std::sync::Arc<crate::guard_bridge::GuardBridgeRuntime>>() {
         gb.sync_from_state().await;
     }
@@ -303,10 +346,14 @@ pub async fn rollback_last_setup_bundle(
     state: tauri::State<'_, AppContext>,
     auditor: tauri::State<'_, Auditor>,
 ) -> Result<SetupBundleRollbackResult, String> {
-    let data_dir = app.path().app_data_dir()
+    let data_dir = app
+        .path()
+        .app_data_dir()
         .map_err(|e| format!("Не удалось открыть папку данных: {e}"))?;
     let res = rollback_last_setup_bundle_in(&data_dir, &state).await?;
-    for r in state.get_routes().await { auditor.resolver.invalidate_route(&r.id).await; }
+    for r in state.get_routes().await {
+        auditor.resolver.invalidate_route(&r.id).await;
+    }
     if let Some(gb) = app.try_state::<std::sync::Arc<crate::guard_bridge::GuardBridgeRuntime>>() {
         gb.sync_from_state().await;
     }

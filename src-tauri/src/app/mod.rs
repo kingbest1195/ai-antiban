@@ -99,7 +99,11 @@ pub fn run() {
             tauri::async_runtime::block_on(async {
                 guard_bridge.attach_app(app.handle().clone(), gb_port).await;
                 guard_bridge
-                    .attach_services(data_dir.clone(), Some(risk_auditor.clone()), Some(gb_host_ops))
+                    .attach_services(
+                        data_dir.clone(),
+                        Some(risk_auditor.clone()),
+                        Some(gb_host_ops),
+                    )
                     .await;
             });
             app.manage(guard_bridge);

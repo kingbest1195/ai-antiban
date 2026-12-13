@@ -139,7 +139,11 @@ pub fn build_hardened_chromium_args_for_os(
     if let Some(url) = target_url.map(str::trim).filter(|u| !u.is_empty())
         && (url.starts_with("https://") || url.starts_with("http://"))
     {
-        args.push(if enable_cdp_tz { "about:blank".into() } else { url.into() });
+        args.push(if enable_cdp_tz {
+            "about:blank".into()
+        } else {
+            url.into()
+        });
     }
     args
 }
@@ -275,14 +279,8 @@ pub fn launch_hardened_sandbox_with_config(
     let pid = if crate::sysproxy::os_effects_enabled() {
         let use_native_win_tz =
             cfg!(target_os = "windows") && !enable_cdp_tz && !os_tz_matches_exit;
-        let applied_native_tz = if use_native_win_tz
-            && let Some(tz) = tz_for_spawn
-        {
-            super::win_tz_sandbox::apply_sandbox_windows_tz(
-                app_data_dir,
-                profile_id.as_str(),
-                tz,
-            )?
+        let applied_native_tz = if use_native_win_tz && let Some(tz) = tz_for_spawn {
+            super::win_tz_sandbox::apply_sandbox_windows_tz(app_data_dir, profile_id.as_str(), tz)?
         } else {
             false
         };
@@ -349,7 +347,13 @@ pub fn launch_hardened_sandbox_with_config(
             },
             cdp_handle,
         );
-        let _ = write_sandbox_meta(&profile_dir, SandboxMeta { pid: child_pid, alias_port });
+        let _ = write_sandbox_meta(
+            &profile_dir,
+            SandboxMeta {
+                pid: child_pid,
+                alias_port,
+            },
+        );
         Some(child_pid)
     } else {
         let _ = write_sandbox_meta(&profile_dir, SandboxMeta { pid: 0, alias_port });

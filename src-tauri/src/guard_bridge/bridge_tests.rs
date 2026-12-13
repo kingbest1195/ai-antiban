@@ -108,7 +108,9 @@ fn parse_polled_command_supports_all_9_commands_and_rejects_invalid() {
 
     assert!(parse_polled_command(br#"{"command":{"id":3,"command":"exec_shell"}}"#).is_err());
     assert!(parse_polled_command(br#"{"command":{"id":0,"command":"status_snapshot"}}"#).is_err());
-    assert!(parse_polled_command(br#"{"command":{"id":"abc","command":"status_snapshot"}}"#).is_err());
+    assert!(
+        parse_polled_command(br#"{"command":{"id":"abc","command":"status_snapshot"}}"#).is_err()
+    );
 }
 
 #[test]
@@ -119,14 +121,28 @@ fn build_heartbeat_payload_honestly_reports_system_vpn_vs_zastava_route() {
     // 1. Imported key exists in `routes`, but default_route_id is None (System VPN active):
     // must report `system_vpn` and "Ваш системный VPN", NEVER falsely pick routes[0]!
     let mut sys_vpn_data = AppStateData::default();
-    sys_vpn_data.routes.push(sample_route("r-se", "Zastava · Швеция", true));
+    sys_vpn_data
+        .routes
+        .push(sample_route("r-se", "Zastava · Швеция", true));
     sys_vpn_data.default_route_id = None;
     let hb_vpn = build_heartbeat_payload(&sys_vpn_data, &guard, &health, Some(300));
     assert_eq!(hb_vpn.route_kind.as_deref(), Some("system_vpn"));
     assert_eq!(hb_vpn.active_route_id, None);
     assert_eq!(hb_vpn.active_route_label.as_deref(), Some(SYSTEM_VPN_LABEL));
-    assert!(hb_vpn.provider_routes_summary.as_deref().unwrap().contains("Claude: системный VPN"));
-    assert!(!hb_vpn.provider_routes_summary.as_deref().unwrap().contains("Zastava · Швеция"));
+    assert!(
+        hb_vpn
+            .provider_routes_summary
+            .as_deref()
+            .unwrap()
+            .contains("Claude: системный VPN")
+    );
+    assert!(
+        !hb_vpn
+            .provider_routes_summary
+            .as_deref()
+            .unwrap()
+            .contains("Zastava · Швеция")
+    );
 
     // 2. Zastava route active + 1 active 72h quarantine profile
     let mut data = AppStateData::default();
@@ -165,19 +181,57 @@ fn build_heartbeat_payload_honestly_reports_system_vpn_vs_zastava_route() {
     let val = serde_json::to_value(&hb).unwrap();
     let obj = val.as_object().unwrap();
 
-    assert_eq!(obj.get("active_route_id").and_then(|v| v.as_str()), Some("r-nl"));
-    assert_eq!(obj.get("active_route_label").and_then(|v| v.as_str()), Some("Личный NL"));
-    assert_eq!(obj.get("route_kind").and_then(|v| v.as_str()), Some("zastava_route"));
-    assert_eq!(obj.get("quarantine_profiles_count").and_then(|v| v.as_u64()), Some(1));
-    assert_eq!(obj.get("killswitch_active").and_then(|v| v.as_bool()), Some(false));
-    assert_eq!(obj.get("protection_score").and_then(|v| v.as_u64()), Some(94));
-    assert_eq!(obj.get("zero_leak_streak_days").and_then(|v| v.as_u64()), Some(9));
-    assert_eq!(obj.get("uptime_seconds").and_then(|v| v.as_u64()), Some(1234));
-    assert_eq!(obj.get("tunnel_healthy").and_then(|v| v.as_bool()), Some(true));
+    assert_eq!(
+        obj.get("active_route_id").and_then(|v| v.as_str()),
+        Some("r-nl")
+    );
+    assert_eq!(
+        obj.get("active_route_label").and_then(|v| v.as_str()),
+        Some("Личный NL")
+    );
+    assert_eq!(
+        obj.get("route_kind").and_then(|v| v.as_str()),
+        Some("zastava_route")
+    );
+    assert_eq!(
+        obj.get("quarantine_profiles_count")
+            .and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert_eq!(
+        obj.get("killswitch_active").and_then(|v| v.as_bool()),
+        Some(false)
+    );
+    assert_eq!(
+        obj.get("protection_score").and_then(|v| v.as_u64()),
+        Some(94)
+    );
+    assert_eq!(
+        obj.get("zero_leak_streak_days").and_then(|v| v.as_u64()),
+        Some(9)
+    );
+    assert_eq!(
+        obj.get("uptime_seconds").and_then(|v| v.as_u64()),
+        Some(1234)
+    );
+    assert_eq!(
+        obj.get("tunnel_healthy").and_then(|v| v.as_bool()),
+        Some(true)
+    );
     assert_eq!(obj.get("latency_ms").and_then(|v| v.as_u64()), Some(85));
 
-    for forbidden in ["connected", "device_label", "manual_killswitch", "paused", "blocked_leaks_count", "routes"] {
-        assert!(!obj.contains_key(forbidden), "heartbeat must not include extra key {forbidden}");
+    for forbidden in [
+        "connected",
+        "device_label",
+        "manual_killswitch",
+        "paused",
+        "blocked_leaks_count",
+        "routes",
+    ] {
+        assert!(
+            !obj.contains_key(forbidden),
+            "heartbeat must not include extra key {forbidden}"
+        );
     }
 }
 
@@ -186,8 +240,22 @@ fn scrub_to_safe_multiline_text_strips_paths_urls_emails_and_prompt_markers() {
     let dirty = "Line 1: /Users/alice/dev/app and C:\\Users\\bob\\doc\nLine 2: https://evil.test/a user@example.com\nLine 3: RESTORE_PROMPT system_prompt prompt";
     let clean = scrub_to_safe_multiline_text(dirty, 1024).unwrap();
     let low = clean.to_ascii_lowercase();
-    for forbidden in ["://", "http:", "https:", "prompt", "system_prompt", "/users/", "/home/", "c:\\", "\\", "user@example.com"] {
-        assert!(!low.contains(forbidden), "scrubbed output leaked {forbidden}: {clean}");
+    for forbidden in [
+        "://",
+        "http:",
+        "https:",
+        "prompt",
+        "system_prompt",
+        "/users/",
+        "/home/",
+        "c:\\",
+        "\\",
+        "user@example.com",
+    ] {
+        assert!(
+            !low.contains(forbidden),
+            "scrubbed output leaked {forbidden}: {clean}"
+        );
     }
     assert!(clean.contains('\n'));
     assert!(clean.chars().count() <= 1024);
@@ -205,7 +273,10 @@ fn sanitize_event_payload_and_ack_payload_strip_forbidden_keys_and_nested_values
     });
     let clean = sanitize_event_payload(dirty);
     assert_eq!(clean.get("route_id").and_then(|v| v.as_str()), Some("r-nl"));
-    assert_eq!(clean.get("reason").and_then(|v| v.as_str()), Some("manual_killswitch"));
+    assert_eq!(
+        clean.get("reason").and_then(|v| v.as_str()),
+        Some("manual_killswitch")
+    );
     assert_eq!(clean.get("blocked_leaks").and_then(|v| v.as_u64()), Some(4));
     assert!(!clean.contains_key("route_label"));
     assert!(!clean.contains_key("snapshot"));
@@ -238,7 +309,8 @@ fn sanitize_event_payload_and_ack_payload_strip_forbidden_keys_and_nested_values
 fn build_status_snapshot_excludes_ips_credentials_and_sub_urls() {
     let mut data = AppStateData::default();
     data.routes.push(sample_route("r-nl", "Личный NL", true));
-    data.routes.push(sample_route("r-off", "Отключённый", false));
+    data.routes
+        .push(sample_route("r-off", "Отключённый", false));
     data.default_route_id = Some("r-nl".to_string());
     data.v42.survival.last_xray_score = Some(94);
     data.v42.survival.zero_leak_streak_days = 9;
@@ -256,7 +328,12 @@ fn build_status_snapshot_excludes_ips_credentials_and_sub_urls() {
     assert_eq!(snap.routes.len(), 1);
 
     let json = serde_json::to_string(&snap).unwrap();
-    for secret in ["185.10.20.30", "socks5://", "secret-token", "tok-secret-999"] {
+    for secret in [
+        "185.10.20.30",
+        "socks5://",
+        "secret-token",
+        "tok-secret-999",
+    ] {
         assert!(!json.contains(secret), "snapshot leaked {secret}");
     }
 }
@@ -265,8 +342,10 @@ fn build_status_snapshot_excludes_ips_credentials_and_sub_urls() {
 fn ordered_enabled_routes_prioritizes_default_and_includes_all_usable_routes() {
     let mut data = AppStateData::default();
     data.routes.push(sample_route("r-first", "Маршрут 1", true));
-    data.routes.push(sample_route("r-off", "Отключённый", false));
-    data.routes.push(sample_route("r-default", "Основной", true));
+    data.routes
+        .push(sample_route("r-off", "Отключённый", false));
+    data.routes
+        .push(sample_route("r-default", "Основной", true));
     data.routes.push(sample_route("r-third", "Запасной", true));
     data.default_route_id = Some("r-default".to_string());
 

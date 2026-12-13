@@ -13,7 +13,9 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use zastava_lib::commands::setup_bundle::{apply_setup_bundle_with_env, preview_setup_bundle_with_env};
+use zastava_lib::commands::setup_bundle::{
+    apply_setup_bundle_with_env, preview_setup_bundle_with_env,
+};
 use zastava_lib::commands::setup_bundle_merge::rollback_last_setup_bundle_in;
 use zastava_lib::core::setup_bundle::{SETUP_BUNDLE_DOMAIN_PREFIX, SignedSetupBundleEnvelope};
 use zastava_lib::routing::{Entry, EntryProto, Route};
@@ -30,7 +32,11 @@ fn make_keypair() -> (Ed25519KeyPair, [u8; 32]) {
     (pair, pubkey)
 }
 
-fn sign_envelope(pair: &Ed25519KeyPair, payload_json: &str, key_id: &str) -> SignedSetupBundleEnvelope {
+fn sign_envelope(
+    pair: &Ed25519KeyPair,
+    payload_json: &str,
+    key_id: &str,
+) -> SignedSetupBundleEnvelope {
     let mut msg = Vec::with_capacity(SETUP_BUNDLE_DOMAIN_PREFIX.len() + payload_json.len());
     msg.extend_from_slice(SETUP_BUNDLE_DOMAIN_PREFIX);
     msg.extend_from_slice(payload_json.as_bytes());
@@ -95,7 +101,9 @@ async fn spawn_mock_bundle_server(
 
     tokio::spawn(async move {
         loop {
-            let Ok((mut sock, _)) = listener.accept().await else { break };
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
             let env_json = env_json.clone();
             let get_hits = Arc::clone(&get_hits_bg);
             let confirm_hits = Arc::clone(&confirm_hits_bg);
@@ -108,7 +116,9 @@ async fn spawn_mock_bundle_server(
                 let (status, body) = if first_line.starts_with("GET /setup-bundle/") {
                     get_hits.fetch_add(1, Ordering::SeqCst);
                     ("200 OK", env_json)
-                } else if first_line.starts_with("POST /setup-bundle/") && first_line.contains("/confirm") {
+                } else if first_line.starts_with("POST /setup-bundle/")
+                    && first_line.contains("/confirm")
+                {
                     confirm_hits.fetch_add(1, Ordering::SeqCst);
                     if fail_confirm {
                         let _ = sock.shutdown().await;
@@ -119,7 +129,10 @@ async fn spawn_mock_bundle_server(
                     if pair_ok {
                         ("200 OK", r#"{"device_token":"tok-guard-123","binding_id":7,"device_label":"Desktop"}"#.to_string())
                     } else {
-                        ("503 Service Unavailable", r#"{"detail":"unavailable"}"#.to_string())
+                        (
+                            "503 Service Unavailable",
+                            r#"{"detail":"unavailable"}"#.to_string(),
+                        )
                     }
                 } else {
                     ("404 Not Found", r#"{"detail":"not found"}"#.to_string())
@@ -135,7 +148,11 @@ async fn spawn_mock_bundle_server(
         }
     });
 
-    (format!("http://127.0.0.1:{}", addr.port()), get_hits, confirm_hits)
+    (
+        format!("http://127.0.0.1:{}", addr.port()),
+        get_hits,
+        confirm_hits,
+    )
 }
 
 fn existing_route() -> Route {
@@ -206,7 +223,8 @@ async fn tampered_payload_or_unknown_key_id_fails_before_state_mutation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn confirm_network_drop_preserves_local_apply_and_allows_retry_and_zero_regression_rollback() {
+async fn confirm_network_drop_preserves_local_apply_and_allows_retry_and_zero_regression_rollback()
+{
     let (pair, pubkey) = make_keypair();
     let env = sign_envelope(&pair, &build_valid_payload_json(), "b1");
     let lookup = |kid: &str| (kid == "b1").then_some(pubkey);
@@ -253,11 +271,13 @@ async fn confirm_network_drop_preserves_local_apply_and_allows_retry_and_zero_re
     state.replace_data_and_save(initial.clone()).await.unwrap();
 
     // 1) Network drop on /confirm (fail_confirm = true): local apply still succeeds!
-    let (base_drop, get_hits, confirm_hits) = spawn_mock_bundle_server(env.clone(), true, true).await;
-    let preview = preview_setup_bundle_with_env("ZSTV-AB29-XY7Z", &state, Some(&base_drop), 0, lookup)
-        .await
-        .unwrap()
-        .0;
+    let (base_drop, get_hits, confirm_hits) =
+        spawn_mock_bundle_server(env.clone(), true, true).await;
+    let preview =
+        preview_setup_bundle_with_env("ZSTV-AB29-XY7Z", &state, Some(&base_drop), 0, lookup)
+            .await
+            .unwrap()
+            .0;
     assert_eq!(preview.routes_to_add.len(), 1);
     assert!(preview.has_guard_pairing_code);
     assert!(preview.clean_room_to_create.is_some());
@@ -286,12 +306,21 @@ async fn confirm_network_drop_preserves_local_apply_and_allows_retry_and_zero_re
     assert!(after.routes.iter().any(|r| r.id == "r-existing-user"));
     assert!(after.manual_killswitch);
     assert_eq!(after.clean_room.tainted_ips, initial.clean_room.tainted_ips);
-    assert_eq!(after.clean_room.global_post_payment_quarantine, initial.clean_room.global_post_payment_quarantine);
+    assert_eq!(
+        after.clean_room.global_post_payment_quarantine,
+        initial.clean_room.global_post_payment_quarantine
+    );
     assert_eq!(after.clean_room.profiles.len(), 2);
     assert_eq!(after.clean_room.profiles[0].id, "cr-existing");
-    assert_eq!(after.provider_routes.get("gemini").map(String::as_str), after.default_route_id.as_deref());
+    assert_eq!(
+        after.provider_routes.get("gemini").map(String::as_str),
+        after.default_route_id.as_deref()
+    );
     assert!(after.v42.guard_bridge.enabled);
-    assert_eq!(std::fs::read_to_string(&profiles_file).unwrap(), profiles_before);
+    assert_eq!(
+        std::fs::read_to_string(&profiles_file).unwrap(),
+        profiles_before
+    );
 
     // 2) Re-applying does not duplicate routes or Clean Room profile, and succeeds when confirm recovers
     let (base_ok, _, confirm_hits_ok) = spawn_mock_bundle_server(env, false, false).await;
@@ -327,7 +356,9 @@ async fn confirm_network_drop_preserves_local_apply_and_allows_retry_and_zero_re
     assert_eq!(state.get_data().await.routes.len(), 2);
     assert!(!state.get_data().await.v42.guard_bridge.enabled);
 
-    let rb = rollback_last_setup_bundle_in(tmp.path(), &state).await.unwrap();
+    let rb = rollback_last_setup_bundle_in(tmp.path(), &state)
+        .await
+        .unwrap();
     assert!(rb.ok);
     assert_eq!(state.get_data().await, initial);
     // Persisted state.json also reflects exact rollback
@@ -363,8 +394,10 @@ async fn preview_falls_back_through_active_route_when_direct_endpoint_unreachabl
         }
     });
 
-    let mut data = AppStateData::default();
-    data.default_route_id = Some("r-proxy".into());
+    let mut data = AppStateData {
+        default_route_id: Some("r-proxy".into()),
+        ..Default::default()
+    };
     data.routes.push(Route {
         id: "r-proxy".into(),
         label: "Proxy".into(),
@@ -391,15 +424,12 @@ async fn preview_falls_back_through_active_route_when_direct_endpoint_unreachabl
     let state = AppState::new(data, None);
 
     let dead_base = format!("http://127.0.0.1:{dead_port}");
-    let (preview, _) = preview_setup_bundle_with_env(
-        "ZSTV-AB29-XY7Z",
-        &state,
-        Some(&dead_base),
-        0,
-        |kid| (kid == "b1").then_some(pubkey),
-    )
-    .await
-    .unwrap();
+    let (preview, _) =
+        preview_setup_bundle_with_env("ZSTV-AB29-XY7Z", &state, Some(&dead_base), 0, |kid| {
+            (kid == "b1").then_some(pubkey)
+        })
+        .await
+        .unwrap();
     assert_eq!(preview.code, "ZSTV-AB29-XY7Z");
     assert_eq!(preview.routes_to_add.len(), 1);
 }
@@ -424,7 +454,10 @@ fn setup_bundle_modules_contain_zero_lolbin_patterns() {
             "tasklist",
             "tzutil",
         ] {
-            assert!(!lower.contains(forbidden), "{rel} contains forbidden LOLBin pattern {forbidden}");
+            assert!(
+                !lower.contains(forbidden),
+                "{rel} contains forbidden LOLBin pattern {forbidden}"
+            );
         }
     }
 }

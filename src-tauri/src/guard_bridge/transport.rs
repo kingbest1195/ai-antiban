@@ -9,9 +9,8 @@ use crate::state::{AppState, AppStateData};
 
 use super::{
     GUARD_POLL_TIMEOUT, GUARD_SHORT_TIMEOUT, GuardAckPayload, GuardPolledCommand,
-    GuardQuarantinePayload, build_heartbeat_payload, is_supported_event_type,
-    parse_polled_command, resolve_guard_api_base, sanitize_event_payload,
-    sanitize_safe_short_text,
+    GuardQuarantinePayload, build_heartbeat_payload, is_supported_event_type, parse_polled_command,
+    resolve_guard_api_base, sanitize_event_payload, sanitize_safe_short_text,
 };
 
 pub(crate) fn direct_client(timeout: Duration) -> Result<reqwest::Client, String> {
@@ -25,10 +24,16 @@ pub(crate) fn direct_client(timeout: Duration) -> Result<reqwest::Client, String
 
 pub(crate) fn ordered_enabled_routes(data: &AppStateData) -> Vec<Route> {
     let now = current_timestamp();
-    let default_id = data.default_route_id.as_deref().filter(|id| *id != DIRECT_ROUTE_ID);
+    let default_id = data
+        .default_route_id
+        .as_deref()
+        .filter(|id| *id != DIRECT_ROUTE_ID);
     let mut routes = Vec::new();
     if let Some(def_id) = default_id
-        && let Some(r) = data.routes.iter().find(|r| r.id == def_id && r.check_usable(now).is_ok())
+        && let Some(r) = data
+            .routes
+            .iter()
+            .find(|r| r.id == def_id && r.check_usable(now).is_ok())
     {
         routes.push(r.clone());
     }
@@ -40,12 +45,20 @@ pub(crate) fn ordered_enabled_routes(data: &AppStateData) -> Vec<Route> {
     routes
 }
 
-pub(crate) async fn active_creds_and_routes(state: &AppState) -> Option<(String, String, Vec<Route>)> {
+pub(crate) async fn active_creds_and_routes(
+    state: &AppState,
+) -> Option<(String, String, Vec<Route>)> {
     let data = state.get_data().await;
     if !data.v42.guard_bridge.enabled {
         return None;
     }
-    let token = data.v42.guard_bridge.device_token_enc.as_deref()?.trim().to_string();
+    let token = data
+        .v42
+        .guard_bridge
+        .device_token_enc
+        .as_deref()?
+        .trim()
+        .to_string();
     if token.is_empty() {
         return None;
     }
@@ -92,7 +105,10 @@ where
 }
 
 pub(crate) fn should_fallback_http(err: &str) -> bool {
-    !matches!(err, "HTTP 400" | "HTTP 401" | "HTTP 403" | "HTTP 404" | "HTTP 422")
+    !matches!(
+        err,
+        "HTTP 400" | "HTTP 401" | "HTTP 403" | "HTTP 404" | "HTTP 422"
+    )
 }
 
 pub(crate) fn is_permanent_client_error(err: &str) -> bool {
@@ -125,10 +141,20 @@ async fn post_authed(
             }
         }
     };
-    send_with_cascade(routes, gateway_port, GUARD_SHORT_TIMEOUT, should_fallback_http, send).await
+    send_with_cascade(
+        routes,
+        gateway_port,
+        GUARD_SHORT_TIMEOUT,
+        should_fallback_http,
+        send,
+    )
+    .await
 }
 
-pub async fn poll_once(state: &AppState, gateway_port: u16) -> Result<Option<GuardPolledCommand>, String> {
+pub async fn poll_once(
+    state: &AppState,
+    gateway_port: u16,
+) -> Result<Option<GuardPolledCommand>, String> {
     let Some((base, token, routes)) = active_creds_and_routes(state).await else {
         return Ok(None);
     };
@@ -152,10 +178,21 @@ pub async fn poll_once(state: &AppState, gateway_port: u16) -> Result<Option<Gua
             parse_polled_command(&bytes)
         }
     };
-    send_with_cascade(&routes, gateway_port, GUARD_POLL_TIMEOUT, should_fallback_http, send).await
+    send_with_cascade(
+        &routes,
+        gateway_port,
+        GUARD_POLL_TIMEOUT,
+        should_fallback_http,
+        send,
+    )
+    .await
 }
 
-pub async fn send_heartbeat(state: &AppState, guard: &NetworkGuard, gateway_port: u16) -> Result<bool, String> {
+pub async fn send_heartbeat(
+    state: &AppState,
+    guard: &NetworkGuard,
+    gateway_port: u16,
+) -> Result<bool, String> {
     send_heartbeat_with_uptime(state, guard, gateway_port, None).await
 }
 
@@ -171,7 +208,15 @@ pub async fn send_heartbeat_with_uptime(
     let data = state.get_data().await;
     let payload = build_heartbeat_payload(&data, guard, state.route_health(), uptime_seconds);
     let body = serde_json::to_value(payload).map_err(|e| e.to_string())?;
-    post_authed(&base, "/guard/heartbeat", &token, &body, &routes, gateway_port).await?;
+    post_authed(
+        &base,
+        "/guard/heartbeat",
+        &token,
+        &body,
+        &routes,
+        gateway_port,
+    )
+    .await?;
     Ok(true)
 }
 
@@ -198,7 +243,11 @@ pub async fn send_event(
     Ok(true)
 }
 
-pub async fn send_ack(state: &AppState, ack: &GuardAckPayload, gateway_port: u16) -> Result<bool, String> {
+pub async fn send_ack(
+    state: &AppState,
+    ack: &GuardAckPayload,
+    gateway_port: u16,
+) -> Result<bool, String> {
     let Some((base, token, routes)) = active_creds_and_routes(state).await else {
         return Ok(false);
     };
@@ -228,17 +277,24 @@ pub async fn send_quarantine_sync(
     } else {
         "start"
     };
-    let clean_label = sanitize_safe_short_text(profile_label, 64)
-        .unwrap_or_else(|| "Чистая комната".to_string());
-    let started_at = started_at_unix.and_then(|ts| {
-        chrono::DateTime::from_timestamp(ts as i64, 0).map(|dt| dt.to_rfc3339())
-    });
+    let clean_label =
+        sanitize_safe_short_text(profile_label, 64).unwrap_or_else(|| "Чистая комната".to_string());
+    let started_at = started_at_unix
+        .and_then(|ts| chrono::DateTime::from_timestamp(ts as i64, 0).map(|dt| dt.to_rfc3339()));
     let payload = GuardQuarantinePayload {
         action: clean_action.to_string(),
         profile_label: clean_label,
         started_at,
     };
     let body = serde_json::to_value(payload).map_err(|e| e.to_string())?;
-    post_authed(&base, "/guard/quarantine", &token, &body, &routes, gateway_port).await?;
+    post_authed(
+        &base,
+        "/guard/quarantine",
+        &token,
+        &body,
+        &routes,
+        gateway_port,
+    )
+    .await?;
     Ok(true)
 }

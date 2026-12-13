@@ -42,8 +42,8 @@ pub use schema::{
     STATE_V1_BACKUP_NAME, STATE_V2_BACKUP_NAME, StateError, UpstreamProxyConfig,
 };
 pub use schema_v4::{ClaudeTelemetryProfile, ClaudeTelemetryState, V4State};
-pub use schema_v42::{CleanRoomV42Settings, GuardBridgeState, SurvivalStats, V42State};
 pub use schema_v33::{ActivePresetState, SupporterState, V33State};
+pub use schema_v42::{CleanRoomV42Settings, GuardBridgeState, SurvivalStats, V42State};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
 };

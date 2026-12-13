@@ -17,7 +17,9 @@ const ALLOWED_PROVIDER_KEYS: &[&str] = &[
     "gemini",
     "antigravity",
 ];
-const ALLOWED_SCHEMES: &[&str] = &["zastava", "socks5", "socks5h", "https", "vless", "trojan", "ss"];
+const ALLOWED_SCHEMES: &[&str] = &[
+    "zastava", "socks5", "socks5h", "https", "vless", "trojan", "ss",
+];
 
 fn has_control(s: &str) -> bool {
     s.chars().any(|c| c.is_control())
@@ -38,20 +40,32 @@ pub(crate) fn validate_public_host(raw: &str) -> Result<(), SetupBundleError> {
         .trim_end_matches('.')
         .to_ascii_lowercase();
     if h.is_empty() || h.len() > 253 || has_control(&h) || h.chars().any(|c| c.is_whitespace()) {
-        return Err(SetupBundleError::SecurityViolation("некорректный хост маршрута"));
+        return Err(SetupBundleError::SecurityViolation(
+            "некорректный хост маршрута",
+        ));
     }
-    if is_internal_hostname(&h) || h.ends_with(".lan") || h == "ip6-localhost" || h == "ip6-loopback" {
-        return Err(SetupBundleError::SecurityViolation("локальные хосты запрещены"));
+    if is_internal_hostname(&h)
+        || h.ends_with(".lan")
+        || h == "ip6-localhost"
+        || h == "ip6-loopback"
+    {
+        return Err(SetupBundleError::SecurityViolation(
+            "локальные хосты запрещены",
+        ));
     }
     if let Ok(ip) = h.parse::<IpAddr>() {
         if is_forbidden_ip(&ip) {
-            return Err(SetupBundleError::SecurityViolation("локальные и приватные IP запрещены"));
+            return Err(SetupBundleError::SecurityViolation(
+                "локальные и приватные IP запрещены",
+            ));
         }
         return Ok(());
     }
     let labels: Vec<&str> = h.split('.').collect();
     if labels.len() < 2 {
-        return Err(SetupBundleError::SecurityViolation("хост должен быть публичным доменом или IP"));
+        return Err(SetupBundleError::SecurityViolation(
+            "хост должен быть публичным доменом или IP",
+        ));
     }
     for label in labels {
         if label.is_empty()
@@ -61,7 +75,9 @@ pub(crate) fn validate_public_host(raw: &str) -> Result<(), SetupBundleError> {
             || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             || is_numeric_or_hex_label(label)
         {
-            return Err(SetupBundleError::SecurityViolation("недопустимое доменное имя хоста"));
+            return Err(SetupBundleError::SecurityViolation(
+                "недопустимое доменное имя хоста",
+            ));
         }
     }
     Ok(())
@@ -71,19 +87,27 @@ pub(crate) fn validate_public_host(raw: &str) -> Result<(), SetupBundleError> {
 pub fn validate_https_public_url(raw_url: &str) -> Result<String, SetupBundleError> {
     let clean = raw_url.trim();
     if clean.is_empty() || clean.len() > 2048 || has_control(clean) {
-        return Err(SetupBundleError::SecurityViolation("недопустимый HTTPS-адрес"));
+        return Err(SetupBundleError::SecurityViolation(
+            "недопустимый HTTPS-адрес",
+        ));
     }
     let parsed = url::Url::parse(clean)
         .map_err(|_| SetupBundleError::SecurityViolation("некорректный URL"))?;
     if !parsed.scheme().eq_ignore_ascii_case("https") {
-        return Err(SetupBundleError::SecurityViolation("разрешён только протокол https://"));
+        return Err(SetupBundleError::SecurityViolation(
+            "разрешён только протокол https://",
+        ));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(SetupBundleError::SecurityViolation("URL не должен содержать логин/пароль"));
+        return Err(SetupBundleError::SecurityViolation(
+            "URL не должен содержать логин/пароль",
+        ));
     }
     let host = parsed
         .host_str()
-        .ok_or(SetupBundleError::SecurityViolation("в URL отсутствует хост"))?;
+        .ok_or(SetupBundleError::SecurityViolation(
+            "в URL отсутствует хост",
+        ))?;
     validate_public_host(host)?;
     Ok(clean.to_string())
 }
@@ -109,34 +133,55 @@ fn decode_base64_flex(input: &str) -> Option<Vec<u8>> {
 
 fn validate_raw_key_security(raw_key: &str) -> Result<String, SetupBundleError> {
     let clean = raw_key.trim();
-    if clean.is_empty() || clean.len() > 8192 || has_control(clean) || clean.chars().any(|c| c.is_whitespace()) {
-        return Err(SetupBundleError::SecurityViolation("некорректный формат ключа маршрута"));
+    if clean.is_empty()
+        || clean.len() > 8192
+        || has_control(clean)
+        || clean.chars().any(|c| c.is_whitespace())
+    {
+        return Err(SetupBundleError::SecurityViolation(
+            "некорректный формат ключа маршрута",
+        ));
     }
     let Some((scheme, rest)) = clean.split_once("://") else {
-        return Err(SetupBundleError::SecurityViolation("ключ маршрута должен содержать схему"));
+        return Err(SetupBundleError::SecurityViolation(
+            "ключ маршрута должен содержать схему",
+        ));
     };
     let scheme_lower = scheme.to_ascii_lowercase();
     if !ALLOWED_SCHEMES.contains(&scheme_lower.as_str()) {
-        return Err(SetupBundleError::SecurityViolation("неподдерживаемая схема ключа"));
+        return Err(SetupBundleError::SecurityViolation(
+            "неподдерживаемая схема ключа",
+        ));
     }
     if scheme_lower == "zastava" {
-        let bytes = decode_base64_flex(rest)
-            .ok_or(SetupBundleError::SecurityViolation("некорректное содержимое zastava://"))?;
+        let bytes = decode_base64_flex(rest).ok_or(SetupBundleError::SecurityViolation(
+            "некорректное содержимое zastava://",
+        ))?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| SetupBundleError::SecurityViolation("содержимое zastava:// не UTF-8"))?
             .trim();
         if text.starts_with('{') {
             let val: serde_json::Value = serde_json::from_str(text)
                 .map_err(|_| SetupBundleError::SecurityViolation("некорректный JSON ключа"))?;
-            if let Some(ip) = val.get("exit_ip").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            if let Some(ip) = val
+                .get("exit_ip")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
                 validate_public_host(ip)?;
             }
-            if let Some(sub) = val.get("sub_url").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            if let Some(sub) = val
+                .get("sub_url")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
                 validate_https_public_url(sub)?;
             }
             if let Some(entries) = val.get("entry").and_then(|v| v.as_array()) {
                 if entries.is_empty() {
-                    return Err(SetupBundleError::SecurityViolation("в ключе отсутствуют узлы входа"));
+                    return Err(SetupBundleError::SecurityViolation(
+                        "в ключе отсутствуют узлы входа",
+                    ));
                 }
                 for entry in entries {
                     let host = entry.get("host").and_then(|v| v.as_str()).unwrap_or("");
@@ -145,18 +190,25 @@ fn validate_raw_key_security(raw_key: &str) -> Result<String, SetupBundleError> 
             } else if let Some(host) = val.get("host").and_then(|v| v.as_str()) {
                 validate_public_host(host)?;
             } else {
-                return Err(SetupBundleError::SecurityViolation("в ключе отсутствует адрес узла"));
+                return Err(SetupBundleError::SecurityViolation(
+                    "в ключе отсутствует адрес узла",
+                ));
             }
         } else {
-            let parsed = url::Url::parse(text)
-                .map_err(|_| SetupBundleError::SecurityViolation("некорректный URL в zastava://"))?;
-            let host = parsed.host_str().ok_or(SetupBundleError::SecurityViolation("нет хоста"))?;
+            let parsed = url::Url::parse(text).map_err(|_| {
+                SetupBundleError::SecurityViolation("некорректный URL в zastava://")
+            })?;
+            let host = parsed
+                .host_str()
+                .ok_or(SetupBundleError::SecurityViolation("нет хоста"))?;
             validate_public_host(host)?;
         }
     } else {
         let parsed = url::Url::parse(clean)
             .map_err(|_| SetupBundleError::SecurityViolation("некорректный URL ключа маршрута"))?;
-        let host = parsed.host_str().ok_or(SetupBundleError::SecurityViolation("в ключе нет хоста"))?;
+        let host = parsed
+            .host_str()
+            .ok_or(SetupBundleError::SecurityViolation("в ключе нет хоста"))?;
         validate_public_host(host)?;
     }
     Ok(clean.to_string())
@@ -178,7 +230,9 @@ pub(crate) fn validate_and_normalize_bundle(
     let expires_dt = chrono::DateTime::parse_from_rfc3339(bundle.expires_at.trim())
         .map_err(|_| SetupBundleError::InvalidField("invalid expires_at"))?;
     if expires_dt <= issued_dt {
-        return Err(SetupBundleError::InvalidField("expires_at must be after issued_at"));
+        return Err(SetupBundleError::InvalidField(
+            "expires_at must be after issued_at",
+        ));
     }
     if expires_dt.timestamp() <= i64::try_from(now_unix).unwrap_or(i64::MAX) {
         return Err(SetupBundleError::Expired);
@@ -215,11 +269,15 @@ pub(crate) fn validate_and_normalize_bundle(
     for (k, v) in &bundle.provider_routes {
         let key = k.trim().to_ascii_lowercase();
         if !ALLOWED_PROVIDER_KEYS.contains(&key.as_str()) {
-            return Err(SetupBundleError::InvalidField("unsupported provider_routes key"));
+            return Err(SetupBundleError::InvalidField(
+                "unsupported provider_routes key",
+            ));
         }
         let target = v.trim().to_string();
         if target.is_empty() || target.chars().count() > 64 || has_control(&target) {
-            return Err(SetupBundleError::InvalidField("invalid provider_routes target"));
+            return Err(SetupBundleError::InvalidField(
+                "invalid provider_routes target",
+            ));
         }
         normalized_pr.insert(key, target);
     }
@@ -234,7 +292,9 @@ pub(crate) fn validate_and_normalize_bundle(
             || name.contains('\\')
             || name.contains("..")
         {
-            return Err(SetupBundleError::InvalidField("invalid clean_room.create_profile_name"));
+            return Err(SetupBundleError::InvalidField(
+                "invalid clean_room.create_profile_name",
+            ));
         }
         cr.create_profile_name = name;
     }

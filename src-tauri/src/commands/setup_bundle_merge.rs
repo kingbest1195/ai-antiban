@@ -11,7 +11,7 @@ use crate::core::sanitize::write_private_file;
 use crate::core::setup_bundle::{SetupBundleClaudeMode, SetupBundleV1};
 use crate::routing::{self, Entry, Route};
 use crate::state::{
-    AppState, AppStateData, CleanProfileStatus, CleanRoomProfile, ClaudeTelemetryProfile,
+    AppState, AppStateData, ClaudeTelemetryProfile, CleanProfileStatus, CleanRoomProfile,
     KNOWN_PROVIDERS,
 };
 
@@ -73,7 +73,12 @@ fn entry_signature(entries: &[Entry]) -> Vec<(u8, String, u16, Option<String>)> 
                 crate::routing::EntryProto::Socks5 => 1,
                 crate::routing::EntryProto::Http => 2,
             };
-            (p, e.host.trim().to_ascii_lowercase(), e.port, e.username.clone())
+            (
+                p,
+                e.host.trim().to_ascii_lowercase(),
+                e.port,
+                e.username.clone(),
+            )
         })
         .collect();
     sig.sort();
@@ -160,11 +165,17 @@ pub fn build_setup_bundle_preview(
     if bundle.shields.antigravity_shield_enabled {
         shields_to_enable.push("Щит Antigravity: подготовка входа без ограничений региона".into());
     }
-    let clean_room_to_create = bundle.clean_room.as_ref()
+    let clean_room_to_create = bundle
+        .clean_room
+        .as_ref()
         .map(|cr| format!("Чистый профиль браузера «{}»", cr.create_profile_name));
     SetupBundlePreview {
-        code: code.to_string(), bundle_id: bundle.bundle_id.clone(), routes_to_add,
-        settings_to_change, shields_to_enable, clean_room_to_create,
+        code: code.to_string(),
+        bundle_id: bundle.bundle_id.clone(),
+        routes_to_add,
+        settings_to_change,
+        shields_to_enable,
+        clean_room_to_create,
         has_guard_pairing_code: bundle.guard_pairing_code.is_some(),
         expires_at: bundle.expires_at.clone(),
     }
@@ -188,12 +199,16 @@ pub fn merge_setup_bundle_into_state(
     for br in &bundle.routes {
         let mut parsed = routing::parse_route_key(&br.raw_key, now_unix)?;
         parsed.label = br.name.clone();
-        if parsed.sub_url.is_none() && let Some(sub) = &br.sub_url {
+        if parsed.sub_url.is_none()
+            && let Some(sub) = &br.sub_url
+        {
             parsed.sub_url = routing::key::validate_sub_url(Some(sub.clone()))?;
         }
         let route_id = if let Some(idx) = find_matching_route_idx(&next.routes, &parsed) {
             let existing = &mut next.routes[idx];
-            if existing.sub_url.is_none() && parsed.sub_url.is_some() { existing.sub_url = parsed.sub_url; }
+            if existing.sub_url.is_none() && parsed.sub_url.is_some() {
+                existing.sub_url = parsed.sub_url;
+            }
             existing.id.clone()
         } else {
             let id = parsed.id.clone();
@@ -212,17 +227,32 @@ pub fn merge_setup_bundle_into_state(
             next.v4.proxy_perplexity = true;
             continue;
         }
-        let Some(provider) = map_provider_key(raw_provider).filter(|p| KNOWN_PROVIDERS.contains(p)) else {
+        let Some(provider) = map_provider_key(raw_provider).filter(|p| KNOWN_PROVIDERS.contains(p))
+        else {
             continue;
         };
-        let resolved_id = name_to_id.get(&target.to_ascii_lowercase()).cloned()
-            .or_else(|| next.routes.iter().find(|r| r.id == *target).map(|r| r.id.clone()))
+        let resolved_id = name_to_id
+            .get(&target.to_ascii_lowercase())
+            .cloned()
             .or_else(|| {
-                target.eq_ignore_ascii_case("default")
-                    .then(|| bundle_default_route_id.clone().or_else(|| next.default_route_id.clone()))
+                next.routes
+                    .iter()
+                    .find(|r| r.id == *target)
+                    .map(|r| r.id.clone())
+            })
+            .or_else(|| {
+                target
+                    .eq_ignore_ascii_case("default")
+                    .then(|| {
+                        bundle_default_route_id
+                            .clone()
+                            .or_else(|| next.default_route_id.clone())
+                    })
                     .flatten()
             });
-        if let Some(rid) = resolved_id && next.routes.iter().any(|r| r.id == rid) {
+        if let Some(rid) = resolved_id
+            && next.routes.iter().any(|r| r.id == rid)
+        {
             next.provider_routes.insert(provider.to_string(), rid);
         }
     }
@@ -239,8 +269,10 @@ pub fn merge_setup_bundle_into_state(
         SetupBundleClaudeMode::Safe => ClaudeTelemetryProfile::Safe,
         SetupBundleClaudeMode::Strict => ClaudeTelemetryProfile::Strict,
     };
-    next.v4.claude_telemetry.strict_mode =
-        matches!(bundle.shields.claude_telemetry_mode, SetupBundleClaudeMode::Strict);
+    next.v4.claude_telemetry.strict_mode = matches!(
+        bundle.shields.claude_telemetry_mode,
+        SetupBundleClaudeMode::Strict
+    );
     next.v4.claude_telemetry.applied_at_unix = Some(now_unix);
     next.cowork_guard_enabled = bundle.shields.cowork_guard_enabled;
     if bundle.shields.antigravity_shield_enabled {
@@ -250,18 +282,35 @@ pub fn merge_setup_bundle_into_state(
 
     let mut created_clean_room = None;
     if let Some(cr) = &bundle.clean_room
-        && !next.clean_room.profiles.iter().any(|p| p.label.eq_ignore_ascii_case(&cr.create_profile_name))
+        && !next
+            .clean_room
+            .profiles
+            .iter()
+            .any(|p| p.label.eq_ignore_ascii_case(&cr.create_profile_name))
     {
         let profile_id = format!("cr-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
-        let bound_route = cr.bind_to_default_route
-            .then(|| bundle_default_route_id.clone().or_else(|| next.default_route_id.clone()))
+        let bound_route = cr
+            .bind_to_default_route
+            .then(|| {
+                bundle_default_route_id
+                    .clone()
+                    .or_else(|| next.default_route_id.clone())
+            })
             .flatten();
         next.clean_room.profiles.push(CleanRoomProfile {
-            id: profile_id.clone(), label: cr.create_profile_name.clone(),
-            provider: "anthropic".into(), browser_engine: "chrome".into(),
-            bound_route_id: bound_route, last_exit_ip: None, last_exit_country: None,
-            status: CleanProfileStatus::Active, created_at: now_unix, last_opened_at: None,
-            warmup_started_at: None, launchpad_step: 1, completed_checklist: Vec::new(),
+            id: profile_id.clone(),
+            label: cr.create_profile_name.clone(),
+            provider: "anthropic".into(),
+            browser_engine: "chrome".into(),
+            bound_route_id: bound_route,
+            last_exit_ip: None,
+            last_exit_country: None,
+            status: CleanProfileStatus::Active,
+            created_at: now_unix,
+            last_opened_at: None,
+            warmup_started_at: None,
+            launchpad_step: 1,
+            completed_checklist: Vec::new(),
             post_payment_quarantine: None,
         });
         if next.clean_room.active_profile_id.is_none() {
@@ -290,36 +339,52 @@ pub fn merge_setup_bundle_into_state(
 }
 
 pub fn default_device_label() -> String {
-    if cfg!(target_os = "macos") { "macOS Desktop" }
-    else if cfg!(target_os = "windows") { "Windows Desktop" }
-    else { "Linux Desktop" }
+    if cfg!(target_os = "macos") {
+        "macOS Desktop"
+    } else if cfg!(target_os = "windows") {
+        "Windows Desktop"
+    } else {
+        "Linux Desktop"
+    }
     .to_string()
 }
 fn rollback_path(data_dir: &Path) -> PathBuf {
     data_dir.join(SETUP_BUNDLE_ROLLBACK_FILE)
 }
 pub fn save_setup_bundle_rollback(
-    data_dir: &Path, code: &str, bundle_id: &str, previous_state: &AppStateData, now_unix: u64,
+    data_dir: &Path,
+    code: &str,
+    bundle_id: &str,
+    previous_state: &AppStateData,
+    now_unix: u64,
 ) -> Result<(), String> {
     let snap = SetupBundleRollbackSnapshot {
-        created_at: now_unix, code: code.to_string(), bundle_id: bundle_id.to_string(),
+        created_at: now_unix,
+        code: code.to_string(),
+        bundle_id: bundle_id.to_string(),
         previous_state: previous_state.clone(),
     };
     let json = serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?;
     write_private_file(&rollback_path(data_dir), json.as_bytes())
 }
 pub async fn rollback_last_setup_bundle_in(
-    data_dir: &Path, state: &AppState,
+    data_dir: &Path,
+    state: &AppState,
 ) -> Result<SetupBundleRollbackResult, String> {
     let path = rollback_path(data_dir);
     let raw = fs::read_to_string(&path)
         .map_err(|_| "Точка отката кода настройки не найдена.".to_string())?;
     let snap: SetupBundleRollbackSnapshot = serde_json::from_str(&raw)
         .map_err(|_| "Файл отката кода настройки повреждён.".to_string())?;
-    state.replace_data_and_save(snap.previous_state).await.map_err(|e| e.to_string())?;
+    state
+        .replace_data_and_save(snap.previous_state)
+        .await
+        .map_err(|e| e.to_string())?;
     let _ = fs::remove_file(&path);
     Ok(SetupBundleRollbackResult {
-        ok: true, code: snap.code, bundle_id: snap.bundle_id,
+        ok: true,
+        code: snap.code,
+        bundle_id: snap.bundle_id,
         message: "Настройки, действовавшие до применения кода, восстановлены.".to_string(),
     })
 }

@@ -8,9 +8,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 
-use super::cdp_ws::{
-    CANCEL, FRAME_TIMEOUT, WsFrameState, handshake, read_text_until, write_frame,
-};
+use super::cdp_ws::{CANCEL, FRAME_TIMEOUT, WsFrameState, handshake, read_text_until, write_frame};
 
 pub const DEVTOOLS_ACTIVE_PORT_FILE: &str = "DevToolsActivePort";
 const SET_TZ: &str = "Emulation.setTimezoneOverride";
@@ -226,7 +224,11 @@ pub async fn run_cdp_tz_sync_with_url(
         navigated |= ws.st.navigated;
         match res {
             Err(ref e) if e == CANCEL => return Ok(navigated),
-            Err(e) if initial_url.is_some() && !navigated && e == "initial page target attach timeout" => {
+            Err(e)
+                if initial_url.is_some()
+                    && !navigated
+                    && e == "initial page target attach timeout" =>
+            {
                 return Err(e);
             }
             Ok(()) | Err(_) => {

@@ -12,8 +12,8 @@ use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use super::setup_bundle_validate::validate_https_public_url;
 use super::setup_bundle_validate::validate_and_normalize_bundle;
+pub use super::setup_bundle_validate::validate_https_public_url;
 
 /// Domain separation prefix prepended to exact `payload_json` UTF-8 bytes before Ed25519 verification.
 pub const SETUP_BUNDLE_DOMAIN_PREFIX: &[u8] = b"zastava-bundle-v1:";
@@ -91,8 +91,12 @@ pub struct SetupBundleNetwork {
 impl Default for SetupBundleNetwork {
     fn default() -> Self {
         Self {
-            hide_ip_mode: true, split_tunnel_mode: true, proxy_github_oauth: false,
-            proxy_x_oauth: false, proxy_perplexity: false, sync_ai_tz_enabled: true,
+            hide_ip_mode: true,
+            split_tunnel_mode: true,
+            proxy_github_oauth: false,
+            proxy_x_oauth: false,
+            proxy_perplexity: false,
+            sync_ai_tz_enabled: true,
         }
     }
 }
@@ -112,7 +116,8 @@ impl Default for SetupBundleShields {
     fn default() -> Self {
         Self {
             claude_telemetry_mode: SetupBundleClaudeMode::Safe,
-            cowork_guard_enabled: true, antigravity_shield_enabled: true,
+            cowork_guard_enabled: true,
+            antigravity_shield_enabled: true,
         }
     }
 }
@@ -196,33 +201,52 @@ pub fn normalize_setup_bundle_code(raw: &str) -> Option<String> {
 pub fn parse_setup_code_or_link(raw: &str) -> Result<SetupBundleSource, SetupBundleError> {
     let trimmed = raw.trim().trim_matches('"').trim_matches('\'').trim();
     if let Some(code) = normalize_setup_bundle_code(trimmed) {
-        return Ok(SetupBundleSource { code, explicit_fetch_url: None });
+        return Ok(SetupBundleSource {
+            code,
+            explicit_fetch_url: None,
+        });
     }
     let prefix_len = SETUP_BUNDLE_DEEP_LINK_PREFIX.len();
-    if !trimmed.get(..prefix_len).is_some_and(|p| p.eq_ignore_ascii_case(SETUP_BUNDLE_DEEP_LINK_PREFIX)) {
+    if !trimmed
+        .get(..prefix_len)
+        .is_some_and(|p| p.eq_ignore_ascii_case(SETUP_BUNDLE_DEEP_LINK_PREFIX))
+    {
         return Err(SetupBundleError::InvalidCodeOrLink);
     }
     let rest = trimmed[prefix_len..].trim().trim_end_matches('/');
     if rest.is_empty() {
         return Err(SetupBundleError::InvalidCodeOrLink);
     }
-    if let Some(code_val) = rest.strip_prefix("?code=").or_else(|| rest.strip_prefix("code="))
+    if let Some(code_val) = rest
+        .strip_prefix("?code=")
+        .or_else(|| rest.strip_prefix("code="))
         && let Some(code) = normalize_setup_bundle_code(code_val)
     {
-        return Ok(SetupBundleSource { code, explicit_fetch_url: None });
+        return Ok(SetupBundleSource {
+            code,
+            explicit_fetch_url: None,
+        });
     }
     if let Some(code) = normalize_setup_bundle_code(rest) {
-        return Ok(SetupBundleSource { code, explicit_fetch_url: None });
+        return Ok(SetupBundleSource {
+            code,
+            explicit_fetch_url: None,
+        });
     }
     if rest.len() >= 8 && rest[..8].eq_ignore_ascii_case("https://") {
         let validated_url = validate_https_public_url(rest)?;
-        let parsed = url::Url::parse(&validated_url).map_err(|_| SetupBundleError::InvalidCodeOrLink)?;
+        let parsed =
+            url::Url::parse(&validated_url).map_err(|_| SetupBundleError::InvalidCodeOrLink)?;
         let last_seg = parsed
             .path_segments()
             .and_then(|mut s| s.rfind(|p| !p.is_empty()))
             .ok_or(SetupBundleError::InvalidCodeOrLink)?;
-        let code = normalize_setup_bundle_code(last_seg).ok_or(SetupBundleError::InvalidCodeOrLink)?;
-        return Ok(SetupBundleSource { code, explicit_fetch_url: Some(validated_url) });
+        let code =
+            normalize_setup_bundle_code(last_seg).ok_or(SetupBundleError::InvalidCodeOrLink)?;
+        return Ok(SetupBundleSource {
+            code,
+            explicit_fetch_url: Some(validated_url),
+        });
     }
     Err(SetupBundleError::InvalidCodeOrLink)
 }
@@ -239,15 +263,16 @@ where
         return Err(SetupBundleError::PayloadTooLarge);
     }
     let key_id = envelope.key_id.trim();
-    let pubkey = lookup_pubkey(key_id)
-        .ok_or_else(|| SetupBundleError::UnknownKeyId(key_id.to_string()))?;
+    let pubkey =
+        lookup_pubkey(key_id).ok_or_else(|| SetupBundleError::UnknownKeyId(key_id.to_string()))?;
     let sig_bytes = STANDARD
         .decode(envelope.signature_b64.trim())
         .map_err(|_| SetupBundleError::InvalidSignatureEncoding)?;
     if sig_bytes.len() != 64 {
         return Err(SetupBundleError::InvalidSignatureEncoding);
     }
-    let mut msg = Vec::with_capacity(SETUP_BUNDLE_DOMAIN_PREFIX.len() + envelope.payload_json.len());
+    let mut msg =
+        Vec::with_capacity(SETUP_BUNDLE_DOMAIN_PREFIX.len() + envelope.payload_json.len());
     msg.extend_from_slice(SETUP_BUNDLE_DOMAIN_PREFIX);
     msg.extend_from_slice(envelope.payload_json.as_bytes());
     UnparsedPublicKey::new(&ED25519, &pubkey)

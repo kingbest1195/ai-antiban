@@ -157,9 +157,16 @@ mod win {
         let procs = list_processes()?;
         let is_codex_desktop_exe = |exe: &str, image: &str| {
             let norm = image.replace('\\', "/").to_ascii_lowercase();
-            let cli_dir = ["/.codex/", "/.local/", "/npm/", "/node_modules/", "/scoop/", "/cargo/"]
-                .iter()
-                .any(|m| norm.contains(m));
+            let cli_dir = [
+                "/.codex/",
+                "/.local/",
+                "/npm/",
+                "/node_modules/",
+                "/scoop/",
+                "/cargo/",
+            ]
+            .iter()
+            .any(|m| norm.contains(m));
             !cli_dir
                 && (exe.eq_ignore_ascii_case("Codex.exe")
                     || norm.contains("windowsapps/openai.codex_"))
@@ -168,7 +175,7 @@ mod win {
             .into_iter()
             .filter(|p| p.pid != 0 && p.pid != self_pid)
             .filter_map(|p| {
-                let image = query_process_image_path(p.pid).unwrap_or_else(|| p.exe_name.clone());
+                let image = query_process_image_path(p.pid).unwrap_or_else(|_| p.exe_name.clone());
                 let matched = if app_name == "Codex" {
                     is_codex_desktop_exe(&p.exe_name, &image)
                 } else {

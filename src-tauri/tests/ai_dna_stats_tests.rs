@@ -618,8 +618,14 @@ fn honest_longest_session_night_hours_legacy_compat_and_codex_bucket_separation(
 
     let summary = store.build_summary_at(7, d2);
     assert_eq!(summary.active_days, 2);
-    assert_eq!(summary.longest_session_mins, 45, "must measure <=15m continuous gap, not slot hours");
-    assert_eq!(summary.night_hours_count, 5, "slots 0,1,2 on d1 + slots 0,4 on d2");
+    assert_eq!(
+        summary.longest_session_mins, 45,
+        "must measure <=15m continuous gap, not slot hours"
+    );
+    assert_eq!(
+        summary.night_hours_count, 5,
+        "slots 0,1,2 on d1 + slots 0,4 on d2"
+    );
 
     // Legacy ai_dna_stats.json without longest_session_mins deserializes cleanly.
     let legacy_json = r#"{
@@ -639,9 +645,24 @@ fn honest_longest_session_night_hours_legacy_compat_and_codex_bucket_separation(
     assert_eq!(leg_sum.active_days, 1);
 
     // Zero-MITM codex / chatgpt / cursor / claude disambiguation.
-    assert_eq!(classify_ai_product_with_hint("api.openai.com:443", Some("codex-cli/0.2.0"), None), Some("codex"));
-    assert_eq!(classify_ai_product_with_hint("chatgpt.com:443", None, Some("codex-desktop")), Some("codex"));
-    assert_eq!(classify_ai_product_with_hint("chatgpt.com:443", Some("Mozilla/5.0"), None), Some("chatgpt"));
-    assert_eq!(classify_ai_product_with_hint("api.anthropic.com:443", Some("Cursor/0.46"), None), Some("cursor"));
-    assert_eq!(classify_ai_product_with_hint("api.anthropic.com:443", Some("claude-code/1.0"), None), Some("claude"));
+    assert_eq!(
+        classify_ai_product_with_hint("api.openai.com:443", Some("codex-cli/0.2.0"), None),
+        Some("codex")
+    );
+    assert_eq!(
+        classify_ai_product_with_hint("chatgpt.com:443", None, Some("codex-desktop")),
+        Some("codex")
+    );
+    assert_eq!(
+        classify_ai_product_with_hint("chatgpt.com:443", Some("Mozilla/5.0"), None),
+        Some("chatgpt")
+    );
+    assert_eq!(
+        classify_ai_product_with_hint("api.anthropic.com:443", Some("Cursor/0.46"), None),
+        Some("cursor")
+    );
+    assert_eq!(
+        classify_ai_product_with_hint("api.anthropic.com:443", Some("claude-code/1.0"), None),
+        Some("claude")
+    );
 }

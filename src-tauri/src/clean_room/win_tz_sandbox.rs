@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::CleanProfileId;
 use super::browser_sandbox::clean_profile_dir;
 use super::sandbox_proc::{find_sandbox_pids_for_profile, is_sandbox_pid_alive};
-use super::CleanProfileId;
 use crate::auditor::network::current_timestamp;
 use crate::os_tz::{allowlisted_windows_tz_id, iana_to_windows_tz, os_tz_effects_enabled};
 
@@ -86,8 +86,12 @@ pub fn read_tz_guard_state(app_data_dir: &Path) -> Result<Option<CleanRoomTzGuar
 }
 
 fn write_tz_guard_atomic(app_data_dir: &Path, state: &CleanRoomTzGuardState) -> Result<(), String> {
-    fs::create_dir_all(app_data_dir)
-        .map_err(|e| format!("Не удалось создать папку данных {}: {e}", app_data_dir.display()))?;
+    fs::create_dir_all(app_data_dir).map_err(|e| {
+        format!(
+            "Не удалось создать папку данных {}: {e}",
+            app_data_dir.display()
+        )
+    })?;
     let path = guard_file_path(app_data_dir);
     let tmp = app_data_dir.join(format!("{CLEAN_ROOM_TZ_GUARD_FILE}.tmp"));
     let json = serde_json::to_string_pretty(state)

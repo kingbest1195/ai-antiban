@@ -143,7 +143,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::clean_room::profiles::start_clean_profile_warmup,
         commands::clean_room::profiles::launch_clean_browser,
         commands::clean_room::profiles::mark_clean_profile_tainted,
-        commands::clean_room::profiles::delete_clean_profile,
+        commands::clean_room::profile_delete::delete_clean_profile,
         commands::clean_room::mark_ip_tainted,
         commands::clean_room::untaint_clean_room_ip,
         commands::state_v3::complete_onboarding_v3,

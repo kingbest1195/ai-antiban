@@ -255,14 +255,16 @@ impl CoverageTracker {
             return Some(name.to_string());
         }
         let now = self.now_ms();
-        let cached = self.lookups.lock().ok().and_then(|l| {
+        self.lookups.lock().ok().and_then(|l| {
             l.cache.get(&peer_port).and_then(|(name, at)| {
                 (now.saturating_sub(*at) < LOOKUP_CACHE_TTL_MS)
-                    .then(|| name.as_ref().map(|raw| resolve_app_identity(raw, user_agent).0))
+                    .then(|| {
+                        name.as_ref()
+                            .map(|raw| resolve_app_identity(raw, user_agent).0)
+                    })
                     .flatten()
             })
-        });
-        cached
+        })
     }
 
     /// Records one AI request from a discovered process name or user-agent.

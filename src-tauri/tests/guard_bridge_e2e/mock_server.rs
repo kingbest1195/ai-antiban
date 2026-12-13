@@ -119,9 +119,10 @@ fn validate_pair_body(v: &serde_json::Value) -> bool {
     obj.get("pairing_code")
         .and_then(|x| x.as_str())
         .is_some_and(|s| !s.is_empty() && s.len() <= 16)
-        && obj
-            .get("device_label")
-            .is_none_or(|x| x.as_str().is_some_and(|s| !s.is_empty() && s.chars().count() <= 128))
+        && obj.get("device_label").is_none_or(|x| {
+            x.as_str()
+                .is_some_and(|s| !s.is_empty() && s.chars().count() <= 128)
+        })
         && fp_ok
 }
 
@@ -264,9 +265,9 @@ fn validate_ack_body(v: &serde_json::Value) -> bool {
     {
         return false;
     }
-    if !obj
+    if obj
         .get("command_id")
-        .is_some_and(|x| x.as_u64().is_some_and(|n| n >= 1))
+        .is_none_or(|x| x.as_u64().is_none_or(|n| n < 1))
     {
         return false;
     }
@@ -280,18 +281,16 @@ fn validate_ack_body(v: &serde_json::Value) -> bool {
     {
         return false;
     }
-    obj.get("result")
-        .filter(|x| !x.is_null())
-        .is_none_or(|r| {
-            validate_flat_dict(
-                r,
-                ALLOWED_RESULT_KEYS,
-                16,
-                &["gateway_feed_lines", "teleport_summary"],
-                &["gateway_feed_lines", "teleport_summary"],
-                &["provider_routes_summary"],
-            )
-        })
+    obj.get("result").filter(|x| !x.is_null()).is_none_or(|r| {
+        validate_flat_dict(
+            r,
+            ALLOWED_RESULT_KEYS,
+            16,
+            &["gateway_feed_lines", "teleport_summary"],
+            &["gateway_feed_lines", "teleport_summary"],
+            &["provider_routes_summary"],
+        )
+    })
 }
 
 fn validate_quarantine_body(v: &serde_json::Value) -> bool {
@@ -402,17 +401,29 @@ pub async fn spawn_mock_guard_server() -> MockGuardServer {
 
                 let (status_code, status_line, resp_body) = if method_path == "POST /guard/pair" {
                     if !validate_pair_body(&parsed_body) {
-                        (422, "422 Unprocessable Entity", r#"{"detail":"invalid pair"}"#.to_string())
+                        (
+                            422,
+                            "422 Unprocessable Entity",
+                            r#"{"detail":"invalid pair"}"#.to_string(),
+                        )
                     } else {
                         (200, "200 OK", serde_json::json!({"device_token": "tok-e2e-999", "binding_id": 7, "device_label": "MacBook Pro"}).to_string())
                     }
                 } else if method_path == "GET /guard/poll" {
                     let next = {
                         let mut q = queue.lock().await;
-                        if q.is_empty() { None } else { Some(q.remove(0)) }
+                        if q.is_empty() {
+                            None
+                        } else {
+                            Some(q.remove(0))
+                        }
                     };
                     match next {
-                        Some(cmd) => (200, "200 OK", serde_json::json!({"command": cmd}).to_string()),
+                        Some(cmd) => (
+                            200,
+                            "200 OK",
+                            serde_json::json!({"command": cmd}).to_string(),
+                        ),
                         None => {
                             tokio::time::sleep(Duration::from_millis(80)).await;
                             (200, "200 OK", r#"{"command":null}"#.to_string())
@@ -420,37 +431,76 @@ pub async fn spawn_mock_guard_server() -> MockGuardServer {
                     }
                 } else if method_path == "POST /guard/event" {
                     if !validate_event_body(&parsed_body) {
-                        (422, "422 Unprocessable Entity", r#"{"detail":"invalid GuardEventRequest"}"#.to_string())
+                        (
+                            422,
+                            "422 Unprocessable Entity",
+                            r#"{"detail":"invalid GuardEventRequest"}"#.to_string(),
+                        )
                     } else {
-                        let prev_fail = fail_ev.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-                            if v > 0 { Some(v - 1) } else { None }
-                        });
+                        let prev_fail =
+                            fail_ev.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+                                if v > 0 { Some(v - 1) } else { None }
+                            });
                         if prev_fail.is_ok() {
-                            (503, "503 Service Unavailable", r#"{"ok":false}"#.to_string())
+                            (
+                                503,
+                                "503 Service Unavailable",
+                                r#"{"ok":false}"#.to_string(),
+                            )
                         } else {
-                            (200, "200 OK", r#"{"ok":true,"event_id":1,"debounced":false,"notified":true}"#.to_string())
+                            (
+                                200,
+                                "200 OK",
+                                r#"{"ok":true,"event_id":1,"debounced":false,"notified":true}"#
+                                    .to_string(),
+                            )
                         }
                     }
                 } else if method_path == "POST /guard/heartbeat" {
                     if !validate_heartbeat_body(&parsed_body) {
-                        (422, "422 Unprocessable Entity", r#"{"detail":"invalid GuardHeartbeatPayload"}"#.to_string())
+                        (
+                            422,
+                            "422 Unprocessable Entity",
+                            r#"{"detail":"invalid GuardHeartbeatPayload"}"#.to_string(),
+                        )
                     } else {
-                        (200, "200 OK", r#"{"ok":true,"binding_id":7,"last_heartbeat_at":null}"#.to_string())
+                        (
+                            200,
+                            "200 OK",
+                            r#"{"ok":true,"binding_id":7,"last_heartbeat_at":null}"#.to_string(),
+                        )
                     }
                 } else if method_path == "POST /guard/ack" {
                     if !validate_ack_body(&parsed_body) {
-                        (422, "422 Unprocessable Entity", r#"{"detail":"invalid GuardAckRequest"}"#.to_string())
+                        (
+                            422,
+                            "422 Unprocessable Entity",
+                            r#"{"detail":"invalid GuardAckRequest"}"#.to_string(),
+                        )
                     } else {
-                        (200, "200 OK", r#"{"ok":true,"command_id":1,"status":"acked","card_updated":true}"#.to_string())
+                        (
+                            200,
+                            "200 OK",
+                            r#"{"ok":true,"command_id":1,"status":"acked","card_updated":true}"#
+                                .to_string(),
+                        )
                     }
                 } else if method_path == "POST /guard/quarantine" {
                     if !validate_quarantine_body(&parsed_body) {
-                        (422, "422 Unprocessable Entity", r#"{"detail":"invalid GuardQuarantineRequest"}"#.to_string())
+                        (
+                            422,
+                            "422 Unprocessable Entity",
+                            r#"{"detail":"invalid GuardQuarantineRequest"}"#.to_string(),
+                        )
                     } else {
                         (200, "200 OK", r#"{"ok":true,"active":true}"#.to_string())
                     }
                 } else {
-                    (404, "404 Not Found", r#"{"detail":"not found"}"#.to_string())
+                    (
+                        404,
+                        "404 Not Found",
+                        r#"{"detail":"not found"}"#.to_string(),
+                    )
                 };
 
                 reqs.lock().await.push(RecordedReq {

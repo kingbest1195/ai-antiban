@@ -300,8 +300,11 @@ impl ProxyServer {
             let app_hint = self
                 .coverage
                 .cached_app_hint(peer_port, ua_for_dna.as_deref());
-            self.ai_dna
-                .record_domain_hit_with_hint(&host, ua_for_dna.as_deref(), app_hint.as_deref());
+            self.ai_dna.record_domain_hit_with_hint(
+                &host,
+                ua_for_dna.as_deref(),
+                app_hint.as_deref(),
+            );
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;
@@ -414,8 +417,11 @@ impl ProxyServer {
             let app_hint = self
                 .coverage
                 .cached_app_hint(peer_port, ua_for_dna.as_deref());
-            self.ai_dna
-                .record_domain_hit_with_hint(&host, ua_for_dna.as_deref(), app_hint.as_deref());
+            self.ai_dna.record_domain_hit_with_hint(
+                &host,
+                ua_for_dna.as_deref(),
+                app_hint.as_deref(),
+            );
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;

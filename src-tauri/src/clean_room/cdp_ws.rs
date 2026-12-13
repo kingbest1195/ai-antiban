@@ -120,7 +120,8 @@ fn try_pop_frame(buf: &mut Vec<u8>) -> Result<Option<(bool, u8, Vec<u8>)>, Strin
         }
         let raw = &buf[hdr..hdr + ext];
         hdr += ext;
-        usize::try_from(raw.iter().fold(0u64, |a, &x| (a << 8) | x as u64)).map_err(|_| "WS size")?
+        usize::try_from(raw.iter().fold(0u64, |a, &x| (a << 8) | x as u64))
+            .map_err(|_| "WS size")?
     };
     ensure(len <= MAX_WS_LEN, "WS frame too large")?;
     let mask_len = if (buf[1] & 0x80) != 0 { 4 } else { 0 };
@@ -164,7 +165,10 @@ pub(super) async fn read_text_until(
                     } else {
                         ensure(ws.frag_op.is_some(), "WS continuation")?;
                     }
-                    ensure(ws.frag_buf.len() + payload.len() <= MAX_WS_LEN, "WS overflow")?;
+                    ensure(
+                        ws.frag_buf.len() + payload.len() <= MAX_WS_LEN,
+                        "WS overflow",
+                    )?;
                     ws.frag_buf.extend_from_slice(&payload);
                     if fin && ws.frag_op.take() == Some(0x1) {
                         let bytes = std::mem::take(&mut ws.frag_buf);

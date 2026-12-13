@@ -52,7 +52,12 @@ async fn make_state_with_secrets() -> AppState {
     state
         .record_ip_history(
             "anthropic",
-            IpHistoryEntry::new("203.0.113.55".to_string(), "NL".to_string(), Some(24940), 1_700_000_000),
+            IpHistoryEntry::new(
+                "203.0.113.55".to_string(),
+                "NL".to_string(),
+                Some(24940),
+                1_700_000_000,
+            ),
         )
         .await
         .unwrap();
@@ -68,7 +73,11 @@ struct CapturedHttpRequest {
 async fn spawn_mock_bug_report_server(
     status_code: u16,
     resp_body: &'static str,
-) -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<CapturedHttpRequest>>>) {
+) -> (
+    String,
+    Arc<AtomicUsize>,
+    Arc<Mutex<Vec<CapturedHttpRequest>>>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
@@ -212,8 +221,7 @@ async fn save_diagnostic_bundle_to_dir_writes_redacted_valid_json() {
 #[tokio::test(flavor = "multi_thread")]
 async fn send_bug_report_to_url_posts_zastava_bot_schema_and_handles_errors() {
     let state = make_state_with_secrets().await;
-    let (url_ok, hits_ok, captured_ok) =
-        spawn_mock_bug_report_server(200, r#"{"ok":true}"#).await;
+    let (url_ok, hits_ok, captured_ok) = spawn_mock_bug_report_server(200, r#"{"ok":true}"#).await;
 
     // 1. Validation errors happen locally before any HTTP request is made.
     let short_err = send_bug_report_to_url(
@@ -242,7 +250,10 @@ async fn send_bug_report_to_url_posts_zastava_bot_schema_and_handles_errors() {
         )
         .await
         .unwrap_err();
-        assert!(err.contains("Telegram"), "expected handle error for {bad_handle}: {err}");
+        assert!(
+            err.contains("Telegram"),
+            "expected handle error for {bad_handle}: {err}"
+        );
     }
     assert_eq!(hits_ok.load(Ordering::SeqCst), 0);
 
@@ -300,7 +311,10 @@ async fn send_bug_report_to_url_posts_zastava_bot_schema_and_handles_errors() {
         "top-secret-raw-key",
         "pw123",
     ] {
-        assert!(!reqs[0].body.contains(secret), "leaked `{secret}` in POST body");
+        assert!(
+            !reqs[0].body.contains(secret),
+            "leaked `{secret}` in POST body"
+        );
     }
 
     let body1: serde_json::Value = serde_json::from_str(&reqs[1].body).unwrap();

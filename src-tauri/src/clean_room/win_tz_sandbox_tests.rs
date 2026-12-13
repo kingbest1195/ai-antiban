@@ -54,8 +54,8 @@ fn native_win_tz_sandbox_lifecycle_refcount_rollback_and_crash_recovery() {
     // 1. Failure during SetDynamicTimeZoneInformation rolls back guard file cleanly
     *platform.fail_next_set.lock().unwrap() =
         Some("ACCESS_DENIED: SeTimeZonePrivilege not assigned".to_string());
-    let err = apply_sandbox_windows_tz_with(&platform, dir, "prof-1", "America/New_York")
-        .unwrap_err();
+    let err =
+        apply_sandbox_windows_tz_with(&platform, dir, "prof-1", "America/New_York").unwrap_err();
     assert!(err.contains("ACCESS_DENIED"));
     assert!(!guard_file_path(dir).exists());
     assert_eq!(
@@ -149,18 +149,18 @@ async fn accept_ws(listener: &TcpListener) -> Option<TcpStream> {
         }
         req.extend_from_slice(&tmp[..n]);
     }
-    let key = String::from_utf8_lossy(&req)
-        .lines()
-        .find_map(|l| {
-            l.split_once(':')
-                .filter(|(k, _)| k.trim().eq_ignore_ascii_case("sec-websocket-key"))
-                .map(|(_, v)| v.trim().to_string())
-        })?;
+    let key = String::from_utf8_lossy(&req).lines().find_map(|l| {
+        l.split_once(':')
+            .filter(|(k, _)| k.trim().eq_ignore_ascii_case("sec-websocket-key"))
+            .map(|(_, v)| v.trim().to_string())
+    })?;
     let mut ctx = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
     ctx.update(key.as_bytes());
     ctx.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     let accept = STANDARD.encode(ctx.finish().as_ref());
-    let resp = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+    let resp = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
     s.write_all(resp.as_bytes()).await.ok()?;
     Some(s)
 }
@@ -256,7 +256,11 @@ async fn cdp_tz_skips_turnstile_oopif_and_auto_reconnects_after_ws_eof() {
                         }))).await;
                     }
                     ("Target.attachToTarget", None) => {
-                        let _ = s2.write_all(&send_v(json!({"id": id, "result": {"sessionId": "sess-page-2"}}))).await;
+                        let _ = s2
+                            .write_all(&send_v(
+                                json!({"id": id, "result": {"sessionId": "sess-page-2"}}),
+                            ))
+                            .await;
                     }
                     _ => {
                         let _ = s2.write_all(&send_v(json!({"id": id, "result": {}}))).await;

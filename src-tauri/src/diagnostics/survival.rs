@@ -93,12 +93,23 @@ pub fn compute_protection_score(facts: &SurvivalFacts) -> u8 {
 }
 
 /// Classifies exit address purity locally using ASN/keyword rules without leaking identifiers.
-pub fn classify_address_purity(tel: Option<&NetworkTelemetry>, asns: &DangerousAsns) -> AddressPurity {
-    let Some(t) = tel.filter(|t| !t.ip.trim().is_empty()) else { return AddressPurity::Unknown };
+pub fn classify_address_purity(
+    tel: Option<&NetworkTelemetry>,
+    asns: &DangerousAsns,
+) -> AddressPurity {
+    let Some(t) = tel.filter(|t| !t.ip.trim().is_empty()) else {
+        return AddressPurity::Unknown;
+    };
     if !t.country_code.trim().is_empty() && is_blocked_geo_code(&t.country_code) {
         return AddressPurity::DatacenterRisk;
     }
-    let id = ExitIdentity { ip: &t.ip, country_code: &t.country_code, asn: t.asn, isp: t.isp.as_deref(), org: t.org.as_deref() };
+    let id = ExitIdentity {
+        ip: &t.ip,
+        country_code: &t.country_code,
+        asn: t.asn,
+        isp: t.isp.as_deref(),
+        org: t.org.as_deref(),
+    };
     match classify(asns, &id, TorLookup::NotListed) {
         IpType::Residential => AddressPurity::Residential,
         IpType::Hosting => AddressPurity::Hosting,
@@ -108,7 +119,12 @@ pub fn classify_address_purity(tel: Option<&NetworkTelemetry>, asns: &DangerousA
 }
 
 /// Advances or resets `zero_leak_streak_days`. Resets ONLY on a confirmed leak.
-pub fn refresh_survival_streak(stats: &mut SurvivalStats, ai_dna_streak: u32, confirmed_leak: bool, now: u64) -> bool {
+pub fn refresh_survival_streak(
+    stats: &mut SurvivalStats,
+    ai_dna_streak: u32,
+    confirmed_leak: bool,
+    now: u64,
+) -> bool {
     if confirmed_leak {
         stats.zero_leak_streak_days = 0;
         stats.streak_started_at = Some(now);
@@ -118,16 +134,23 @@ pub fn refresh_survival_streak(stats: &mut SurvivalStats, ai_dna_streak: u32, co
         None => {
             if stats.zero_leak_streak_days == 0 && ai_dna_streak > 0 {
                 stats.zero_leak_streak_days = ai_dna_streak;
-                stats.streak_started_at = Some(now.saturating_sub(u64::from(ai_dna_streak) * SECS_PER_DAY));
+                stats.streak_started_at =
+                    Some(now.saturating_sub(u64::from(ai_dna_streak) * SECS_PER_DAY));
             } else {
                 stats.streak_started_at = Some(now);
             }
             true
         }
         Some(started) => {
-            let elapsed = (now.saturating_sub(started) / SECS_PER_DAY).min(u64::from(u32::MAX)) as u32;
+            let elapsed =
+                (now.saturating_sub(started) / SECS_PER_DAY).min(u64::from(u32::MAX)) as u32;
             let next = stats.zero_leak_streak_days.max(elapsed);
-            if next != stats.zero_leak_streak_days { stats.zero_leak_streak_days = next; true } else { false }
+            if next != stats.zero_leak_streak_days {
+                stats.zero_leak_streak_days = next;
+                true
+            } else {
+                false
+            }
         }
     }
 }
@@ -135,23 +158,42 @@ pub fn refresh_survival_streak(stats: &mut SurvivalStats, ai_dna_streak: u32, co
 /// Checks whether a Pre-Flight report observed a confirmed network/DNS/geo leak.
 pub fn is_confirmed_leak_from_preflight(sysproxy_on: bool, report: &PreflightReport) -> bool {
     let geo_leak = report.steps.iter().any(|s| {
-        s.id == "connection_exit" && s.status == PreflightStepStatus::Blocked && s.summary.contains("блокируется")
+        s.id == "connection_exit"
+            && s.status == PreflightStepStatus::Blocked
+            && s.summary.contains("блокируется")
     });
     let dns_leak = sysproxy_on
         && report.steps.iter().any(|s| {
             s.id == "dns_webrtc"
-                && matches!(s.status, PreflightStepStatus::Blocked | PreflightStepStatus::Warning)
+                && matches!(
+                    s.status,
+                    PreflightStepStatus::Blocked | PreflightStepStatus::Warning
+                )
                 && !s.summary.contains("не успела")
                 && !s.summary.contains("Не удалось")
         });
     geo_leak || dns_leak
 }
 
-fn is_antigravity_shield_active(data: &AppStateData, sysproxy_on: bool, tel: Option<&NetworkTelemetry>, now: u64) -> bool {
-    if data.is_provider_disabled("antigravity") || data.is_provider_disabled("gemini") { return false; }
-    match (crate::routing::select_route(data, "antigravity"), crate::routing::select_route(data, "gemini")) {
-        (RouteSelection::Route(r1), RouteSelection::Route(r2)) => r1.id == r2.id && r1.check_usable(now).is_ok(),
-        (RouteSelection::Direct, RouteSelection::Direct) => sysproxy_on && tel.is_none_or(|t| !is_blocked_geo_code(&t.country_code)),
+fn is_antigravity_shield_active(
+    data: &AppStateData,
+    sysproxy_on: bool,
+    tel: Option<&NetworkTelemetry>,
+    now: u64,
+) -> bool {
+    if data.is_provider_disabled("antigravity") || data.is_provider_disabled("gemini") {
+        return false;
+    }
+    match (
+        crate::routing::select_route(data, "antigravity"),
+        crate::routing::select_route(data, "gemini"),
+    ) {
+        (RouteSelection::Route(r1), RouteSelection::Route(r2)) => {
+            r1.id == r2.id && r1.check_usable(now).is_ok()
+        }
+        (RouteSelection::Direct, RouteSelection::Direct) => {
+            sysproxy_on && tel.is_none_or(|t| !is_blocked_geo_code(&t.country_code))
+        }
         _ => false,
     }
 }
@@ -165,8 +207,21 @@ pub fn build_local_facts(
     preflight: Option<&PreflightReport>,
     now: u64,
 ) -> SurvivalFacts {
-    let usable_routes = data.routes.iter().filter(|r| r.enabled && r.check_usable(now).is_ok()).count();
-    let step_ok = |id: &str| preflight.and_then(|r| r.steps.iter().find(|s| s.id == id)).map(|s| matches!(s.status, PreflightStepStatus::Ok | PreflightStepStatus::Fixed));
+    let usable_routes = data
+        .routes
+        .iter()
+        .filter(|r| r.enabled && r.check_usable(now).is_ok())
+        .count();
+    let step_ok = |id: &str| {
+        preflight
+            .and_then(|r| r.steps.iter().find(|s| s.id == id))
+            .map(|s| {
+                matches!(
+                    s.status,
+                    PreflightStepStatus::Ok | PreflightStepStatus::Fixed
+                )
+            })
+    };
     let net_ok = step_ok("dns_webrtc").unwrap_or(sysproxy_on);
     let tz_ok = step_ok("os_tz_locale").unwrap_or_else(|| data.effective_sync_tz().is_some());
     SurvivalFacts {
@@ -183,7 +238,11 @@ pub fn build_local_facts(
     }
 }
 
-async fn resolve_cached_telemetry(state: &AppState, auditor: &Auditor, key: &str) -> Option<NetworkTelemetry> {
+async fn resolve_cached_telemetry(
+    state: &AppState,
+    auditor: &Auditor,
+    key: &str,
+) -> Option<NetworkTelemetry> {
     if let RouteSelection::Route(r) = state.route_selection(key).await
         && let Some(t) = auditor.resolver.last_known_telemetry_for_route(&r).await
     {
@@ -192,13 +251,20 @@ async fn resolve_cached_telemetry(state: &AppState, auditor: &Auditor, key: &str
     auditor.resolver.last_known_direct_telemetry().await
 }
 
-async fn sync_survival_state(state: &AppState, ai_dna_streak: u32, confirmed_leak: bool, xray_score: Option<u8>, now: u64) -> SurvivalStats {
+async fn sync_survival_state(
+    state: &AppState,
+    ai_dna_streak: u32,
+    confirmed_leak: bool,
+    xray_score: Option<u8>,
+    now: u64,
+) -> SurvivalStats {
     let delta = state.stats().drain_pending_survival_leaks();
     let (snapshot, changed) = {
         let mut w = state.write().await;
         let mut dirty = false;
         if delta > 0 {
-            w.v42.survival.blocked_leaks_count = w.v42.survival.blocked_leaks_count.saturating_add(delta);
+            w.v42.survival.blocked_leaks_count =
+                w.v42.survival.blocked_leaks_count.saturating_add(delta);
             dirty = true;
         }
         if let Some(score) = xray_score {
@@ -206,16 +272,25 @@ async fn sync_survival_state(state: &AppState, ai_dna_streak: u32, confirmed_lea
             w.v42.survival.last_xray_at = Some(now);
             dirty = true;
         }
-        if refresh_survival_streak(&mut w.v42.survival, ai_dna_streak, confirmed_leak, now) { dirty = true; }
+        if refresh_survival_streak(&mut w.v42.survival, ai_dna_streak, confirmed_leak, now) {
+            dirty = true;
+        }
         (w.v42.survival.clone(), dirty)
     };
-    if changed { let _ = state.save_async().await; }
+    if changed {
+        let _ = state.save_async().await;
+    }
     snapshot
 }
 
-fn assemble_summary(stats: &SurvivalStats, facts: &SurvivalFacts, guardian_active: bool) -> SurvivalSummary {
+fn assemble_summary(
+    stats: &SurvivalStats,
+    facts: &SurvivalFacts,
+    guardian_active: bool,
+) -> SurvivalSummary {
     let score = compute_protection_score(facts);
-    let shields_count = u8::from(facts.claude_silence_active) + u8::from(facts.antigravity_shield_active);
+    let shields_count =
+        u8::from(facts.claude_silence_active) + u8::from(facts.antigravity_shield_active);
     SurvivalSummary {
         protection_score: score,
         zero_leak_streak_days: stats.zero_leak_streak_days,
@@ -245,12 +320,16 @@ async fn evaluate_survival(
 ) -> SurvivalSummary {
     let now = current_timestamp();
     let data = state.get_data().await;
-    let sysproxy_on = crate::sysproxy::is_sysproxy_active() || crate::sysproxy::is_cli_protection_enabled();
+    let sysproxy_on =
+        crate::sysproxy::is_sysproxy_active() || crate::sysproxy::is_cli_protection_enabled();
     let tel = resolve_cached_telemetry(state, auditor, provider_key).await;
     let asns = auditor.rules.dangerous_asns.read().await.clone();
     let facts = build_local_facts(&data, tel.as_ref(), &asns, sysproxy_on, preflight, now);
     let (confirmed_leak, xray_score) = match preflight {
-        Some(rep) => (is_confirmed_leak_from_preflight(sysproxy_on, rep), Some(compute_protection_score(&facts))),
+        Some(rep) => (
+            is_confirmed_leak_from_preflight(sysproxy_on, rep),
+            Some(compute_protection_score(&facts)),
+        ),
         None => (false, None),
     };
     let stats = sync_survival_state(
@@ -271,11 +350,22 @@ pub async fn record_preflight_survival(
     ai_dna: &AiDnaStore,
     report: &PreflightReport,
 ) -> SurvivalSummary {
-    evaluate_survival(state, auditor, ai_dna, report.target.provider_key(), Some(report)).await
+    evaluate_survival(
+        state,
+        auditor,
+        ai_dna,
+        report.target.provider_key(),
+        Some(report),
+    )
+    .await
 }
 
 /// Collects fast local `SurvivalSummary` without triggering blocking network probes.
-pub async fn collect_survival_summary(state: &AppState, auditor: &Auditor, ai_dna: &AiDnaStore) -> SurvivalSummary {
+pub async fn collect_survival_summary(
+    state: &AppState,
+    auditor: &Auditor,
+    ai_dna: &AiDnaStore,
+) -> SurvivalSummary {
     evaluate_survival(state, auditor, ai_dna, ProviderId::Anthropic.as_str(), None).await
 }
 

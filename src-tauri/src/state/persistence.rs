@@ -252,7 +252,9 @@ impl AppState {
 
     /// Directory containing `state.json`, when backed by disk persistence.
     pub fn storage_dir(&self) -> Option<PathBuf> {
-        self.storage_path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf))
+        self.storage_path
+            .as_ref()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
     }
 
     /// Atomically replaces in-memory `AppStateData`, bumps routing generation, and persists to disk.

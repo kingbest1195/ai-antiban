@@ -48,14 +48,10 @@ pub fn validate_bug_description(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     let len = trimmed.chars().count();
     if len < BUG_REPORT_MIN_LEN {
-        return Err(
-            "Опишите проблему чуть подробнее (минимум 5 символов).".to_string(),
-        );
+        return Err("Опишите проблему чуть подробнее (минимум 5 символов).".to_string());
     }
     if len > BUG_REPORT_MAX_LEN {
-        return Err(
-            "Описание проблемы слишком длинное (максимум 2000 символов).".to_string(),
-        );
+        return Err("Описание проблемы слишком длинное (максимум 2000 символов).".to_string());
     }
     Ok(trimmed.to_string())
 }
@@ -117,7 +113,10 @@ fn sanitize_optional_description(raw: Option<&str>) -> Option<String> {
     (!clean.trim().is_empty()).then_some(clean)
 }
 
-fn resolve_unique_diag_path(dir: &Path, stem: &str) -> Result<(std::path::PathBuf, String), String> {
+fn resolve_unique_diag_path(
+    dir: &Path,
+    stem: &str,
+) -> Result<(std::path::PathBuf, String), String> {
     for suffix in 0u8..=99 {
         let filename = if suffix == 0 {
             format!("{stem}.json")
@@ -282,8 +281,14 @@ pub async fn save_diagnostic_bundle_cmd(
         .map(|pm| pm.server.bound_addr.port())
         .unwrap_or(0);
 
-    save_diagnostic_bundle_to_dir(&target_dir, &state, gateway_port, description, telegram_handle)
-        .await
+    save_diagnostic_bundle_to_dir(
+        &target_dir,
+        &state,
+        gateway_port,
+        description,
+        telegram_handle,
+    )
+    .await
 }
 
 /// Validates and sends a sanitized bug report directly to `https://zastava.site/bug-report`.

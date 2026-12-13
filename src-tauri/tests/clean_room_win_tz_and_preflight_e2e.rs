@@ -98,7 +98,11 @@ impl DnsLookup for CleanUsDns {
             LookupOutcome::Addrs(vec![IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 1))])
         })
     }
-    fn lookup_uncached<'a>(&'a self, host: &'a str, limit: Duration) -> BoxFuture<'a, LookupOutcome> {
+    fn lookup_uncached<'a>(
+        &'a self,
+        host: &'a str,
+        limit: Duration,
+    ) -> BoxFuture<'a, LookupOutcome> {
         self.lookup(host, limit)
     }
     fn lookup_txt<'a>(&'a self, host: &'a str, _limit: Duration) -> BoxFuture<'a, TxtOutcome> {
@@ -174,9 +178,14 @@ async fn preflight_catches_dead_profile_proxy_even_with_cached_telemetry_and_pas
     let state = AppState::new_in_memory();
     let auditor = clean_us_auditor();
     let server = Arc::new(
-        ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), Arc::new(HoldQueue::new()), None)
-            .await
-            .unwrap(),
+        ProxyServer::bind_ephemeral(
+            auditor.clone(),
+            state.clone(),
+            Arc::new(HoldQueue::new()),
+            None,
+        )
+        .await
+        .unwrap(),
     );
     let mgr = ProxyManager::from_server(server);
 
@@ -330,7 +339,8 @@ async fn v42_cdp_tz_fallback_defaults_false_persists_and_gates_windows_args() {
     assert!(reloaded.get_data().await.v42.clean_room.use_cdp_tz_fallback);
 
     let pdir = tmp.path().join("clean-profiles").join("cr-flags");
-    let default_cdp = should_enable_cdp_tz_with_opt_in(true, Some("America/New_York"), false, false);
+    let default_cdp =
+        should_enable_cdp_tz_with_opt_in(true, Some("America/New_York"), false, false);
     assert!(!default_cdp);
     let args_def = build_hardened_chromium_args_for_os(
         &pdir,
@@ -340,8 +350,16 @@ async fn v42_cdp_tz_fallback_defaults_false_persists_and_gates_windows_args() {
         default_cdp,
         true,
     );
-    assert!(!args_def.iter().any(|a| a.starts_with("--remote-debugging-port")));
-    assert!(!args_def.iter().any(|a| a.starts_with("--simulate-outdated-no-au")));
+    assert!(
+        !args_def
+            .iter()
+            .any(|a| a.starts_with("--remote-debugging-port"))
+    );
+    assert!(
+        !args_def
+            .iter()
+            .any(|a| a.starts_with("--simulate-outdated-no-au"))
+    );
 
     let opt_in_cdp = should_enable_cdp_tz_with_opt_in(true, Some("America/New_York"), false, true);
     assert!(opt_in_cdp);
@@ -354,5 +372,9 @@ async fn v42_cdp_tz_fallback_defaults_false_persists_and_gates_windows_args() {
         true,
     );
     assert!(args_opt.iter().any(|a| a == "--remote-debugging-port=0"));
-    assert!(!args_opt.iter().any(|a| a.starts_with("--simulate-outdated-no-au")));
+    assert!(
+        !args_opt
+            .iter()
+            .any(|a| a.starts_with("--simulate-outdated-no-au"))
+    );
 }

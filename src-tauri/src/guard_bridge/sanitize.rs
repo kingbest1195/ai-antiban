@@ -52,7 +52,9 @@ pub fn sanitize_route_id(raw: &str) -> Option<String> {
 
 pub fn contains_email_like(text: &str) -> bool {
     text.split_whitespace().any(|raw_tok| {
-        let tok = raw_tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+');
+        let tok = raw_tok.trim_matches(|c: char| {
+            !c.is_ascii_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+'
+        });
         if let Some((local, domain)) = tok.split_once('@') {
             !local.is_empty()
                 && domain.contains('.')
@@ -85,7 +87,11 @@ fn sanitize_text_inner(raw: &str, max_chars: usize, allow_newlines: bool) -> Opt
     }
     let truncated: String = trimmed.chars().take(max_chars).collect();
     let final_clean = truncated.trim().to_string();
-    if final_clean.is_empty() { None } else { Some(final_clean) }
+    if final_clean.is_empty() {
+        None
+    } else {
+        Some(final_clean)
+    }
 }
 
 pub fn sanitize_safe_short_text(raw: &str, max_chars: usize) -> Option<String> {
@@ -124,7 +130,11 @@ fn scrub_token(tok: &str) -> String {
     if low.contains("://") || low.starts_with("http:") || low.starts_with("https:") {
         return "[ссылка]".to_string();
     }
-    if low.contains("/users/") || low.contains("/home/") || low.contains("c:\\") || tok.contains('\\') {
+    if low.contains("/users/")
+        || low.contains("/home/")
+        || low.contains("c:\\")
+        || tok.contains('\\')
+    {
         return "[путь]".to_string();
     }
     if contains_email_like(tok) {
@@ -156,7 +166,9 @@ pub fn scrub_to_safe_multiline_text(raw: &str, max_chars: usize) -> Option<Strin
     sanitize_safe_multiline_text(&combined, max_chars)
 }
 
-pub fn sanitize_event_payload(detail: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+pub fn sanitize_event_payload(
+    detail: serde_json::Value,
+) -> serde_json::Map<String, serde_json::Value> {
     let mut out = serde_json::Map::new();
     let Some(map) = detail.as_object() else {
         return out;

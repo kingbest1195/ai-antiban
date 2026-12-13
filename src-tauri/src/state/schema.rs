@@ -6,8 +6,8 @@ pub use super::schema_v3::{
     PostPaymentQuarantine,
 };
 use super::schema_v4::V4State;
-use super::schema_v42::V42State;
 use super::schema_v33::V33State;
+use super::schema_v42::V42State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
