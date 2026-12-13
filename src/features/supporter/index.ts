@@ -4,7 +4,14 @@ export { PresetImportModal } from "./PresetImportModal";
 export type { PresetImportModalProps } from "./PresetImportModal";
 export { StarNudgeBanner, GITHUB_REPO_URL } from "./StarNudgeBanner";
 export type { StarNudgeBannerProps } from "./StarNudgeBanner";
-export { dispatchDeepLinkRoute, useV33DeepLinks } from "./useV33DeepLinks";
+export {
+  CONNECT_KEY_FOCUS_EVENT,
+  SETUP_BUNDLE_OPEN_EVENT,
+  dispatchDeepLinkRoute,
+  requestConnectKeyFocus,
+  requestSetupBundlePreview,
+  useV33DeepLinks,
+} from "./useV33DeepLinks";
 export type { DeepLinkDispatchHandlers, UseV33DeepLinksOptions } from "./useV33DeepLinks";
 export { useV33ShellController, isCrisisNetworkState } from "./useV33ShellController";
 export type { CrisisStateInput, UseV33ShellControllerOptions } from "./useV33ShellController";

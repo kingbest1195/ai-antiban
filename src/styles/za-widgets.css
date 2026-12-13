@@ -158,20 +158,71 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-mini { display: flex; gap: 6px; flex-wrap: wrap; }
 .za-star { display: flex; flex-direction: column; gap: 10px; background: var(--bg-1); }
 .za-star__btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.za-week { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; }
+.za-week { display: grid; grid-template-columns: minmax(0, 1fr) 224px; gap: 16px; align-items: start; }
+.za-week--landscape { grid-template-columns: minmax(0, 1fr); }
 .za-win--compact .za-week { grid-template-columns: minmax(0, 1fr); }
-.za-share { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--radius-lg); background: var(--bg-2); overflow: hidden; }
-.za-share::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; border: 1px solid var(--line); }
-.za-share__arch { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; }
-.za-share__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.za-week-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-bottom: 14px; }
+.za-week-controls__seg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.za-week-controls__privacy { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.za-week__actions { display: flex; flex-direction: column; gap: 8px; }
+.za-week--landscape .za-week__actions { flex-direction: row; flex-wrap: wrap; }
+
+.za-share { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--radius-lg); background: var(--bg-1); border: 1px solid var(--line); }
+.za-share__cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; }
+.za-win--compact .za-share__cols { grid-template-columns: minmax(0, 1fr); }
+.za-share__col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.za-share__col--right { padding-left: 20px; border-left: 1px solid var(--line); justify-content: space-between; }
+.za-win--compact .za-share__col--right { padding-left: 0; border-left: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.za-share__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.za-share__head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.za-share__kicker-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.za-share__kicker { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--brand-text); letter-spacing: 0.04em; }
+.za-share__arch { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+.za-share__metrics3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.za-share__metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 10px; }
+.za-share__metric + .za-share__metric { padding-left: 12px; border-left: 1px solid var(--line); }
+.za-win--compact .za-share__metrics3 { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.za-win--compact .za-share__metric + .za-share__metric { padding-left: 0; border-left: 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .za-share__k { font-size: 12px; line-height: 16px; color: var(--ink-3); }
-.za-share__v { font-size: 15px; line-height: 20px; font-weight: 600; }
-.za-share__v.zs-mono { font-size: 15px; font-weight: 600; }
+.za-share__v { font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+.za-share__v--brand { color: var(--brand-text); }
+.za-share__hint { font-size: 11.5px; line-height: 16px; color: var(--ink-2); }
+.za-share__tools { display: flex; flex-direction: column; gap: 7px; }
+.za-share__tool-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+.za-share__tool-name { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.za-share__tool-track { height: 6px; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
+.za-share__tool-fill { height: 100%; border-radius: 999px; background: var(--ink-3); }
+.za-share__tool-fill--top { background: var(--brand); }
+.za-share__tool-pct { font-size: 12px; color: var(--ink-2); text-align: right; }
+.za-share__tool-pct--top { color: var(--brand-text); font-weight: 600; }
+.za-share__rhythm { display: flex; flex-direction: column; gap: 6px; }
 .za-bars { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
 .za-bars i { flex: 1; border-radius: 2px 2px 0 0; background: var(--bg-3); transition: height 0.5s var(--ease-out); }
 .za-bars i.on { background: var(--brand); }
 .za-bars__axis { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
-.za-share__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.za-share__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+/* 16:9 превью: метрики в левой колонке — плоский список «подпись · значение», без узких 3-колоночных ячеек и двойной линии над футером. */
+.za-share--wide .za-share__metrics3 { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; }
+.za-share--wide .za-share__metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k v" "h v"; column-gap: 12px; align-items: center; padding: 9px 0; }
+.za-share--wide .za-share__metric + .za-share__metric { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+.za-share--wide .za-share__metric .za-share__k { grid-area: k; }
+.za-share--wide .za-share__metric .za-share__v { grid-area: v; text-align: right; white-space: nowrap; }
+.za-share--wide .za-share__metric .za-share__hint { grid-area: h; }
+.za-share--wide .za-bars { height: 96px; }
+/* Лист рендерится порталом вне .za-win, поэтому компактный режим (< 760px, как COMPACT_BREAKPOINT_PX) дублируем медиазапросом. */
+@media (max-width: 759px) {
+  .za-week { grid-template-columns: minmax(0, 1fr); }
+  .za-week__actions { flex-direction: row; flex-wrap: wrap; }
+  .za-share { padding: 16px; }
+  .za-share__cols { grid-template-columns: minmax(0, 1fr); }
+  .za-share__col--right { padding-left: 0; border-left: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+  .za-share__metrics3 { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; }
+  .za-share__metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k v" "h v"; column-gap: 12px; align-items: center; padding: 9px 0; }
+  .za-share__metric + .za-share__metric { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .za-share__metric .za-share__k { grid-area: k; }
+  .za-share__metric .za-share__v { grid-area: v; text-align: right; white-space: nowrap; }
+  .za-share__metric .za-share__hint { grid-area: h; }
+}
 .za-quote { padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-2); font-size: 13px; line-height: 18px; color: var(--ink-2); }
 .za-stub { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--bg-1); }
 .za-stub ul { display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); font-size: 13px; }

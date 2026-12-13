@@ -65,6 +65,7 @@ export function useAppShellController() {
   const [guideNavKey, setGuideNavKey] = useState(0);
   const [checksProvider, setChecksProvider] = useState<ProviderId | undefined>(undefined);
   const [quitModalOpen, setQuitModalOpen] = useState(false);
+  const [telegramModalSeq, setTelegramModalSeq] = useState(0);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [crashTestOpen, setCrashTestOpen] = useState(false);
@@ -92,6 +93,10 @@ export function useAppShellController() {
     showToast,
     onRouteKey: setPendingDeepLinkKey,
     onPresetApplied: refreshState,
+    onSetupBundleChanged: async () => {
+      await gw.refreshRoutes();
+      await refreshState();
+    },
   });
   const toggles = useProtectionToggles({
     sysproxyActive: gw.sysproxyActive,
@@ -172,6 +177,7 @@ export function useAppShellController() {
       shutdownProgress ||
       pendingDeepLinkKey ||
       v33.presetDeepLink ||
+      v33.setupDeepLink ||
       updater.showUpdateModal ||
       showWhatsNew ||
       crashTestOpen ||
@@ -205,6 +211,7 @@ export function useAppShellController() {
     openBackup: () => selectSection("bunker"),
     navigateSection: (next) => {
       if (next === "cleanroom") openCleanRoom();
+      else if (next === "telegram") setTelegramModalSeq((n) => n + 1);
       else if (isValidV4Section(next)) selectSection(next);
     },
     runFullAudit,
@@ -457,7 +464,7 @@ export function useAppShellController() {
     section, selectSection, cleanRoomTab, cleanRoomStep, cleanRoomNavKey,
     sosBranch, sosNavKey, guideTarget, guideNavKey, checksProvider,
     openCleanRoom, openGuide, openChecks, openSos,
-    quitModalOpen, setQuitModalOpen, welcomeOpen, openWelcome, closeWelcome,
+    quitModalOpen, setQuitModalOpen, telegramModalSeq, welcomeOpen, openWelcome, closeWelcome,
     hasActiveAlertWindow,
     settingsOpen, setSettingsOpen, crashTestOpen, setCrashTestOpen,
     timezoneOpen, setTimezoneOpen, aboutOpen, setAboutOpen, eventsOpen, setEventsOpen,

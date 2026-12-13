@@ -150,7 +150,9 @@ export function CleanRoomV4Screen({
   };
 
   const manualKillswitch = Boolean(manualKillswitchProp ?? state?.manual_killswitch);
-  const readyToLaunch = isCleanRoomReadyToLaunch(auditReport, manualKillswitch);
+  const readyToLaunch =
+    isCleanRoomReadyToLaunch(auditReport, manualKillswitch) &&
+    auditReport?.route_reachable !== false;
   const activeProfile =
     cleanState.profiles.find((p) => p.id === selectedProfileId) ??
     cleanState.profiles[0] ??

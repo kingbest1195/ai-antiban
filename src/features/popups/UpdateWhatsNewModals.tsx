@@ -92,29 +92,35 @@ export function UpdateModal({
     }
   };
 
-  const titleText = !info
-    ? checking
-      ? "Проверяем обновления…"
-      : "Не удалось проверить обновления"
-    : isUpToDate
-      ? `Установлена актуальная версия v${currentVer}`
-      : stage === "ready"
-        ? "Готово — перезапускаем"
-        : busy
-          ? `Скачиваем Заставу ${latestVer}`
-          : `Вышла Застава ${latestVer}`;
+  const titleText =
+    error && !checking && !hasUpdate
+      ? "Не удалось проверить обновления"
+      : !info
+        ? checking
+          ? "Проверяем обновления…"
+          : "Не удалось проверить обновления"
+        : isUpToDate
+          ? `Установлена актуальная версия v${currentVer}`
+          : stage === "ready"
+            ? "Готово — перезапускаем"
+            : busy
+              ? `Скачиваем Заставу ${latestVer}`
+              : `Вышла Застава ${latestVer}`;
 
-  const reasonText = !info
-    ? checking
-      ? "Сверяем текущую версию с релизом на GitHub"
-      : "Проверьте интернет или VPN и попробуйте снова"
-    : isUpToDate
-      ? "Вы используете последний стабильный релиз"
-      : stage === "ready"
-        ? `Застава ${latestVer} · защита на паузе на 3 секунды`
-        : busy
-          ? "Можно продолжать работать"
-          : `У вас ${currentVer} · пара минут`;
+  const reasonText =
+    error && !checking && !hasUpdate
+      ? "Проверьте интернет или VPN и попробуйте снова"
+      : !info
+        ? checking
+          ? "Сверяем текущую версию с релизом на GitHub"
+          : "Проверьте интернет или VPN и попробуйте снова"
+        : isUpToDate
+          ? "Вы используете последний стабильный релиз"
+          : stage === "ready"
+            ? `Застава ${latestVer} · защита на паузе на 3 секунды`
+            : busy
+              ? "Можно продолжать работать"
+              : `У вас ${currentVer} · пара минут`;
 
   return (
     <section className="zp-win zp-win--inline zp-pad" role="dialog" aria-label="Обновление">

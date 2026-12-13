@@ -1,4 +1,5 @@
 import type {
+  CleanProfileRoutePreflight,
   CleanRoomAuditReport,
   CleanRoomProfile,
   CleanRoomState,
@@ -8,15 +9,18 @@ import type {
 } from "../../types";
 import { isTauri, tauriInvoke } from "./client";
 import {
+  mockCheckCleanProfileRoute,
   mockCreateCleanProfile,
   mockDeleteCleanProfile,
   mockDiscoverCleanBrowsers,
+  mockGetCleanRoomCdpTzFallback,
   mockLaunchCleanBrowser,
   mockListCleanProfiles,
   mockMarkCleanProfileTainted,
   mockMarkIpTainted,
   mockRunCleanRoomAudit,
   mockSelectCleanProfile,
+  mockSetCleanRoomCdpTzFallback,
   mockStartCleanProfileWarmup,
   mockUntaintCleanRoomIp,
   mockUpdateCleanProfileRoute,
@@ -169,4 +173,32 @@ export async function untaintCleanRoomIp(ip: string): Promise<CleanRoomState> {
     return await tauriInvoke<CleanRoomState>("untaint_clean_room_ip", { ip });
   }
   return mockUntaintCleanRoomIp(ip);
+}
+
+/** Проверить доступность маршрута выбранного профиля «Чистой комнаты» до запуска песочницы. */
+export async function checkCleanProfileRoute(
+  profileId: string,
+): Promise<CleanProfileRoutePreflight> {
+  if (isTauri()) {
+    return await tauriInvoke<CleanProfileRoutePreflight>("check_clean_profile_route", {
+      profileId,
+    });
+  }
+  return mockCheckCleanProfileRoute(profileId);
+}
+
+/** Получить состояние opt-in CDP-подмены часового пояса в браузерной песочнице. */
+export async function getCleanRoomCdpTzFallback(): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("get_clean_room_cdp_tz_fallback");
+  }
+  return mockGetCleanRoomCdpTzFallback();
+}
+
+/** Включить или выключить opt-in CDP-подмену часового пояса в браузерной песочнице. */
+export async function setCleanRoomCdpTzFallback(enabled: boolean): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("set_clean_room_cdp_tz_fallback", { enabled });
+  }
+  return mockSetCleanRoomCdpTzFallback(enabled);
 }

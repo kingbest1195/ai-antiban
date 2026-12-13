@@ -42,7 +42,7 @@ function collectButtons(
 }
 
 describe("ConnectV4Showcase", () => {
-  it("рендерит флаги и русские названия стран вместо сырых ISO-кодов", () => {
+  it("рендерит чистые пункты Прокси для ИИ без дублей и с компактной сноской под тарифами", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectV4Showcase, {
         routes: [],
@@ -52,19 +52,17 @@ describe("ConnectV4Showcase", () => {
         onOpenGuide: vi.fn(),
       }),
     );
-    expect(html).toContain("🇳🇱 Нидерланды");
-    expect(html).toContain("🇩🇪 Германия");
-    expect(html).toContain("🇸🇪 Швеция");
-    expect(html).toContain("🇵🇱 Польша");
-    expect(html).toContain("🇬🇧 Великобритания");
-    expect(html).toContain("🇫🇷 Франция");
-    expect(html).toContain("🇺🇸 США");
-    expect(html).toContain("🇨🇦 Канада");
-    expect(html).toContain("🇯🇵 Япония");
+    expect(html).toContain("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
+    expect(html).toContain("Домашние адреса — 100% андетект для антифрода ИИ");
+    expect(html).toContain("10–12 стран на выбор: 🇺🇸 🇳🇱 🇩🇪 🇬🇧 🇫🇮 🇸🇪 🇵🇱 🇫🇷 🇨🇦 🇸🇬 (+ 🇯🇵 🇪🇪)");
+    expect(html).toContain("Сайты .ru и банки идут напрямую — экономит трафик");
+    expect(html).toContain("Включается в 1 клик на Mac и Windows");
+    expect(html).toContain("После выбора в боте придёт ключ");
+    expect(html).not.toContain("Что произойдёт после выбора — без сюрпризов");
     expect(html).not.toContain("NL, DE, SE, PL, GB, FR, US, CA, JP");
   });
 
-  it("F2: выводит заметный блок 5-дневного триала Прокси для ИИ (2 ГБ) с переходом в бота", () => {
+  it("F2: выводит компактный блок 5-дневного триала, Zastava Pro (Rows-ритм) и выровненную сетку .za-grid2", () => {
     const props = {
       routes: [],
       snapshot: null,
@@ -75,14 +73,36 @@ describe("ConnectV4Showcase", () => {
     const html = renderToStaticMarkup(createElement(ConnectV4Showcase, props));
     expect(html).toContain("Попробовать Прокси для ИИ бесплатно (5 дней)");
     expect(html).toContain("5 дней и 2 ГБ");
+    expect(html).toContain("10–12 стран на выбор");
     expect(html).toContain("Получить 5 дней");
     expect(html).toContain("Подарить другу 5 дней");
-    expect(html).toContain("Старт 3 ГБ");
-    expect(html).toContain("790 ₽");
-    expect(html).toContain("Профи 12 ГБ");
-    expect(html).toContain("1 190 ₽");
+    expect(html).toContain("Старт 5 ГБ");
+    expect(html).toContain("590 ₽/мес");
+    expect(html).toContain("Оптимум 15 ГБ");
+    expect(html).toContain("890 ₽/мес");
     expect(html).toContain("Личный IP 50 ГБ");
-    expect(html).toContain("1 390 ₽");
+    expect(html).toContain("1 490 ₽/мес");
+    expect(html).toContain("Личный домашний IP (только для вас, без соседей)");
+    expect(html).toContain("Zastava Pro · 199 ₽/мес");
+    expect(html).toContain("490 ₽ / 3 мес · 3 дня бесплатно · до 3 ПК");
+    expect(html).toContain("Полный пульт в Telegram (маршруты по ИИ, рестарт программ, бэкап)");
+    expect(html).toContain("трекер прогрева 72ч и тревога при обрыве VPN");
+    expect(html).toContain("za-stack");
+    expect(html).not.toContain("390 ₽");
+    expect(html).not.toContain("1/1");
+    expect(html).toContain("za-grid2__card");
+    expect(html).toContain("za-grid2__foot");
+    expect(html).toContain("Свой VPN</span><span class=\"zs-badge zs-badge--ok\">Бесплатно</span>");
+    expect(html).toContain("VPS от 180 ₽/мес у хостера · ваш личный сервер без посредников");
+    expect(html).toContain("Друг получит 5 дней и 2 ГБ чистого резидентского прокси без карты — зайдёт в ИИ без риска бана");
+    expect(html).toContain("Подарить 5 дней в Telegram");
+    expect(html).toContain("Настройка под ключ · 4 990 ₽");
+    expect(html).toContain("Созвон 45 минут");
+    expect(html).not.toContain("790 ₽");
+    expect(html).not.toContain("1 190 ₽");
+    expect(html).not.toContain("1 390 ₽");
+    expect(html).not.toContain("Настройка под ключ · 1 490 ₽");
+    expect(html).not.toContain("чистом адресе США");
 
     stateMock.directCall = true;
     try {

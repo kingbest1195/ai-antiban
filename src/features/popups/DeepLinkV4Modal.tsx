@@ -9,6 +9,8 @@ import {
   previewPresetDeepLink,
   type SafePresetV1,
 } from "../../utils/api/supporter";
+import { isSetupBundleInput, type SetupBundleApplyResult } from "../../utils/api/setupBundle";
+import { SetupBundlePreviewView } from "./SetupBundlePreviewView";
 import { humanizeErrorText } from "../../shared/errors";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
 import { decodeZastavaKeyPreview, formatRemainingTimeRu } from "../../shared/lib/zastavaKey";
@@ -16,7 +18,7 @@ import type { DeepLinkConfirmOptions, DeepLinkScope } from "../../app/DeepLinkMo
 import "./popups.css";
 
 export interface DeepLinkV4ModalProps {
-  /** Ссылка `zastava://...` или `zastava://preset/...`. */
+  /** Ссылка `zastava://...`, `zastava://preset/...`, `zastava://setup/...` или код `ZSTV-XXXX-XXXX`. */
   deepLinkUrl: string | null;
   hideIpMode?: boolean;
   submitting?: boolean;
@@ -24,6 +26,8 @@ export interface DeepLinkV4ModalProps {
   onClose?: () => void;
   onConfirmKey?: (options: DeepLinkConfirmOptions) => Promise<void> | void;
   onConfirmPreset?: (preset: SafePresetV1, rawUrl: string) => Promise<void> | void;
+  onConfirmSetupBundle?: (codeOrLink: string, pairGuard: boolean) => Promise<SetupBundleApplyResult | void>;
+  onRollbackSetupBundle?: () => Promise<void>;
 }
 
 const SCOPE_OPTIONS: SegmentedOption<DeepLinkScope>[] = [
@@ -41,7 +45,10 @@ export function DeepLinkV4Modal({
   onClose,
   onConfirmKey,
   onConfirmPreset,
+  onConfirmSetupBundle,
+  onRollbackSetupBundle,
 }: DeepLinkV4ModalProps) {
+  const isSetupBundle = Boolean(deepLinkUrl && isSetupBundleInput(deepLinkUrl));
   const isPreset = Boolean(deepLinkUrl && /^zastava:\/\/preset\//i.test(deepLinkUrl.trim()));
 
   const [scope, setScope] = useState<DeepLinkScope>("all");
@@ -54,7 +61,7 @@ export function DeepLinkV4Modal({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!deepLinkUrl || isPreset || initialProfiles) return;
+    if (!deepLinkUrl || isPreset || isSetupBundle || initialProfiles) return;
     setScope("all");
     listClaudeProfiles()
       .then((res) => {
@@ -63,7 +70,7 @@ export function DeepLinkV4Modal({
         setSelectedProfileId(res.active_profile_id || list[0]?.id || "default");
       })
       .catch(() => {});
-  }, [deepLinkUrl, isPreset, initialProfiles]);
+  }, [deepLinkUrl, isPreset, isSetupBundle, initialProfiles]);
 
   useEffect(() => {
     if (!deepLinkUrl || !isPreset) {
@@ -86,11 +93,22 @@ export function DeepLinkV4Modal({
   }, [deepLinkUrl, isPreset]);
 
   const preview = useMemo(
-    () => (deepLinkUrl && !isPreset ? decodeZastavaKeyPreview(deepLinkUrl) : null),
-    [deepLinkUrl, isPreset],
+    () => (deepLinkUrl && !isPreset && !isSetupBundle ? decodeZastavaKeyPreview(deepLinkUrl) : null),
+    [deepLinkUrl, isPreset, isSetupBundle],
   );
 
   if (!deepLinkUrl) return null;
+
+  if (isSetupBundle) {
+    return (
+      <SetupBundlePreviewView
+        codeOrLink={deepLinkUrl}
+        onClose={onClose}
+        onConfirmSetupBundle={onConfirmSetupBundle}
+        onRollbackSetupBundle={onRollbackSetupBundle}
+      />
+    );
+  }
 
   const profileOptions: SelectOption[] = profiles.map((p) => ({
     value: p.id,

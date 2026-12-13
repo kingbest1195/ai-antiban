@@ -3,6 +3,7 @@ import type {
   RollbackReleaseInfo,
   UpdateCheckResult,
 } from "../../types";
+import { APP_VERSION } from "../../shared/version";
 import { isTauri, tauriInvoke } from "./client";
 
 export async function checkForUpdates(): Promise<UpdateCheckResult> {
@@ -10,12 +11,12 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
     return await tauriInvoke<UpdateCheckResult>("check_for_updates");
   }
   return {
-    current_version: "1.2.0",
-    latest_version: "1.2.0",
+    current_version: APP_VERSION,
+    latest_version: APP_VERSION,
     update_available: false,
-    release_name: "Zastava v1.2.0: Multi-Account Isolator & Live VPN Crash-Test",
+    release_name: `Zastava v${APP_VERSION}`,
     release_notes:
-      "Релиз v1.2.0: изоляция мульти-аккаунтов Claude, боевой краш-тест VPN, исправление мигания окон Windows 11.",
+      `Установлена актуальная версия v${APP_VERSION}.`,
     release_url: "https://github.com/kingbest1195/ai-antiban/releases",
   };
 }

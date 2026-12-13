@@ -1,13 +1,32 @@
 import type { AiRhythmViewModel, VpnBetrayalsViewModel } from "./aiDnaModel";
 import { readStoredGuardianCloak, type GuardianCloak } from "../mascot/mascotModel";
 import { saveShareCardPng } from "../../utils/api/aiDna";
+import {
+  drawBox,
+  drawFooter,
+  drawGuardianBadge,
+  drawHairline,
+  drawShareCardMascot,
+  drawVpnBetrayalsCard,
+  drawWrapped,
+  getShareCardDims,
+} from "./drawShareCardMascot";
+export { saveShareCardPng };
 
 export const SHARE_CARD_WIDTH = 1080;
 export const SHARE_CARD_HEIGHT = 1350;
+export const SHARE_CARD_16_9_WIDTH = 1200;
+export const SHARE_CARD_16_9_HEIGHT = 675;
+
+export type ShareCardFormat = "4:5" | "16:9";
+
+export function getShareCardDimensions(format: ShareCardFormat = "4:5"): { width: number; height: number } {
+  return getShareCardDims(format);
+}
 
 export type ShareCardPayload =
-  | { variant: "ai-rhythm"; model: AiRhythmViewModel; guardian?: boolean; cloak?: GuardianCloak }
-  | { variant: "vpn-betrayals"; model: VpnBetrayalsViewModel; guardian?: boolean; cloak?: GuardianCloak };
+  | { variant: "ai-rhythm"; model: AiRhythmViewModel; guardian?: boolean; cloak?: GuardianCloak; format?: ShareCardFormat }
+  | { variant: "vpn-betrayals"; model: VpnBetrayalsViewModel; guardian?: boolean; cloak?: GuardianCloak; format?: ShareCardFormat };
 
 export interface ShareCardPalette {
   bg0: string; bg1: string; bg2: string; bg3: string; line: string;
@@ -61,129 +80,114 @@ export function resolveShareCardPalette(): ShareCardPalette {
   };
 }
 
-function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string, stroke?: string): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = stroke;
-    ctx.stroke();
-  }
-}
-
-function drawWrapped(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lh: number, maxLines = 4): void {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(next).width <= maxW) cur = next;
-    else { if (cur) lines.push(cur); cur = w; }
-  }
-  if (cur) lines.push(cur);
-  lines.slice(0, maxLines).forEach((line, i) => ctx.fillText(line, x, y + i * lh));
-}
-
-function drawGuardianBadge(ctx: CanvasRenderingContext2D, p: ShareCardPalette, x: number, y: number): void {
-  const label = "Страж Заставы";
-  ctx.save();
-  ctx.font = `600 18px ${p.fontSans}`;
-  const w = Math.ceil(ctx.measureText(label).width) + 32;
-  box(ctx, x, y, w, 34, 17, p.warnSoft, p.mascotGold);
-  ctx.fillStyle = p.warnText;
-  ctx.fillText(label, x + 16, y + 23);
-  ctx.restore();
-}
-
-function drawMascot(
+function drawMetricsRow(
   ctx: CanvasRenderingContext2D,
+  m: AiRhythmViewModel,
   p: ShareCardPalette,
   x: number,
   y: number,
-  size: number,
-  mode: "night" | "alert",
-  guardian = false,
-  cloak: GuardianCloak = "gold",
+  width: number,
+  compact = false,
 ): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size / 96, size / 96);
-  ctx.beginPath();
-  ctx.moveTo(48, 8); ctx.lineTo(82, 20); ctx.lineTo(82, 47);
-  ctx.bezierCurveTo(82, 67.5, 67.5, 82.8, 48, 88);
-  ctx.bezierCurveTo(28.5, 82.8, 14, 67.5, 14, 47);
-  ctx.lineTo(14, 20); ctx.closePath();
-  ctx.fillStyle =
-    mode === "alert" ? p.dangerSoft
-      : guardian ? (cloak === "obsidian" ? p.mascotObsidianShade : cloak === "emerald" ? p.brandSoft : p.warnSoft)
-        : p.brandSoft;
-  ctx.fill();
-  ctx.lineWidth = guardian ? 3 : 2.5;
-  ctx.strokeStyle =
-    mode === "alert" ? p.danger
-      : guardian ? (cloak === "obsidian" ? p.mascotObsidianGlow : cloak === "emerald" ? p.brandText : p.warnText)
-        : p.brandText;
-  ctx.stroke();
+  const colW = width / 3;
+  m.metrics.forEach((metric, idx) => {
+    const cx = x + idx * colW;
+    if (idx > 0) drawHairline(ctx, cx, y + 6, cx, y + (compact ? 116 : 148), p.line);
+    const padL = idx === 0 ? 0 : 22;
+    ctx.fillStyle = p.ink3;
+    ctx.font = `500 ${compact ? 16 : 20}px ${p.fontSans}`;
+    ctx.fillText(metric.label, cx + padL, y + 26);
 
-  const capeFill =
-    mode === "alert" ? p.danger
-      : guardian ? (cloak === "obsidian" ? p.mascotObsidian : cloak === "emerald" ? p.brand : p.mascotGold)
-        : p.brand;
-  const shadeFill =
-    mode === "alert" ? p.dangerSoft
-      : guardian ? (cloak === "obsidian" ? p.mascotObsidianShade : cloak === "emerald" ? p.mascotCloakShade : p.mascotGoldShade)
-        : p.mascotCloakShade;
+    ctx.fillStyle = idx === 0 ? p.brandText : p.ink;
+    ctx.font = `600 ${compact ? 32 : 44}px ${p.fontMono}`;
+    ctx.fillText(metric.value, cx + padL, y + (compact ? 72 : 90), colW - padL - 12);
 
-  ctx.beginPath();
-  ctx.moveTo(27, 76); ctx.lineTo(34, 52); ctx.lineTo(62, 52); ctx.lineTo(69, 76);
-  ctx.quadraticCurveTo(58.5, 82, 48, 83.5); ctx.quadraticCurveTo(37.5, 82, 27, 76);
-  ctx.closePath();
-  ctx.fillStyle = capeFill;
-  ctx.fill();
-
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.beginPath();
-  ctx.moveTo(48, 52); ctx.lineTo(62, 52); ctx.lineTo(69, 76);
-  ctx.quadraticCurveTo(58.5, 82, 48, 83.5); ctx.closePath();
-  ctx.fillStyle = shadeFill;
-  ctx.fill();
-  ctx.restore();
-
-  ctx.beginPath(); ctx.moveTo(40, 55); ctx.lineTo(48, 74); ctx.lineTo(56, 55); ctx.closePath();
-  ctx.fillStyle = p.mascotMuzzle; ctx.fill();
-
-  if (guardian) {
-    ctx.beginPath();
-    ctx.moveTo(48, 56); ctx.lineTo(53, 58.5); ctx.lineTo(53, 62.5);
-    ctx.quadraticCurveTo(52, 67, 48, 68.5); ctx.quadraticCurveTo(44, 67, 43, 62.5);
-    ctx.lineTo(43, 58.5); ctx.closePath();
-    ctx.fillStyle = p.mascotGold; ctx.fill();
-    ctx.lineWidth = 1.1; ctx.strokeStyle = p.warnText; ctx.stroke();
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(32, 36); ctx.lineTo(28, 19); ctx.lineTo(41, 28); ctx.closePath();
-  ctx.moveTo(64, 36); ctx.lineTo(68, 19); ctx.lineTo(55, 28); ctx.closePath();
-  ctx.fillStyle = p.mascotFur;
-  ctx.fill();
-  ctx.beginPath(); ctx.arc(48, 42, 17, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(48, 46, 12, 9, 0, 0, Math.PI * 2); ctx.fillStyle = p.mascotMuzzle; ctx.fill();
-  ctx.fillStyle = p.mascotEye;
-  ctx.beginPath(); ctx.arc(41, 40, 2.5, 0, Math.PI * 2); ctx.arc(55, 40, 2.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(45, 45); ctx.lineTo(51, 45); ctx.lineTo(48, 49); ctx.closePath(); ctx.fill();
-
-  if (mode === "night") {
-    ctx.beginPath(); ctx.arc(76, 20, 10, 0, Math.PI * 2); ctx.fillStyle = p.bg1; ctx.fill();
-    ctx.beginPath(); ctx.arc(75, 20, 5.5, 0.4, Math.PI * 1.7);
-    ctx.strokeStyle = guardian ? p.warnText : p.infoText; ctx.lineWidth = 2.2; ctx.stroke();
-  }
-  ctx.restore();
+    ctx.fillStyle = p.ink2;
+    ctx.font = `400 ${compact ? 15 : 19}px ${p.fontSans}`;
+    drawWrapped(ctx, metric.hint, cx + padL, y + (compact ? 104 : 128), colW - padL - 12, 24, 2);
+  });
 }
 
-function drawAiRhythmCard(
+function drawProductBars(
+  ctx: CanvasRenderingContext2D,
+  m: AiRhythmViewModel,
+  p: ShareCardPalette,
+  x: number,
+  y: number,
+  width: number,
+  compact = false,
+): number {
+  ctx.fillStyle = p.ink3;
+  ctx.font = `500 ${compact ? 16 : 20}px ${p.fontSans}`;
+  ctx.fillText("Баланс инструментов", x, y + 20);
+  if (m.products.length === 0) {
+    ctx.fillStyle = p.ink2;
+    ctx.font = `400 ${compact ? 15 : 19}px ${p.fontSans}`;
+    ctx.fillText("Статистика по инструментам появится после первой сессии", x, y + 58);
+    return y + 76;
+  }
+
+  const labelW = compact ? 118 : 156;
+  const pctW = compact ? 54 : 68;
+  const trackW = Math.max(80, width - labelW - pctW - 24);
+  const rowStep = compact ? 38 : 50;
+  let curY = y + (compact ? 48 : 58);
+
+  m.products.forEach((item, idx) => {
+    ctx.fillStyle = idx === 0 ? p.ink : p.ink2;
+    ctx.font = `500 ${compact ? 17 : 22}px ${p.fontSans}`;
+    ctx.fillText(item.name, x, curY, labelW);
+
+    const trackY = curY - (compact ? 8 : 10);
+    drawBox(ctx, x + labelW + 12, trackY, trackW, 6, 3, p.bg3);
+    const fillW = Math.max(8, Math.round((Math.min(100, Math.max(0, item.sharePct)) / 100) * trackW));
+    drawBox(ctx, x + labelW + 12, trackY, fillW, 6, 3, idx === 0 ? p.brand : p.ink3);
+
+    ctx.fillStyle = idx === 0 ? p.brandText : p.ink2;
+    ctx.font = `600 ${compact ? 16 : 20}px ${p.fontMono}`;
+    const pctText = `${item.sharePct}%`;
+    const pctMeasured = ctx.measureText(pctText).width;
+    ctx.fillText(pctText, x + width - pctMeasured, curY);
+    curY += rowStep;
+  });
+
+  return curY;
+}
+
+function drawHourlyBars(
+  ctx: CanvasRenderingContext2D,
+  m: AiRhythmViewModel,
+  p: ShareCardPalette,
+  x: number,
+  y: number,
+  width: number,
+  chartH: number,
+): void {
+  const compact = chartH < 90;
+  ctx.fillStyle = p.ink3;
+  ctx.font = `500 ${compact ? 16 : 20}px ${p.fontSans}`;
+  const peakText = m.peakHour !== null ? ` · пик ${String(m.peakHour).padStart(2, "0")}:00` : "";
+  ctx.fillText(`Ритм по часам${peakText}`, x, y + 20);
+
+  const maxHits = Math.max(1, ...m.hourlyActivity);
+  const barStep = width / 24;
+  const barTop = y + 36;
+  m.hourlyActivity.forEach((hits, hour) => {
+    const barH = Math.max(4, Math.round((hits / maxHits) * chartH));
+    const isPeak = hour === m.peakHour && hits > 0;
+    drawBox(ctx, x + hour * barStep + 2, barTop + chartH - barH, Math.max(6, barStep - 6), barH, 3, isPeak ? p.brand : p.bg3);
+  });
+
+  ctx.fillStyle = p.ink3;
+  ctx.font = `500 ${compact ? 13 : 16}px ${p.fontMono}`;
+  const axisY = barTop + chartH + (compact ? 22 : 28);
+  [["00", 0], ["06", 6], ["12", 12], ["18", 18], ["23", 23.4]].forEach(([lbl, hr]) => {
+    const pos = x + Math.min(width - 24, Number(hr) * barStep);
+    ctx.fillText(String(lbl), pos, axisY);
+  });
+}
+
+function drawAiRhythmCardPortrait(
   ctx: CanvasRenderingContext2D,
   m: AiRhythmViewModel,
   p: ShareCardPalette,
@@ -191,109 +195,101 @@ function drawAiRhythmCard(
   cloak: GuardianCloak,
 ): void {
   const pad = 64;
+  const innerW = SHARE_CARD_WIDTH - pad * 2;
   ctx.fillStyle = p.bg0;
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
-  box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, guardian ? p.mascotGold : p.line);
-  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 116, 68, 116, "night", guardian, cloak);
+  drawBox(ctx, 28, 28, SHARE_CARD_WIDTH - 56, SHARE_CARD_HEIGHT - 56, 28, p.bg1, guardian ? p.mascotGold : p.line, 1.5);
+  drawShareCardMascot(ctx, p, SHARE_CARD_WIDTH - pad - 108, 66, 108, "night", guardian, cloak);
 
-  const kicker = `ЗАСТАВА · ${(m.sessionBadge ?? m.windowLabel).toUpperCase()}`;
-  ctx.fillStyle = guardian ? p.warnText : p.brandText; ctx.font = `600 22px ${p.fontMono}`;
-  ctx.fillText(kicker, pad, 104);
-  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 20, 79);
-  ctx.fillStyle = p.ink; ctx.font = `600 48px ${p.fontSans}`;
-  ctx.fillText(m.title, pad, 168);
-  ctx.fillStyle = p.ink2; ctx.font = `400 26px ${p.fontSans}`;
-  drawWrapped(ctx, m.subtitle, pad, 214, SHARE_CARD_WIDTH - pad * 2 - 140, 34, 2);
+  const kicker = `ЗАСТАВА · ${(m.sessionBadge ?? (m.windowDays === 30 ? "МЕСЯЦ В ИИ" : "НЕДЕЛЯ В ИИ")).toUpperCase()}`;
+  ctx.fillStyle = guardian ? p.warnText : p.brandText;
+  ctx.font = `600 20px ${p.fontMono}`;
+  ctx.fillText(kicker, pad, 98);
+  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 18, 75);
 
-  box(ctx, pad, 286, SHARE_CARD_WIDTH - pad * 2, 168, 24, p.bg2);
-  ctx.fillStyle = p.infoText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText(m.windowDays === 30 ? "АРХЕТИП МЕСЯЦА" : "АРХЕТИП НЕДЕЛИ", pad + 32, 330);
-  ctx.fillStyle = p.ink; ctx.font = `600 38px ${p.fontSans}`; ctx.fillText(m.archetype.title, pad + 32, 380);
-  ctx.fillStyle = p.ink2; ctx.font = `400 22px ${p.fontSans}`;
-  drawWrapped(ctx, m.archetype.tagline, pad + 32, 418, SHARE_CARD_WIDTH - pad * 2 - 64, 28, 2);
+  ctx.fillStyle = p.ink;
+  ctx.font = `700 50px ${p.fontSans}`;
+  ctx.fillText(m.archetype.title, pad, 162);
+  ctx.fillStyle = p.ink2;
+  ctx.font = `400 24px ${p.fontSans}`;
+  drawWrapped(ctx, m.archetype.tagline, pad, 206, innerW - 136, 33, 2);
 
-  const cellW = (SHARE_CARD_WIDTH - pad * 2 - 24) / 2;
-  m.metrics.forEach((metric, idx) => {
-    const x = pad + (idx % 2) * (cellW + 24);
-    const y = 486 + Math.floor(idx / 2) * 248;
-    box(ctx, x, y, cellW, 224, 24, p.bg2);
-    ctx.fillStyle = p.ink3; ctx.font = `500 22px ${p.fontSans}`; ctx.fillText(metric.label, x + 28, y + 48);
-    ctx.fillStyle = idx >= 2 ? p.brandText : p.ink; ctx.font = `600 46px ${p.fontMono}`;
-    ctx.fillText(metric.value, x + 28, y + 120, cellW - 56);
-    ctx.fillStyle = p.ink2; ctx.font = `400 21px ${p.fontSans}`;
-    drawWrapped(ctx, metric.hint, x + 28, y + 164, cellW - 56, 28, 2);
-  });
+  drawHairline(ctx, pad, 284, pad + innerW, 284, p.line);
+  drawMetricsRow(ctx, m, p, pad, 316, innerW, false);
+  drawHairline(ctx, pad, 502, pad + innerW, 502, p.line);
 
-  const chartY = 980;
-  box(ctx, pad, chartY, SHARE_CARD_WIDTH - pad * 2, 160, 24, p.bg2);
-  ctx.fillStyle = p.ink3; ctx.font = `500 20px ${p.fontSans}`;
-  ctx.fillText("В какие часы ты чаще всего в ИИ (00:00 — 23:00)", pad + 28, chartY + 38);
-  const maxHits = Math.max(1, ...m.hourlyActivity);
-  const barStep = (SHARE_CARD_WIDTH - pad * 2 - 56) / 24;
-  m.hourlyActivity.forEach((hits, hour) => {
-    const barH = Math.max(8, Math.round((hits / maxHits) * 72));
-    box(ctx, pad + 28 + hour * barStep + 2, chartY + 130 - barH, Math.max(10, barStep - 8), barH, 4, hour === m.peakHour ? p.brand : p.bg3);
-  });
+  const nextY = drawProductBars(ctx, m, p, pad, 540, innerW, false);
+  const chartDividerY = Math.max(768, nextY + 18);
+  drawHairline(ctx, pad, chartDividerY, pad + innerW, chartDividerY, p.line);
+  drawHourlyBars(ctx, m, p, pad, chartDividerY + 36, innerW, 180);
 
-  box(ctx, pad, 1172, SHARE_CARD_WIDTH - pad * 2, 108, 20, p.brandSoft);
-  ctx.fillStyle = p.brandText; ctx.font = `500 23px ${p.fontSans}`;
-  drawWrapped(ctx, m.calmProtectionLine, pad + 28, 1216, SHARE_CARD_WIDTH - pad * 2 - 56, 30, 2);
+  drawFooter(ctx, p, m.calmProtectionLine, pad, SHARE_CARD_HEIGHT - 118, innerW, 21);
 }
 
-function drawVpnBetrayalsCard(
+function drawAiRhythmCardLandscape(
   ctx: CanvasRenderingContext2D,
-  b: VpnBetrayalsViewModel,
+  m: AiRhythmViewModel,
   p: ShareCardPalette,
   guardian: boolean,
   cloak: GuardianCloak,
 ): void {
-  const pad = 64;
+  const pad = 48;
+  const innerW = SHARE_CARD_16_9_WIDTH - pad * 2;
+  const splitX = 636;
   ctx.fillStyle = p.bg0;
-  ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
-  box(ctx, 32, 32, SHARE_CARD_WIDTH - 64, SHARE_CARD_HEIGHT - 64, 32, p.bg1, p.dangerSoft);
-  drawMascot(ctx, p, SHARE_CARD_WIDTH - pad - 124, 68, 124, "alert", guardian, cloak);
+  ctx.fillRect(0, 0, SHARE_CARD_16_9_WIDTH, SHARE_CARD_16_9_HEIGHT);
+  drawBox(ctx, 20, 20, SHARE_CARD_16_9_WIDTH - 40, SHARE_CARD_16_9_HEIGHT - 40, 24, p.bg1, guardian ? p.mascotGold : p.line, 1.5);
 
-  const kicker = b.hideVpn ? "ЗАСТАВА · СПАСЁННЫЕ СЕССИИ" : "ЗАСТАВА · ПРЕДАТЕЛЬСТВА VPN";
-  ctx.fillStyle = p.dangerText; ctx.font = `600 22px ${p.fontMono}`; ctx.fillText(kicker, pad, 106);
-  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 20, 81);
-  ctx.fillStyle = p.ink; ctx.font = `600 48px ${p.fontSans}`; ctx.fillText(b.title, pad, 172);
-  ctx.fillStyle = p.ink2; ctx.font = `400 26px ${p.fontSans}`;
-  drawWrapped(ctx, b.subtitle, pad, 220, SHARE_CARD_WIDTH - pad * 2 - 140, 34, 2);
+  const leftW = splitX - pad - 28;
+  drawShareCardMascot(ctx, p, splitX - 28 - 84, 52, 84, "night", guardian, cloak);
+  const kicker = `ЗАСТАВА · ${(m.sessionBadge ?? (m.windowDays === 30 ? "МЕСЯЦ В ИИ" : "НЕДЕЛЯ В ИИ")).toUpperCase()}`;
+  ctx.fillStyle = guardian ? p.warnText : p.brandText;
+  ctx.font = `600 17px ${p.fontMono}`;
+  ctx.fillText(kicker, pad, 76);
+  if (guardian) drawGuardianBadge(ctx, p, pad + Math.ceil(ctx.measureText(kicker).width) + 14, 54);
 
-  box(ctx, pad, 298, SHARE_CARD_WIDTH - pad * 2, 236, 26, p.dangerSoft);
-  ctx.fillStyle = p.dangerText; ctx.font = `600 96px ${p.fontMono}`; ctx.fillText(String(b.totalInterceptedLeaks), pad + 36, 404);
-  ctx.fillStyle = p.ink; ctx.font = `500 28px ${p.fontSans}`;
-  drawWrapped(ctx, b.summaryLine, pad + 36, 456, SHARE_CARD_WIDTH - pad * 2 - 72, 36, 2);
+  ctx.fillStyle = p.ink;
+  ctx.font = `700 40px ${p.fontSans}`;
+  ctx.fillText(m.archetype.title, pad, 134, leftW - 96);
+  ctx.fillStyle = p.ink2;
+  ctx.font = `400 20px ${p.fontSans}`;
+  drawWrapped(ctx, m.archetype.tagline, pad, 174, leftW, 28, 3);
 
-  b.triggers.slice(0, 2).forEach((trigger, i) => {
-    const y = 576 + i * 172;
-    box(ctx, pad, y, SHARE_CARD_WIDTH - pad * 2, 146, 22, p.bg2);
-    ctx.fillStyle = p.brandText; ctx.font = `600 20px ${p.fontMono}`; ctx.fillText(b.hideVpn ? "УДЕРЖАНО В ФОНЕ" : "СРАБОТАЛ ПЕРЕХВАТ", pad + 32, y + 44);
-    ctx.fillStyle = p.ink; ctx.font = `500 26px ${p.fontSans}`;
-    drawWrapped(ctx, trigger, pad + 32, y + 86, SHARE_CARD_WIDTH - pad * 2 - 64, 34, 2);
-  });
+  drawHairline(ctx, pad, 296, pad + leftW, 296, p.line);
+  drawMetricsRow(ctx, m, p, pad, 336, leftW, true);
 
-  box(ctx, pad, 956, SHARE_CARD_WIDTH - pad * 2, 128, 22, p.brandSoft);
-  ctx.fillStyle = p.brandText; ctx.font = `600 28px ${p.fontSans}`;
-  drawWrapped(ctx, b.trustBadge, pad + 32, 1012, SHARE_CARD_WIDTH - pad * 2 - 64, 36, 2);
+  drawHairline(ctx, splitX, 52, splitX, SHARE_CARD_16_9_HEIGHT - 102, p.line);
 
-  box(ctx, pad, 1148, SHARE_CARD_WIDTH - pad * 2, 120, 20, p.bg2);
-  ctx.fillStyle = p.ink2; ctx.font = `500 24px ${p.fontSans}`; ctx.fillText(b.calmFooter, pad + 32, 1218);
+  const rightX = splitX + 28;
+  const rightW = SHARE_CARD_16_9_WIDTH - pad - rightX;
+  const barsEndY = drawProductBars(ctx, m, p, rightX, 60, rightW, true);
+  const chartY = Math.max(264, barsEndY + 12);
+  drawHairline(ctx, rightX, chartY, rightX + rightW, chartY, p.line);
+  drawHourlyBars(ctx, m, p, rightX, chartY + 26, rightW, 130);
+
+  drawFooter(ctx, p, m.calmProtectionLine, pad, SHARE_CARD_16_9_HEIGHT - 84, innerW, 18);
 }
 
-/** Отрисовать карточку 4:5 (1080×1350) на переданный HTML5 Canvas. */
+/** Отрисовать карточку 4:5 (1080×1350) или 16:9 (1200×675) на переданный HTML5 Canvas. */
 export function renderShareCardToCanvas(
   canvas: HTMLCanvasElement,
   payload: ShareCardPayload,
   palette: ShareCardPalette = resolveShareCardPalette(),
 ): void {
-  canvas.width = SHARE_CARD_WIDTH;
-  canvas.height = SHARE_CARD_HEIGHT;
+  const format: ShareCardFormat = payload.format ?? "4:5";
+  const dims = getShareCardDimensions(format);
+  canvas.width = dims.width;
+  canvas.height = dims.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Не удалось инициализировать 2D-контекст Canvas");
   const isGuardian = Boolean(payload.guardian);
   const cloak: GuardianCloak = payload.cloak ?? (isGuardian ? readStoredGuardianCloak() : "gold");
-  if (payload.variant === "ai-rhythm") drawAiRhythmCard(ctx, payload.model, palette, isGuardian, cloak);
-  else drawVpnBetrayalsCard(ctx, payload.model, palette, isGuardian, cloak);
+  if (payload.variant === "ai-rhythm") {
+    if (format === "16:9") drawAiRhythmCardLandscape(ctx, payload.model, palette, isGuardian, cloak);
+    else drawAiRhythmCardPortrait(ctx, payload.model, palette, isGuardian, cloak);
+  } else {
+    drawVpnBetrayalsCard(ctx, payload.model, palette, isGuardian, cloak, format);
+  }
 }
 
 export async function renderShareCardBlob(payload: ShareCardPayload): Promise<Blob> {
@@ -336,15 +332,10 @@ export async function blobToPngBase64(blob: Blob): Promise<string> {
   return btoa(chunks.join(""));
 }
 
-export async function saveOrDownloadShareCardPng(
-  blob: Blob,
-  filename: string,
-): Promise<ShareCardExportResult> {
+export async function saveOrDownloadShareCardPng(blob: Blob, filename: string): Promise<ShareCardExportResult> {
   const pngBase64 = await blobToPngBase64(blob);
   const savedPath = await saveShareCardPng(filename, pngBase64);
-  if (savedPath) {
-    return { method: "native", savedPath, filename };
-  }
+  if (savedPath) return { method: "native", savedPath, filename };
 
   if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof File !== "undefined") {
     const file = new File([blob], filename, { type: "image/png" });
@@ -354,9 +345,7 @@ export async function saveOrDownloadShareCardPng(
         await navigator.share({ files: [file], title: filename });
         return { method: "share", savedPath: null, filename };
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
-          return { method: "share", savedPath: null, filename };
-        }
+        if (err instanceof Error && err.name === "AbortError") return { method: "share", savedPath: null, filename };
       }
     }
   }
@@ -365,10 +354,7 @@ export async function saveOrDownloadShareCardPng(
   return { method: "download", savedPath: null, filename };
 }
 
-export async function exportShareCardPng(
-  payload: ShareCardPayload,
-  filename: string,
-): Promise<ShareCardExportResult> {
+export async function exportShareCardPng(payload: ShareCardPayload, filename: string): Promise<ShareCardExportResult> {
   const blob = await renderShareCardBlob(payload);
   return await saveOrDownloadShareCardPng(blob, filename);
 }
@@ -386,11 +372,27 @@ export async function copyShareCardImage(blob: Blob): Promise<boolean> {
 export function formatShareSummaryText(payload: ShareCardPayload): string {
   if (payload.variant === "ai-rhythm") {
     const m = payload.model;
-    const stats = m.metrics.map((item) => `• ${item.label}: ${item.value} (${item.hint})`).join("\n");
-    return `${m.title} — ${m.archetype.title}\n${m.archetype.tagline}\n${stats}\n${m.calmProtectionLine}`;
+    const peak = m.metrics[0].value;
+    const session = m.metrics[1].value;
+    const sessionPart = session !== "—" ? `, самая длинная сессия ${session}` : "";
+    const tools = m.products.map((item) => item.name).slice(0, 3).join(" + ") || m.stackLine;
+    const topTool = m.products[0]?.name ?? "нейросетями";
+
+    switch (m.archetype.id) {
+      case "night_shift":
+        return `«${m.archetype.title}» — пик работы в ${peak}${sessionPart} (${tools}). Во сколько у вас пик работы с ИИ — днём или после полуночи?`;
+      case "early_bird":
+        return `«${m.archetype.title}» — пик работы в ${peak}${sessionPart} (${tools}). Кто тоже продуктивнее всего с утра?`;
+      case "model_juggler":
+        return `«${m.archetype.title}» — в связке ${tools}, пик в ${peak}. Как распределяете задачи между моделями?`;
+      case "loyal_partner":
+        return `«${m.archetype.title}» — основа ${topTool}, пик в ${peak}${sessionPart}. Вы на одном инструменте или постоянно меняете?`;
+      default:
+        return `«${m.archetype.title}» — пик в ${peak}${sessionPart} (${tools}). В какое время суток работается спокойнее всего?`;
+    }
   }
   const b = payload.model;
-  return `${b.title}\n${b.summaryLine}\n${b.triggers.map((t) => `• ${t}`).join("\n")}\n${b.trustBadge}`;
+  return `${b.title}: ${b.summaryLine} Бывало такое, что связь подводила в середине сессии?`;
 }
 
 export async function copyShareSummaryText(payload: ShareCardPayload): Promise<boolean> {

@@ -109,21 +109,44 @@ export const sosCopy = {
       "Выберите целевой клиент — Бункер соберёт чистую выгрузку без секретных ключей и скопирует текст в буфер. Напоминание: после бана официальный Export your data у Anthropic часто отдаёт почти пустой users.json (~145 байт) без переписок и проектов, поэтому делайте Web-Export и копии в Бункер заранее.",
   },
   gemini403: {
-    title: "Снять гео-лок и сбросить вход Gemini / Antigravity",
-    subtitle: "без сторонних патчеров и подмены файлов — безопасно через Заставу",
-    countryUrl: "https://policies.google.com/country",
-    countryLinkText: "policies.google.com/country",
+    title: "Мастер смены региона Antigravity (гео-лок)",
+    subtitle: "Пошаговое снятие региональной блокировки без сторонних патчеров и подмены файлов",
+    countryUrl: "https://policies.google.com/country-association-form",
+    countryLinkText: "policies.google.com/country-association-form",
+    termsUrl: "https://policies.google.com/terms",
+    termsLinkText: "policies.google.com/terms",
     connectionsUrl: "https://myaccount.google.com/connections",
     connectionsLinkText: "myaccount.google.com/connections",
-    steps: {
-      step1Prefix: "Проверь регион аккаунта Google на ",
-      step1Suffix: " (если там РФ/РБ — смени страну или используй аккаунт другой страны).",
-      step2: "Включи Заставу с чистым маршрутом (США, ЕС или Великобритания).",
-      step3:
-        "Нажми кнопку ниже — она сбросит старый локальный кеш входа и гео-проверки (~/.gemini, ~/.antigravity), не трогая проекты и GEMINI.md, после чего войди в Antigravity заново.",
+    step1: {
+      title: "Шаг 1. Проверка маршрута для Antigravity",
+      checkBtn: "Проверить маршрут",
+      checkingBtn: "Проверяем…",
+      okBadge: "Подходит для Antigravity",
+      warnBadge: "Регион не подходит",
+      pendingBadge: "Не проверено",
+      termsPrefix: "Текущую страну вашего аккаунта Google можно посмотреть внизу страницы ",
+      termsSuffix: " (блок «Country version»).",
     },
-    cleanBtn: "Сбросить кеш входа (1 клик)",
-    cleaningBtn: "Очищаем кеш входа…",
+    step2: {
+      title: "Шаг 2. Официальная форма смены региона",
+      openFormBtn: "Открыть форму смены страны",
+      rules: [
+        "Подавайте заявку 1 раз под нужным аккаунтом с отключённым VPN или на одном стабильном IP.",
+        "Ответ обычно приходит через 1–2 часа (иногда до 48 ч).",
+      ],
+      submittedCheckbox: "Заявка подана",
+      submittedReset: "Сбросить",
+      patcherWarnTitle: "Почему нельзя ставить бинарные патчеры с GitHub",
+      patcherWarnBody:
+        "Патчеры ломают цифровую подпись приложения, не снимают серверный блок Google и несут риск перманентной блокировки аккаунта.",
+    },
+    step3: {
+      title: "Шаг 3. Очистка сессии и перезапуск после одобрения",
+      desc:
+        "Чистятся только Cookies, Local Storage и токены сессии с автобэкапом; настройки, расширения, проекты, GEMINI.md, MCP, rules и skills полностью сохраняются.",
+      cleanBtn: "Очистить сессию и перезапустить",
+      cleaningBtn: "Очищаем и перезапускаем…",
+    },
     appealDetailsSummary: "Если аккаунт уже заблокирован: апелляция и сторонние клиенты",
     appealWarningTitle: "Единоразовая апелляция (One-Time Appeal Policy)",
     appealWarningBody:
@@ -133,7 +156,19 @@ export const sosCopy = {
       connectionsSuffix: " и отзовите доступ у сторонних программ.",
       appealItem: "При уже выставленной блокировке заполните единоразовую форму апелляции.",
     },
-    toastOkTitle: "Кеш входа очищен",
-    toastErrTitle: "Не удалось очистить кеш входа",
+    toastOkTitle: "Сессия Antigravity очищена",
+    toastEmptyTitle: "Сессия уже чистая",
+    toastErrTitle: "Не удалось очистить сессию Antigravity",
+  },
+  supportReport: {
+    title: "Нужна помощь с разбором ситуации?",
+    desc: "Отправьте описание и очищенную диагностику (без ключей, паролей и реальных IP) разработчику в Telegram или сохраните файл.",
+    btn: "Отправить диагностику / отчёт",
+  },
+  turnkey: {
+    title: "Не хотите разбираться сами? Настройка под ключ — 4 990 ₽",
+    desc: "45 минут созвон под ваши задачи, личный домашний IP (без соседей) и уведомления в Telegram на месяц, один код настройки — без передачи паролей и доступа к экрану.",
+    note: "Мастер пришлёт один код ZSTV-XXXX-XXXX, а вы сами примените его в Заставе с откатом в 1 клик.",
+    ctaBtn: "Заказать в боте",
   },
 } as const;

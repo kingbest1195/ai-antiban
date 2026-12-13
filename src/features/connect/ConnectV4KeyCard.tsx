@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { connect as copy } from "../../shared/copy/ru";
-import { Button, Collapse, Icon, Segmented } from "../../ui";
+import { Badge, Button, Collapse, Icon, Segmented } from "../../ui";
 import type { SegmentedOption } from "../../ui";
+import { isSetupBundleInput, normalizeSetupBundleInput } from "../../utils/api/setupBundle";
+import { CONNECT_KEY_FOCUS_EVENT, requestSetupBundlePreview } from "../supporter/useV33DeepLinks";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import type { AddKeyScope } from "./RouteListSection";
 
@@ -18,9 +20,11 @@ export interface ConnectV4KeyCardProps {
   onInputKeyChange: (val: string) => void;
   onAddScopeChange: (scope: AddKeyScope) => void;
   onAddKey: () => void;
+  onSetupBundleCode?: (codeOrLink: string) => void;
+  focusKeySeq?: number;
 }
 
-/** Складная карточка DS v4 «Уже есть ключ или прокси» (zastava://, socks5://, host:port:user:pass). */
+/** Складная карточка DS v4 «Уже есть ключ или код настройки» (ZSTV-XXXX-XXXX, zastava://, socks5://). */
 export function ConnectV4KeyCard({
   inputKey,
   addScope,
@@ -29,9 +33,62 @@ export function ConnectV4KeyCard({
   onInputKeyChange,
   onAddScopeChange,
   onAddKey,
+  onSetupBundleCode,
+  focusKeySeq,
 }: ConnectV4KeyCardProps) {
   const [open, setOpen] = useState<boolean>(Boolean(error));
-  const keyExplain = useExplainProps("key");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastAutoSetupRef = useRef<string | null>(null);
+  const isSetupCode = isSetupBundleInput(inputKey);
+  const keyExplain = useExplainProps(isSetupCode ? "setupCode" : "key");
+
+  const openAndFocus = () => {
+    setOpen(true);
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      inputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      inputRef.current?.focus();
+    });
+  };
+
+  useEffect(() => {
+    if (!focusKeySeq) return;
+    openAndFocus();
+  }, [focusKeySeq]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onFocusReq = () => openAndFocus();
+    window.addEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+    return () => window.removeEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+  }, []);
+
+  const triggerSetupPreview = (raw: string) => {
+    const clean = normalizeSetupBundleInput(raw);
+    if (onSetupBundleCode) onSetupBundleCode(clean);
+    else requestSetupBundlePreview(clean);
+  };
+
+  useEffect(() => {
+    if (!isSetupCode) {
+      lastAutoSetupRef.current = null;
+      return;
+    }
+    const clean = normalizeSetupBundleInput(inputKey);
+    if (lastAutoSetupRef.current !== clean) {
+      lastAutoSetupRef.current = clean;
+      triggerSetupPreview(clean);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSetupCode, inputKey]);
+
+  const handleSubmit = () => {
+    if (isSetupCode) {
+      triggerSetupPreview(inputKey);
+      return;
+    }
+    onAddKey();
+  };
 
   return (
     <section className="zs-card">
@@ -40,8 +97,8 @@ export function ConnectV4KeyCard({
           <Icon name="key" />
         </span>
         <div className="zs-row__body">
-          <p className="zs-row__title">Уже есть ключ или прокси</p>
-          <p className="zs-row__sub">zastava://, socks5://, host:port:user:pass и другие форматы</p>
+          <p className="zs-row__title">Уже есть ключ или код настройки</p>
+          <p className="zs-row__sub">ZSTV-XXXX-XXXX, zastava://, socks5://, host:port:user:pass</p>
         </div>
         <Button
           size="sm"
@@ -49,7 +106,7 @@ export function ConnectV4KeyCard({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          {open ? "Свернуть" : "Ввести ключ"}
+          {open ? "Свернуть" : "Ввести ключ или код"}
         </Button>
       </div>
 
@@ -75,21 +132,31 @@ export function ConnectV4KeyCard({
               {copy.key.fieldLabel}
             </label>
             <input
+              ref={inputRef}
               className="zs-input"
               id="za-key"
-              placeholder={copy.key.placeholder}
+              placeholder="ZSTV-XXXX-XXXX, zastava://… или host:port:user:pass"
               value={inputKey}
               onChange={(e) => onInputKeyChange(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") onAddKey();
+                if (e.key === "Enter") handleSubmit();
               }}
               autoComplete="off"
               spellCheck={false}
             />
-            <Button onClick={onAddKey} disabled={connecting} {...keyExplain}>
-              {connecting ? copy.key.connecting : copy.key.connect}
+            <Button onClick={handleSubmit} disabled={connecting} {...keyExplain}>
+              {isSetupCode ? "Проверить код" : connecting ? copy.key.connecting : copy.key.connect}
             </Button>
           </div>
+
+          {isSetupCode && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Badge tone="info">Код настройки</Badge>
+              <span className="zs-t-caption text-ink-2">
+                Откроем список изменений перед применением — без паролей и доступа к компьютеру
+              </span>
+            </div>
+          )}
 
           {error && (
             <p className="zs-t-caption" style={{ color: "var(--danger-text)", margin: 0 }}>

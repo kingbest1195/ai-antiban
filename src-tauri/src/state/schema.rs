@@ -6,6 +6,7 @@ pub use super::schema_v3::{
     PostPaymentQuarantine,
 };
 use super::schema_v4::V4State;
+use super::schema_v42::V42State;
 use super::schema_v33::V33State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -334,6 +335,8 @@ pub struct AppStateData {
     pub v33: V33State,
     #[serde(flatten, default)]
     pub v4: V4State,
+    #[serde(default)]
+    pub v42: V42State,
 }
 
 impl std::fmt::Debug for AppStateData {
@@ -385,6 +388,7 @@ impl std::fmt::Debug for AppStateData {
             .field("bin_radar_opt_in", &self.bin_radar_opt_in)
             .field("v33", &self.v33)
             .field("v4", &self.v4)
+            .field("v42", &self.v42)
             .field(
                 "skipped_routes",
                 &format_args!("<{} not shown>", self.skipped_routes.len()),
@@ -410,6 +414,7 @@ impl AppStateData {
     pub fn redacted_for_ui(&self) -> AppStateData {
         let mut d = self.clone();
         d.skipped_routes.clear();
+        d.v42.redact_for_ui();
         // `upstream_proxy.password` / `.username` are not read by the interface. `raw_key` is still
         // passed around by it (AppShell -> BackupTab props), so it is left as in v1.3.x for now.
         if let Some(u) = d.upstream_proxy.as_mut() {
@@ -482,6 +487,7 @@ impl Default for AppStateData {
             bin_radar_opt_in: false,
             v33: V33State::default(),
             v4: V4State::default(),
+            v42: V42State::default(),
         }
     }
 }

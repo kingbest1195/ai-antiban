@@ -188,9 +188,13 @@ describe("Popups DS v4", () => {
     );
     expect(html).toContain("Застава бесплатна и денег за неё не берут");
     expect(html).toContain("190 ₽");
+    expect(html).toContain("+7 дн. Pro");
     expect(html).toContain("490 ₽");
+    expect(html).toContain("Золотой плащ + 1 мес. Pro");
     expect(html).toContain("990 ₽");
+    expect(html).toContain("Изумруд + прокси + 3 мес. Pro");
     expect(html).toContain("2 490 ₽");
+    expect(html).toContain("Все плащи + 2 инвайта + 6 мес. Pro");
     expect(html).toContain("Прогресс Цели #1");
     expect(html).toContain("Отвязать ключ Стража");
   });
@@ -216,6 +220,8 @@ describe("Popups DS v4", () => {
       total_ai_hits: 144,
       active_days: 6,
       estimated_ai_hours: 18,
+      longest_session_mins: 200,
+      night_hours_count: 3,
       total_intercepted_leaks: 3,
       window_intercepted_leaks: 3,
       leak_free_streak_days: 14,
@@ -229,8 +235,14 @@ describe("Popups DS v4", () => {
         initialSummary: summary,
       }),
     );
-    expect(weekHtml).toContain("Твой ритм в ИИ");
+    expect(weekHtml).toContain("Твоя неделя в ИИ");
+    expect(weekHtml).toContain("4:5 (Threads / TG)");
+    expect(weekHtml).toContain("16:9 (X / Desktop)");
+    expect(weekHtml).toContain("Скрыть упоминания VPN/защиты");
     expect(weekHtml).toContain("Скачать PNG (4:5)");
+    expect(weekHtml).toContain("Подпись-вопрос");
+    expect(weekHtml).toContain("3ч 20м");
+    expect(weekHtml).toContain('aria-checked="true" aria-label="Скрыть упоминания VPN/защиты"');
     expect(weekHtml).toContain("3");
   });
 
@@ -364,11 +376,23 @@ describe("Popups DS v4", () => {
         initialSummary: summary,
       }),
     );
-    expect(html).toContain("Доля по нейросетям");
+    expect(html).toContain("Баланс инструментов");
     expect(html).toContain("Antigravity");
     expect(html).toContain("60%");
     expect(html).toContain("Claude");
     expect(html).toContain("40%");
+
+    const wideHtml = renderToStaticMarkup(
+      createElement(WeekInAiSheet, {
+        open: true,
+        onClose: () => {},
+        initialSummary: summary,
+        initialFormat: "16:9",
+      }),
+    );
+    expect(wideHtml).toContain('data-format="16:9"');
+    expect(wideHtml).toContain("Скачать PNG (16:9)");
+    expect(wideHtml).toContain("za-share--wide");
   });
 
   it("F1: UpdateModal при отсутствии обновления показывает актуальную версию, без кнопки обновления и фолбэк-версии", () => {
@@ -617,5 +641,29 @@ describe("Popups DS v4", () => {
 
     const emptyViewHtml = renderToStaticMarkup(createElement(ReleaseNotesView, { notes: "   " }));
     expect(emptyViewHtml).toBe("");
+  });
+
+  it("F2: TrayPopoverWindow показывает статус «Рация в Telegram» (На связи / Выключена), подсказку ✕ и выход", () => {
+    const offHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: BASE_TRAY_STATE,
+        telegramConnected: false,
+      }),
+    );
+    expect(offHtml).toContain('data-testid="tray-telegram-radio"');
+    expect(offHtml).toContain("Рация в Telegram");
+    expect(offHtml).toContain("Выключена");
+    expect(offHtml).toContain("Крестик ✕ сворачивает в трей");
+    expect(offHtml).toContain("Выйти и отключить защиту");
+
+    const onHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: BASE_TRAY_STATE,
+        telegramConnected: true,
+      }),
+    );
+    expect(onHtml).toContain("Рация в Telegram");
+    expect(onHtml).toContain("На связи");
+    expect(onHtml).toContain("zp-row__s--ok");
   });
 });

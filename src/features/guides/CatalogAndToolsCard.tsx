@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { Badge, Button, Card, Icon, Link, Row, Rows, cx } from "../../ui";
 import type { IconName } from "../../ui";
 import { getCatalogManifest, type CatalogItemV2 } from "../../utils/api/supporter";
@@ -22,6 +23,7 @@ interface ActionStackItem {
   tone?: "ok" | "neutral";
   title: string;
   sub: string;
+  details?: ReadonlyArray<{ label: string; text: string }>;
   ctaLabel: string;
   url: string;
 }
@@ -71,9 +73,9 @@ export function CatalogAndToolsCard() {
       id: "gift-72h",
       icon: "zap",
       tone: "ok",
-      title: "Подарить другу 5 дней Прокси для ИИ",
-      sub: "Готовый пропуск на 5 дней Прокси для ИИ через Telegram — сама Застава всегда бесплатна",
-      ctaLabel: "Подарить 5 дней в Telegram",
+      title: V4_TARIFFS_COPY.giftForFriend.title,
+      sub: V4_TARIFFS_COPY.giftForFriend.summary,
+      ctaLabel: V4_TARIFFS_COPY.giftForFriend.ctaLabel,
       url: ZASTAVA_GIFT_72H_URL,
     },
     ...items.map((item) => ({
@@ -103,6 +105,11 @@ export function CatalogAndToolsCard() {
                   <p className="zs-row__title">{entry.title}</p>
                 </div>
                 <p className="zs-row__sub">{entry.sub}</p>
+                {entry.details?.map((detail) => (
+                  <p key={detail.label} className="zs-row__sub">
+                    <strong>{detail.label}</strong> {detail.text}
+                  </p>
+                ))}
                 <div className="guides-catalog__actions">
                   <Button size="sm" variant="secondary" onClick={() => void openExternal(entry.url)}>
                     {entry.ctaLabel}

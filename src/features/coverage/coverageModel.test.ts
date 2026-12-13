@@ -609,4 +609,34 @@ describe("browserPacStatus, relaunchBrowsersResult и честный стату�
     expect(htmlInfo).toContain("Comet, Arc");
     expect(htmlInfo).not.toContain(copy.vpn.restartNeeded.relaunchButton);
   });
+
+  it("для статуса configured показывает подсказку перезапустить браузер (Cmd+Q) до «Подтверждено»", () => {
+    expect(copy.statusSub.configured).toContain("Cmd+Q");
+    expect(copy.statusSub.configured).toContain("Подтверждено");
+
+    const html = renderToStaticMarkup(
+      createElement(CoverageSection, {
+        variant: "overview",
+        pending: false,
+        initialSnapshot: {
+          sysproxy_enabled: true,
+          cli_protection_enabled: true,
+          chained_proxy: null,
+          gateway_addr: "127.0.0.1:40111",
+          pac_url: "http://127.0.0.1:40111/proxy.pac",
+          generated_at_ms: 1,
+          cli_mode: "ai_only",
+          apps: [
+            app("browsers", "configured", {
+              name: "Браузеры",
+              category: "browser",
+              detail: "Системный PAC включён",
+            }),
+          ],
+        },
+      }),
+    );
+    expect(html).toContain("Cmd+Q");
+    expect(html).toContain("Подтверждено");
+  });
 });

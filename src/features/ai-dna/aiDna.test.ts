@@ -37,6 +37,8 @@ import {
 import type { AiRhythmSummary } from "../../utils/api/aiDna";
 import {
   AiRhythmModal,
+  SHARE_CARD_16_9_HEIGHT,
+  SHARE_CARD_16_9_WIDTH,
   SHARE_CARD_HEIGHT,
   SHARE_CARD_WIDTH,
   VpnBetrayalsCard,
@@ -66,6 +68,8 @@ function makeSummary(overrides: Partial<AiRhythmSummary> = {}): AiRhythmSummary 
     total_ai_hits: 200,
     active_days: 7,
     estimated_ai_hours: 16,
+    longest_session_mins: 200,
+    night_hours_count: 3,
     total_intercepted_leaks: 0,
     window_intercepted_leaks: 0,
     leak_free_streak_days: 9,
@@ -115,43 +119,67 @@ function createMockCanvas() {
   return { canvas, calls, fills };
 }
 
-describe("aiDnaModel: архетипы, 4 метрики и гейт перехватов", () => {
-  it("распознаёт все 4 не-технических архетипа без жаргона", () => {
-    const night = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 2 }), false);
-    expect(night.archetype.title).toBe("Ночной стратег");
+describe("aiDnaModel: анти-токсичные архетипы, 3 честные метрики и гейт перехватов", () => {
+  it("распознаёт все 5 анти-токсичных архетипов без жаргона и честные 3 метрики", () => {
+    const night = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 1, night_hours_count: 4 }), true);
+    expect(night.archetype.title).toBe("Ночная смена");
+    expect(night.metrics[0].value).toBe("01:00");
+    expect(night.metrics[0].hint).toContain("после 00:00");
+    expect(night.metrics[1].value).toBe("3ч 20м");
+    expect(night.metrics[2].label).toBe("Активных дней");
+    expect(night.metrics[2].value).toBe("7 из 7");
 
-    const claude = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 14, top_product: "claude" }), false);
-    expect(claude.archetype.title).toBe("Монтажёр с Клодом");
+    const early = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 7, night_hours_count: 0 }), true);
+    expect(early.archetype.title).toBe("Ранняя пташка");
 
-    const hunter = buildAiRhythmViewModel(
-      makeSummary({
-        peak_local_hour: 15,
-        top_product: "chatgpt",
-        product_totals: [{ product: "chatgpt", hits: 220, share_pct: 100 }],
-        top_stack: ["chatgpt"],
-      }),
-      false,
-    );
-    expect(hunter.archetype.title).toBe("Охотник за лимитами");
-
-    const multi = buildAiRhythmViewModel(
+    const juggler = buildAiRhythmViewModel(
       makeSummary({
         peak_local_hour: 16,
         top_product: "claude",
         product_totals: [
           { product: "claude", hits: 90, share_pct: 40 },
           { product: "antigravity", hits: 75, share_pct: 33 },
-          { product: "chatgpt", hits: 60, share_pct: 27 },
+          { product: "codex", hits: 60, share_pct: 27 },
         ],
-        top_stack: ["claude", "antigravity", "chatgpt"],
+        top_stack: ["claude", "antigravity", "codex"],
+      }),
+      true,
+    );
+    expect(juggler.archetype.title).toBe("Жонглёр моделей");
+
+    const loyal = buildAiRhythmViewModel(
+      makeSummary({
+        peak_local_hour: 14,
+        top_product: "claude",
+        product_totals: [{ product: "claude", hits: 140, share_pct: 80 }],
+        top_stack: ["claude"],
+      }),
+      true,
+    );
+    expect(loyal.archetype.title).toBe("Верный напарник");
+
+    const steady = buildAiRhythmViewModel(
+      makeSummary({
+        peak_local_hour: 15,
+        top_product: "claude",
+        product_totals: [
+          { product: "claude", hits: 110, share_pct: 55 },
+          { product: "codex", hits: 90, share_pct: 45 },
+        ],
+        top_stack: ["claude", "codex"],
+        longest_session_mins: undefined,
       }),
       false,
     );
-    expect(multi.archetype.title).toBe("Мульти-модельный маньяк");
+    expect(steady.archetype.title).toBe("Ровный ритм");
+    // Без longest_session_mins не подставляет фейковые слотовые часы
+    expect(steady.metrics[1].value).toBe("—");
+    expect(steady.metrics[2].label).toBe("Дней без сбоев");
 
-    for (const vm of [night, claude, hunter, multi]) {
-      expect(vm.metrics).toHaveLength(4);
+    for (const vm of [night, early, juggler, loyal, steady]) {
+      expect(vm.metrics).toHaveLength(3);
       expect(JSON.stringify(vm)).not.toMatch(JARGON_RE);
+      expect(JSON.stringify(vm)).not.toContain("паспорт");
     }
   });
 
@@ -177,7 +205,7 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
     expect(two.visible).toBe(true);
     expect(two.triggers.join(" ")).toContain("Wi-Fi проснулся раньше VPN");
     expect(two.triggers.join(" ")).toContain("Авито/Озон");
-    expect(two.trustBadge).toContain("без паспорта и бана");
+    expect(two.trustBadge).toContain("без единого сбоя");
 
     expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: zero }))).toBe("");
     expect(renderToStaticMarkup(createElement(VpnBetrayalsCard, { model: one }))).toBe("");
@@ -193,7 +221,7 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
     const rhythmHidden = buildAiRhythmViewModel(summary, true);
     const betrayalsHidden = buildVpnBetrayalsViewModel(summary, true);
 
-    expect(rhythmHidden.metrics[3].label).toBe("Поймано сбоев");
+    expect(rhythmHidden.metrics[2].label).toBe("Активных дней");
     const visibleRhythmText = [
       rhythmHidden.title,
       rhythmHidden.subtitle,
@@ -217,7 +245,10 @@ describe("aiDnaModel: архетипы, 4 метрики и гейт перех�
     ].join("\n");
     expect(visibleBetrayalText).not.toMatch(VPN_COUNTRY_RE);
 
-    expect(formatShareSummaryText({ variant: "ai-rhythm", model: rhythmHidden })).not.toMatch(VPN_COUNTRY_RE);
+    const rhythmCaption = formatShareSummaryText({ variant: "ai-rhythm", model: rhythmHidden });
+    expect(rhythmCaption).not.toMatch(VPN_COUNTRY_RE);
+    expect(rhythmCaption).toContain("?");
+    expect(rhythmCaption).not.toContain("•");
     expect(formatShareSummaryText({ variant: "vpn-betrayals", model: betrayalsHidden })).not.toMatch(VPN_COUNTRY_RE);
 
     expect(resolveVpnBetrayalsFilename(true)).toBe("zastava-saved-sessions.png");
@@ -243,7 +274,7 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     tauriMocks.invoke.mockReset();
   });
 
-  it("рендерит AiRhythmModal со всеми 4 метриками и скрывает VpnBetrayalsCard при 1 перехвате", () => {
+  it("рендерит AiRhythmModal со всеми 3 метриками и скрывает VpnBetrayalsCard при 1 перехвате", () => {
     const htmlOne = renderToStaticMarkup(
       createElement(AiRhythmModal, {
         open: true,
@@ -253,8 +284,9 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
       }),
     );
     expect(htmlOne).toContain("Твоя неделя в ИИ");
-    expect(htmlOne).toContain("Топ-модель и связка");
-    expect(htmlOne).toContain("Поймано отвалов VPN");
+    expect(htmlOne).toContain("Пик ритма");
+    expect(htmlOne).toContain("Самая длинная сессия");
+    expect(htmlOne).toContain("Дней без сбоев");
     expect(htmlOne).not.toContain('data-testid="vpn-betrayals-card"');
     expect(htmlOne).not.toMatch(JARGON_RE);
     expect(htmlOne).not.toMatch(HEX_RE);
@@ -273,7 +305,7 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(htmlThree).not.toMatch(JARGON_RE);
   });
 
-  it("отрисовывает PNG-карточки 1080x1350 (4:5) без сырых hex/rgb в палитре и CSS", () => {
+  it("отрисовывает PNG-карточки 4:5 (1080x1350) и 16:9 (1200x675) без сырых hex/rgb в палитре и CSS", () => {
     expect(aiDnaCss).not.toMatch(HEX_RE);
     expect(aiDnaCss).not.toMatch(RGB_RE);
 
@@ -285,15 +317,28 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
 
     const summary = makeSummary({ total_intercepted_leaks: 3, window_intercepted_leaks: 2 });
     const { canvas: c1, calls: calls1 } = createMockCanvas();
-    renderShareCardToCanvas(c1, { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, false) }, palette);
+    renderShareCardToCanvas(c1, { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, true) }, palette);
     expect(c1.width).toBe(SHARE_CARD_WIDTH);
     expect(c1.height).toBe(SHARE_CARD_HEIGHT);
-    expect(calls1.some((c) => c.startsWith("text:Твоя неделя в ИИ"))).toBe(true);
-    expect(calls1.some((c) => c === "text:АРХЕТИП НЕДЕЛИ")).toBe(true);
+    expect(calls1.some((c) => c === "text:Ночная смена")).toBe(true);
+    expect(calls1.some((c) => c === "text:ЗАСТАВА · НЕДЕЛЯ В ИИ")).toBe(true);
+    expect(calls1.some((c) => c === "text:Баланс инструментов")).toBe(true);
+    expect(calls1.some((c) => c === "text:zastava.site")).toBe(true);
+
+    const { canvas: c169, calls: calls169 } = createMockCanvas();
+    renderShareCardToCanvas(
+      c169,
+      { variant: "ai-rhythm", model: buildAiRhythmViewModel(summary, true), format: "16:9" },
+      palette,
+    );
+    expect(c169.width).toBe(SHARE_CARD_16_9_WIDTH);
+    expect(c169.height).toBe(SHARE_CARD_16_9_HEIGHT);
+    expect(calls169.some((c) => c === "text:Ночная смена")).toBe(true);
+    expect(calls169.some((c) => c === "text:zastava.site")).toBe(true);
 
     const { canvas: c30, calls: calls30 } = createMockCanvas();
     renderShareCardToCanvas(c30, { variant: "ai-rhythm", model: buildAiRhythmViewModel(makeSummary({ window_days: 30 }), true) }, palette);
-    expect(calls30.some((c) => c === "text:АРХЕТИП МЕСЯЦА")).toBe(true);
+    expect(calls30.some((c) => c === "text:ЗАСТАВА · МЕСЯЦ В ИИ")).toBe(true);
 
     const { canvas: c2, calls: calls2 } = createMockCanvas();
     renderShareCardToCanvas(c2, { variant: "vpn-betrayals", model: buildVpnBetrayalsViewModel(summary, false) }, palette);

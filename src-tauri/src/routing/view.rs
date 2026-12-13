@@ -23,9 +23,20 @@ pub struct RouteHealth {
     pub checked_at: u64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct RouteHealthRegistry {
     inner: RwLock<HashMap<String, RouteHealth>>,
+    degraded_tx: tokio::sync::broadcast::Sender<String>,
+}
+
+impl Default for RouteHealthRegistry {
+    fn default() -> Self {
+        let (degraded_tx, _) = tokio::sync::broadcast::channel(16);
+        Self {
+            inner: RwLock::new(HashMap::new()),
+            degraded_tx,
+        }
+    }
 }
 
 pub fn ip_equal(a: &str, b: &str) -> bool {
@@ -60,12 +71,21 @@ impl RouteHealthRegistry {
         recovered
     }
 
+    pub fn subscribe_degraded(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.degraded_tx.subscribe()
+    }
+
     pub fn mark_unreachable(&self, id: &str, error: &str) {
         let err: String = error.chars().take(300).collect();
+        let mut newly_degraded = false;
         self.update(id, |h| {
+            newly_degraded = h.reachable != Some(false);
             h.reachable = Some(false);
             h.last_error = Some(err);
         });
+        if newly_degraded {
+            let _ = self.degraded_tx.send(id.to_string());
+        }
     }
 
     pub fn record_latency(&self, id: &str, latency_ms: u64) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart, Search, Star } from "lucide-react";
+import { Icon } from "../../ui";
 import {
   V4_MASCOT_COPY,
   V4_NAV_LABELS,
@@ -30,6 +31,9 @@ export interface SidebarProps {
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
   onMascotClick?: () => void;
+  onOpenTelegramGuard?: () => void;
+  telegramConnected?: boolean;
+  telegramDeviceLabel?: string;
   isCompact?: boolean;
   isTalking?: boolean;
   status: ShellV4Status;
@@ -43,6 +47,9 @@ export function Sidebar({
   onOpenSupport,
   onOpenGithub,
   onMascotClick,
+  onOpenTelegramGuard,
+  telegramConnected = false,
+  telegramDeviceLabel,
   isCompact = false,
   isTalking = false,
   status,
@@ -186,6 +193,32 @@ export function Sidebar({
           <p className={`za-brand__sub${brandSubTipCls}`}>{brandSubText}</p>
         </div>
       </div>
+
+      <button
+        className={`za-tg-radio${telegramConnected ? " za-tg-radio--on" : ""}`}
+        type="button"
+        aria-label={
+          telegramConnected
+            ? "На связи в Telegram — настроить уведомления"
+            : "Ты ушёл, а я на связи, если что — подключить Telegram"
+        }
+        title={telegramConnected ? "На связи в Telegram" : "Ты ушёл, а я на связи, если что"}
+        onClick={onOpenTelegramGuard}
+      >
+        <Icon name="radio" size={14} />
+        <span className="za-tg-radio__label">
+          {telegramConnected ? "На связи в Telegram" : "Ты ушёл, а я на связи, если что"}
+        </span>
+        {telegramConnected && <span className="za-tg-radio__dot" aria-hidden="true" />}
+        <span className="za-nav__tip" aria-hidden="true">
+          <strong>{telegramConnected ? "На связи в Telegram" : "Рация в Telegram"}</strong>
+          <span>
+            {telegramConnected
+              ? `Устройство «${telegramDeviceLabel ?? "Компьютер"}» подключено`
+              : "Ты ушёл, а я на связи, если что"}
+          </span>
+        </span>
+      </button>
 
       <button
         className="za-search"

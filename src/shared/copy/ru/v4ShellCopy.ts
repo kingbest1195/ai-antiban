@@ -80,7 +80,7 @@ export const V4_SHELL_COPY = {
   freeClientFooterNote: "Застава бесплатна",
   localRuntimeNote: "Работает локально",
   compactFooterNote: "Бесплатно · локально",
-  defaultVersion: "4.1.0",
+  defaultVersion: "4.2.0",
   settingsFreeNoteTitle: "Застава всегда бесплатна",
   settingsFreeNoteText: "Вся защита открыта без подписок — денег за клиент не берём. Работает локально: чаты не читаются, трафик не уходит на наши серверы.",
   supportFreeNoteTitle: "Застава всегда бесплатна",
@@ -103,6 +103,10 @@ export const V4_MASCOT_COPY = {
   manyAdvice: (count: number) => `Есть ${count} совета`,
   checksClean: (passed: number, total: number) => `Всё чисто, ${passed} из ${total}`,
   checksSummary: (passed: number, total: number) => `Проверил: ${passed} из ${total}`,
+  protectionLevel: (score: number) => `Уровень защиты: ${score} из 100`,
+  streakDays: (days: number) => `${days} дн. без утечек`,
+  setupCodeReady: "Код настройки проверен",
+  telegramLinked: "Уведомления в Telegram на связи",
   ariaLabel: (says: string) => `Застава: ${says}. Открыть проверки`,
   topBadge: {
     off: "Защита выключена",
@@ -135,7 +139,7 @@ export const V4_PALETTE_COPY = {
   },
 } as const;
 
-/** Актуальные тарифы, ссылки и диплинки `zastava-bot` (§11.6). */
+/** Актуальные тарифы, ссылки и диплинки `zastava-bot` (§11.6, v4.2.0). */
 export const V4_TARIFFS_COPY = {
   botHandle: "@zastava_app_bot",
   botUrl: "https://t.me/zastava_app_bot",
@@ -145,6 +149,7 @@ export const V4_TARIFFS_COPY = {
   deepLinks: {
     trial72h: "https://t.me/zastava_app_bot?start=trial_72h",
     proxyIproyal: "https://t.me/zastava_app_bot?start=proxy_iproyal",
+    zastavaPro: "https://t.me/zastava_app_bot?start=zastava_pro",
     antigravityUnlock: "https://t.me/zastava_app_bot?start=antigravity_unlock",
     conciergeSetup: "https://t.me/zastava_app_bot?start=concierge_setup",
     supportGoal1: "https://t.me/zastava_app_bot?start=support_goal1",
@@ -152,17 +157,98 @@ export const V4_TARIFFS_COPY = {
   },
   proxyForAi: {
     title: "Прокси для ИИ",
-    subtitle: "США, 30 дней · 3/12/50 ГБ",
+    subtitle: "Резидентские IP · 0% спам-рейтинг · 10–12 стран",
+    bullets: [
+      "Домашние адреса — 100% андетект для антифрода ИИ",
+      "10–12 стран на выбор: 🇺🇸 🇳🇱 🇩🇪 🇬🇧 🇫🇮 🇸🇪 🇵🇱 🇫🇷 🇨🇦 🇸🇬 (+ 🇯🇵 🇪🇪)",
+      "Сайты .ru и банки идут напрямую — экономит трафик",
+      "Включается в 1 клик на Mac и Windows",
+    ] as const,
+    afterChoiceFootnote:
+      "После выбора в боте придёт ключ — вставьте в Заставу в 1 клик (IP сохраняется при продлении, сайты .ru напрямую).",
     plans: [
-      { id: "start", name: "Старт 3 ГБ", price: "790 ₽", note: "Общий адрес, до 5 слотов · 1 ГБ/день", hint: "Хватит на активную переписку и код." },
-      { id: "pro", name: "Профи 12 ГБ", price: "1 190 ₽", note: "Общий адрес, до 5 слотов · 2 ГБ/день", hint: "Для ежедневной работы в Cursor и Claude." },
-      { id: "own", name: "Личный IP 50 ГБ", price: "1 390 ₽", note: "Без соседей, 1/1 · 5 ГБ/день", hint: "Персональный адрес США — идеален под Claude Max за $100." },
-      { id: "team", name: "Для команды (3–5 чел.)", price: "от 4 990 ₽", note: "3 или 5 мест × 50 ГБ", hint: "Отдельный чистый IP на 50 ГБ каждому участнику и настройка под ключ: 3 места — 4 990 ₽, 5 мест — 6 990 ₽." },
+      {
+        id: "start",
+        name: "Старт 5 ГБ",
+        price: "590 ₽/мес",
+        note: "Общий до 5 человек · 10–12 стран",
+        hint: "Хватит на активную переписку и задачи с кодом.",
+      },
+      {
+        id: "pro",
+        name: "Оптимум 15 ГБ",
+        price: "890 ₽/мес",
+        note: "Общий до 3 человек · 10–12 стран",
+        hint: "Оптимально для ежедневной работы в Cursor и Claude.",
+      },
+      {
+        id: "own",
+        name: "Личный IP 50 ГБ",
+        price: "1 490 ₽/мес",
+        note: "Личный домашний IP (только для вас, без соседей) · Zastava Pro бесплатно",
+        hint: "Личный домашний IP (только для вас, без соседей · 50 ГБ, 10–12 стран) + Zastava Pro бесплатно.",
+      },
+      {
+        id: "team",
+        name: "Для команды (3–5 чел.)",
+        price: "от 4 990 ₽",
+        note: "3 или 5 мест × 50 ГБ · пульт в Telegram",
+        hint: "Отдельный чистый IP на 50 ГБ, уведомления в Telegram и код настройки каждому: 3 места — 4 990 ₽, 5 мест — 6 990 ₽.",
+      },
     ],
   },
+  zastavaPro: {
+    title: "Zastava Pro",
+    price: "199 ₽/мес",
+    priceQuarter: "490 ₽ / 3 мес",
+    badge: "490 ₽ / 3 мес · 3 дня бесплатно · до 3 ПК",
+    summary:
+      "Полный пульт в Telegram (маршруты по ИИ, рестарт программ, бэкап), трекер прогрева 72ч и тревога при обрыве VPN — даже с телефона. В «Личном домашнем IP» включён бесплатно.",
+  },
+  giftForFriend: {
+    title: "Подарить другу 5 дней",
+    ctaLabel: "Подарить 5 дней в Telegram",
+    summary:
+      "Друг получит 5 дней и 2 ГБ чистого резидентского прокси без карты — зайдёт в ИИ без риска бана",
+  },
+  conciergeSetup: {
+    title: "Настройка под ключ · 4 990 ₽",
+    description:
+      "Созвон 45 минут с мастером под ваши задачи + 1 мес Личный домашний IP (только для вас, без соседей) + 1 мес уведомлений в Telegram + один код настройки без передачи паролей и доступа к компьютеру. Для команды: 3 места — 4 990 ₽, 5 мест — 6 990 ₽.",
+  },
+  supporterTiers: [
+    {
+      amount: 190,
+      label: "190 ₽",
+      title: "Кофе команде",
+      reward: "+7 дн. Zastava Pro",
+      compactReward: "+7 дн. Pro",
+    },
+    {
+      amount: 490,
+      label: "490 ₽",
+      title: "Страж Заставы",
+      reward: "Золотой плащ + 1 мес. Pro",
+      compactReward: "Золотой плащ + 1 мес. Pro",
+    },
+    {
+      amount: 990,
+      label: "990 ₽",
+      title: "Страж + прокси",
+      reward: "Изумрудный плащ + прокси-бонус + 3 мес. Pro",
+      compactReward: "Изумруд + прокси + 3 мес. Pro",
+    },
+    {
+      amount: 2490,
+      label: "2 490 ₽",
+      title: "Покровитель",
+      reward: "Все плащи + 2 инвайта + 6 мес. Pro",
+      compactReward: "Все плащи + 2 инвайта + 6 мес. Pro",
+    },
+  ] as const,
   zastavaVpn: {
     title: "VPN Заставы",
-    subtitle: "9 стран · до 3 устройств",
+    subtitle: "Для всех зарубежных сайтов · личный сервер · 9 стран · до 3 устройств",
     priceMonth: "769 ₽",
     priceQuarter: "1 949 ₽",
   },

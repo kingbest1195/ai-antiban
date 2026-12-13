@@ -279,6 +279,14 @@ impl ProxyServer {
             self.mark_route_reachable(&r.id);
             // The kill-switch may have been engaged while we were connecting.
             if self.guard.is_manual_killswitch() {
+                if let Some(p) = provider
+                    && !host.starts_with("canary-test.")
+                {
+                    self.state
+                        .stats()
+                        .record_intercepted(host, p.as_str(), "BLOCKED", "??");
+                    self.ai_dna.record_intercepted_leak(host);
+                }
                 return send_forbidden(client, "Network kill-switch is engaged in Zastava.").await;
             }
             if let Some(w) = &watch
@@ -375,6 +383,14 @@ impl ProxyServer {
             None => self.guard.gate() == Gate::Open,
         };
         if !gate_open || self.guard.is_manual_killswitch() {
+            if let Some(p) = provider
+                && !host.starts_with("canary-test.")
+            {
+                self.state
+                    .stats()
+                    .record_intercepted(host, p.as_str(), "BLOCKED", "??");
+                self.ai_dna.record_intercepted_leak(host);
+            }
             return send_forbidden(
                 client,
                 "Network change blocked by Zastava Risk Auditor: connection interrupted during check.",

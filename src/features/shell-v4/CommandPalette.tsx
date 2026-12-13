@@ -3,6 +3,9 @@ import { Palette } from "../../ui";
 import type { IconName, PaletteItem } from "../../ui";
 import { V4_PALETTE_COPY, V4_SECTION_TITLES, V4_NAV_TIPS } from "../../shared/copy/ru/v4ShellCopy";
 import { resetAllTours } from "../tour/tourStorage";
+import { requestConnectKeyFocus } from "../supporter/useV33DeepLinks";
+import { INTENT_QUICK_ACTIONS, PALETTE_INTENT_META_MAP } from "./searchIntents";
+import type { IntentActionTarget } from "./searchIntents";
 import { ALL_12_SECTIONS } from "./sidebarModel";
 import type { ShellV4QuickAction, ShellV4SectionId } from "./types";
 
@@ -28,9 +31,67 @@ export interface BuildCommandPaletteItemsOptions {
   onOpenSupport?: () => void;
   onCheckUpdates?: () => void;
   onStartTour?: () => void;
+  onOpenGuide?: (guideId?: string) => void;
+  onOpenSos?: (branch?: "persona" | "sms" | "payment" | "banned") => void;
+  onOpenCleanRoom?: (tab?: "launchpad" | "payment", step?: number) => void;
+  onFocusConnectKey?: () => void;
 }
 
-/** Собирает список команд палитры: все 12 разделов + быстрые действия. */
+function enrichPaletteItem(item: PaletteItem): PaletteItem {
+  const meta = PALETTE_INTENT_META_MAP.get(item.id);
+  if (!meta) return item;
+  const mergedKeywords = [item.keywords, meta.keywords].filter(Boolean).join(" ");
+  const mergedPhrases = item.phrases
+    ? [...item.phrases, ...meta.phrases]
+    : meta.phrases;
+  return {
+    ...item,
+    keywords: mergedKeywords,
+    phrases: mergedPhrases,
+    matchHint: item.matchHint ?? meta.hint,
+    intentBoost: item.intentBoost ?? meta.boost,
+  };
+}
+
+function resolveIntentTargetAction(
+  target: IntentActionTarget,
+  opts: Pick<
+    BuildCommandPaletteItemsOptions,
+    "onNavigate" | "onOpenGuide" | "onOpenSos" | "onOpenCleanRoom" | "onFocusConnectKey"
+  >,
+): () => void {
+  switch (target.kind) {
+    case "section":
+      return () => opts.onNavigate(target.section);
+    case "connect-key":
+      return () => {
+        if (opts.onFocusConnectKey) opts.onFocusConnectKey();
+        else opts.onNavigate("connect");
+        setTimeout(() => requestConnectKeyFocus(), 40);
+      };
+    case "guide":
+      return () => {
+        if (opts.onOpenGuide) opts.onOpenGuide(target.guideId);
+        else opts.onNavigate("guides");
+      };
+    case "sos":
+      return () => {
+        if (opts.onOpenSos) opts.onOpenSos(target.branch);
+        else opts.onNavigate("sos");
+      };
+    case "cleanroom":
+      return () => {
+        if (opts.onOpenCleanRoom) {
+          if (target.step !== undefined) opts.onOpenCleanRoom(target.tab, target.step);
+          else opts.onOpenCleanRoom(target.tab);
+        } else {
+          opts.onNavigate("cleanroom");
+        }
+      };
+  }
+}
+
+/** Собирает список команд палитры: все 12 разделов + быстрые действия + намерения. */
 export function buildCommandPaletteItems({
   onNavigate,
   quickActions = [],
@@ -38,17 +99,23 @@ export function buildCommandPaletteItems({
   onOpenSupport,
   onCheckUpdates,
   onStartTour,
+  onOpenGuide,
+  onOpenSos,
+  onOpenCleanRoom,
+  onFocusConnectKey,
 }: BuildCommandPaletteItemsOptions): PaletteItem[] {
-  const sectionItems: PaletteItem[] = ALL_12_SECTIONS.map((id) => ({
-    id: `nav:${id}`,
-    label: V4_SECTION_TITLES[id],
-    where: "Раздел",
-    keywords: V4_NAV_TIPS[id],
-    icon: SECTION_ICON[id],
-    onSelect: () => onNavigate(id),
-  }));
+  const sectionItems: PaletteItem[] = ALL_12_SECTIONS.map((id) =>
+    enrichPaletteItem({
+      id: `nav:${id}`,
+      label: V4_SECTION_TITLES[id],
+      where: "Раздел",
+      keywords: V4_NAV_TIPS[id],
+      icon: SECTION_ICON[id],
+      onSelect: () => onNavigate(id),
+    }),
+  );
 
-  const defaultQuick: PaletteItem[] = [
+  const defaultQuickRaw: PaletteItem[] = [
     {
       id: "quick:recheck",
       label: V4_PALETTE_COPY.quickActions.recheck.title,
@@ -85,14 +152,20 @@ export function buildCommandPaletteItems({
       label: V4_PALETTE_COPY.quickActions.pasteKey.title,
       where: V4_PALETTE_COPY.quickActions.pasteKey.where,
       icon: "key",
-      onSelect: () => onNavigate("connect"),
+      onSelect: () => {
+        if (onFocusConnectKey) onFocusConnectKey();
+        else onNavigate("connect");
+      },
     },
     {
       id: "quick:open-sandbox",
       label: V4_PALETTE_COPY.quickActions.openSandbox.title,
       where: V4_PALETTE_COPY.quickActions.openSandbox.where,
       icon: "lock",
-      onSelect: () => onNavigate("cleanroom"),
+      onSelect: () => {
+        if (onOpenCleanRoom) onOpenCleanRoom("launchpad", 1);
+        else onNavigate("cleanroom");
+      },
     },
     {
       id: "quick:backup-chats",
@@ -106,7 +179,10 @@ export function buildCommandPaletteItems({
       label: V4_PALETTE_COPY.quickActions.sosBan.title,
       where: V4_PALETTE_COPY.quickActions.sosBan.where,
       icon: "alert",
-      onSelect: () => onNavigate("sos"),
+      onSelect: () => {
+        if (onOpenSos) onOpenSos("banned");
+        else onNavigate("sos");
+      },
     },
     {
       id: "quick:check-updates",
@@ -149,17 +225,41 @@ export function buildCommandPaletteItems({
         ]
       : []),
   ];
+  const defaultQuick: PaletteItem[] = defaultQuickRaw.map(enrichPaletteItem);
 
-  const customQuick: PaletteItem[] = quickActions.map((a) => ({
-    id: a.id,
-    label: a.label,
-    where: a.where,
-    keywords: a.keywords,
-    icon: "zap",
-    onSelect: a.onSelect,
+  const intentQuick: PaletteItem[] = INTENT_QUICK_ACTIONS.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    where: spec.where,
+    icon: spec.icon,
+    keywords: spec.keywords,
+    phrases: spec.phrases,
+    matchHint: spec.hint,
+    intentBoost: spec.boost,
+    onSelect: resolveIntentTargetAction(spec.target, {
+      onNavigate,
+      onOpenGuide,
+      onOpenSos,
+      onOpenCleanRoom,
+      onFocusConnectKey,
+    }),
   }));
 
-  return [...defaultQuick, ...customQuick, ...sectionItems];
+  const customQuick: PaletteItem[] = quickActions.map((a) =>
+    enrichPaletteItem({
+      id: a.id,
+      label: a.label,
+      where: a.where,
+      keywords: a.keywords,
+      phrases: a.phrases,
+      matchHint: a.matchHint,
+      intentBoost: a.intentBoost,
+      icon: "zap",
+      onSelect: a.onSelect,
+    }),
+  );
+
+  return [...defaultQuick, ...intentQuick, ...customQuick, ...sectionItems];
 }
 
 export interface CommandPaletteProps {
@@ -172,6 +272,10 @@ export interface CommandPaletteProps {
   onOpenSupport?: () => void;
   onCheckUpdates?: () => void;
   onStartTour?: () => void;
+  onOpenGuide?: (guideId?: string) => void;
+  onOpenSos?: (branch?: "persona" | "sms" | "payment" | "banned") => void;
+  onOpenCleanRoom?: (tab?: "launchpad" | "payment", step?: number) => void;
+  onFocusConnectKey?: () => void;
 }
 
 /** Обёртка над `Palette` из `src/ui/` с навигацией по всем 12 разделам и быстрыми действиями. */
@@ -185,6 +289,10 @@ export function CommandPalette({
   onOpenSupport,
   onCheckUpdates,
   onStartTour,
+  onOpenGuide,
+  onOpenSos,
+  onOpenCleanRoom,
+  onFocusConnectKey,
 }: CommandPaletteProps) {
   const items = useMemo(
     () =>
@@ -195,8 +303,23 @@ export function CommandPalette({
         onOpenSupport,
         onCheckUpdates,
         onStartTour,
+        onOpenGuide,
+        onOpenSos,
+        onOpenCleanRoom,
+        onFocusConnectKey,
       }),
-    [onNavigate, quickActions, onRecheck, onOpenSupport, onCheckUpdates, onStartTour],
+    [
+      onNavigate,
+      quickActions,
+      onRecheck,
+      onOpenSupport,
+      onCheckUpdates,
+      onStartTour,
+      onOpenGuide,
+      onOpenSos,
+      onOpenCleanRoom,
+      onFocusConnectKey,
+    ],
   );
 
   return (

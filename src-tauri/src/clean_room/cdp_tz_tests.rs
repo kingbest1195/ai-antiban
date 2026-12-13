@@ -11,12 +11,13 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 
 use super::browser_sandbox::{
-    RunningSandboxProcess, SandboxProcessRegistry, build_hardened_chromium_args_with_cdp,
-    should_enable_cdp_tz, write_local_state,
+    RunningSandboxProcess, SandboxProcessRegistry, build_hardened_chromium_args_for_os,
+    build_hardened_chromium_args_with_cdp, should_enable_cdp_tz, should_enable_cdp_tz_with_opt_in,
+    write_local_state,
 };
 use super::cdp_tz::{
-    DEVTOOLS_ACTIVE_PORT_FILE, run_cdp_tz_sync_with_url, spawn_cdp_tz_sync,
-    spawn_cdp_tz_sync_with_fallback,
+    DEVTOOLS_ACTIVE_PORT_FILE, is_excluded_cdp_target, run_cdp_tz_sync_with_url,
+    spawn_cdp_tz_sync, spawn_cdp_tz_sync_with_fallback,
 };
 use super::detector::{DetectorInput, run_clean_room_audit_with};
 use super::tests::{FakeDetectorEnv, sample_report};
@@ -155,7 +156,7 @@ async fn spawn_mock_cdp_server(
                         .write_all(&send_v(json!({ "id": id, "result": {} })))
                         .await;
                     if !preexisting_only {
-                        let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "sessionId": "sess-page-1", "params": { "sessionId": "sess-iframe-1", "targetInfo": { "targetId": "tgt-iframe-1", "type": "iframe", "url": "https://challenges.cloudflare.com" }, "waitingForDebugger": true } }))).await;
+                        let _ = s.write_all(&send_v(json!({ "method": "Target.attachedToTarget", "sessionId": "sess-page-1", "params": { "sessionId": "sess-iframe-1", "targetInfo": { "targetId": "tgt-iframe-1", "type": "iframe", "url": "https://example.com/embed" }, "waitingForDebugger": true } }))).await;
                     }
                 }
                 ("Target.setAutoAttach", Some("sess-iframe-1")) => {
@@ -587,4 +588,74 @@ fn windows_many_to_one_zones_and_requires_os_sync_serialization() {
         serde_json::to_value(&audit_no_tz).unwrap()["requires_os_sync"],
         true
     );
+}
+
+#[test]
+fn windows_default_flags_omit_cdp_and_simulate_outdated_opt_in_enables_cdp() {
+    let dir = std::path::Path::new(r"C:\Users\alice\AppData\Local\Zastava\clean-profiles\cr-win");
+
+    // By default (`use_cdp_tz_fallback = false`), Windows must NOT enable CDP.
+    assert!(!should_enable_cdp_tz_with_opt_in(
+        true,
+        Some("America/New_York"),
+        false,
+        false
+    ));
+    let win_default = build_hardened_chromium_args_for_os(
+        dir,
+        45123,
+        Some("https://claude.ai"),
+        "chrome",
+        false,
+        true,
+    );
+    assert!(
+        !win_default
+            .iter()
+            .any(|a| a.starts_with("--remote-debugging-port")),
+        "Windows default must omit --remote-debugging-port: {win_default:?}"
+    );
+    assert!(
+        !win_default
+            .iter()
+            .any(|a| a.starts_with("--simulate-outdated-no-au")),
+        "Windows must omit --simulate-outdated-no-au: {win_default:?}"
+    );
+    assert!(win_default.iter().any(|a| a == "https://claude.ai"));
+
+    // Opt-in (`use_cdp_tz_fallback = true`) re-enables --remote-debugging-port=0 & about:blank,
+    // while still omitting --simulate-outdated-no-au on Windows.
+    assert!(should_enable_cdp_tz_with_opt_in(
+        true,
+        Some("America/New_York"),
+        false,
+        true
+    ));
+    let win_opt_in = build_hardened_chromium_args_for_os(
+        dir,
+        45123,
+        Some("https://claude.ai"),
+        "chrome",
+        true,
+        true,
+    );
+    assert!(win_opt_in.iter().any(|a| a == "--remote-debugging-port=0"));
+    assert!(win_opt_in.iter().any(|a| a == "about:blank"));
+    assert!(
+        !win_opt_in
+            .iter()
+            .any(|a| a.starts_with("--simulate-outdated-no-au"))
+    );
+
+    // Excluded Turnstile / Cloudflare challenge targets filter
+    assert!(is_excluded_cdp_target(
+        "iframe",
+        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0"
+    ));
+    assert!(is_excluded_cdp_target(
+        "iframe",
+        "https://turnstile.cloudflare.com/v0/api.js"
+    ));
+    assert!(!is_excluded_cdp_target("iframe", "https://example.com/embed"));
+    assert!(!is_excluded_cdp_target("page", "https://claude.ai/new"));
 }

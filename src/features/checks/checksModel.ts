@@ -43,6 +43,8 @@ export interface CheckHelp {
   steps: string[];
   /** Есть надёжная ссылка на настройки сети ОС: можно показать «Открыть настройки DNS». */
   canOpenNetworkSettings: boolean;
+  /** Активен системный VPN (TUN / fake-IP): DNS управляется VPN, кнопку ОС скрываем. */
+  vpnManagedDns?: boolean;
 }
 
 export interface CheckGroup {
@@ -239,7 +241,12 @@ function adviceFor(id: CheckId, cls: CheckClass, result: CheckResult): string | 
 const DNS_UNRESOLVED = /^DNS_(WHOAMI_|RESOLVER_GEO_)/;
 
 /** Пояснение и шаги для «DNS-серверов», когда резолвер определить не удалось, и для «Выхода к ИИ». */
-function helpFor(id: string, result: CheckResult, cls: CheckClass): CheckHelp | null {
+function helpFor(
+  id: string,
+  result: CheckResult,
+  cls: CheckClass,
+  systemVpnActive = false,
+): CheckHelp | null {
   if (id === "claude_exit" && (cls === "warn" || cls === "crit")) {
     if (result.code === "PROVIDER_EXIT_SPLIT_MISMATCH") {
       return {
@@ -260,7 +267,17 @@ function helpFor(id: string, result: CheckResult, cls: CheckClass): CheckHelp | 
   if (!DNS_UNRESOLVED.test(result.code)) return null;
   const by = copy.dnsHelp.byCode as Record<string, { why: string; steps: readonly string[] } | undefined>;
   const entry = by[result.code] ?? copy.dnsHelp.fallback;
-  return { intro: copy.dnsHelp.intro, why: entry.why, steps: [...entry.steps], canOpenNetworkSettings: true };
+  const vpnManagedDns = Boolean(systemVpnActive || result.code === "DNS_WHOAMI_FAKE_IP");
+  const steps = vpnManagedDns
+    ? entry.steps.filter((s) => !/откройте настройки (?:dns|сети)/i.test(s))
+    : [...entry.steps];
+  return {
+    intro: copy.dnsHelp.intro,
+    why: entry.why,
+    steps,
+    canOpenNetworkSettings: !vpnManagedDns,
+    vpnManagedDns,
+  };
 }
 
 /** Заглушка для проверки, которой нет в отчёте: не пропадает из счёта, а считается «не удалось проверить». */
@@ -277,7 +294,12 @@ export interface BuiltChecks {
 }
 
 /** Проверки отчёта, сгруппированные по смыслу. Без побочных эффектов. */
-export function buildChecks(report: RiskReport, state: AppStateData | null): BuiltChecks {
+export function buildChecks(
+  report: RiskReport,
+  state: AppStateData | null,
+  opts?: { systemVpnActive?: boolean },
+): BuiltChecks {
+  const systemVpnActive = Boolean(opts?.systemVpnActive);
   const items: CheckItem[] = [];
   const push = (id: string, group: CheckGroupId, result: CheckResult, missing: boolean) => {
     const known = id in copy.items;
@@ -295,7 +317,7 @@ export function buildChecks(report: RiskReport, state: AppStateData | null): Bui
       action: actionFor(id, result, cls),
       advice: known ? adviceFor(id as CheckId, cls, result) : null,
       pending: false,
-      help: known ? helpFor(id, result, cls) : null,
+      help: known ? helpFor(id, result, cls, systemVpnActive) : null,
     });
   };
   for (const spec of ORDER) {

@@ -386,7 +386,8 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
 
   it("GuidesScreen и Connect flow содержат подарок 5 дней Прокси для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
     const guidesHtml = renderToStaticMarkup(createElement(GuidesScreen));
-    expect(guidesHtml).toContain("Подарить другу 5 дней Прокси для ИИ");
+    expect(guidesHtml).toContain("Подарить другу 5 дней");
+    expect(guidesHtml).toContain("2 ГБ чистого резидентского прокси");
     expect(guidesHtml).toContain("Подарить 5 дней в Telegram");
     expect(guidesHtml).not.toMatch(
       /zs-row__trail[^>]*>[^<]*<button[^>]*>(?:Подарить|Получить 5 дней|Выбрать пакет|Открыть сценарий|Оставить заявку|Перейти в Kupikod)/,
@@ -433,7 +434,8 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
         onToast: vi.fn(),
       }),
     );
-    expect(connectHtml).toContain("Подарить другу 5 дней Прокси для ИИ");
+    expect(connectHtml).toContain("Подарить другу 5 дней");
+    expect(connectHtml).toContain("2 ГБ чистого резидентского прокси");
     expect((connectHtml.match(/zs-btn--primary/g) ?? []).length).toBeLessThanOrEqual(1);
   });
 

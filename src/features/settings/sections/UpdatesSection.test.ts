@@ -70,8 +70,17 @@ describe("UpdatesSection (F1)", () => {
 
     const errorHtml = renderUpdates({
       lastCheckError: "Нет связи с GitHub",
+      updateInfo: {
+        current_version: "4.1.0",
+        latest_version: "4.1.0",
+        update_available: false,
+        release_name: "v4.1.0",
+        release_notes: "",
+        release_url: "https://example.com",
+      },
     });
     expect(errorHtml).toContain(copy.updates.checkErrorTitle);
     expect(errorHtml).toContain("Нет связи с GitHub");
+    expect(errorHtml).not.toContain("У вас последняя версия");
   });
 });

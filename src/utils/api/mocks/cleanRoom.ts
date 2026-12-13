@@ -1,4 +1,5 @@
 import type {
+  CleanProfileRoutePreflight,
   CleanRoomAuditReport,
   CleanRoomFinding,
   CleanRoomProfile,
@@ -188,6 +189,8 @@ export function mockRunCleanRoomAudit(profileId?: string, routeId?: string): Cle
     critical_count: criticalCount,
     warning_count: warningCount,
     ready_to_launch: criticalCount === 0,
+    route_reachable: true,
+    route_error: null,
   };
 }
 
@@ -356,4 +359,60 @@ export function mockGetCleanRoomTzCheck(): CleanRoomTzCheck {
     requires_os_sync: false,
     synced_by_zastava: Boolean(mockFlags.osTzOriginal),
   };
+}
+
+let mockCdpTzFallback = false;
+
+export function mockCheckCleanProfileRoute(profileId: string): CleanProfileRoutePreflight {
+  const cr = ensureCleanRoomState();
+  const profile = cr.profiles.find((p) => p.id === profileId);
+  const routeId = profile?.bound_route_id ?? null;
+  if (!routeId || routeId === DIRECT_ROUTE_ID) {
+    return {
+      reachable: !mockFlags.killswitchStatus,
+      is_direct: true,
+      route_id: null,
+      route_label: null,
+      latency_ms: null,
+      error: mockFlags.killswitchStatus ? "Маршрут профиля недоступен: включена ручная блокировка сети" : null,
+    };
+  }
+  const route = mockRoutesSnapshot.routes.find((r) => r.id === routeId);
+  if (!route) {
+    return {
+      reachable: false,
+      is_direct: false,
+      route_id: routeId,
+      route_label: null,
+      latency_ms: null,
+      error: `Маршрут профиля недоступен: ключ «${routeId}» не найден или удалён`,
+    };
+  }
+  if (!route.enabled) {
+    return {
+      reachable: false,
+      is_direct: false,
+      route_id: route.id,
+      route_label: route.label,
+      latency_ms: null,
+      error: `Маршрут профиля недоступен: ключ «${route.label}» выключен`,
+    };
+  }
+  return {
+    reachable: !mockFlags.killswitchStatus,
+    is_direct: false,
+    route_id: route.id,
+    route_label: route.label,
+    latency_ms: 48,
+    error: mockFlags.killswitchStatus ? "Маршрут профиля недоступен: включена ручная блокировка сети" : null,
+  };
+}
+
+export function mockGetCleanRoomCdpTzFallback(): boolean {
+  return mockCdpTzFallback;
+}
+
+export function mockSetCleanRoomCdpTzFallback(enabled: boolean): boolean {
+  mockCdpTzFallback = enabled;
+  return mockCdpTzFallback;
 }

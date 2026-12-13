@@ -58,6 +58,28 @@ export interface PersonaSelfCheck {
   multi_account_same_browser: boolean;
 }
 
+export interface SurvivalStats {
+  streak_started_at?: number | null;
+  zero_leak_streak_days: number;
+  blocked_leaks_count: number;
+  failover_events_count: number;
+  last_xray_score?: number | null;
+  last_xray_at?: number | null;
+}
+
+export interface GuardBridgeState {
+  enabled: boolean;
+  endpoint_url: string;
+  device_token_enc?: string | null;
+  device_label: string;
+  last_ack_at?: number | null;
+}
+
+export interface V42State {
+  survival: SurvivalStats;
+  guard_bridge: GuardBridgeState;
+}
+
 export interface AppStateData {
   schema_version?: number;
   pinned_ip: string | null;
@@ -126,6 +148,8 @@ export interface AppStateData {
   dismissed_hints?: string[];
   /** Добровольное участие в анонимной статистике карт (по умолчанию выключено). */
   bin_radar_opt_in?: boolean;
+  /** Состояние v4.2.0 (статистика живучести и opt-in GuardBridge). */
+  v42?: V42State;
 }
 
 /** Состояние синхронизации системного часового пояса ОС (`os_tz::OsTzSyncStatus`). */

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
-import { Segmented } from "../../ui";
+import { Button, Card, Segmented } from "../../ui";
 import type { SegmentedOption } from "../../ui";
+import { sosCopy as copy } from "../../shared/copy/ru/sos";
 import type { ShowToast } from "../../shared/hooks";
+import { BugReportV4Modal } from "../popups";
 import { BannedBranch } from "./BannedBranch";
 import { Gemini403Card } from "./Gemini403Card";
 import { PaymentBranch } from "./PaymentBranch";
 import { PersonaBranch } from "./PersonaBranch";
 import { SmsBranch } from "./SmsBranch";
+import { TurnkeyHelpCard } from "./TurnkeyHelpCard";
 import type { SosBranchId } from "./SosScreen";
 import "./sos.css";
 
@@ -42,6 +45,7 @@ export function SosV4Screen({
   onToast,
 }: SosV4ScreenProps) {
   const [branch, setBranch] = useState<SosBranchId>(initialBranch);
+  const [bugModalOpen, setBugModalOpen] = useState(false);
 
   useEffect(() => {
     setBranch(initialBranch);
@@ -87,6 +91,28 @@ export function SosV4Screen({
       )}
 
       <Gemini403Card onToast={onToast} />
+      <Card>
+        <div className="zs-sos__diag-bar">
+          <div className="zs-sos__diag-copy">
+            <p className="zs-sos__wizard-title">{copy.supportReport.title}</p>
+            <p className="zs-sos__wizard-note">{copy.supportReport.desc}</p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="shield"
+            onClick={() => setBugModalOpen(true)}
+          >
+            {copy.supportReport.btn}
+          </Button>
+        </div>
+      </Card>
+      <TurnkeyHelpCard />
+      <BugReportV4Modal
+        open={bugModalOpen}
+        onClose={() => setBugModalOpen(false)}
+        onToast={onToast}
+      />
     </div>
   );
 }

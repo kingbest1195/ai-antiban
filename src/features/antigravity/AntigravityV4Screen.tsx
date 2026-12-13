@@ -134,14 +134,23 @@ export function AntigravityV4Screen({
     setBusy("cache");
     try {
       const res = await cleanAntigravityAuthCache();
-      onToast?.(
-        "Кэш входа сброшен",
-        `Удалено файлов: ${res.files_removed}. Войдите в Antigravity заново.`,
-        "success",
-      );
+      if (res.files_removed === 0) {
+        onToast?.(
+          "Файлы сессии уже очищены",
+          "Старые файлы входа не найдены (удалено: 0). Настройки, расширения, проекты и GEMINI.md сохранены.",
+          "info",
+        );
+      } else {
+        const backupNote = res.backup_path ? ` Бэкап: ${res.backup_path}.` : "";
+        onToast?.(
+          "Сессия входа очищена",
+          `Удалено файлов: ${res.files_removed}.${backupNote} Настройки, расширения, проекты и GEMINI.md сохранены.`,
+          "success",
+        );
+      }
     } catch (err) {
       onToast?.(
-        "Не удалось сбросить кэш входа",
+        "Не удалось очистить сессию входа",
         humanizeErrorText(err),
         "error",
       );
@@ -332,7 +341,7 @@ export function AntigravityV4Screen({
                 onClick={() => void handleCleanCache()}
                 {...cleanExplain}
               >
-                {busy === "cache" ? "Сбрасываем…" : "Сбросить кэш входа"}
+                {busy === "cache" ? "Очищаем…" : "Очистить сессию входа"}
               </Button>
               <Button
                 disabled={busy !== null}

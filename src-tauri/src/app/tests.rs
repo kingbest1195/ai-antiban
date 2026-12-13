@@ -90,3 +90,11 @@ fn enable_default_protection_skips_sysproxy_and_cli_when_shutdown_started() {
     assert_eq!(*calls2.borrow(), vec!["sys"]);
     startup::reset_global_for_test();
 }
+
+#[test]
+fn closing_main_window_always_minimizes_to_tray() {
+    assert_eq!(
+        lifecycle::resolve_main_close_action(),
+        lifecycle::MainCloseAction::HideToTray
+    );
+}

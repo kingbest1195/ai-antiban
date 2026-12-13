@@ -101,13 +101,8 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
     );
     const providersText = serializeStrings([VIRTUAL_CARD_PROVIDERS, BLACKLISTED_PROVIDERS, VPS_PROVIDERS]);
     const guidesLegacySanitized = serializeStrings({ vps: guides.vps, os: guides.os })
-      .replace(/ASN\/DC/g, "")
       .replace(/LANG=en_US\.UTF-8/g, "");
-    const checksSanitized = serializeStrings({
-      ...checks,
-      data: { ...checks.data, asn: "" },
-      items: { ...checks.items, asn: { ...checks.items.asn, title: "" } },
-    });
+    const checksSanitized = serializeStrings(checks);
     const sources: Array<[string, string]> = [
       ["src/features/guides/providers.ts", providersText],
       ["src/shared/copy/ru/guides.ts (payment & common)", serializeStrings({ ...guides, vps: undefined, os: undefined })],
@@ -135,7 +130,7 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
     }
 
     const exKeys = Object.keys(EX_TEXTS) as Array<keyof typeof EX_TEXTS>;
-    expect(exKeys).toHaveLength(18);
+    expect(exKeys).toHaveLength(21);
     for (const key of exKeys) {
       expect(EX_TEXTS[key].title.trim().length).toBeGreaterThan(0);
       expect(EX_TEXTS[key].text.trim().length).toBeGreaterThan(0);

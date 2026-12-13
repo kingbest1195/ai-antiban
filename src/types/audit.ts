@@ -123,6 +123,8 @@ export interface CleanResult {
   message: string;
   found_dir?: boolean;
   locked_targets?: string[];
+  backup_path?: string | null;
+  preserved_sections?: string[];
 }
 
 export interface BinAuditResult {

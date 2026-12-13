@@ -65,6 +65,7 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
     let mut primary: Option<String> = None;
     let mut preset: Option<String> = None;
     let mut supporter: Option<String> = None;
+    let mut setup: Option<String> = None;
 
     for pair in query.split('&') {
         let Some((raw_k, raw_v)) = pair.split_once('=') else {
@@ -83,6 +84,7 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
             "key" | "k" | "url" | "data" if primary.is_none() => primary = Some(val),
             "preset" if preset.is_none() => preset = Some(val),
             "supporter" if supporter.is_none() => supporter = Some(val),
+            "setup" if setup.is_none() => setup = Some(val),
             _ => {}
         }
     }
@@ -101,6 +103,9 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
     }
     if let Some(val) = supporter {
         return normalize_inner(&format!("{scheme}supporter/{val}"), depth + 1);
+    }
+    if let Some(val) = setup {
+        return normalize_inner(&format!("{scheme}setup/{val}"), depth + 1);
     }
     None
 }

@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { CleanRoomProfile, CleanRoomState, DetectedBrowser, RouteView } from "../../types";
-import { createCleanProfile, deleteCleanProfile, discoverCleanBrowsers, launchCleanBrowser, markCleanProfileTainted, untaintCleanRoomIp, updateCleanProfileRoute } from "../../utils/api";
+import {
+  createCleanProfile,
+  deleteCleanProfile,
+  discoverCleanBrowsers,
+  getCleanRoomCdpTzFallback,
+  launchCleanBrowser,
+  markCleanProfileTainted,
+  setCleanRoomCdpTzFallback,
+  untaintCleanRoomIp,
+  updateCleanProfileRoute,
+} from "../../utils/api";
 import { openExternal } from "../../utils/opener";
-import { Button, Card, ConfirmModal, EmptyState, HintCard, InfoTip } from "../../ui";
+import { Button, Card, ConfirmModal, EmptyState, HintCard, InfoTip, Switch } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
@@ -71,6 +81,8 @@ export function CleanRoomV4SandboxCard({
   const [confirmTaint, setConfirmTaint] = useState<CleanRoomProfile | null>(null);
   const [taintExitIpOnDelete, setTaintExitIpOnDelete] = useState<boolean>(false);
   const [taintedOpen, setTaintedOpen] = useState<boolean>(false);
+  const [cdpTzFallback, setCdpTzFallback] = useState<boolean>(false);
+  const [cdpTzBusy, setCdpTzBusy] = useState<boolean>(false);
   const quarantine = useQuarantineGuard({ profileId: activeProfileId, refreshKey: quarantineRefreshKey });
 
   const loadBrowsers = useCallback(async () => {
@@ -89,6 +101,38 @@ export function CleanRoomV4SandboxCard({
   useEffect(() => {
     if (initialBrowsers === undefined) void loadBrowsers();
   }, [initialBrowsers, loadBrowsers]);
+
+  useEffect(() => {
+    let active = true;
+    void getCleanRoomCdpTzFallback()
+      .then((val) => {
+        if (active) setCdpTzFallback(Boolean(val));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleCdpTz = async (next: boolean) => {
+    if (cdpTzBusy) return;
+    setCdpTzBusy(true);
+    try {
+      const saved = await setCleanRoomCdpTzFallback(next);
+      setCdpTzFallback(saved);
+      toast?.(
+        "Настройка часового пояса песочницы обновлена",
+        saved
+          ? "CDP-подмена часового пояса включена для новых запусков."
+          : "CDP-подмена часового пояса выключена (рекомендуется для Windows).",
+        "info",
+      );
+    } catch (err) {
+      toast?.(copy.sandbox.toast.error, humanizeErrorText(err), "error");
+    } finally {
+      setCdpTzBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (openCreateTrigger > 0) setShowCreate(true);
@@ -265,6 +309,21 @@ export function CleanRoomV4SandboxCard({
               ))}
             </ul>
           )}
+
+          <div className="cr-cdp-tz-row">
+            <div className="cr-cdp-tz-row__info">
+              <p className="cr-cdp-tz-row__title">Подмена часового пояса в браузере (CDP)</p>
+              <p className="cr-cdp-tz-row__sub">
+                Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)
+              </p>
+            </div>
+            <Switch
+              checked={cdpTzFallback}
+              disabled={cdpTzBusy}
+              aria-label="Подмена часового пояса в браузере (CDP)"
+              onChange={(next) => void handleToggleCdpTz(next)}
+            />
+          </div>
 
           <HintCard
             hintId={copy.sandbox.chromeFlagHint.id}

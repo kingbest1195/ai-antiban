@@ -83,13 +83,30 @@ pub fn confirm_app_shutdown_now(app: &tauri::AppHandle, mode: &str) {
     });
 }
 
+/// Action taken when the user clicks the main window close button (`✕`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainCloseAction {
+    HideToTray,
+}
+
+/// Closing the main window via `✕` always minimizes to the tray; full exit lives exclusively
+/// on the explicit tray action ("Выйти и отключить защиту").
+pub fn resolve_main_close_action() -> MainCloseAction {
+    MainCloseAction::HideToTray
+}
+
 /// Centralized Tauri `on_window_event` handler for `main`, `alert-popup`, and `tray-popover`.
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     match event {
         tauri::WindowEvent::CloseRequested { api, .. } => match window.label() {
             "main" => {
-                api.prevent_close();
-                request_app_quit(window.app_handle(), "close_requested");
+                match resolve_main_close_action() {
+                    MainCloseAction::HideToTray => {
+                        api.prevent_close();
+                        crate::tray::hide_tray_popover_cmd(window.app_handle());
+                        let _ = window.hide();
+                    }
+                }
             }
             "alert-popup" => {
                 let _ = window.set_ignore_cursor_events(true);

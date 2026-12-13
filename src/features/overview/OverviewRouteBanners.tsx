@@ -3,8 +3,10 @@ import { Banner, Button } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { ERROR_CATALOG } from "../../shared/errors";
+import { maskIpsInText } from "../../shared/lib/format";
 import { formatRemainingTimeRu, isVpnRoute } from "../../shared/lib/zastavaKey";
 import type {
+  GuardPauseStatus,
   ProviderId,
   RouteUnavailablePayload,
   RoutesSnapshot,
@@ -13,6 +15,7 @@ import type {
 import { openZastavaBot } from "../../utils/opener";
 import { classifyRouteExpiry, findExpiringRoute, isTrialRoute } from "../connect/routeExpiry";
 import { isRouteExpiredReason, refreshExpiredRouteAndSync } from "../connect/routeDisableModel";
+import { useShellV4Navigate } from "../shell-v4";
 
 export interface OverviewRouteBannersProps {
   hasActiveAlertWindow: boolean;
@@ -27,6 +30,11 @@ export interface OverviewRouteBannersProps {
   blockedProviderNames: string;
   unblocking: boolean;
   onUnblockProviders: () => void;
+  guardPauseStatus?: GuardPauseStatus | null;
+  pinned?: boolean;
+  canPinCurrentIp?: boolean;
+  onPinCurrentIp?: () => void;
+  onOpenNetworkSettings?: () => void;
   updateInfo: UpdateCheckResult | null;
   onRetry: () => void;
   onOpenUpdate: () => void;
@@ -50,6 +58,11 @@ export function OverviewRouteBanners({
   blockedProviderNames,
   unblocking,
   onUnblockProviders,
+  guardPauseStatus,
+  pinned = false,
+  canPinCurrentIp = false,
+  onPinCurrentIp,
+  onOpenNetworkSettings,
   updateInfo,
   onRetry,
   onOpenUpdate,
@@ -59,6 +72,8 @@ export function OverviewRouteBanners({
   onToast,
 }: OverviewRouteBannersProps) {
   const [refreshingSub, setRefreshingSub] = useState(false);
+  const shellNavigate = useShellV4Navigate();
+  const openNetworkSettings = onOpenNetworkSettings ?? (shellNavigate ? () => shellNavigate("settings") : undefined);
 
   const expiredBanner =
     routeUnavailableBanner &&
@@ -163,23 +178,42 @@ export function OverviewRouteBanners({
         </Banner>
       )}
 
-      {!killswitchFrozen && blockedProviders.length > 0 && (
-        <Banner
-          tone="warn"
-          title={
-            blockedProviders.length === 1
-              ? `Сервис ${blockedProviderNames} на паузе`
-              : `Сервисы ${blockedProviderNames} на паузе`
-          }
-          action={
-            <Button size="sm" variant="secondary" disabled={unblocking} onClick={onUnblockProviders}>
-              {unblocking ? "Разблокируем…" : "Разблокировать"}
-            </Button>
-          }
-        >
-          Запросы к {blockedProviderNames} удерживаются Заставой. Когда VPN подключён, нажмите «Разблокировать».
-        </Banner>
-      )}
+      {!killswitchFrozen && (blockedProviders.length > 0 || guardPauseStatus?.paused) && (() => {
+        const rawReason = guardPauseStatus?.gate_reason?.trim();
+        const pauseReason = rawReason ? maskIpsInText(rawReason, hideIpMode) : null;
+        const pauseTitle =
+          blockedProviders.length === 1
+            ? `Сервис ${blockedProviderNames} на паузе`
+            : blockedProviders.length > 1
+              ? `Сервисы ${blockedProviderNames} на паузе`
+              : "ИИ на паузе";
+        return (
+          <Banner
+            tone="warn"
+            title={pauseTitle}
+            action={
+              <div className="zs-banner__actions">
+                <Button size="sm" variant="secondary" disabled={unblocking} onClick={onUnblockProviders}>
+                  {unblocking ? "Разблокируем…" : "Разблокировать"}
+                </Button>
+                {!pinned && canPinCurrentIp && onPinCurrentIp && (
+                  <Button size="sm" variant="secondary" onClick={onPinCurrentIp}>
+                    Закрепить этот адрес
+                  </Button>
+                )}
+                {openNetworkSettings && (
+                  <Button size="sm" variant="quiet" onClick={openNetworkSettings}>
+                    Реакция при смене сети
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            {pauseReason ??
+              `Запросы к ${blockedProviderNames || "ИИ"} удерживаются Заставой. Когда VPN подключён, нажмите «Разблокировать».`}
+          </Banner>
+        );
+      })()}
 
       {expiringRoute && expiringRoute.expires_at && !isDuplicateExpired && (() => {
         const isTrial = isTrialRoute(expiringRoute);

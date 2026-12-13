@@ -12,6 +12,7 @@ mod schema;
 mod schema_v3;
 pub mod schema_v33;
 pub mod schema_v4;
+pub mod schema_v42;
 mod settings;
 mod stats;
 
@@ -27,7 +28,7 @@ use crate::routing::{DIRECT_ROUTE_ID, RouteSelection, select_route, select_route
 
 pub use ai_dna::{
     AI_DNA_STATS_FILE_NAME, AiDnaStore, AiRhythmDay, AiRhythmStats, AiRhythmSummary,
-    ProductUsageItem, classify_ai_product,
+    ProductUsageItem, classify_ai_product, classify_ai_product_with_hint,
 };
 pub(crate) use exceptions::normalize_ip_str;
 pub use persistence::init_app_state;
@@ -41,6 +42,7 @@ pub use schema::{
     STATE_V1_BACKUP_NAME, STATE_V2_BACKUP_NAME, StateError, UpstreamProxyConfig,
 };
 pub use schema_v4::{ClaudeTelemetryProfile, ClaudeTelemetryState, V4State};
+pub use schema_v42::{CleanRoomV42Settings, GuardBridgeState, SurvivalStats, V42State};
 pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,

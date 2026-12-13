@@ -52,6 +52,9 @@ export interface ShellV4QuickAction {
   label: string;
   where?: string;
   keywords?: string;
+  phrases?: readonly string[];
+  matchHint?: string;
+  intentBoost?: number;
   onSelect: () => void;
 }
 

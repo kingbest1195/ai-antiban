@@ -171,13 +171,24 @@ export function mockUpdatePersonaSelfCheck(patch: PersonaSelfCheckPatch): Person
 export function mockCleanAntigravityAuthCache(): CleanResult {
   return {
     provider: "gemini",
-    cleaned_targets: ["oauth_creds.json", "google_accounts.json"],
-    files_removed: 2,
-    bytes_freed: 4096,
+    cleaned_targets: ["Cookies", "Local Storage", "oauth_creds.json", "google_accounts.json"],
+    files_removed: 4,
+    bytes_freed: 8192,
     success: true,
     message:
-      "Кеш входа Antigravity / Gemini очищен (удалено файлов: 2); GEMINI.md, правила и MCP сохранены.",
+      "Сессия Antigravity / Gemini очищена (удалено файлов: 4); настройки, расширения, проекты, GEMINI.md, MCP, rules и skills сохранены.",
     found_dir: true,
     locked_targets: [],
+    backup_path: "~/Library/Application Support/Zastava/backups/antigravity-session-mock",
+    preserved_sections: [
+      "User/settings.json",
+      "User/globalStorage/state.vscdb",
+      "extensions",
+      "projects",
+      "GEMINI.md",
+      "MCP",
+      "rules",
+      "skills",
+    ],
   };
 }

@@ -1,8 +1,10 @@
 //! System proxy (PAC), CLI/IDE protection, timezone sync and forced OS cleanup commands.
 
+mod bug_report;
 mod diagnostics_cmds;
 mod helpers;
 mod restore_feedback;
+pub use bug_report::*;
 pub use diagnostics_cmds::*;
 
 use super::error_fmt::{cmd_err, cmd_task_err};

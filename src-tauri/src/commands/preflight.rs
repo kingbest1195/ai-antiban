@@ -11,6 +11,10 @@ use crate::auditor::preflight::{
     run_preflight_guard as run_guard,
 };
 use crate::core::preflight::{PreflightReport, PreflightRollbackResult, PreflightTargetAi};
+use crate::diagnostics::survival::{
+    SurvivalSummary, collect_survival_summary, record_preflight_survival,
+};
+use crate::state::AiDnaStore;
 use crate::{auditor, proxy};
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -31,6 +35,7 @@ pub async fn run_preflight_guard(
     state: tauri::State<'_, AppContext>,
     auditor: tauri::State<'_, auditor::Auditor>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
+    ai_dna: tauri::State<'_, AiDnaStore>,
 ) -> Result<PreflightReport, String> {
     let data_dir = resolve_data_dir(&app)?;
     let pac_url = format!("http://{}/proxy.pac", proxy_manager.server.bound_addr);
@@ -50,6 +55,7 @@ pub async fn run_preflight_guard(
     if report.auto_fix_applied {
         auditor.set_protection_flags(super::audit::read_runtime_protection_flags().await);
     }
+    let _ = record_preflight_survival(&state, &auditor, &ai_dna, &report).await;
     Ok(report)
 }
 
@@ -73,4 +79,13 @@ pub async fn get_preflight_rollback_available(app: tauri::AppHandle) -> Result<b
     tokio::task::spawn_blocking(move || has_preflight_rollback(&data_dir))
         .await
         .map_err(|e| cmd_task_err("Preflight rollback status", e))
+}
+
+#[tauri::command]
+pub async fn get_survival_summary(
+    state: tauri::State<'_, AppContext>,
+    auditor: tauri::State<'_, auditor::Auditor>,
+    ai_dna: tauri::State<'_, AiDnaStore>,
+) -> Result<SurvivalSummary, String> {
+    Ok(collect_survival_summary(&state, &auditor, &ai_dna).await)
 }

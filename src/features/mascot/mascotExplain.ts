@@ -1,6 +1,13 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getExplainEntry } from "../../shared/copy/ru/exTexts";
+import { EX_TEXTS, getExplainEntry } from "../../shared/copy/ru/exTexts";
 import type { ExplainContextState, ExplainEntry, ExplainKey } from "../../shared/copy/ru/exTexts";
+
+export type MascotV42FeatureKey = "protectionCheck" | "setupCode" | "telegramGuard";
+
+/** Возвращает живую подсказку маскота для новых функций v4.2.0 без жаргона. */
+export function getFeatureMascotHint(feature: MascotV42FeatureKey): ExplainEntry {
+  return EX_TEXTS[feature];
+}
 
 export const EXPLAIN_SHOW_DELAY_MS = 650;
 export const EXPLAIN_HIDE_DELAY_MS = 160;

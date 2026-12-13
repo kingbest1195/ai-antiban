@@ -2,6 +2,7 @@ export { WatchdogMascot, MASCOT_REACTIONS, resolveMascotReactions } from "./Watc
 export {
   GUARDIAN_CLOAK_CHANGED_EVENT,
   GUARDIAN_CLOAK_STORAGE_KEY,
+  formatMascotProtectionStatus,
   readStoredGuardianCloak,
 } from "./mascotModel";
 export type {
@@ -20,6 +21,7 @@ export {
   GUARDIAN_REPLY_DURATION_MS,
   MascotSayBubble,
   createExplainController,
+  getFeatureMascotHint,
   getGuardianEasterReply,
   useMascotExplain,
 } from "./mascotExplain";
@@ -29,6 +31,7 @@ export type {
   ExplainTargetProps,
   ExplainTimerApi,
   MascotSayBubbleProps,
+  MascotV42FeatureKey,
   UseMascotExplainResult,
 } from "./mascotExplain";
 export { useMascotPause, shouldPauseMascot } from "./useMascotPause";
@@ -41,3 +44,7 @@ export { CleanRoomRadarAnim, isMacPlatform } from "./CleanRoomRadarAnim";
 export type { CleanRoomRadarAnimProps, RadarLayerItem, RadarLayerStatus } from "./CleanRoomRadarAnim";
 export { SmartScreenGuide } from "./SmartScreenGuide";
 export type { GuidePlatform, SmartScreenGuideProps } from "./SmartScreenGuide";
+export { TelegramGuardModal } from "./TelegramGuardModal";
+export type { TelegramGuardModalProps } from "./TelegramGuardModal";
+export { useGuardBridge, DEFAULT_GUARD_BRIDGE_STATUS } from "./useGuardBridge";
+export type { UseGuardBridgeOptions } from "./useGuardBridge";

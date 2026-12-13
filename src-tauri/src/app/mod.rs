@@ -3,6 +3,7 @@
 mod commands_registry;
 mod cowork_watcher;
 mod deep_links;
+mod guard_bridge_host;
 pub mod lifecycle;
 mod power;
 mod rlimit;
@@ -60,6 +61,7 @@ pub fn run() {
                 Ok(dir) => {
                     sysproxy::set_data_dir(dir.clone());
                     os_tz::set_data_dir(dir.clone());
+                    crate::clean_room::win_tz_sandbox::set_app_data_dir(dir.clone());
                     Some(dir)
                 }
                 Err(_) => None,
@@ -82,6 +84,25 @@ pub fn run() {
             let (app_state, risk_auditor, ai_dna) = init_services(app, data_dir.as_deref())?;
             let (guard_for_watcher, pac_url) = start_proxy(app, &risk_auditor, &app_state);
             app.manage(guard_for_watcher.clone());
+            let guard_bridge = crate::guard_bridge::GuardBridgeRuntime::new(
+                app_state.clone(),
+                guard_for_watcher.clone(),
+            );
+            let gb_port = app
+                .try_state::<proxy::ProxyManager>()
+                .map(|pm| pm.server.bound_addr.port())
+                .unwrap_or(0);
+            let gb_host_ops = Arc::new(guard_bridge_host::RealGuardBridgeHostOps {
+                app: app.handle().clone(),
+                auditor: risk_auditor.clone(),
+            });
+            tauri::async_runtime::block_on(async {
+                guard_bridge.attach_app(app.handle().clone(), gb_port).await;
+                guard_bridge
+                    .attach_services(data_dir.clone(), Some(risk_auditor.clone()), Some(gb_host_ops))
+                    .await;
+            });
+            app.manage(guard_bridge);
 
             let guard_for_shutdown = guard_for_watcher.clone();
             crate::core::shutdown::register_tunnel_abort_hook(move || {
@@ -197,6 +218,9 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 if let Some(ai_dna) = app_handle.try_state::<state::AiDnaStore>() {
                     let _ = ai_dna.flush_now();
+                }
+                if let Some(app_state) = app_handle.try_state::<state::AppState>() {
+                    app_state.flush_survival_leaks_sync();
                 }
                 startup::note_shutdown(app_handle);
                 terminate_sandboxes_once(app_handle);
@@ -409,6 +433,7 @@ impl StartupSteps for RealSteps {
                 if !os_tz::keep_system_tz_on_exit() {
                     os_tz::recover_baseline_on_start(dir);
                 }
+                crate::clean_room::win_tz_sandbox::recover_sandbox_tz_on_start(dir);
             }
             None => eprintln!("Застава: каталог данных недоступен, восстановление отложено"),
         }
@@ -430,6 +455,15 @@ impl StartupSteps for RealSteps {
             app: self.app.clone(),
         });
         crate::diagnostics::mark_guard_started();
+        if let Some(gb) = self
+            .app
+            .try_state::<Arc<crate::guard_bridge::GuardBridgeRuntime>>()
+        {
+            let gb = gb.inner().clone();
+            tauri::async_runtime::spawn(async move {
+                gb.sync_from_state().await;
+            });
+        }
     }
 
     fn undo_protection(&self) {

@@ -370,6 +370,10 @@ pub fn terminate_sandbox_for_profile(
     let tracked = registry.remove(profile_id).map(|p| p.pid);
     let pids = collect_profile_pids(profile_dir, tracked);
     let _ = terminate_pids_and_wait(&pids, profile_dir, TERMINATE_WAIT_TIMEOUT_MS);
+    let derived_dir = profile_dir.parent().and_then(|p| p.parent());
+    if let Some(dir) = super::win_tz_sandbox::resolve_app_data_dir(derived_dir) {
+        let _ = super::win_tz_sandbox::release_sandbox_windows_tz(&dir, profile_id);
+    }
 }
 
 /// Terminates all tracked sandbox browser processes across `registry` (and any persisted
@@ -390,6 +394,9 @@ pub fn terminate_all_sandboxes(registry: &SandboxProcessRegistry, app_data_dir: 
     }
     if let Some(dir) = app_data_dir {
         let _ = terminate_orphaned_sandboxes_in(dir);
+    }
+    if let Some(dir) = super::win_tz_sandbox::resolve_app_data_dir(app_data_dir) {
+        let _ = super::win_tz_sandbox::release_all_sandbox_windows_tz(&dir);
     }
 }
 
@@ -421,24 +428,25 @@ pub fn terminate_all_sandboxes_on_exit(
             targets.push((pid, p));
         }
     }
-    if targets.is_empty() {
-        return;
+    if !targets.is_empty() {
+        let live: Vec<u32> = std::thread::scope(|s| {
+            let handles: Vec<_> = targets
+                .iter()
+                .map(|(pid, dir)| {
+                    let pid = *pid;
+                    s.spawn(move || is_pid_alive_for_profile(pid, dir).then_some(pid))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
+        });
+        wait_and_force_kill_live(live, EXIT_TERMINATE_WAIT_TIMEOUT_MS);
     }
-
-    let live: Vec<u32> = std::thread::scope(|s| {
-        let handles: Vec<_> = targets
-            .iter()
-            .map(|(pid, dir)| {
-                let pid = *pid;
-                s.spawn(move || is_pid_alive_for_profile(pid, dir).then_some(pid))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .filter_map(|h| h.join().ok().flatten())
-            .collect()
-    });
-    wait_and_force_kill_live(live, EXIT_TERMINATE_WAIT_TIMEOUT_MS);
+    if let Some(dir) = super::win_tz_sandbox::resolve_app_data_dir(app_data_dir) {
+        let _ = super::win_tz_sandbox::release_all_sandbox_windows_tz(&dir);
+    }
 }
 
 /// Checks OS liveness for a tracked sandbox PID without spawning `ps`, `sfltool`, or any LOLBin.

@@ -6,14 +6,16 @@ import {
   getAutostartStatus,
   getClaudeAutostartStatus,
   openOsLoginItemsSettings,
+  setGuardPauseMode,
   type ClaudeAutostartStatus,
 } from "../../utils/api";
+import { Button } from "../../ui";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
-import { WeekInAiSheet } from "../popups";
+import { BugReportV4Modal, WeekInAiSheet } from "../popups";
 import { useMascotExplain } from "../mascot";
 import type { ExplainTargetProps } from "../mascot";
-import { useShellV4Compact, useShellV4Explain } from "../shell-v4";
+import { useShellV4Compact, useShellV4Explain, useShellV4Navigate } from "../shell-v4";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { isCrisisNetworkState } from "../supporter";
 import type { V33State } from "../../utils/api/supporter";
@@ -76,8 +78,10 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   } = props;
 
   const shellCompact = useShellV4Compact();
+  const shellNavigate = useShellV4Navigate();
   const compact = compactProp ?? shellCompact;
   const [weekOpen, setWeekOpen] = useState(false);
+  const [bugReportOpen, setBugReportOpen] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
   const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(null);
   const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
@@ -191,7 +195,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const blockedProviderNames = blockedProviders.map((p) => providerCopy[p].name).join(", ");
 
   const handleUnblockProviders = async () => {
-    if (unblocking || blockedProviders.length === 0) return;
+    if (unblocking || (blockedProviders.length === 0 && !props.guardPauseStatus?.paused)) return;
     setUnblocking(true);
     try {
       for (const provider of blockedProviders) {
@@ -201,10 +205,29 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
           await props.onUnblockProvider(provider);
         }
       }
+      if (props.guardPauseStatus?.paused) {
+        await setGuardPauseMode("none");
+        await props.onRefreshState?.();
+      }
     } finally {
       setUnblocking(false);
     }
   };
+
+  const canPinCurrentIp = Boolean(currentIp && currentIp !== "--" && currentIp !== "—");
+  const isPausedHero = Boolean(
+    model.isPaused ||
+      props.guardPauseStatus?.paused ||
+      (blockedProviders.length > 0 && activeReport?.overall_status !== "red" && trustScore >= 70),
+  );
+  const heroRiskTone = isPausedHero ? "warn" : model.tone;
+  const heroRiskLabel = isPausedHero
+    ? "ИИ на паузе"
+    : model.tone === "ok"
+      ? "Риск блокировки: низкий"
+      : model.tone === "warn"
+        ? "Риск: есть замечания"
+        : "Высокий риск";
 
   const handleTogglePin = () => {
     if (pinned) {
@@ -229,6 +252,11 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         blockedProviderNames={blockedProviderNames}
         unblocking={unblocking}
         onUnblockProviders={() => void handleUnblockProviders()}
+        guardPauseStatus={props.guardPauseStatus}
+        pinned={pinned}
+        canPinCurrentIp={canPinCurrentIp}
+        onPinCurrentIp={() => props.onPinIp(currentIp)}
+        onOpenNetworkSettings={shellNavigate ? () => shellNavigate("settings") : undefined}
         updateInfo={updateInfo}
         onRetry={props.onRetry}
         onOpenUpdate={props.onOpenUpdate}
@@ -247,8 +275,8 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         countryCode={countryCode}
         countryName={countryName}
         trustScore={trustScore}
-        riskLabel={model.tone === "ok" ? "Риск блокировки: низкий" : model.tone === "warn" ? "Риск: есть замечания" : "Высокий риск"}
-        riskTone={model.tone}
+        riskLabel={heroRiskLabel}
+        riskTone={heroRiskTone}
         pinned={pinned}
         strictPin={strictPin}
         hideIpMode={hideIpMode}
@@ -295,6 +323,19 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
           )}
         </div>
       </div>
+
+      <div className="za-overview-bug-footer">
+        <span className="zs-row__sub">Отправить отчёт без секретов</span>
+        <Button variant="quiet" size="sm" onClick={() => setBugReportOpen(true)}>
+          Нашли баг?
+        </Button>
+      </div>
+
+      <BugReportV4Modal
+        open={bugReportOpen}
+        onClose={() => setBugReportOpen(false)}
+        onToast={props.onToast}
+      />
 
       {!onOpenWeekSheet && (
         <WeekInAiSheet

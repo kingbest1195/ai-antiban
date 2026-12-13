@@ -503,6 +503,8 @@ describe("SupportSheet F4 + F6", () => {
     expect(nonGuardianHtml).not.toContain('data-testid="support-guardian-cloak"');
     expect(nonGuardianHtml).not.toContain("Классический изумрудный");
     expect(nonGuardianHtml).not.toContain("Ночной обсидиан");
+    expect(nonGuardianHtml).toContain("Подарить другу 5 дней");
+    expect(nonGuardianHtml).toContain("2 ГБ чистого резидентского прокси");
 
     hookRuntime.reset(() => {});
     hookRuntime.beginRender();

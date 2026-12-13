@@ -83,6 +83,7 @@ export function AppShell() {
   const hasActiveAlertWindow = isTauri() && Boolean(payload);
 
   const [visitedPages, setVisitedPages] = useState<Set<ShellV4SectionId>>(() => new Set([section]));
+  const [connectKeyFocusSeq, setConnectKeyFocusSeq] = useState(0);
   useEffect(() => {
     setVisitedPages((prev) => {
       if (prev.has(section)) return prev;
@@ -194,6 +195,13 @@ export function AppShell() {
         onOpenSupport={() => v33.setSupporterOpen(true)}
         onOpenGithub={() => void openExternal(GITHUB_REPO_URL)}
         onCheckUpdates={() => void updater.handleCheckUpdates(false)}
+        onOpenGuide={openGuide}
+        onOpenSos={openSos}
+        onOpenCleanRoom={openCleanRoom}
+        onFocusConnectKey={() => { selectSection("connect"); setConnectKeyFocusSeq((n) => n + 1); }}
+        onToast={showToast}
+        onRefreshState={() => refreshState().catch(() => {})}
+        openTelegramModalSeq={ctrl.telegramModalSeq}
         tourOpen={tour?.tourOpen}
         onStartTour={() => tour?.startTour()}
         tourOverlay={
@@ -304,6 +312,7 @@ export function AppShell() {
               onOpenGuide={openGuide}
               onToast={showToast}
               onDismissHint={handleDismissHint}
+              focusKeySeq={connectKeyFocusSeq}
             />
           </div>
         )}

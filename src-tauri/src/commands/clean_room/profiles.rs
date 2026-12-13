@@ -4,17 +4,19 @@ use std::path::Path;
 
 use super::super::AppContext;
 use super::{
-    is_direct_route_arg, normalize_alias_route_id, resolve_data_dir, run_clean_room_audit_with_env,
+    is_direct_route_arg, normalize_alias_route_id, resolve_data_dir,
+    route_selection_for_clean_profile, run_clean_room_audit_with_env,
 };
 use crate::auditor::Auditor;
 use crate::auditor::geo_matrix::ProviderId;
 use crate::auditor::network::current_timestamp;
 use crate::clean_room::browser_discovery::resolve_browser_executable;
 use crate::clean_room::browser_sandbox::{
-    SandboxProcessRegistry, clean_profile_dir, launch_hardened_sandbox_with_options,
+    SandboxProcessRegistry, clean_profile_dir, launch_hardened_sandbox_with_config,
     read_sandbox_meta, terminate_sandbox_for_profile,
 };
 use crate::clean_room::detector::{DetectorEnv, RealDetectorEnv};
+use crate::clean_room::route_preflight::preflight_route_selection;
 use crate::clean_room::tz_guard::resolve_target_tz_for_spawn;
 use crate::clean_room::{
     CleanProfileId, CleanProfileStatus, CleanRoomAuditReport, CleanRoomProfile, CleanRoomState,
@@ -216,11 +218,12 @@ pub async fn update_clean_profile_route(
 #[tauri::command]
 pub async fn start_clean_profile_warmup(
     profile_id: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
 ) -> Result<CleanRoomProfile, String> {
     let id = CleanProfileId::parse(&profile_id)?;
     let now = current_timestamp();
-    let updated = {
+    let (updated, started_at) = {
         let mut w = state.write().await;
         let profile = w
             .clean_room
@@ -235,9 +238,10 @@ pub async fn start_clean_profile_warmup(
         }
         let cloned = profile.clone();
         w.warmup_started_at = Some(started_at);
-        cloned
+        (cloned, started_at)
     };
     state.save_async().await.map_err(|e| e.to_string())?;
+    super::notify_guard_quarantine_async(&app, &state, "start", updated.label.clone(), Some(started_at)).await;
     Ok(updated)
 }
 
@@ -278,10 +282,27 @@ pub async fn prepare_clean_browser_launch_with_env<E: DetectorEnv>(
     ))
     .await?;
     if !audit.ready_to_launch {
+        if audit
+            .findings
+            .iter()
+            .any(|f| f.id == "profile_route_unreachable")
+            && audit.critical_count == 1
+            && let Some(route_err) = audit.route_error
+        {
+            return Err(route_err);
+        }
         return Err(format!(
             "Запуск песочницы заблокирован проверкой безопасности (критических замечаний: {}).",
             audit.critical_count
         ));
+    }
+
+    let selection = route_selection_for_clean_profile(&data, profile.bound_route_id.as_deref());
+    let preflight = preflight_route_selection(&selection, data.manual_killswitch).await;
+    if !preflight.reachable {
+        return Err(preflight
+            .error
+            .unwrap_or_else(|| "Маршрут профиля недоступен: прокси не отвечает.".to_string()));
     }
 
     let normalized_route_id = normalize_alias_route_id(profile.bound_route_id.as_deref());
@@ -325,7 +346,8 @@ pub async fn launch_clean_browser(
         audit.exit_timezone.as_deref(),
     );
 
-    let result = launch_hardened_sandbox_with_options(
+    let use_cdp_tz_fallback = state.get_data().await.v42.clean_room.use_cdp_tz_fallback;
+    let result = launch_hardened_sandbox_with_config(
         &sandbox_registry,
         &data_dir,
         &id,
@@ -336,6 +358,7 @@ pub async fn launch_clean_browser(
         tz_for_spawn.as_deref(),
         audit.exit_country.as_deref(),
         audit.os_tz_matches_exit,
+        use_cdp_tz_fallback,
     )?;
 
     let now = current_timestamp();
@@ -470,29 +493,6 @@ pub async fn delete_clean_profile(
         &sandbox_registry,
     )
     .await
-}
-
-pub async fn select_clean_profile_in(profile_id: &str, state: &AppContext) -> Result<(), String> {
-    let id = CleanProfileId::parse(profile_id)?;
-    {
-        let mut w = state.write().await;
-        if !w.clean_room.profiles.iter().any(|p| p.id == id.as_str()) {
-            return Err(format!(
-                "Профиль «Чистой комнаты» не найден: {}",
-                id.as_str()
-            ));
-        }
-        w.clean_room.active_profile_id = Some(id.as_str().to_string());
-    }
-    state.save_async().await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn select_clean_profile(
-    profile_id: String,
-    state: tauri::State<'_, AppContext>,
-) -> Result<(), String> {
-    select_clean_profile_in(&profile_id, &state).await
 }
 
 pub use super::{mark_ip_tainted, untaint_clean_room_ip, untaint_clean_room_ip_in};

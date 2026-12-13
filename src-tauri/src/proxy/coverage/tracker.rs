@@ -246,6 +246,25 @@ impl CoverageTracker {
         }
     }
 
+    /// Cheap non-blocking lookup returning the canonical app id (if cached or in `User-Agent`)
+    /// for Zero-MITM AI Rhythm attribution (`codex-cli`, `codex-desktop`, `cursor`, etc.).
+    pub fn cached_app_hint(&self, peer_port: u16, user_agent: Option<&str>) -> Option<String> {
+        if let Some(ua) = user_agent
+            && let Some(name) = identify_by_user_agent(ua)
+        {
+            return Some(name.to_string());
+        }
+        let now = self.now_ms();
+        let cached = self.lookups.lock().ok().and_then(|l| {
+            l.cache.get(&peer_port).and_then(|(name, at)| {
+                (now.saturating_sub(*at) < LOOKUP_CACHE_TTL_MS)
+                    .then(|| name.as_ref().map(|raw| resolve_app_identity(raw, user_agent).0))
+                    .flatten()
+            })
+        });
+        cached
+    }
+
     /// Records one AI request from a discovered process name or user-agent.
     pub fn record_hit(&self, raw_process_name: &str, user_agent: Option<&str>) {
         self.record(TrafficKind::AiRequest, raw_process_name, user_agent);

@@ -88,7 +88,9 @@
 .za-win--compact .za-nav__item:hover .za-nav__tip,
 .za-win--compact .za-nav__item:focus-visible .za-nav__tip,
 .za-win--compact .za-search:hover .za-nav__tip,
-.za-win--compact .za-search:focus-visible .za-nav__tip {
+.za-win--compact .za-search:focus-visible .za-nav__tip,
+.za-win--compact .za-tg-radio:hover .za-nav__tip,
+.za-win--compact .za-tg-radio:focus-visible .za-nav__tip {
   opacity: 1;
   transform: translate(0, -50%) scale(1);
 }

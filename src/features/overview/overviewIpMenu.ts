@@ -60,12 +60,19 @@ export interface HeroPinBadgeInfo {
   label: string;
   tone: "ok" | "warn";
   icon: "lock" | "key";
+  tooltip?: string;
 }
 
 /** Бейдж статуса закрепления адреса рядом с доверием к адресу. */
 export function formatHeroPinBadge(pinned: boolean, strictPin: boolean): HeroPinBadgeInfo {
   if (!pinned) {
-    return { label: "Адрес не закреплён", tone: "warn", icon: "key" };
+    return {
+      label: "Адрес не закреплён",
+      tone: "warn",
+      icon: "key",
+      tooltip:
+        "Закрепите адрес, если IP постоянный — без этого Застава ставит ИИ на паузу при любой смене IP",
+    };
   }
   if (strictPin) {
     return { label: "Закреплён · строгий", tone: "ok", icon: "lock" };

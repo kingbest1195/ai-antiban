@@ -4,12 +4,16 @@
 pub mod browser_discovery;
 pub mod browser_sandbox;
 pub mod cdp_tz;
+mod cdp_ws;
 pub mod detector;
 pub mod detector_env;
 pub mod quarantine;
+pub mod route_preflight;
 pub mod sandbox_prefs;
 pub mod sandbox_proc;
+pub mod sandbox_registry;
 pub mod tz_guard;
+pub mod win_tz_sandbox;
 
 #[cfg(test)]
 mod cdp_tz_tests;
@@ -19,10 +23,13 @@ mod collision_tests;
 mod quarantine_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod win_tz_sandbox_tests;
 
 use serde::{Deserialize, Serialize};
 
 pub use crate::state::{CleanProfileStatus, CleanRoomProfile, CleanRoomState};
+pub use route_preflight::CleanProfileRoutePreflight;
 
 pub const MAX_CLEAN_PROFILE_ID_LEN: usize = 64;
 
@@ -112,6 +119,10 @@ pub struct CleanRoomAuditReport {
     pub warning_count: usize,
     /// Hard Readiness Gate: `true` ONLY when `critical_count == 0 && !manual_killswitch`.
     pub ready_to_launch: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_reachable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

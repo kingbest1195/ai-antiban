@@ -56,6 +56,52 @@ export async function exportDiagnosticBundle(): Promise<string> {
   );
 }
 
+export interface SavedDiagnosticResult {
+  path: string;
+  filename: string;
+}
+
+export interface SendBugReportResult {
+  ok: boolean;
+  message: string;
+}
+
+/** Сохраняет очищенный JSON-файл диагностики на диск (Загрузки / Рабочий стол / AppData) без секретов и IP. */
+export async function saveDiagnosticBundle(
+  description?: string,
+  telegramHandle?: string,
+): Promise<SavedDiagnosticResult> {
+  if (isTauri()) {
+    return await tauriInvoke<SavedDiagnosticResult>("save_diagnostic_bundle_cmd", {
+      description: description?.trim() ? description.trim() : null,
+      telegramHandle: telegramHandle?.trim() ? telegramHandle.trim() : null,
+    });
+  }
+  const now = new Date().toISOString().replace(/[:T-]/g, "");
+  const filename = `zastava-diag-${now.slice(0, 8)}-${now.slice(8, 14)}.json`;
+  return {
+    path: `~/Downloads/${filename}`,
+    filename,
+  };
+}
+
+/** Отправляет очищенный баг-репорт и диагностику разработчику в Telegram через zastava.site. */
+export async function sendBugReport(
+  description: string,
+  telegramHandle?: string,
+): Promise<SendBugReportResult> {
+  if (isTauri()) {
+    return await tauriInvoke<SendBugReportResult>("send_bug_report_cmd", {
+      description,
+      telegramHandle: telegramHandle?.trim() ? telegramHandle.trim() : null,
+    });
+  }
+  return {
+    ok: true,
+    message: "Отчёт отправлен разработчику в Telegram",
+  };
+}
+
 /** Возвращает список системных настроек и файлов, которыми управляет Застава. */
 export async function previewProtectionChanges(): Promise<ProtectionChangePreviewItem[]> {
   if (isTauri()) {

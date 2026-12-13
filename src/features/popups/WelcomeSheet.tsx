@@ -2,15 +2,18 @@ import { useState } from "react";
 import { Button, Icon, Sheet } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import { completeOnboardingV3 } from "../../utils/api/state";
-import type { V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
+import { V4_TARIFFS_COPY, type V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
+import { openExternal } from "../../utils/opener";
+import { requestConnectKeyFocus } from "../supporter/useV33DeepLinks";
 import "./popups.css";
 
 export interface WelcomeScenario {
   id: string;
   section: V4SectionKey;
-  icon: "shield" | "globe" | "key";
+  icon: "shield" | "globe" | "key" | "zap";
   title: string;
   text: string;
+  externalUrl?: string;
 }
 
 const WELCOME_SCENARIOS: WelcomeScenario[] = [
@@ -33,7 +36,22 @@ const WELCOME_SCENARIOS: WelcomeScenario[] = [
     section: "connect",
     icon: "key",
     title: "Подключить свой VPN или ключ Прокси для ИИ",
-    text: "Добавьте ключ из Telegram-бота или выберите системный VPN за 1 минуту",
+    text: "Добавьте ключ из Telegram-бота (10–12 стран на выбор) или подключите свой VPN за 1 минуту",
+  },
+  {
+    id: "setup-code",
+    section: "connect",
+    icon: "key",
+    title: "У меня есть код настройки",
+    text: "Введите код ZSTV-XXXX-XXXX — применим готовые маршруты и защиту без паролей и доступа к компьютеру",
+  },
+  {
+    id: "turnkey-setup",
+    section: "connect",
+    icon: "zap",
+    title: "Настроить под ключ с мастером (4 990 ₽)",
+    text: "45 минут созвон под ваши задачи + личный домашний IP (без соседей) и уведомления в Telegram на месяц + один код настройки без паролей и доступа к экрану",
+    externalUrl: V4_TARIFFS_COPY.deepLinks.conciergeSetup,
   },
 ];
 
@@ -57,7 +75,7 @@ export interface WelcomeSheetProps {
   onExploreSelf?: () => void;
 }
 
-/** Приветственный экран «Добро пожаловать» с 3 сценариями, памяткой по трею и кнопкой тура v4. */
+/** Приветственный экран «Добро пожаловать» с 4 сценариями, памяткой по трею и кнопкой тура v4. */
 export function WelcomeSheet({
   open,
   onClose,
@@ -72,6 +90,7 @@ export function WelcomeSheet({
     section?: V4SectionKey;
     startTour?: boolean;
     exploreSelf?: boolean;
+    focusSetupCode?: boolean;
   } = {}) => {
     if (saving) return;
     setSaving(true);
@@ -86,6 +105,9 @@ export function WelcomeSheet({
         if (options.exploreSelf) onExploreSelf?.();
         if (options.section) onSelectSection?.(options.section);
         onClose();
+        if (options.focusSetupCode) {
+          setTimeout(() => requestConnectKeyFocus(), 40);
+        }
       }
     } finally {
       setSaving(false);
@@ -116,7 +138,12 @@ export function WelcomeSheet({
             type="button"
             className="za-scn"
             disabled={saving}
-            onClick={() => void finish({ section: scn.section })}
+            onClick={() => {
+              if (scn.externalUrl) {
+                void openExternal(scn.externalUrl);
+              }
+              void finish({ section: scn.section, focusSetupCode: scn.id === "setup-code" });
+            }}
           >
             <span className="zs-row__icon">
               <Icon name={scn.icon} size={18} />

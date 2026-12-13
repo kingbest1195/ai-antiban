@@ -16,6 +16,22 @@ export type { TopbarProps } from "./Topbar";
 export { CommandPalette, buildCommandPaletteItems } from "./CommandPalette";
 export type { BuildCommandPaletteItemsOptions, CommandPaletteProps } from "./CommandPalette";
 export {
+  damerauLevenshtein,
+  normalizeSearchText,
+  rankPaletteItems,
+  scorePaletteMatch,
+  stemToken,
+  tokenizeSearchText,
+  transliterateToken,
+} from "./searchEngine";
+export type { ScoredPaletteMatch, SearchIntentMeta, SearchablePaletteEntry } from "./searchEngine";
+export {
+  INTENT_QUICK_ACTIONS,
+  PALETTE_INTENT_META,
+  PALETTE_INTENT_META_MAP,
+} from "./searchIntents";
+export type { IntentActionTarget, IntentQuickActionSpec } from "./searchIntents";
+export {
   COMPACT_BREAKPOINT_PX,
   ShellV4Layout,
   isShellCompact,
@@ -23,6 +39,7 @@ export {
   useExplainProps,
   useShellV4Compact,
   useShellV4Explain,
+  useShellV4Navigate,
 } from "./ShellV4Layout";
 export type { ShellV4LayoutProps } from "./ShellV4Layout";
 export type {

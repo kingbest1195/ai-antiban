@@ -46,7 +46,7 @@ export function AiRhythmModal({
   onToast,
   mascotSlot,
   initialSummary,
-  initialHideVpn = false,
+  initialHideVpn = true,
 }: AiRhythmModalProps) {
   const [windowChoice, setWindowChoice] = useState<WindowChoice>(
     initialSummary && initialSummary.window_days >= 20 ? "30" : "7",
@@ -68,10 +68,9 @@ export function AiRhythmModal({
     setLoading(true);
     setError(null);
     Promise.all([getAiRhythmStats(Number(windowChoice)), getV33State()])
-      .then(([nextSummary, v33]) => {
+      .then(([nextSummary]) => {
         if (!active) return;
         setSummary(nextSummary);
-        setHideVpn(v33.ai_dna_hide_vpn);
       })
       .catch((err) => {
         if (active) setError(humanizeErrorText(err));
@@ -199,7 +198,7 @@ export function AiRhythmModal({
 
             <div className="zs-aidna-grid">
               {rhythmModel.metrics.map((metric, idx) => (
-                <div key={metric.id} className={cx("zs-aidna-metric", idx >= 2 && "zs-aidna-metric--accent")}>
+                <div key={metric.id} className={cx("zs-aidna-metric", idx === 0 && "zs-aidna-metric--accent")}>
                   <span className="zs-aidna-metric__label">{metric.label}</span>
                   <span className="zs-aidna-metric__value">{metric.value}</span>
                   <span className="zs-aidna-metric__hint">{metric.hint}</span>

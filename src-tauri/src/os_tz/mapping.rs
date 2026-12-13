@@ -167,6 +167,7 @@ const IANA_TO_WINDOWS: &[(&str, &str)] = &[
     // Americas
     ("America/New_York", "Eastern Standard Time"),
     ("America/Toronto", "Eastern Standard Time"),
+    ("America/Montreal", "Eastern Standard Time"),
     ("America/Detroit", "Eastern Standard Time"),
     ("America/Indiana/Indianapolis", "US Eastern Standard Time"),
     ("America/Chicago", "Central Standard Time"),

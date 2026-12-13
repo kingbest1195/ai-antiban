@@ -1,3 +1,4 @@
+pub mod antigravity_cleaner;
 pub mod antigravity_shield;
 #[cfg(test)]
 mod antigravity_shield_tests;

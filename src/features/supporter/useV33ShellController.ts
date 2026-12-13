@@ -8,6 +8,12 @@ import {
   type SupporterState,
   type V33State,
 } from "../../utils/api/supporter";
+import {
+  applySetupBundle,
+  rollbackLastSetupBundle,
+  type SetupBundleApplyResult,
+} from "../../utils/api/setupBundle";
+import { humanizeErrorText } from "../../shared/errors";
 import { useV33DeepLinks } from "./useV33DeepLinks";
 
 export interface CrisisStateInput {
@@ -40,10 +46,16 @@ export interface UseV33ShellControllerOptions {
   showToast: ShowToast;
   onRouteKey: (rawUrl: string) => void;
   onPresetApplied?: (applied: AppliedPresetSummary | null) => Promise<unknown> | void;
+  onSetupBundleChanged?: () => Promise<unknown> | void;
 }
 
 /** Изолированный контроллер v3.3.0 для AppShell: pre-routing deep-links, Страж и AI-ритм. */
-export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }: UseV33ShellControllerOptions) {
+export function useV33ShellController({
+  showToast,
+  onRouteKey,
+  onPresetApplied,
+  onSetupBundleChanged,
+}: UseV33ShellControllerOptions) {
   const [v33State, setV33State] = useState<V33State | null>(null);
   const [aiRhythmOpen, setAiRhythmOpen] = useState(false);
   const [supporterOpen, setSupporterOpen] = useState(false);
@@ -148,6 +160,43 @@ export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }
     deepLinks.clearPresetDeepLink();
   }, [deepLinks.clearPresetDeepLink]);
 
+  const handleRollbackSetupBundle = useCallback(async () => {
+    try {
+      const res = await rollbackLastSetupBundle();
+      await Promise.resolve(onSetupBundleChanged?.()).catch(() => {});
+      showToast("Изменения отменены", res.message, "info");
+    } catch (err) {
+      showToast("Не удалось откатить настройки", humanizeErrorText(err), "error");
+    }
+  }, [onSetupBundleChanged, showToast]);
+
+  const handleApplySetupBundle = useCallback(
+    async (codeOrLink: string, pairGuard: boolean): Promise<SetupBundleApplyResult> => {
+      const res = await applySetupBundle(codeOrLink, pairGuard);
+      await Promise.resolve(onSetupBundleChanged?.()).catch(() => {});
+      const summaryParts = [
+        res.added_routes > 0 ? `Добавлено маршрутов: ${res.added_routes}` : null,
+        res.created_clean_room ? `Создан профиль «${res.created_clean_room}»` : null,
+        res.guard_paired ? "Уведомления в Telegram подключены" : null,
+      ].filter(Boolean);
+      showToast(
+        `Код ${res.code} применён`,
+        summaryParts.join(" · ") || "Настройки и защита успешно обновлены.",
+        "success",
+        res.can_rollback
+          ? {
+              label: "Откатить изменения",
+              onClick: () => {
+                void handleRollbackSetupBundle();
+              },
+            }
+          : undefined,
+      );
+      return res;
+    },
+    [handleRollbackSetupBundle, onSetupBundleChanged, showToast],
+  );
+
   return {
     v33State,
     isGuardian: Boolean(v33State?.supporter),
@@ -161,6 +210,8 @@ export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }
     clearSupporterDeepLink: deepLinks.clearSupporterDeepLink,
     supporterDeepLink: deepLinks.supporterDeepLink,
     presetDeepLink: deepLinks.presetDeepLink,
+    setupDeepLink: deepLinks.setupDeepLink,
+    clearSetupDeepLink: deepLinks.clearSetupDeepLink,
     pendingPresetUrl,
     pendingPreset,
     setPendingPreset,
@@ -169,5 +220,7 @@ export function useV33ShellController({ showToast, onRouteKey, onPresetApplied }
     handleSupporterChange,
     handleStarPromptDismiss,
     handleApplyPreset,
+    handleApplySetupBundle,
+    handleRollbackSetupBundle,
   };
 }

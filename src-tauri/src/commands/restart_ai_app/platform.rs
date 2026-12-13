@@ -155,32 +155,57 @@ mod win {
     pub(super) fn find_running(app_name: &str) -> Result<RunningAiApp, String> {
         let self_pid = std::process::id();
         let procs = list_processes()?;
+        let is_codex_desktop_exe = |exe: &str, image: &str| {
+            let norm = image.replace('\\', "/").to_ascii_lowercase();
+            let cli_dir = ["/.codex/", "/.local/", "/npm/", "/node_modules/", "/scoop/", "/cargo/"]
+                .iter()
+                .any(|m| norm.contains(m));
+            !cli_dir
+                && (exe.eq_ignore_ascii_case("Codex.exe")
+                    || norm.contains("windowsapps/openai.codex_"))
+        };
         let candidates = procs
             .into_iter()
             .filter(|p| p.pid != 0 && p.pid != self_pid)
-            .filter(|p| classify_ai_main_image(&p.exe_name) == Some(app_name))
-            .map(|p| {
-                let image = query_process_image_path(p.pid).unwrap_or(p.exe_name);
-                (p.pid, p.parent_pid, image)
+            .filter_map(|p| {
+                let image = query_process_image_path(p.pid).unwrap_or_else(|| p.exe_name.clone());
+                let matched = if app_name == "Codex" {
+                    is_codex_desktop_exe(&p.exe_name, &image)
+                } else {
+                    classify_ai_main_image(&p.exe_name) == Some(app_name)
+                };
+                matched.then_some((p.pid, p.parent_pid, image))
             });
 
         let mut main_pids = Vec::new();
         let mut all_pids = Vec::new();
         let mut launch_target: Option<PathBuf> = None;
 
-        for matched in classify_windows_process_tree(candidates) {
-            if matched.app_name != app_name {
-                continue;
-            }
-            if launch_target.is_none() {
-                let candidate = PathBuf::from(&matched.image);
-                if candidate.is_absolute() && candidate.exists() {
-                    launch_target = Some(candidate);
+        if app_name == "Codex" {
+            for (pid, _ppid, image) in candidates {
+                if launch_target.is_none() {
+                    let candidate = PathBuf::from(&image);
+                    if candidate.is_absolute() && candidate.exists() {
+                        launch_target = Some(candidate);
+                    }
                 }
+                all_pids.push(pid);
             }
-            all_pids.push(matched.pid);
-            if matched.is_main {
-                main_pids.push(matched.pid);
+        } else {
+            for matched in classify_windows_process_tree(candidates) {
+                if matched.app_name != app_name {
+                    continue;
+                }
+                if launch_target.is_none() {
+                    let candidate = PathBuf::from(&matched.image);
+                    if candidate.is_absolute() && candidate.exists() {
+                        launch_target = Some(candidate);
+                    }
+                }
+                all_pids.push(matched.pid);
+                if matched.is_main {
+                    main_pids.push(matched.pid);
+                }
             }
         }
 

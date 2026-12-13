@@ -7,6 +7,7 @@ import { Gemini403Card } from "./Gemini403Card";
 import { PaymentBranch } from "./PaymentBranch";
 import { PersonaBranch } from "./PersonaBranch";
 import { SmsBranch } from "./SmsBranch";
+import { TurnkeyHelpCard } from "./TurnkeyHelpCard";
 import "./sos.css";
 
 export type SosBranchId = "persona" | "sms" | "payment" | "banned";
@@ -98,6 +99,7 @@ export function SosScreen({
         </TabPanel>
 
         <Gemini403Card onToast={onToast} />
+        <TurnkeyHelpCard />
       </div>
     </Section>
   );

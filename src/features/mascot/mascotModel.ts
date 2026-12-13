@@ -182,3 +182,18 @@ export function badgeClassName(tone?: MascotBadgeTone): string {
   if (!tone || tone === "ok") return "za-mascot__badge";
   return `za-mascot__badge za-mascot__badge--${tone}`;
 }
+
+/** Форматирует живую строку статуса защиты маскота без технического жаргона. */
+export function formatMascotProtectionStatus(
+  score?: number | null,
+  streakDays?: number | null,
+): string {
+  const parts: string[] = [];
+  if (typeof score === "number" && Number.isFinite(score)) {
+    parts.push(`Уровень защиты: ${Math.max(0, Math.min(100, Math.round(score)))} из 100`);
+  }
+  if (typeof streakDays === "number" && Number.isFinite(streakDays)) {
+    parts.push(`${Math.max(0, Math.trunc(streakDays))} дн. без утечек`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : DEFAULT_MASCOT_LABELS.protected;
+}

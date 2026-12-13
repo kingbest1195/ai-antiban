@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { rankPaletteItems } from "../features/shell-v4/searchEngine";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -14,6 +15,12 @@ export interface PaletteItem {
   icon?: IconName;
   /** Дополнительные ключевые слова для поиска. */
   keywords?: string;
+  /** Разговорные фразы и алиасы намерений для контекстного поиска. */
+  phrases?: readonly string[];
+  /** Короткая человеческая подсказка «почему найдено / куда ведёт». */
+  matchHint?: string;
+  /** Приоритет релевантности для точных быстрых действий. */
+  intentBoost?: number;
   disabled?: boolean;
   onSelect: () => void;
 }
@@ -34,14 +41,12 @@ export interface PaletteProps {
   className?: string;
 }
 
-/** Фильтрует команды палитры по подстроке (без учёта регистра) в названии, разделе и ключевых словах. */
+/** Фильтрует и ранжирует команды палитры по намерению, стемам, транслиту и опечаткам. */
 export function filterPaletteItems(items: PaletteItem[], query: string): PaletteItem[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return items;
-  return items.filter((item) => {
-    const haystack = `${item.label} ${item.where ?? ""} ${item.keywords ?? ""}`.toLowerCase();
-    return haystack.includes(q);
-  });
+  if (!query.trim()) return items;
+  return rankPaletteItems(items, query).map(({ item, matchHint }) =>
+    matchHint && matchHint !== item.matchHint ? { ...item, matchHint } : item,
+  );
 }
 
 /** Командная палитра DS v4 (`.za-palette` / `.za-pal`) с `⌘K`/`Ctrl+K`, фильтрацией и навигацией стрелками. */
@@ -225,7 +230,12 @@ export function Palette({
                   onClick={() => runItem(item)}
                 >
                   {item.icon && <Icon name={item.icon} />}
-                  <span>{item.label}</span>
+                  <span className="za-palette__body">
+                    <span className="za-palette__label">{item.label}</span>
+                    {query.trim().length > 0 && item.matchHint && (
+                      <span className="za-palette__hint">{item.matchHint}</span>
+                    )}
+                  </span>
                   {item.where && <span className="za-palette__where">{item.where}</span>}
                 </button>
               );

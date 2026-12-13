@@ -34,8 +34,9 @@
 .zs-aidna-archetype__name { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
 .zs-aidna-archetype__tag { margin: 0; font-size: 12px; line-height: 17px; color: var(--ink-2); }
 
-.zs-aidna-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.zs-aidna-metric { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-1); min-width: 0; }
+.zs-aidna-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: var(--space-2) 0; }
+.zs-aidna-metric { display: flex; flex-direction: column; gap: 2px; padding-right: var(--space-2); min-width: 0; }
+.zs-aidna-metric + .zs-aidna-metric { padding-left: var(--space-3); border-left: 1px solid var(--line); }
 .zs-aidna-metric__label { font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .zs-aidna-metric__value {
   font-family: var(--font-mono); font-size: 19px; line-height: 24px; font-weight: 600;

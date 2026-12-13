@@ -22,6 +22,8 @@ describe("AntigravityV4Screen", () => {
     expect(html).toContain("Обновить защиту Antigravity");
     expect(html).not.toContain("antigravity_full");
     expect(html).toContain('data-explain="clean"');
+    expect(html).toContain("Очистить сессию входа");
+    expect(html).not.toContain("Сбросить кэш входа");
     expect(html).toContain('data-explain="restart"');
     expect(html).not.toContain("Если появляется ошибка 400");
     expect(html).toContain("Перенос инструкций между ИИ-редакторами");

@@ -284,18 +284,13 @@ export function PreFlightHeroCard({
             </button>
           ))}
         </div>
-        {report && !checking && (
-          <Badge
-            tone={allGreen ? "ok" : report.green_light ? "warn" : "danger"}
-            icon={allGreen ? "check" : "alert"}
-          >
-            {allGreen
-              ? "Зелёный свет"
-              : report.green_light
-                ? "Можно запускать · есть замечания"
-                : "Нужна настройка"}
-          </Badge>
-        )}
+        <div className="zs-preflight__head-meta">
+          {allGreen && !checking && (
+            <Badge tone="ok" icon="check" data-testid="preflight-green-badge">
+              Зелёный свет — можно входить и работать
+            </Badge>
+          )}
+        </div>
       </div>
 
       <div className="zs-preflight__head">
@@ -305,27 +300,22 @@ export function PreFlightHeroCard({
             Сеть проверяется автоматически в фоне. Здесь можно за 1 клик сразу исправить найденные проблемы перед важной сессией — и откатить обратно.
           </p>
         </div>
-        <div className="zs-preflight__cta">
-          {allGreen ? (
-            <Button
-              variant="secondary"
-              icon="refresh"
-              onClick={() => void runReadOnlyCheck(target)}
-              disabled={busy}
-            >
-              {checking ? "Проверяем…" : "Проверить снова"}
-            </Button>
-          ) : (
-            <Button variant="primary" icon="zap" onClick={handlePrepare} disabled={busy}>
-              {fixing ? "Исправляем…" : checking ? "Проверяем…" : "Исправить всё в 1 клик"}
-            </Button>
-          )}
-          {canRollback && (
-            <Button size="sm" variant="quiet" onClick={handleRollback} disabled={rollingBack}>
-              {rollingBack ? "Откатываем…" : "Откатить изменения"}
-            </Button>
-          )}
-        </div>
+        {((!allGreen && !checking) || canRollback) && (
+          <div className="zs-preflight__cta">
+            {!allGreen && !checking && (
+              <Button variant="primary" icon="zap" onClick={handlePrepare} disabled={busy}>
+                {fixing ? "Исправляем…" : "Исправить всё в 1 клик"}
+              </Button>
+            )}
+            {canRollback && (
+              <div className="zs-preflight__cta-secondary">
+                <Button size="sm" variant="quiet" onClick={handleRollback} disabled={rollingBack}>
+                  {rollingBack ? "Откатываем…" : "Откатить изменения"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {userActionSteps.length > 0 && (

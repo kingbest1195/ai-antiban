@@ -1,275 +1,40 @@
-//! Local Zero-MITM / Zero-Telemetry AI Rhythm (`ai_dna_stats.json`) persistence and aggregation.
+//! Local Zero-MITM / Zero-Telemetry AI Rhythm (`ai_dna_stats.json`) persistence and store.
+
+#[path = "ai_dna_classify.rs"]
+mod classify;
+#[path = "ai_dna_io.rs"]
+mod io;
+#[path = "ai_dna_model.rs"]
+mod model;
+
+pub use classify::{
+    classify_ai_product, classify_ai_product_with_hint, is_synthetic_probe, normalize_host,
+};
+pub use model::{
+    AI_DNA_SCHEMA_VERSION, AiRhythmDay, AiRhythmStats, AiRhythmSummary, ProductUsageItem,
+};
 
 use super::schema::StateError;
 use chrono::{Duration as ChronoDuration, Local, NaiveDate, Timelike};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
-use std::net::IpAddr;
+use model::compute_streak;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[path = "ai_dna_io.rs"]
-mod io;
-
 pub const AI_DNA_STATS_FILE_NAME: &str = "ai_dna_stats.json";
-pub const AI_DNA_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_FLUSH_INTERVAL_SECS: u64 = 45;
 pub const PRODUCT_HIT_DEBOUNCE_SECS: u64 = 30;
-
-const IGNORED_TELEMETRY_HOSTS: &[&str] = &[
-    "ab.chatgpt.com",
-    "oaistatic.com",
-    "oaiusercontent.com",
-    "statsig.anthropic.com",
-];
-
-#[rustfmt::skip]
-const PRODUCT_BUCKETS: [(&str, &[&str]); 6] = [
-    ("antigravity", &["antigravity.google", "antigravity.google.com", "daily-antigravity.sandbox.googleapis.com", "antigravity-unleash.goog", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.sandbox.googleapis.com", "preprod-daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.googleapis.com", "aicode.googleapis.com", "autopush-aicode.sandbox.googleapis.com", "preprod-aicode.sandbox.googleapis.com", "antigravity.googleapis.com"]),
-    ("cursor", &["cursor.sh", "api2.cursor.sh", "api3.cursor.sh", "cursor.com", "cursor-cdn.com", "cursorapi.com"]),
-    ("codex", &["codex.openai.com", "codex.chatgpt.com", "codex.com"]),
-    ("claude", &["claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "console.anthropic.com", "clau.de"]),
-    ("chatgpt", &["chatgpt.com", "openai.com", "auth0.openai.com", "platform.openai.com", "chat.openai.com", "sora.com"]),
-    ("gemini", &["gemini.google.com", "gemini.google", "clients6.google.com", "aistudio.google.com", "makersuite.google.com", "generativelanguage.googleapis.com", "aisandbox-pa.googleapis.com", "aiplatform.googleapis.com", "cloudaicompanion.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "ai.google.dev", "bard.google.com", "deepmind.google", "jules.google.com", "share.gemini.google", "notebooklm.google", "notebooklm.google.com", "idx.google.com", "opal.google.com", "labs.google", "alkalimakersuiteapplets.pa.googleapis.com", "stitch.withgoogle.com", "firebase.studio"]),
-];
-
-fn default_schema_version() -> u32 {
-    AI_DNA_SCHEMA_VERSION
-}
-fn default_hours_local() -> [u32; 24] {
-    [0; 24]
-}
-
-/// Daily AI product usage, local hour distribution, and intercepted leaks.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AiRhythmDay {
-    #[serde(default)]
-    pub products: BTreeMap<String, u32>,
-    #[serde(default = "default_hours_local")]
-    pub hours_local: [u32; 24],
-    #[serde(default)]
-    pub intercepted_leaks: u32,
-}
-
-/// Persistent local statistics written to `ai_dna_stats.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AiRhythmStats {
-    #[serde(default = "default_schema_version")]
-    pub schema_version: u32,
-    #[serde(default)]
-    pub days: BTreeMap<String, AiRhythmDay>,
-    #[serde(default)]
-    pub total_intercepted_leaks: u32,
-    #[serde(default)]
-    pub leak_free_streak_days: u32,
-    #[serde(default)]
-    pub payments_without_kyc: u32,
-}
-
-impl Default for AiRhythmStats {
-    fn default() -> Self {
-        Self {
-            schema_version: AI_DNA_SCHEMA_VERSION,
-            days: BTreeMap::new(),
-            total_intercepted_leaks: 0,
-            leak_free_streak_days: 0,
-            payments_without_kyc: 0,
-        }
-    }
-}
-
-/// Aggregated usage item for a single AI product bucket.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ProductUsageItem {
-    pub product: String,
-    pub hits: u32,
-    pub share_pct: u8,
-}
-
-/// Summary view computed for the AI Rhythm UI card and Share Card.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct AiRhythmSummary {
-    pub window_days: u32,
-    pub product_totals: Vec<ProductUsageItem>,
-    pub top_product: Option<String>,
-    pub top_stack: Vec<String>,
-    pub peak_local_hour: Option<u8>,
-    pub hours_local: [u32; 24],
-    pub total_ai_hits: u32,
-    pub active_days: u32,
-    pub estimated_ai_hours: f32,
-    pub total_intercepted_leaks: u32,
-    pub window_intercepted_leaks: u32,
-    pub leak_free_streak_days: u32,
-    pub payments_without_kyc: u32,
-    pub is_first_session: bool,
-}
-
-/// Normalizes a `host[:port]` string by stripping ports, brackets, and trailing dots.
-pub fn normalize_host(raw_host: &str) -> String {
-    let without_port = if let Some(b) = raw_host.strip_prefix('[') {
-        b.split(']').next().unwrap_or(raw_host)
-    } else {
-        raw_host.split(':').next().unwrap_or(raw_host)
-    };
-    without_port
-        .trim()
-        .trim_matches(|c| c == '[' || c == ']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase()
-}
-
-/// Returns `true` for crash-test canaries, internal probes, localhost, and raw IP targets.
-pub fn is_synthetic_probe(normalized_host: &str) -> bool {
-    normalized_host.is_empty()
-        || normalized_host.starts_with("canary-test.")
-        || normalized_host.contains("canary-test.")
-        || normalized_host == "zastava.local"
-        || normalized_host.ends_with(".zastava.local")
-        || normalized_host == "localhost"
-        || normalized_host.parse::<IpAddr>().is_ok()
-}
-
-fn matches_domain(host: &str, domain: &str) -> bool {
-    host == domain
-        || (host.len() > domain.len()
-            && host.ends_with(domain)
-            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
-}
-
-/// Maps a target host into one of the 6 AI product buckets (`claude`, `antigravity`,
-/// `chatgpt`, `gemini`, `cursor`, `codex`), ignoring canary/synthetic probes.
-pub fn classify_ai_product(raw_host: &str) -> Option<&'static str> {
-    let host = normalize_host(raw_host);
-    if is_synthetic_probe(&host)
-        || IGNORED_TELEMETRY_HOSTS
-            .iter()
-            .any(|h| matches_domain(&host, h))
-    {
-        return None;
-    }
-    PRODUCT_BUCKETS.iter().find_map(|(bucket, domains)| {
-        domains
-            .iter()
-            .any(|d| matches_domain(&host, d))
-            .then_some(*bucket)
-    })
-}
-
-fn compute_streak(days: &BTreeMap<String, AiRhythmDay>) -> u32 {
-    let parsed: Vec<NaiveDate> = days
-        .keys()
-        .filter_map(|k| NaiveDate::parse_from_str(k, "%Y-%m-%d").ok())
-        .collect();
-    let Some(&latest) = parsed.last() else {
-        return 0;
-    };
-    let (mut streak, mut cursor) = (1u32, latest);
-    for &prev in parsed.iter().rev().skip(1) {
-        if cursor - ChronoDuration::days(1) == prev {
-            streak = streak.saturating_add(1);
-            cursor = prev;
-        } else if prev < cursor {
-            break;
-        }
-    }
-    streak
-}
-
-impl AiRhythmStats {
-    /// Aggregates statistics over the trailing `window_days` ending on `today` (local date).
-    pub fn build_summary_at(&self, window_days: u32, today: NaiveDate) -> AiRhythmSummary {
-        let win = window_days.max(1);
-        let start = today - ChronoDuration::days((win - 1) as i64);
-        let mut by_product: BTreeMap<String, u32> = BTreeMap::new();
-        let (mut hours_local, mut active_days, mut active_hour_slots, mut window_leaks) =
-            ([0u32; 24], 0u32, 0u32, 0u32);
-
-        for (date_str, day) in &self.days {
-            let Ok(d) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else {
-                continue;
-            };
-            if d < start || d > today {
-                continue;
-            }
-            if day.products.values().sum::<u32>() > 0
-                || day.hours_local.iter().sum::<u32>() > 0
-                || day.intercepted_leaks > 0
-            {
-                active_days = active_days.saturating_add(1);
-            }
-            window_leaks = window_leaks.saturating_add(day.intercepted_leaks);
-            for (product, &count) in &day.products {
-                *by_product.entry(product.clone()).or_insert(0) += count;
-            }
-            for (h, &count) in day.hours_local.iter().enumerate() {
-                hours_local[h] = hours_local[h].saturating_add(count);
-                if count > 0 {
-                    active_hour_slots = active_hour_slots.saturating_add(1);
-                }
-            }
-        }
-
-        let total_ai_hits: u32 = by_product.values().copied().sum();
-        let mut sorted: Vec<(String, u32)> = by_product.into_iter().collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-
-        let product_totals: Vec<ProductUsageItem> = sorted
-            .into_iter()
-            .map(|(product, hits)| ProductUsageItem {
-                share_pct: if total_ai_hits > 0 {
-                    ((hits as f64 / total_ai_hits as f64) * 100.0).round() as u8
-                } else {
-                    0
-                },
-                product,
-                hits,
-            })
-            .collect();
-
-        let top_product = product_totals.first().map(|p| p.product.clone());
-        let top_stack = product_totals
-            .iter()
-            .take(3)
-            .map(|p| p.product.clone())
-            .collect();
-        let peak_local_hour = hours_local
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| **c > 0)
-            .max_by(|(hi, ca), (hj, cb)| ca.cmp(cb).then_with(|| hj.cmp(hi)))
-            .map(|(h, _)| h as u8);
-
-        AiRhythmSummary {
-            window_days: win,
-            product_totals,
-            top_product,
-            top_stack,
-            peak_local_hour,
-            hours_local,
-            total_ai_hits,
-            active_days,
-            estimated_ai_hours: active_hour_slots as f32,
-            total_intercepted_leaks: self.total_intercepted_leaks,
-            window_intercepted_leaks: window_leaks,
-            leak_free_streak_days: self.leak_free_streak_days.max(compute_streak(&self.days)),
-            payments_without_kyc: self.payments_without_kyc,
-            is_first_session: active_days < 7,
-        }
-    }
-
-    /// Aggregates statistics over the trailing `window_days` relative to the local calendar date.
-    pub fn build_summary(&self, window_days: u32) -> AiRhythmSummary {
-        self.build_summary_at(window_days, Local::now().date_naive())
-    }
-}
+/// Maximum inactivity gap (15 minutes) inside one continuous AI work session.
+pub const SESSION_GAP_SECS: u64 = 15 * 60;
 
 struct AiDnaInner {
     stats: AiRhythmStats,
     dirty: bool,
     last_flush: Instant,
     last_product_hit: HashMap<&'static str, Instant>,
+    active_session_start_ts: Option<u64>,
+    active_session_last_ts: Option<u64>,
 }
 
 /// Thread-safe, debounced, atomic store for `ai_dna_stats.json`.
@@ -296,6 +61,8 @@ impl AiDnaStore {
                 dirty: false,
                 last_flush: Instant::now(),
                 last_product_hit: HashMap::new(),
+                active_session_start_ts: None,
+                active_session_last_ts: None,
             })),
             storage_path,
             save_lock: Arc::new(Mutex::new(())),
@@ -328,8 +95,82 @@ impl AiDnaStore {
 
     /// Hot-path in-memory counter for allowed AI domain hits (30s per-product debounce). Never performs disk I/O.
     pub fn record_domain_hit(&self, host: &str) {
+        self.record_domain_hit_with_hint(host, None, None);
+    }
+
+    /// Hot-path counter with optional Zero-MITM `User-Agent` and `TrafficTracker` app hint.
+    pub fn record_domain_hit_with_hint(
+        &self,
+        host: &str,
+        user_agent: Option<&str>,
+        app_hint: Option<&str>,
+    ) {
         let now = Local::now();
-        self.record_domain_hit_debounced(host, Instant::now(), now.date_naive(), now.hour() as u8);
+        let unix_ts = now.timestamp().max(0) as u64;
+        self.record_domain_hit_with_ts(
+            host,
+            user_agent,
+            app_hint,
+            Instant::now(),
+            now.date_naive(),
+            now.hour() as u8,
+            unix_ts,
+        );
+    }
+
+    /// Records a domain hit with explicit timestamp `unix_ts` for continuous session tracking
+    /// (`<= 15m` gap threshold) and per-product 30s debounce.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_domain_hit_with_ts(
+        &self,
+        host: &str,
+        user_agent: Option<&str>,
+        app_hint: Option<&str>,
+        now_instant: Instant,
+        date: NaiveDate,
+        hour: u8,
+        unix_ts: u64,
+    ) {
+        let Some(product) = classify_ai_product_with_hint(host, user_agent, app_hint) else {
+            return;
+        };
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        let session_mins = match (guard.active_session_start_ts, guard.active_session_last_ts) {
+            (Some(start), Some(last)) if unix_ts >= last && unix_ts - last <= SESSION_GAP_SECS => {
+                guard.active_session_last_ts = Some(unix_ts);
+                ((unix_ts - start) / 60).max(1) as u32
+            }
+            _ => {
+                guard.active_session_start_ts = Some(unix_ts);
+                guard.active_session_last_ts = Some(unix_ts);
+                1
+            }
+        };
+        let date_key = date.format("%Y-%m-%d").to_string();
+        let prev_longest = guard
+            .stats
+            .days
+            .get(&date_key)
+            .map_or(0, |d| d.longest_session_mins);
+        if session_mins > prev_longest {
+            guard
+                .stats
+                .days
+                .entry(date_key)
+                .or_default()
+                .longest_session_mins = session_mins;
+            guard.dirty = true;
+        }
+        if let Some(&prev) = guard.last_product_hit.get(product)
+            && now_instant.saturating_duration_since(prev)
+                < Duration::from_secs(PRODUCT_HIT_DEBOUNCE_SECS)
+        {
+            return;
+        }
+        guard.last_product_hit.insert(product, now_instant);
+        Self::apply_product_hit_locked(&mut guard, product, date, hour);
     }
 
     pub fn record_domain_hit_debounced(
@@ -350,37 +191,46 @@ impl AiDnaStore {
                 return;
             }
             guard.last_product_hit.insert(product, now_instant);
+            Self::apply_product_hit_locked(&mut guard, product, date, hour);
         }
-        self.record_domain_hit_at(host, date, hour);
     }
 
     pub fn record_domain_hit_at(&self, host: &str, date: NaiveDate, hour: u8) {
         let Some(product) = classify_ai_product(host) else {
             return;
         };
+        if let Ok(mut guard) = self.inner.lock() {
+            Self::apply_product_hit_locked(&mut guard, product, date, hour);
+        }
+    }
+
+    fn apply_product_hit_locked(
+        guard: &mut AiDnaInner,
+        product: &'static str,
+        date: NaiveDate,
+        hour: u8,
+    ) {
         let date_key = date.format("%Y-%m-%d").to_string();
         let hour_idx = usize::from(hour.min(23));
-        if let Ok(mut guard) = self.inner.lock() {
-            let is_new_day = !guard.stats.days.contains_key(&date_key);
-            let prev_streak = guard.stats.leak_free_streak_days;
-            let day = guard.stats.days.entry(date_key).or_default();
-            *day.products.entry(product.to_string()).or_insert(0) += 1;
-            day.hours_local[hour_idx] = day.hours_local[hour_idx].saturating_add(1);
-            let computed = compute_streak(&guard.stats.days);
-            guard.stats.leak_free_streak_days = if is_new_day {
-                let yday = (date - ChronoDuration::days(1))
-                    .format("%Y-%m-%d")
-                    .to_string();
-                if guard.stats.days.contains_key(&yday) {
-                    prev_streak.saturating_add(1).max(computed)
-                } else {
-                    computed.max(1)
-                }
+        let is_new_day = !guard.stats.days.contains_key(&date_key);
+        let prev_streak = guard.stats.leak_free_streak_days;
+        let day = guard.stats.days.entry(date_key).or_default();
+        *day.products.entry(product.to_string()).or_insert(0) += 1;
+        day.hours_local[hour_idx] = day.hours_local[hour_idx].saturating_add(1);
+        let computed = compute_streak(&guard.stats.days);
+        guard.stats.leak_free_streak_days = if is_new_day {
+            let yday = (date - ChronoDuration::days(1))
+                .format("%Y-%m-%d")
+                .to_string();
+            if guard.stats.days.contains_key(&yday) {
+                prev_streak.saturating_add(1).max(computed)
             } else {
-                prev_streak.max(computed)
-            };
-            guard.dirty = true;
-        }
+                computed.max(1)
+            }
+        } else {
+            prev_streak.max(computed)
+        };
+        guard.dirty = true;
     }
 
     /// Hot-path in-memory counter for intercepted/blocked leak attempts. Never resets streak.

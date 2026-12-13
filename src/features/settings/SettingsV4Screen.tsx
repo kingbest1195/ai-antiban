@@ -18,6 +18,7 @@ import { CommunityV4Section } from "./sections/CommunityV4Section";
 import { MonitoringSection } from "./sections/MonitoringSection";
 import { SystemGuardSection } from "./sections/SystemGuardSection";
 import { SystemV4Section } from "./sections/SystemV4Section";
+import { TelegramGuardRow } from "./sections/TelegramGuardRow";
 import { UpdatesSection } from "./sections/UpdatesSection";
 import { useSettingsController } from "./useSettingsController";
 import { useSettingsV4State } from "./useSettingsV4State";
@@ -207,6 +208,8 @@ export function SettingsV4Screen({
           />
         </div>
       </section>
+
+      <TelegramGuardRow onToast={onToast} onStateUpdated={onStateUpdated} />
 
       <section className="za-settings-group">
         <h2 className="zs-overline">Под капотом: служба, подсказки и диагностика</h2>

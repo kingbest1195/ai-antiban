@@ -61,7 +61,11 @@ export function CoverageAppRow({
         : view === "waiting_timeout"
           ? copy.statusSub.waitingTimeout
           : view === "configured"
-            ? app.detail || copy.statusSub.configured
+            ? app.detail
+              ? app.detail.includes("Подтверждено")
+                ? app.detail
+                : `${app.detail}. ${copy.statusSub.configuredRestartHint}`
+              : copy.statusSub.configured
             : view === "direct"
               ? app.detail || copy.statusSub.direct
               : app.detail;

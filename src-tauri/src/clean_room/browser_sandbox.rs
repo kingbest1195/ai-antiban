@@ -1,15 +1,12 @@
 //! Hardened Chromium sandbox launcher and stale-port process lifecycle manager.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 
 use super::CleanProfileId;
 use super::LaunchCleanBrowserResult;
 use super::cdp_tz::{
-    CdpNavigateFallback, CdpTzSyncHandle, DEVTOOLS_ACTIVE_PORT_FILE,
-    spawn_cdp_tz_sync_with_fallback,
+    CdpNavigateFallback, DEVTOOLS_ACTIVE_PORT_FILE, spawn_cdp_tz_sync_with_fallback,
 };
 pub use super::sandbox_prefs::{
     SANDBOX_META_FILENAME, SandboxMeta, accept_languages_for_country,
@@ -22,166 +19,7 @@ pub use super::sandbox_proc::{
     terminate_all_sandboxes, terminate_all_sandboxes_on_exit, terminate_sandbox_for_profile,
     terminate_sandbox_pid,
 };
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunningSandboxProcess {
-    pub pid: u32,
-    pub alias_port: u16,
-    pub browser_engine: String,
-}
-
-/// Tracks active Clean Room browser processes per `profile_id` so stale-port launches
-/// cleanly terminate the old instance before restarting on the new alias port.
-#[derive(Debug, Default)]
-pub struct SandboxProcessRegistry {
-    running: Mutex<HashMap<String, RunningSandboxProcess>>,
-    cdp_handles: Mutex<HashMap<String, CdpTzSyncHandle>>,
-}
-
-impl SandboxProcessRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn get(&self, profile_id: &str) -> Option<RunningSandboxProcess> {
-        self.running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(profile_id)
-            .cloned()
-    }
-
-    pub fn record(&self, profile_id: &str, info: RunningSandboxProcess) {
-        self.record_with_cdp(profile_id, info, None);
-    }
-
-    pub fn record_with_cdp(
-        &self,
-        profile_id: &str,
-        info: RunningSandboxProcess,
-        cdp_handle: Option<CdpTzSyncHandle>,
-    ) {
-        self.running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(profile_id.to_string(), info);
-        let mut handles = self.cdp_handles.lock().unwrap_or_else(|e| e.into_inner());
-        let prev = match cdp_handle {
-            Some(h) => handles.insert(profile_id.to_string(), h),
-            None => handles.remove(profile_id),
-        };
-        if let Some(old) = prev {
-            old.cancel();
-        }
-    }
-
-    pub fn attach_cdp_handle(&self, profile_id: &str, handle: CdpTzSyncHandle) {
-        let prev = self
-            .cdp_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(profile_id.to_string(), handle);
-        if let Some(old) = prev {
-            old.cancel();
-        }
-    }
-
-    pub fn has_cdp_handle(&self, profile_id: &str) -> bool {
-        self.cdp_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains_key(profile_id)
-    }
-
-    pub fn remove(&self, profile_id: &str) -> Option<RunningSandboxProcess> {
-        let removed = self
-            .running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(profile_id);
-        if let Some(h) = self
-            .cdp_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(profile_id)
-        {
-            h.cancel();
-        }
-        removed
-    }
-
-    /// Returns `Some(old_process)` if `profile_id` is currently tracked on a different `alias_port`.
-    pub fn take_if_stale_port(
-        &self,
-        profile_id: &str,
-        new_alias_port: u16,
-    ) -> Option<RunningSandboxProcess> {
-        let mut guard = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        let is_stale = guard
-            .get(profile_id)
-            .is_some_and(|p| p.alias_port != new_alias_port);
-        if is_stale {
-            let old = guard.remove(profile_id);
-            drop(guard);
-            if let Some(h) = self
-                .cdp_handles
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(profile_id)
-            {
-                h.cancel();
-            }
-            old
-        } else {
-            None
-        }
-    }
-
-    pub fn drain_all(&self) -> Vec<(String, RunningSandboxProcess)> {
-        let drained = self
-            .running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain()
-            .collect();
-        let handles: Vec<_> = self
-            .cdp_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain()
-            .collect();
-        for (_, h) in handles {
-            h.cancel();
-        }
-        drained
-    }
-
-    /// Returns `true` when `profile_id` has a tracked process whose PID is alive (evicts stale entries).
-    pub fn is_profile_running_with(
-        &self,
-        profile_id: &str,
-        is_alive: impl Fn(u32) -> bool,
-    ) -> bool {
-        let mut guard = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(pid) = guard.get(profile_id).map(|p| p.pid) else {
-            return false;
-        };
-        if is_alive(pid) {
-            return true;
-        }
-        guard.remove(profile_id);
-        drop(guard);
-        let cdp = self
-            .cdp_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(profile_id);
-        if let Some(h) = cdp {
-            h.cancel();
-        }
-        false
-    }
-}
+pub use super::sandbox_registry::{RunningSandboxProcess, SandboxProcessRegistry};
 
 pub fn clean_profile_dir(app_data_dir: &Path, profile_id: &CleanProfileId) -> PathBuf {
     app_data_dir
@@ -217,8 +55,7 @@ pub fn build_hardened_chromium_args_for_engine(
     )
 }
 
-/// Returns `true` when Windows CDP timezone sync should be enabled (only when Windows OS TZ
-/// does not already match the exit timezone and a valid target IANA TZ is available).
+/// Returns `true` when Windows CDP timezone sync conditions match (`is_windows && !os_tz_matches_exit && tz_for_spawn.is_some()`).
 pub fn should_enable_cdp_tz(
     is_windows: bool,
     tz_for_spawn: Option<&str>,
@@ -227,8 +64,17 @@ pub fn should_enable_cdp_tz(
     is_windows && !os_tz_matches_exit && tz_for_spawn.is_some()
 }
 
-/// Builds hardened Chromium launch flags, optionally enabling `--remote-debugging-port=0`
-/// and starting on `about:blank` for loopback CDP timezone synchronization on Windows.
+/// Returns `true` only when explicit opt-in `use_cdp_tz_fallback` is enabled on Windows.
+pub fn should_enable_cdp_tz_with_opt_in(
+    is_windows: bool,
+    tz_for_spawn: Option<&str>,
+    os_tz_matches_exit: bool,
+    use_cdp_tz_fallback: bool,
+) -> bool {
+    use_cdp_tz_fallback && should_enable_cdp_tz(is_windows, tz_for_spawn, os_tz_matches_exit)
+}
+
+/// Builds hardened Chromium launch flags for the host OS (`cfg!(target_os = "windows")`).
 pub fn build_hardened_chromium_args_with_cdp(
     profile_dir: &Path,
     alias_port: u16,
@@ -236,47 +82,64 @@ pub fn build_hardened_chromium_args_with_cdp(
     browser_engine: &str,
     enable_cdp_tz: bool,
 ) -> Vec<String> {
-    let disabled_features = if browser_engine.eq_ignore_ascii_case("edge") {
-        "--disable-features=DnsOverHttps,AsyncDns,msEdgeFRE".to_string()
-    } else {
-        "--disable-features=DnsOverHttps,AsyncDns".to_string()
-    };
+    build_hardened_chromium_args_for_os(
+        profile_dir,
+        alias_port,
+        target_url,
+        browser_engine,
+        enable_cdp_tz,
+        cfg!(target_os = "windows"),
+    )
+}
 
+/// Builds hardened Chromium launch flags for explicit `is_windows` target:
+/// on Windows, `--simulate-outdated-no-au` is omitted and `--remote-debugging-port=0` is
+/// only added when opt-in `enable_cdp_tz` is `true`.
+pub fn build_hardened_chromium_args_for_os(
+    profile_dir: &Path,
+    alias_port: u16,
+    target_url: Option<&str>,
+    browser_engine: &str,
+    enable_cdp_tz: bool,
+    is_windows: bool,
+) -> Vec<String> {
+    let disabled_features = if browser_engine.eq_ignore_ascii_case("edge") {
+        "--disable-features=DnsOverHttps,AsyncDns,msEdgeFRE"
+    } else {
+        "--disable-features=DnsOverHttps,AsyncDns"
+    };
     let mut args = vec![
         format!("--user-data-dir={}", profile_dir.display()),
         format!("--proxy-server=http://127.0.0.1:{alias_port}"),
-        "--proxy-bypass-list=127.0.0.1;[::1]".to_string(),
-        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_string(),
-        "--disable-quic".to_string(),
-        disabled_features,
-        "--disable-background-networking".to_string(),
-        "--disable-component-update".to_string(),
-        "--simulate-outdated-no-au=Tue, 31 Dec 2099 23:59:59 GMT".to_string(),
-        "--no-service-autorun".to_string(),
-        "--no-pings".to_string(),
-        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
-        "--no-first-run".to_string(),
-        "--no-default-browser-check".to_string(),
-        "--disable-sync".to_string(),
+        "--proxy-bypass-list=127.0.0.1;[::1]".into(),
+        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".into(),
+        "--disable-quic".into(),
+        disabled_features.into(),
+        "--disable-background-networking".into(),
+        "--disable-component-update".into(),
     ];
-
-    #[cfg(target_os = "macos")]
-    args.push("--use-mock-keychain".to_string());
-    #[cfg(target_os = "linux")]
-    args.push("--password-store=basic".to_string());
-
-    if enable_cdp_tz {
-        args.push("--remote-debugging-port=0".to_string());
+    if !is_windows {
+        args.push("--simulate-outdated-no-au=Tue, 31 Dec 2099 23:59:59 GMT".into());
     }
-
+    args.extend([
+        "--no-service-autorun".into(),
+        "--no-pings".into(),
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-sync".into(),
+    ]);
+    #[cfg(target_os = "macos")]
+    args.push("--use-mock-keychain".into());
+    #[cfg(target_os = "linux")]
+    args.push("--password-store=basic".into());
+    if enable_cdp_tz {
+        args.push("--remote-debugging-port=0".into());
+    }
     if let Some(url) = target_url.map(str::trim).filter(|u| !u.is_empty())
         && (url.starts_with("https://") || url.starts_with("http://"))
     {
-        args.push(if enable_cdp_tz {
-            "about:blank".to_string()
-        } else {
-            url.to_string()
-        });
+        args.push(if enable_cdp_tz { "about:blank".into() } else { url.into() });
     }
     args
 }
@@ -347,19 +210,43 @@ pub fn launch_hardened_sandbox_with_options(
     exit_country: Option<&str>,
     os_tz_matches_exit: bool,
 ) -> Result<LaunchCleanBrowserResult, String> {
+    launch_hardened_sandbox_with_config(
+        registry,
+        app_data_dir,
+        profile_id,
+        browser_engine,
+        executable_path,
+        alias_port,
+        target_url,
+        tz_for_spawn,
+        exit_country,
+        os_tz_matches_exit,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn launch_hardened_sandbox_with_config(
+    registry: &SandboxProcessRegistry,
+    app_data_dir: &Path,
+    profile_id: &CleanProfileId,
+    browser_engine: &str,
+    executable_path: &str,
+    alias_port: u16,
+    target_url: Option<&str>,
+    tz_for_spawn: Option<&str>,
+    exit_country: Option<&str>,
+    os_tz_matches_exit: bool,
+    use_cdp_tz_fallback: bool,
+) -> Result<LaunchCleanBrowserResult, String> {
+    super::win_tz_sandbox::set_app_data_dir(app_data_dir.to_path_buf());
     let profile_dir = clean_profile_dir(app_data_dir, profile_id);
-    // 1. FIRST: find & terminate ALL live sandbox browser processes for this profile_dir
-    //    (registry + .zastava-sandbox.json + live OS cmdline scan) and wait up to 1500ms.
     terminate_sandbox_for_profile(registry, &profile_dir, profile_id.as_str());
-    // 2. SECOND: remove stale Singleton* and DevToolsActivePort artifacts.
     cleanup_stale_singleton_files(&profile_dir);
     let _ = std::fs::remove_file(profile_dir.join(DEVTOOLS_ACTIVE_PORT_FILE));
-    // 3. THIRD: write fail-closed Preferences + Local State before launch.
     write_fail_closed_preferences_with_country(&profile_dir, alias_port, exit_country)?;
     write_local_state(&profile_dir)?;
 
-    // 4. FOURTH (Windows): remove any stale v3.3.1 HKCU ProxyMode/ProxyPacUrl leftovers so
-    //    `--proxy-server=http://127.0.0.1:<alias_port>` is never overridden by Chromium policy.
     #[cfg(target_os = "windows")]
     if crate::sysproxy::os_effects_enabled() {
         let _ = crate::sysproxy::browser_policies::cleanup_stale_windows_proxy_policies(
@@ -367,10 +254,11 @@ pub fn launch_hardened_sandbox_with_options(
         );
     }
 
-    let enable_cdp_tz = should_enable_cdp_tz(
+    let enable_cdp_tz = should_enable_cdp_tz_with_opt_in(
         cfg!(target_os = "windows"),
         tz_for_spawn,
         os_tz_matches_exit,
+        use_cdp_tz_fallback,
     );
     let args = build_hardened_chromium_args_with_cdp(
         &profile_dir,
@@ -385,34 +273,73 @@ pub fn launch_hardened_sandbox_with_options(
         .map(str::to_string);
 
     let pid = if crate::sysproxy::os_effects_enabled() {
-        let mut cmd = build_browser_command(executable_path, &args, tz_for_spawn);
-        let child = cmd.spawn().map_err(|e| {
-            format!("Не удалось запустить браузер {browser_engine} ({executable_path}): {e}")
-        })?;
-        let child_pid = child.id();
-        let cdp_handle = if enable_cdp_tz {
-            tz_for_spawn.and_then(|tz| {
-                let fb_dir = profile_dir.clone();
-                let fb_exe = executable_path.to_string();
-                let fb_tz = Some(tz.to_string());
-                let fallback: CdpNavigateFallback = Box::new(move |url| {
-                    if crate::sysproxy::os_effects_enabled()
-                        && !find_sandbox_pids_for_profile(&fb_dir).is_empty()
-                    {
-                        let fb_args = [format!("--user-data-dir={}", fb_dir.display()), url];
-                        let _ = build_browser_command(&fb_exe, &fb_args, fb_tz.as_deref()).spawn();
-                    }
-                });
-                spawn_cdp_tz_sync_with_fallback(
-                    profile_dir.clone(),
-                    tz.to_string(),
-                    clean_url.clone(),
-                    Some(fallback),
-                )
-            })
+        let use_native_win_tz =
+            cfg!(target_os = "windows") && !enable_cdp_tz && !os_tz_matches_exit;
+        let applied_native_tz = if use_native_win_tz
+            && let Some(tz) = tz_for_spawn
+        {
+            super::win_tz_sandbox::apply_sandbox_windows_tz(
+                app_data_dir,
+                profile_id.as_str(),
+                tz,
+            )?
         } else {
-            None
+            false
         };
+        let mut cmd = build_browser_command(executable_path, &args, tz_for_spawn);
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                if applied_native_tz {
+                    let _ = super::win_tz_sandbox::release_sandbox_windows_tz(
+                        app_data_dir,
+                        profile_id.as_str(),
+                    );
+                }
+                return Err(format!(
+                    "Не удалось запустить браузер {browser_engine} ({executable_path}): {e}"
+                ));
+            }
+        };
+        let child_pid = child.id();
+        if applied_native_tz {
+            super::win_tz_sandbox::register_sandbox_pid_for_tz_guard(
+                app_data_dir,
+                profile_id.as_str(),
+                child_pid,
+            );
+            super::win_tz_sandbox::spawn_sandbox_tz_exit_watcher(
+                app_data_dir.to_path_buf(),
+                profile_id.as_str().to_string(),
+                child_pid,
+            );
+        }
+        let cdp_handle = enable_cdp_tz
+            .then(|| {
+                tz_for_spawn.and_then(|tz| {
+                    let (fb_dir, fb_exe, fb_tz) = (
+                        profile_dir.clone(),
+                        executable_path.to_string(),
+                        Some(tz.to_string()),
+                    );
+                    let fallback: CdpNavigateFallback = Box::new(move |url| {
+                        if crate::sysproxy::os_effects_enabled()
+                            && !find_sandbox_pids_for_profile(&fb_dir).is_empty()
+                        {
+                            let fb_args = [format!("--user-data-dir={}", fb_dir.display()), url];
+                            let _ =
+                                build_browser_command(&fb_exe, &fb_args, fb_tz.as_deref()).spawn();
+                        }
+                    });
+                    spawn_cdp_tz_sync_with_fallback(
+                        profile_dir.clone(),
+                        tz.to_string(),
+                        clean_url.clone(),
+                        Some(fallback),
+                    )
+                })
+            })
+            .flatten();
         registry.record_with_cdp(
             profile_id.as_str(),
             RunningSandboxProcess {
@@ -422,13 +349,7 @@ pub fn launch_hardened_sandbox_with_options(
             },
             cdp_handle,
         );
-        let _ = write_sandbox_meta(
-            &profile_dir,
-            SandboxMeta {
-                pid: child_pid,
-                alias_port,
-            },
-        );
+        let _ = write_sandbox_meta(&profile_dir, SandboxMeta { pid: child_pid, alias_port });
         Some(child_pid)
     } else {
         let _ = write_sandbox_meta(&profile_dir, SandboxMeta { pid: 0, alias_port });

@@ -8,6 +8,7 @@ pub mod ipconfig;
 pub mod preview;
 pub mod startup_log;
 pub mod startup_timeline;
+pub mod survival;
 
 pub use bundle::{
     DiagnosticBundle, DiagnosticCheckSummary, DiagnosticGatewayStats, DiagnosticProviderAudit,

@@ -119,7 +119,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
   } = ctrl;
 
   const payload = intercept.interceptPayload;
-  const activeDeepLinkUrl = pendingDeepLinkKey ?? v33.presetDeepLink;
+  const activeDeepLinkUrl = pendingDeepLinkKey ?? v33.presetDeepLink ?? v33.setupDeepLink;
   const showWhatsNew = shouldShowWhatsNew(gw.state) && !welcomeOpen;
   const tzSynced = Boolean(tz.osTzStatus?.synced || gw.state?.sync_ai_tz_enabled);
 
@@ -172,6 +172,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         onClose={() => {
           if (pendingDeepLinkKey) handleCancelDeepLink();
           if (v33.presetDeepLink) v33.clearPresetDeepLink();
+          if (v33.setupDeepLink) v33.clearSetupDeepLink();
         }}
       >
         <DeepLinkV4Modal
@@ -181,12 +182,19 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
           onClose={() => {
             if (pendingDeepLinkKey) handleCancelDeepLink();
             if (v33.presetDeepLink) v33.clearPresetDeepLink();
+            if (v33.setupDeepLink) v33.clearSetupDeepLink();
           }}
           onConfirmKey={handleConfirmDeepLink}
           onConfirmPreset={async (preset) => {
             await v33.handleApplyPreset(preset);
             v33.clearPresetDeepLink();
           }}
+          onConfirmSetupBundle={async (codeOrLink, pairGuard) => {
+            const res = await v33.handleApplySetupBundle(codeOrLink, pairGuard);
+            v33.clearSetupDeepLink();
+            return res;
+          }}
+          onRollbackSetupBundle={v33.handleRollbackSetupBundle}
         />
       </V4PopupBackdrop>
 

@@ -48,6 +48,17 @@ export interface CleanRoomAuditReport {
   warning_count: number;
   /** Hard Readiness Gate: true только когда critical_count === 0. */
   ready_to_launch: boolean;
+  route_reachable?: boolean | null;
+  route_error?: string | null;
+}
+
+export interface CleanProfileRoutePreflight {
+  reachable: boolean;
+  is_direct: boolean;
+  route_id?: string | null;
+  route_label?: string | null;
+  latency_ms?: number | null;
+  error?: string | null;
 }
 
 export interface DetectedBrowser {

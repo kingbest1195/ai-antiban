@@ -22,3 +22,5 @@ export { WelcomeSheet } from "./WelcomeSheet";
 export type { WelcomeSheetProps, WelcomeScenario } from "./WelcomeSheet";
 export { WeekInAiSheet } from "./WeekInAiSheet";
 export type { WeekInAiSheetProps } from "./WeekInAiSheet";
+export { BugReportV4Modal } from "./BugReportV4Modal";
+export type { BugReportV4ModalProps } from "./BugReportV4Modal";

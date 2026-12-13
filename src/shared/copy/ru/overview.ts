@@ -12,6 +12,7 @@ export const overview = {
   verdict: {
     ok: "Вы защищены",
     attention: "Есть замечания",
+    paused: "ИИ на паузе",
     stopped: "Доступ к ИИ остановлен",
     frozen: "Сеть ИИ остановлена",
     off: "Защита выключена",

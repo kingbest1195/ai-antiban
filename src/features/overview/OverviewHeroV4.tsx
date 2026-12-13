@@ -1,4 +1,4 @@
-import { Badge, Button, Icon, Menu, Switch, cx } from "../../ui";
+import { Badge, Button, Icon, Menu, Switch, Tip, cx } from "../../ui";
 import type { ExplainTargetProps } from "../mascot";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { formatCountryWithCode } from "../../shared/lib/country";
@@ -161,10 +161,20 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
             <Badge tone={trustScore >= 70 ? "ok" : trustScore >= 40 ? "warn" : "danger"} icon="shield">
               Доверие к адресу {trustScore} из 100
             </Badge>
-            <Badge tone={pinBadge.tone} icon={pinBadge.icon}>
-              {pinBadge.label}
+            {pinBadge.tooltip ? (
+              <Tip title="Адрес не закреплён" text={pinBadge.tooltip} toggleOnClick>
+                <Badge tone={pinBadge.tone} icon={pinBadge.icon} tabIndex={0}>
+                  {pinBadge.label}
+                </Badge>
+              </Tip>
+            ) : (
+              <Badge tone={pinBadge.tone} icon={pinBadge.icon}>
+                {pinBadge.label}
+              </Badge>
+            )}
+            <Badge tone={riskTone} icon={riskTone === "ok" ? undefined : "alert"}>
+              {riskLabel}
             </Badge>
-            <Badge tone={riskTone}>{riskLabel}</Badge>
           </div>
         )}
 

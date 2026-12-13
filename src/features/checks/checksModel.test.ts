@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import type { CheckResult, IpType, ProviderId, RiskReport } from "../../types";
+import { CheckRow, statusOf } from "./CheckRow";
 import { checks as copy } from "../../shared/copy/ru";
 import {
   PROVIDER_CHECK_MATRIX,
@@ -544,5 +547,100 @@ describe("formatOsTzError", () => {
       "Запрос прав администратора отменён",
     );
     expect(formatOsTzError("network error")).toBe("network error");
+  });
+});
+
+describe("DNS при активном системном VPN и подпись «Не применимо»", () => {
+  it("при systemVpnActive=true подавляет кнопку «Открыть настройки DNS» и показывает «DNS управляется вашим VPN»", () => {
+    const dnsUnknown: CheckResult = {
+      status: "unknown",
+      code: "DNS_WHOAMI_DISAGREE",
+      message: "Источники увидели разные резолверы",
+      reason: "no_data",
+      detail: { sources: [] },
+    };
+    const checks = Array.from({ length: 14 }, (_, i) =>
+      i === 6 ? dnsUnknown : ({ status: "ok", code: "OK", message: "ok" } satisfies CheckResult),
+    );
+    const r: RiskReport = {
+      provider: "anthropic",
+      overall_status: "green",
+      trust_score: 100,
+      telemetry: { ip: "1.1.1.1", country_code: "NL", resolved_at: 1 },
+      geo_result: checks[0],
+      pinning_result: checks[1],
+      travel_result: checks[2],
+      dnsbl_result: checks[3],
+      dnsbl_clean_count: "10/10",
+      asn_result: checks[4],
+      ipv6_result: checks[5],
+      timezone_result: checks[7],
+      checks,
+    };
+
+    const built = buildChecks(r, null, { systemVpnActive: true });
+    const dnsItem = built.items.find((i) => i.id === "dns")!;
+    expect(dnsItem.help?.canOpenNetworkSettings).toBe(false);
+    expect(dnsItem.help?.vpnManagedDns).toBe(true);
+
+    const html = renderToStaticMarkup(
+      createElement(CheckRow, {
+        item: { ...dnsItem, tier: 2, advisory: false, rank: 0 },
+        providerName: "Claude",
+        showPriority: false,
+        hideIpMode: false,
+        view: statusOf(dnsItem, null, "anthropic"),
+        open: true,
+        onToggle: vi.fn(),
+        onAction: vi.fn(),
+        onGuide: vi.fn(),
+        systemVpnNames: "V2BOX Pro",
+      }),
+    );
+    expect(html).toContain("DNS управляется вашим VPN");
+    expect(html).not.toContain("Открыть настройки DNS");
+  });
+
+  it("на бейдже «Не применимо» выводит подпись «не требуется для вашего режима»", () => {
+    const na: CheckResult = {
+      status: "unknown",
+      code: "CHECK_NA",
+      message: "Не применимо",
+      reason: "not_applicable",
+    };
+    const checks = Array.from({ length: 14 }, (_, i) =>
+      i === 8 ? na : ({ status: "ok", code: "OK", message: "ok" } satisfies CheckResult),
+    );
+    const r: RiskReport = {
+      provider: "anthropic",
+      overall_status: "green",
+      trust_score: 100,
+      telemetry: { ip: "1.1.1.1", country_code: "NL", resolved_at: 1 },
+      geo_result: checks[0],
+      pinning_result: checks[1],
+      travel_result: checks[2],
+      dnsbl_result: checks[3],
+      dnsbl_clean_count: "10/10",
+      asn_result: checks[4],
+      ipv6_result: checks[5],
+      timezone_result: checks[7],
+      checks,
+    };
+    const item = buildChecks(r, null).items.find((i) => i.id === "wifi_geo")!;
+    const html = renderToStaticMarkup(
+      createElement(CheckRow, {
+        item: { ...item, tier: 3, advisory: false, rank: 0 },
+        providerName: "Claude",
+        showPriority: false,
+        hideIpMode: false,
+        view: statusOf(item, null, "anthropic"),
+        open: false,
+        onToggle: vi.fn(),
+        onAction: vi.fn(),
+        onGuide: vi.fn(),
+      }),
+    );
+    expect(html).toContain("Не применимо");
+    expect(html).toContain("не требуется для вашего режима");
   });
 });

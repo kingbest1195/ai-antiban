@@ -92,6 +92,7 @@ interface CheckRowProps {
   strictPinningEnabled?: boolean;
   onToggleStrict?: () => void;
   onUnpinIp?: () => void;
+  systemVpnNames?: string;
 }
 
 export function CheckRow({
@@ -119,6 +120,7 @@ export function CheckRow({
   strictPinningEnabled = false,
   onToggleStrict,
   onUnpinIp,
+  systemVpnNames,
 }: CheckRowProps) {
   const isTimezoneRow = item.id === "timezone";
   const showPinningControls =
@@ -128,7 +130,11 @@ export function CheckRow({
     item.action === "pin" ? copy.actions.pin : item.action === "sync-timezone" ? copy.actions.syncTimezone : copy.actions.openGuide;
   const showGuideLink = item.result.guide_ref && item.action !== "guide";
   const sources = item.pending ? [] : (item.result.detail?.sources ?? []);
-  const showNetworkSettings = Boolean(item.help?.canOpenNetworkSettings) && CAN_OPEN_NETWORK_SETTINGS;
+  const vpnManagesDns =
+    (item.id === "dns" || item.id === "dns_country") &&
+    (Boolean(item.help?.vpnManagedDns) || Boolean(systemVpnNames));
+  const showNetworkSettings =
+    Boolean(item.help?.canOpenNetworkSettings) && CAN_OPEN_NETWORK_SETTINGS && !vpnManagesDns;
   const priorityTone = item.tier === 1 ? "tier1" : item.tier === 2 ? "tier2" : item.advisory ? "advisory" : "tier3";
   const showGenericAction = Boolean(item.action) && !isTimezoneRow;
 
@@ -150,9 +156,25 @@ export function CheckRow({
         )
       }
       trail={
-        <Badge key={view.word} className="za-row-status" tone={view.tone} icon={view.icon} busy={view.busy}>
-          {view.word}
-        </Badge>
+        item.cls === "na" ? (
+          <span className="zs-check__na-trail">
+            <Badge
+              key={view.word}
+              className="za-row-status"
+              tone={view.tone}
+              icon={view.icon}
+              busy={view.busy}
+              title="не требуется для вашего режима"
+            >
+              {view.word}
+            </Badge>
+            <span className="zs-check__na-note">не требуется для вашего режима</span>
+          </span>
+        ) : (
+          <Badge key={view.word} className="za-row-status" tone={view.tone} icon={view.icon} busy={view.busy}>
+            {view.word}
+          </Badge>
+        )
       }
       open={open}
       onToggle={onToggle}
@@ -190,6 +212,12 @@ export function CheckRow({
             ))}
           </ul>
         </div>
+      )}
+      {vpnManagesDns && item.cls === "unknown" && (
+        <p className="zs-check__message">
+          <strong>DNS управляется вашим VPN</strong>
+          {systemVpnNames ? ` (${systemVpnNames})` : ""} — менять системные настройки DNS не нужно.
+        </p>
       )}
       {item.help && (
         <>

@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -619,5 +621,18 @@ describe("shell-v4 каркас", () => {
     expect(compactHtml).toContain("za-top__routes");
     expect(compactHtml).toContain("GB");
     expect(compactHtml).toContain("SE");
+  });
+
+  it("v4.2.0 UX: главное окно 960×760 (minHeight 660) и скроллируемый .za-nav без сжатия .za-tg-radio", () => {
+    const tauriConf = JSON.parse(
+      readFileSync(new URL("../../../src-tauri/tauri.conf.json", import.meta.url), "utf8"),
+    ) as { app: { windows: Array<{ label: string; height: number; minHeight?: number }> } };
+    const mainWin = tauriConf.app.windows.find((w) => w.label === "main");
+    expect(mainWin?.height).toBe(760);
+    expect(mainWin?.minHeight).toBe(660);
+
+    const sidebarCss = readFileSync(new URL("../../styles/za-sidebar.css", import.meta.url), "utf8");
+    expect(sidebarCss).toMatch(/\.za-nav\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+    expect(sidebarCss).toMatch(/\.za-tg-radio\s*\{[^}]*flex-shrink:\s*0;/s);
   });
 });

@@ -4,7 +4,7 @@ import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { common, connect as copy } from "../../shared/copy/ru";
 import { openExternal } from "../../utils/opener";
 import { HOSTINGS } from "./hostings";
-import { Button, Collapse, Icon, Row, Rows } from "../../ui";
+import { Badge, Button, Collapse, Icon, Row, Rows } from "../../ui";
 
 export interface ConnectV4ShowcaseProps {
   routes?: RouteView[];
@@ -31,26 +31,28 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
       : V4_TARIFFS_COPY.deepLinks.proxyIproyal;
 
   return (
-    <>
+    <div className="za-stack">
       <section className="za-section">
         <h2 className="zs-overline">Если нужен свой чистый адрес</h2>
-        <div className="zs-card" style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
-          <span className="zs-row__icon zs-row__icon--ok">
-            <Icon name="zap" />
-          </span>
-          <div className="zs-row__body">
-            <p className="zs-row__title">Попробовать Прокси для ИИ бесплатно (5 дней)</p>
-            <p className="zs-row__sub">
-              5 дней и 2 ГБ на чистом адресе США в {V4_TARIFFS_COPY.botHandle} — при продлении IP и ключ сохраняются.
-            </p>
+        <div className="zs-card">
+          <div className="zs-row" style={{ padding: 0, border: 0 }}>
+            <span className="zs-row__icon zs-row__icon--ok">
+              <Icon name="zap" />
+            </span>
+            <div className="zs-row__body">
+              <p className="zs-row__title">Попробовать Прокси для ИИ бесплатно (5 дней)</p>
+              <p className="zs-row__sub">
+                5 дней и 2 ГБ на чистом адресе (10–12 стран на выбор) в {V4_TARIFFS_COPY.botHandle} — при продлении IP и ключ сохраняются.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.trial72h)}
+            >
+              Получить 5 дней
+            </Button>
           </div>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.trial72h)}
-          >
-            Получить 5 дней
-          </Button>
         </div>
         <div className="za-offers">
           <article className="za-offer">
@@ -60,26 +62,16 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               </span>
               <div style={{ flex: 1 }}>
                 <p className="zs-card__title">{V4_TARIFFS_COPY.proxyForAi.title}</p>
-                <p className="zs-row__sub">Отдельный чистый IP США, 30 дней</p>
+                <p className="zs-row__sub">{V4_TARIFFS_COPY.proxyForAi.subtitle}</p>
               </div>
             </div>
             <ul>
-              <li>
-                <Icon name="check" />
-                <span>ChatGPT, Claude, Cursor, Gemini, Antigravity — с одного чистого адреса</span>
-              </li>
-              <li>
-                <Icon name="check" />
-                <span>Сайты .ru и .рф идут напрямую — экономит гигабайты</span>
-              </li>
-              <li>
-                <Icon name="check" />
-                <span>Включается в Заставе в 1 клик на Mac и Windows</span>
-              </li>
-              <li className="za-li--muted">
-                <Icon name="x" />
-                <span>Торренты и отправка почты по SMTP закрыты; видео расходует ГБ быстрее</span>
-              </li>
+              {V4_TARIFFS_COPY.proxyForAi.bullets.map((line) => (
+                <li key={line}>
+                  <Icon name="check" />
+                  <span>{line}</span>
+                </li>
+              ))}
             </ul>
             <div className="za-plans" role="radiogroup" aria-label="Пакет прокси">
               {V4_TARIFFS_COPY.proxyForAi.plans.map((pl) => {
@@ -119,7 +111,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               </span>
               <div style={{ flex: 1 }}>
                 <p className="zs-card__title">{V4_TARIFFS_COPY.zastavaVpn.title}</p>
-                <p className="zs-row__sub">Личный сервер · 9 стран · до 3 устройств</p>
+                <p className="zs-row__sub">{V4_TARIFFS_COPY.zastavaVpn.subtitle}</p>
               </div>
             </div>
             <p className="za-offer__price">
@@ -155,6 +147,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             </Button>
           </article>
         </div>
+        <p className="za-offers__footnote">{V4_TARIFFS_COPY.proxyForAi.afterChoiceFootnote}</p>
       </section>
 
       <section className="zs-card">
@@ -163,9 +156,9 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             <Icon name="key" />
           </span>
           <div className="zs-row__body">
-            <p className="zs-row__title">Настройка под ключ · 1 490 ₽</p>
+            <p className="zs-row__title">{V4_TARIFFS_COPY.conciergeSetup.title}</p>
             <p className="zs-row__sub">
-              Поможем с сервером, изоляцией и оплатой. Для команды: 3 места — 4 990 ₽, 5 мест — 6 990 ₽.
+              {V4_TARIFFS_COPY.conciergeSetup.description}
             </p>
           </div>
           <Button
@@ -178,23 +171,37 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
         </div>
       </section>
 
+      <section className="zs-card" aria-label={V4_TARIFFS_COPY.zastavaPro.title}>
+        <Rows>
+          <Row
+            icon="pulse"
+            title={
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span>
+                  {V4_TARIFFS_COPY.zastavaPro.title} · {V4_TARIFFS_COPY.zastavaPro.price}
+                </span>
+                <Badge tone="ok">{V4_TARIFFS_COPY.zastavaPro.badge}</Badge>
+              </span>
+            }
+            sub={V4_TARIFFS_COPY.zastavaPro.summary}
+            trail={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.zastavaPro)}
+              >
+                Подключить в боте
+              </Button>
+            }
+          />
+        </Rows>
+      </section>
+
       <section className="za-grid2">
-        <div className="zs-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="zs-card za-grid2__card">
           <button
-            className="za-press"
+            className="za-press za-grid2__toggle"
             type="button"
-            style={{
-              display: "flex",
-              gap: 12,
-              alignItems: "center",
-              border: 0,
-              background: "none",
-              padding: 0,
-              color: "inherit",
-              font: "inherit",
-              textAlign: "left",
-              cursor: "pointer",
-            }}
             aria-expanded={vpsOpen}
             onClick={() => setVpsOpen((v) => !v)}
           >
@@ -202,17 +209,18 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               <Icon name="folder" />
             </span>
             <span className="zs-row__body">
-              <span className="zs-row__title" style={{ display: "block" }}>
-                Свой VPN
-              </span>
-              <span className="zs-row__sub" style={{ display: "block" }}>
-                VPS от 180 ₽ в месяц, пошаговый гайд
+              <span className="zs-row__title" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span>Свой VPN</span>
+                <Badge tone="ok">Бесплатно</Badge>
               </span>
             </span>
             <Icon name="chev" />
           </button>
+          <p className="za-grid2__body">
+            VPS от 180 ₽/мес у хостера · ваш личный сервер без посредников
+          </p>
           <Collapse open={vpsOpen}>
-            <div style={{ paddingTop: 6 }}>
+            <div>
               <Rows>
                 {HOSTINGS.map((h) => (
                   <Row
@@ -228,48 +236,42 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
                   />
                 ))}
               </Rows>
-              <Button
-                variant="secondary"
-                size="sm"
-                block
-                className="mt-2"
-                onClick={() => onOpenGuide("01-personal-vpn-15min")}
-              >
-                {copy.vpn.open}
-              </Button>
             </div>
           </Collapse>
+          <div className="za-grid2__foot">
+            <Button
+              variant="secondary"
+              size="sm"
+              block
+              onClick={() => onOpenGuide("01-personal-vpn-15min")}
+            >
+              {copy.vpn.open}
+            </Button>
+          </div>
         </div>
 
-        <button
-          className="zs-card za-press"
-          type="button"
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            border: 0,
-            color: "inherit",
-            font: "inherit",
-            textAlign: "left",
-            cursor: "pointer",
-          }}
-          onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.giftCreate)}
-        >
-          <span className="zs-row__icon zs-row__icon--ok">
-            <Icon name="zap" />
-          </span>
-          <span className="zs-row__body">
-            <span className="zs-row__title" style={{ display: "block" }}>
-              Подарить другу 5 дней
+        <div className="zs-card za-grid2__card">
+          <div className="za-grid2__head">
+            <span className="zs-row__icon zs-row__icon--ok">
+              <Icon name="zap" />
             </span>
-            <span className="zs-row__sub" style={{ display: "block" }}>
-              Пропуск Прокси для ИИ в Telegram
-            </span>
-          </span>
-          <Icon name="chev" />
-        </button>
+            <div className="zs-row__body">
+              <p className="zs-row__title">{V4_TARIFFS_COPY.giftForFriend.title}</p>
+            </div>
+          </div>
+          <p className="za-grid2__body">{V4_TARIFFS_COPY.giftForFriend.summary}</p>
+          <div className="za-grid2__foot">
+            <Button
+              size="sm"
+              variant="secondary"
+              block
+              onClick={() => void openExternal(V4_TARIFFS_COPY.deepLinks.giftCreate)}
+            >
+              {V4_TARIFFS_COPY.giftForFriend.ctaLabel}
+            </Button>
+          </div>
+        </div>
       </section>
-    </>
+    </div>
   );
 }

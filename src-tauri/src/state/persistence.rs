@@ -220,6 +220,21 @@ impl AppState {
         Ok(())
     }
 
+    /// Non-blocking best-effort flush of pending intercepted leaks into `v42.survival` on exit.
+    pub fn flush_survival_leaks_sync(&self) {
+        let delta = self.stats.drain_pending_survival_leaks();
+        if delta == 0 {
+            return;
+        }
+        if let Ok(mut w) = self.inner.try_write() {
+            w.v42.survival.blocked_leaks_count =
+                w.v42.survival.blocked_leaks_count.saturating_add(delta);
+            if let Some(path) = &self.storage_path {
+                let _ = Self::save_data_to_file(&w, path);
+            }
+        }
+    }
+
     /// Returns a cloned snapshot of current `AppStateData`.
     pub async fn get_data(&self) -> AppStateData {
         self.inner.read().await.clone()
@@ -233,6 +248,21 @@ impl AppState {
     /// Direct async write lock.
     pub async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, AppStateData> {
         self.inner.write().await
+    }
+
+    /// Directory containing `state.json`, when backed by disk persistence.
+    pub fn storage_dir(&self) -> Option<PathBuf> {
+        self.storage_path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf))
+    }
+
+    /// Atomically replaces in-memory `AppStateData`, bumps routing generation, and persists to disk.
+    pub async fn replace_data_and_save(&self, next: AppStateData) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            *w = next;
+            self.bump_routing();
+        }
+        self.save_async().await
     }
 }
 

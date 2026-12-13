@@ -35,6 +35,27 @@ export interface PreflightRollbackResult {
   restored_items: string[];
 }
 
+export type AddressPurity = "residential" | "hosting" | "datacenter_risk" | "unknown";
+
+export interface SurvivalSummary {
+  protection_score: number;
+  zero_leak_streak_days: number;
+  blocked_leaks_count: number;
+  failover_events_count: number;
+  last_xray_score: number | null;
+  last_xray_at: number | null;
+  address_purity: AddressPurity;
+  address_purity_label: string;
+  dns_webrtc_clean: boolean;
+  timezone_aligned: boolean;
+  ru_sites_direct: boolean;
+  claude_silence_active: boolean;
+  antigravity_shield_active: boolean;
+  has_backup_route: boolean;
+  active_ai_shields_count: number;
+  guardian_active: boolean;
+}
+
 let mockRollbackAvailable = false;
 
 /** Запустить 5-шаговый Pre-Flight Guard («Зелёный свет») с опциональным автофиксом (<= 3 с). */
@@ -130,4 +151,29 @@ export async function getPreflightRollbackAvailable(): Promise<boolean> {
     return await tauriInvoke<boolean>("get_preflight_rollback_available");
   }
   return mockRollbackAvailable;
+}
+
+/** Получить сводку уровня защиты и Zero-Leak стрика (`F1`). */
+export async function getSurvivalSummary(): Promise<SurvivalSummary> {
+  if (isTauri()) {
+    return await tauriInvoke<SurvivalSummary>("get_survival_summary");
+  }
+  return {
+    protection_score: 95,
+    zero_leak_streak_days: 14,
+    blocked_leaks_count: 3,
+    failover_events_count: 0,
+    last_xray_score: 95,
+    last_xray_at: Math.floor(Date.now() / 1000),
+    address_purity: "hosting",
+    address_purity_label: "Серверный адрес (возможна проверка)",
+    dns_webrtc_clean: true,
+    timezone_aligned: true,
+    ru_sites_direct: true,
+    claude_silence_active: true,
+    antigravity_shield_active: true,
+    has_backup_route: true,
+    active_ai_shields_count: 2,
+    guardian_active: false,
+  };
 }

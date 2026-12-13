@@ -18,6 +18,8 @@ import {
 import { connect as copy } from "../../shared/copy/ru";
 import { formatIp } from "../../shared/lib/format";
 import type { ShowToast } from "../../shared/hooks";
+import { isSetupBundleInput, normalizeSetupBundleInput } from "../../utils/api/setupBundle";
+import { requestSetupBundlePreview } from "../supporter/useV33DeepLinks";
 import type { AddKeyScope } from "./RouteListSection";
 import {
   disableRouteAndSwitchBindingsToDirect,
@@ -105,6 +107,11 @@ export function useConnectScreen({
     const key = inputKey.trim();
     if (!key) {
       setError(copy.key.empty);
+      return;
+    }
+    if (isSetupBundleInput(key)) {
+      setError(null);
+      requestSetupBundlePreview(normalizeSetupBundleInput(key));
       return;
     }
     setError(null);

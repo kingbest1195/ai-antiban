@@ -1,4 +1,5 @@
 import type {
+  GuardPauseMode,
   GuardPauseStatus,
   InterceptionAction,
   InterceptionBehavior,
@@ -209,6 +210,28 @@ export async function getGuardPauseStatus(): Promise<GuardPauseStatus> {
     gate: "open",
     gate_reason: null,
     manual_killswitch: mockFlags.killswitchStatus,
+    pending_providers: [],
+    blocked_providers: [],
+  };
+}
+
+export async function setGuardPauseMode(
+  mode: GuardPauseMode,
+  reason?: string | null,
+): Promise<GuardPauseStatus> {
+  if (isTauri()) {
+    return await tauriInvoke<GuardPauseStatus>("set_guard_pause_mode_cmd", {
+      mode,
+      reason: reason ?? null,
+    });
+  }
+  mockFlags.killswitchStatus = mode === "manual";
+  return {
+    paused: mode !== "none",
+    mode,
+    gate: mode === "none" ? "open" : "blocked",
+    gate_reason: mode === "none" ? null : (reason ?? "ИИ на паузе"),
+    manual_killswitch: mode === "manual",
     pending_providers: [],
     blocked_providers: [],
   };

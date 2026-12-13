@@ -9,6 +9,7 @@ pub mod commands;
 pub mod core;
 pub mod cowork_guard;
 pub mod diagnostics;
+pub mod guard_bridge;
 pub mod licensing;
 pub mod os_tz;
 pub mod popup;

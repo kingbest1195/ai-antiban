@@ -7,6 +7,7 @@
 export type DeepLinkRoute =
   | { kind: "supporter"; rawUrl: string; token: string }
   | { kind: "preset"; rawUrl: string; payload: string }
+  | { kind: "setup"; rawUrl: string; codeOrUrl: string }
   | { kind: "route_key"; rawUrl: string }
   | { kind: "invalid"; rawUrl: string; reason: string };
 
@@ -14,6 +15,7 @@ const ZASTAVA_SCHEME_RE = /^zastava:\/\//i;
 const ZASTAVA_ENCODED_SCHEME_RE = /^zastava%3a%2f%2f/i;
 const SUPPORTER_PREFIX_RE = /^supporter(?:\/|$)/i;
 const PRESET_PREFIX_RE = /^preset(?:\/|$)/i;
+const SETUP_PREFIX_RE = /^setup(?:\/|$)/i;
 const BASE64URL_NO_PAD_RE = /^[A-Za-z0-9_-]+$/;
 
 function invalid(rawUrl: string, reason: string): DeepLinkRoute {
@@ -48,6 +50,7 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
   let primary: string | null = null;
   let preset: string | null = null;
   let supporter: string | null = null;
+  let setup: string | null = null;
 
   for (const pair of query.split("&")) {
     const eqIdx = pair.indexOf("=");
@@ -62,6 +65,8 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
       preset = val;
     } else if (key === "supporter" && supporter === null) {
       supporter = val;
+    } else if (key === "setup" && setup === null) {
+      setup = val;
     }
   }
 
@@ -74,6 +79,9 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
   }
   if (supporter !== null) {
     return normalizeDeepLinkUrl(`${scheme}supporter/${supporter}`, depth + 1);
+  }
+  if (setup !== null) {
+    return normalizeDeepLinkUrl(`${scheme}setup/${setup}`, depth + 1);
   }
   return { ok: false, rawUrl, reason: "Malformed import deep link: missing key parameter" };
 }
@@ -164,9 +172,20 @@ function classifyPreset(rawUrl: string, rest: string): DeepLinkRoute {
   return { kind: "preset", rawUrl, payload };
 }
 
+function classifySetup(rawUrl: string, rest: string): DeepLinkRoute {
+  if (!/^setup\//i.test(rest)) {
+    return invalid(rawUrl, "Malformed setup deep link: missing '/' after setup");
+  }
+  const codeOrUrl = rest.slice("setup/".length).trim();
+  if (!codeOrUrl || /\s/.test(codeOrUrl)) {
+    return invalid(rawUrl, "Malformed setup deep link: empty or invalid setup code");
+  }
+  return { kind: "setup", rawUrl, codeOrUrl };
+}
+
 /**
- * Classifies an incoming deep link string into `supporter`, `preset`, `route_key`, or `invalid`.
- * Malformed `supporter/...` and `preset/...` links never fall through to `route_key`.
+ * Classifies an incoming deep link string into `supporter`, `preset`, `setup`, `route_key`, or `invalid`.
+ * Malformed `supporter/...`, `preset/...`, and `setup/...` links never fall through to `route_key`.
  */
 export function classifyDeepLink(rawUrl: string): DeepLinkRoute {
   if (typeof rawUrl !== "string") {
@@ -187,6 +206,10 @@ export function classifyDeepLink(rawUrl: string): DeepLinkRoute {
 
   if (PRESET_PREFIX_RE.test(rest)) {
     return classifyPreset(clean, rest);
+  }
+
+  if (SETUP_PREFIX_RE.test(rest)) {
+    return classifySetup(clean, rest);
   }
 
   if (/\s/.test(rest)) {

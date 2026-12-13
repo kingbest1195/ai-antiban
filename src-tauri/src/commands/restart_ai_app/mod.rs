@@ -82,7 +82,7 @@ pub(crate) fn restart_ai_app_with_ops(
     ops: &dyn AiRestartOps,
     timing: RestartTiming,
 ) -> Result<(), String> {
-    let canonical = canonical_ai_app_name(app_name)
+    let canonical = canonical_restart_app_internal(app_name)
         .ok_or_else(|| format!("Перезапуск приложения «{app_name}» не поддерживается."))?;
 
     let initial = ops.find_running(canonical)?;
@@ -279,4 +279,26 @@ pub async fn restart_ai_app(
         }
     }
     res
+}
+
+/// Safe blocking restart entry point used by Telegram Guard remote control (`claude`, `cursor`,
+/// `codex`, `antigravity`). Zero-LOLBin on Windows.
+pub fn restart_ai_app_for_guard(
+    app_id: &str,
+    gateway: Option<SocketAddr>,
+) -> Result<String, String> {
+    let canonical = canonical_guard_restart_app(app_id)
+        .ok_or_else(|| format!("Перезапуск приложения «{app_id}» не поддерживается."))?;
+    let Some(_busy) = AppBusyGuard::enter(canonical) else {
+        return Err(format!("Перезапуск «{canonical}» уже выполняется."));
+    };
+    if !crate::sysproxy::os_effects_enabled() {
+        return Ok(canonical.to_string());
+    }
+    restart_ai_app_with_ops(canonical, gateway, &RealRestartOps, RestartTiming::DEFAULT)?;
+    if cfg!(target_os = "macos") && canonical == "Antigravity" {
+        crate::sysproxy::record_gateway_launched_app("Antigravity");
+    }
+    crate::diagnostics::record_startup("restart_ai_app_guard", &format!("ok app={canonical}"));
+    Ok(canonical.to_string())
 }

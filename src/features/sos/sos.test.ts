@@ -124,26 +124,52 @@ describe("sos feature: 4-branch decision tree & Safety Charter", () => {
     expect(html).toContain("SMS на номер");
     expect(html).toContain("Ошибка оплаты");
     expect(html).toContain("Бан аккаунта");
-    expect(html).toContain("Снять гео-лок и сбросить вход Gemini / Antigravity");
-    expect(html).toContain("policies.google.com/country");
+    expect(html).toContain("Мастер смены региона Antigravity (гео-лок)");
+    expect(html).toContain("policies.google.com/country-association-form");
+    expect(html).toContain("policies.google.com/terms");
     expect(html).toContain("myaccount.google.com/connections");
     expect(html).toContain("OpenCode");
   });
 
-  it("Gemini403Card и BannedBranch: 3-шаговый гео-лок без дублирования, кликабельная ссылка, 1-клик сброс и свёрнутый <details> апелляции", async () => {
+  it("Gemini403Card и BannedBranch: 3-шаговый Мастер смены региона, честный CleanResult и свёрнутый <details> апелляции", async () => {
     const cleanRes = await cleanAntigravityAuthCache();
     expect(cleanRes.success).toBe(true);
     expect(cleanRes.provider).toBe("gemini");
+    expect(cleanRes.backup_path).toBeTruthy();
+    expect(cleanRes.preserved_sections?.length).toBeGreaterThan(0);
 
-    const cardHtml = renderToStaticMarkup(createElement(Gemini403Card, { onToast: vi.fn() }));
-    expect(cardHtml).toContain("Снять гео-лок и сбросить вход Gemini / Antigravity");
-    expect(cardHtml).toContain("без сторонних патчеров и подмены файлов — безопасно через Заставу");
-    expect(cardHtml).toContain('href="https://policies.google.com/country"');
-    expect(cardHtml).toContain("Сбросить кеш входа (1 клик)");
+    const cardHtml = renderToStaticMarkup(
+      createElement(Gemini403Card, {
+        onToast: vi.fn(),
+        initialGeoReport: {
+          provider: "antigravity",
+          overall_status: "green",
+          trust_score: 98,
+          telemetry: { ip: "198.51.100.10", country_code: "US", resolved_at: 1 },
+          geo_result: { status: "ok", code: "GEO_OK", message: "Регион US поддерживается Antigravity." },
+          pinning_result: { status: "ok", code: "PIN_OK", message: "ok" },
+          travel_result: { status: "ok", code: "TRAVEL_OK", message: "ok" },
+          dnsbl_result: { status: "ok", code: "DNSBL_OK", message: "ok" },
+          dnsbl_clean_count: "10/10",
+          asn_result: { status: "ok", code: "ASN_OK", message: "ok" },
+          ipv6_result: { status: "ok", code: "IPV6_OK", message: "ok" },
+          timezone_result: { status: "ok", code: "TZ_OK", message: "ok" },
+          checks: [],
+        },
+      }),
+    );
+    expect(cardHtml).toContain("Мастер смены региона Antigravity (гео-лок)");
+    expect(cardHtml).toContain("Шаг 1. Проверка маршрута для Antigravity");
+    expect(cardHtml).toContain("Подходит для Antigravity");
+    expect(cardHtml).toContain("Шаг 2. Официальная форма смены региона");
+    expect(cardHtml).toContain('href="https://policies.google.com/country-association-form"');
+    expect(cardHtml).toContain('href="https://policies.google.com/terms"');
+    expect(cardHtml).toContain("Заявка подана");
+    expect(cardHtml).toContain("бинарные патчеры с GitHub");
+    expect(cardHtml).toContain("Шаг 3. Очистка сессии и перезапуск после одобрения");
+    expect(cardHtml).toContain("Очистить сессию и перезапустить");
     expect(cardHtml).toContain("GEMINI.md");
-    // ~/.gemini и ~/.antigravity упоминаются строго один раз (без дублирования текста)
-    expect(cardHtml.match(/~\/\.gemini/g)?.length).toBe(1);
-    expect(cardHtml.match(/~\/\.antigravity/g)?.length).toBe(1);
+    expect(cardHtml).not.toContain("policies.google.com/country\"");
     // Апелляция убрана в свёрнутый <details> без атрибута open
     expect(cardHtml).toContain("<details");
     expect(cardHtml).not.toMatch(/<details[^>]*\bopen\b/);

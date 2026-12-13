@@ -1,0 +1,207 @@
+import { useEffect, useId, useState } from "react";
+import { Banner, Button, Field, Icon, Modal, Mono, Spinner } from "../../ui";
+import { humanizeErrorText } from "../../shared/errors";
+import type { ShowToast } from "../../shared/hooks";
+import {
+  saveDiagnosticBundle,
+  sendBugReport,
+  type SavedDiagnosticResult,
+} from "../../utils/api/diagnostics";
+import "./bugReport.css";
+
+const MIN_DESC_LEN = 5;
+const MAX_DESC_LEN = 2000;
+const TELEGRAM_RE = /^@?[A-Za-z0-9_]{3,32}$/;
+
+export interface BugReportV4ModalProps {
+  open: boolean;
+  onClose: () => void;
+  onToast?: ShowToast;
+}
+
+/** Модалка отправки отчёта о проблеме и сохранения очищенной диагностики (DS v4). */
+export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalProps) {
+  const descId = useId();
+  const [description, setDescription] = useState("");
+  const [telegramHandle, setTelegramHandle] = useState("");
+  const [descError, setDescError] = useState<string | null>(null);
+  const [tgError, setTgError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"send" | "save" | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
+  const [savedFile, setSavedFile] = useState<SavedDiagnosticResult | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setDescError(null);
+    setTgError(null);
+    setSubmitError(null);
+  }, [open]);
+
+  const validateForSend = (): boolean => {
+    const trimmedDesc = description.trim();
+    const trimmedTg = telegramHandle.trim();
+    let ok = true;
+
+    if (trimmedDesc.length < MIN_DESC_LEN) {
+      setDescError(`Опишите проблему подробнее (минимум ${MIN_DESC_LEN} символов).`);
+      ok = false;
+    } else if (trimmedDesc.length > MAX_DESC_LEN) {
+      setDescError(`Слишком длинное описание (максимум ${MAX_DESC_LEN} символов).`);
+      ok = false;
+    } else {
+      setDescError(null);
+    }
+
+    if (trimmedTg.length > 0 && !TELEGRAM_RE.test(trimmedTg)) {
+      setTgError("Укажите корректный ник в формате @username (3–32 символа).");
+      ok = false;
+    } else {
+      setTgError(null);
+    }
+    return ok;
+  };
+
+  const handleSend = async () => {
+    if (busy || !validateForSend()) return;
+    setBusy("send");
+    setSubmitError(null);
+    setSentMessage(null);
+    try {
+      const res = await sendBugReport(
+        description.trim(),
+        telegramHandle.trim() || undefined,
+      );
+      setSentMessage(res.message);
+      onToast?.("Отчёт отправлен", res.message, "success");
+    } catch (err) {
+      const msg = humanizeErrorText(err);
+      setSubmitError(msg);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSaveFile = async () => {
+    if (busy) return;
+    setBusy("save");
+    setSubmitError(null);
+    try {
+      const res = await saveDiagnosticBundle(
+        description.trim() || undefined,
+        telegramHandle.trim() || undefined,
+      );
+      setSavedFile(res);
+      onToast?.("Файл диагностики сохранён", res.filename, "success");
+    } catch (err) {
+      const msg = humanizeErrorText(err);
+      setSubmitError(msg);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Сообщить о проблеме"
+      footer={
+        <div className="zp-bug-foot">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="download"
+            disabled={busy !== null}
+            onClick={() => void handleSaveFile()}
+          >
+            {busy === "save" ? (
+              <>
+                <Spinner size={14} /> Сохраняем…
+              </>
+            ) : (
+              "Сохранить файл для лички"
+            )}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void handleSend()}
+          >
+            {busy === "send" ? (
+              <>
+                <Spinner size={14} /> Отправляем…
+              </>
+            ) : (
+              "Отправить в Telegram"
+            )}
+          </Button>
+        </div>
+      }
+    >
+      <div className="zp-bug-form">
+        <div className="zs-field">
+          <div className="zp-bug-counter-row">
+            <label className="zs-field__label" htmlFor={descId}>
+              Что случилось?
+            </label>
+            <span className="zp-bug-counter">
+              {description.trim().length} / {MAX_DESC_LEN}
+            </span>
+          </div>
+          <textarea
+            id={descId}
+            className="zp-bug-textarea"
+            rows={4}
+            maxLength={MAX_DESC_LEN}
+            placeholder="Например: после смены сети Claude завис на проверке или песочница не открыла страницу…"
+            value={description}
+            aria-invalid={descError ? true : undefined}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (descError) setDescError(null);
+            }}
+          />
+          {descError && (
+            <span className="zs-field__help zs-field__help--error">{descError}</span>
+          )}
+        </div>
+
+        <Field
+          label="Ваш Telegram для ответа (необязательно)"
+          placeholder="@username"
+          value={telegramHandle}
+          error={tgError ?? undefined}
+          onChange={(e) => {
+            setTelegramHandle(e.target.value);
+            if (tgError) setTgError(null);
+          }}
+        />
+
+        <div className="zp-bug-privacy">
+          <Icon name="shield" size={14} />
+          <span>Соберём версию, маршруты и логи без ключей, паролей и реальных IP</span>
+        </div>
+
+        {submitError && (
+          <Banner tone="danger" icon="alert" title="Не удалось выполнить">
+            {submitError}
+          </Banner>
+        )}
+
+        {sentMessage && (
+          <Banner tone="ok" icon="check" title="Отправлено">
+            {sentMessage}
+          </Banner>
+        )}
+
+        {savedFile && (
+          <Banner tone="ok" icon="check" title="Файл диагностики сохранён">
+            <Mono>{savedFile.path}</Mono>
+          </Banner>
+        )}
+      </div>
+    </Modal>
+  );
+}

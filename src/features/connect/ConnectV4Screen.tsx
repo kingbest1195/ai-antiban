@@ -23,6 +23,7 @@ export interface ConnectV4ScreenProps {
   onOpenGuide: (guideId: string) => void;
   onToast: ShowToast;
   onDismissHint?: (hintId: string) => Promise<unknown> | void;
+  focusKeySeq?: number;
 }
 
 /** Экран DS v4 «Подключение»: витрина «Ваш VPN / ключ / прокси», список маршрутов и привязки сервисов. */
@@ -38,6 +39,7 @@ export function ConnectV4Screen({
   onOpenGuide,
   onToast,
   onDismissHint,
+  focusKeySeq,
 }: ConnectV4ScreenProps) {
   const c = useConnectScreen({
     state,
@@ -141,6 +143,7 @@ export function ConnectV4Screen({
               onLegacyToggle={c.handleLegacyToggle}
               onLegacyDisconnect={c.handleLegacyDisconnect}
               suppressPrimaryCta={false}
+              focusKeySeq={focusKeySeq}
             />
           </div>
 
@@ -156,7 +159,7 @@ export function ConnectV4Screen({
         </>
       )}
 
-      <div data-tour="connect-showcase">
+      <div data-tour="connect-showcase" className="za-stack">
         <ConnectV4Showcase
           routes={c.routes}
           snapshot={c.snapshot}
@@ -176,6 +179,7 @@ export function ConnectV4Screen({
             onInputKeyChange={handleInputKeyChange}
             onAddScopeChange={c.setAddScope}
             onAddKey={c.handleAddKey}
+            focusKeySeq={focusKeySeq}
           />
         </div>
       )}

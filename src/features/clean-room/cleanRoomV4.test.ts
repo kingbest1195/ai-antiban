@@ -8,7 +8,9 @@ import { createCleanProfile, listCleanProfiles, selectCleanProfile } from "../..
 import { ConnectV4Screen } from "../connect/ConnectV4Screen";
 import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
 import { CleanRoomV4ProfileItem } from "./CleanRoomV4ProfileItem";
+import { CleanRoomV4SandboxCard } from "./CleanRoomV4SandboxCard";
 import { CleanRoomV4Screen } from "./CleanRoomV4Screen";
+import { PreFlightAuditCard } from "./PreFlightAuditCard";
 import { buildRadarLayers } from "./auditRadarModel";
 import {
   findRouteConflictForCreation,
@@ -235,16 +237,27 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
 
     expect(html).toContain("769 ₽");
     expect(html).toContain("1 949 ₽");
-    expect(html).toContain("790 ₽");
-    expect(html).toContain("1 190 ₽");
-    expect(html).toContain("1 390 ₽");
-    expect(html).toContain("Профи 12 ГБ");
+    expect(html).toContain("590 ₽/мес");
+    expect(html).toContain("890 ₽/мес");
+    expect(html).toContain("1 490 ₽/мес");
+    expect(html).toContain("Оптимум 15 ГБ");
+    expect(html).toContain("Zastava Pro · 199 ₽/мес");
+    expect(html).toContain("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
+    expect(html).toContain("Полный пульт в Telegram");
+    expect(html).not.toContain("390 ₽");
+    expect(html).not.toContain("1/1");
     expect(html).toContain("Подарить другу 5 дней");
+    expect(html).toContain("2 ГБ чистого резидентского прокси");
+    expect(html).toContain("Настройка под ключ · 4 990 ₽");
     expect(html).toContain("4 990 ₽");
     expect(html).toContain("6 990 ₽");
-    expect(html).toContain("1 490 ₽");
+    expect(html).not.toContain("790 ₽");
+    expect(html).not.toContain("1 190 ₽");
+    expect(html).not.toContain("1 390 ₽");
+    expect(html).not.toContain("Настройка под ключ · 1 490 ₽");
     expect(html).toContain("Для команды (3–5 чел.)");
     expect(html).toContain("Свой VPN");
+    expect(html).toContain("Бесплатно");
     expect(html).not.toContain("Concierge Team");
     expect(html).not.toContain('data-explain="proxy"');
     expect(html).toContain('data-explain="key"');
@@ -432,5 +445,56 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(cleanRoomCss).toContain(".za-win--compact .cr-header__tabs");
     expect(zaComponentsCss).toContain("padding: 5px var(--space-3)");
     expect(zaComponentsCss).toContain(".za-win--compact .za-seg button");
+  });
+
+  it("показывает баннер «Маршрут профиля недоступен» и предупреждение о Cloudflare при route_reachable=false", () => {
+    const brokenAudit: CleanRoomAuditReport = {
+      checked_at: 1_700_000_000,
+      exit_ip: "198.51.100.10",
+      exit_country: "US",
+      exit_timezone: "America/New_York",
+      ip_is_tainted: false,
+      os_tz_matches_exit: true,
+      requires_os_sync: false,
+      findings: [],
+      critical_count: 1,
+      warning_count: 0,
+      ready_to_launch: false,
+      route_reachable: false,
+      route_error: "Маршрут профиля недоступен: ключ «US Proxy 1» выключен",
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(PreFlightAuditCard, {
+        activeProfileId: "cr-main",
+        routes: ROUTES,
+        audit: brokenAudit,
+        onNavigateToConnect: vi.fn(),
+      }),
+    );
+    expect(html).toContain("Маршрут профиля недоступен");
+    expect(html).toContain("Cloudflare и ИИ не загрузятся");
+  });
+
+  it("рендерит opt-in переключатель CDP-часового пояса в CleanRoomV4SandboxCard", () => {
+    const html = renderToStaticMarkup(
+      createElement(CleanRoomV4SandboxCard, {
+        profiles: PROFILES,
+        activeProfileId: "cr-main",
+        routes: ROUTES,
+        readyToLaunch: true,
+        initialBrowsers: [
+          {
+            engine: "chrome",
+            display_name: "Google Chrome",
+            executable_path: "/Applications/Google Chrome.app",
+            available: true,
+          },
+        ],
+        onSelectProfile: vi.fn(),
+      }),
+    );
+    expect(html).toContain("Подмена часового пояса в браузере (CDP)");
+    expect(html).toContain("Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)");
   });
 });

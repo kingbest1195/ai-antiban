@@ -1,7 +1,15 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
+import { Button } from "../../ui";
 import { SosV4Screen } from "./SosV4Screen";
+import { TurnkeyHelpCard } from "./TurnkeyHelpCard";
+
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn(async () => {}),
+}));
 
 describe("SosV4Screen", () => {
   it("renders 4 Segmented tabs, anti-KYC PersonaBranch, and Gemini403Card", () => {
@@ -19,10 +27,11 @@ describe("SosV4Screen", () => {
     expect(html).toContain("Оплата");
     expect(html).toContain("Бан");
     expect(html).toContain("Открыть Бункер");
-    expect(html).toContain("Снять гео-лок");
+    expect(html).toContain("Мастер смены региона Antigravity (гео-лок)");
+    expect(html).toContain("Отправить диагностику / отчёт");
   });
 
-  it("renders BannedBranch with Clean Room jump when initialBranch=banned", () => {
+  it("renders BannedBranch with Clean Room jump and TurnkeyHelpCard when initialBranch=banned", () => {
     const html = renderToStaticMarkup(
       createElement(SosV4Screen, {
         initialBranch: "banned",
@@ -31,6 +40,30 @@ describe("SosV4Screen", () => {
     );
 
     expect(html).toContain("Чистую комнату");
-    expect(html).toContain("Снять гео-лок");
+    expect(html).toContain("Мастер смены региона Antigravity (гео-лок)");
+    expect(html).toContain("Отправить диагностику / отчёт");
+    expect(html).toContain("Не хотите разбираться сами? Настройка под ключ — 4 990 ₽");
+    expect(html).toContain("45 минут созвон под ваши задачи");
+    expect(html).toContain("Заказать в боте");
+
+    const tree = TurnkeyHelpCard();
+    const stack: unknown[] = [tree];
+    let clicked = false;
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (Array.isArray(node)) {
+        stack.push(...node);
+        continue;
+      }
+      const el = node as ReactElement<{ children?: unknown; onClick?: () => void }>;
+      if (el.type === Button && typeof el.props?.onClick === "function") {
+        el.props.onClick();
+        clicked = true;
+      }
+      if (el.props?.children) stack.push(el.props.children);
+    }
+    expect(clicked).toBe(true);
+    expect(openUrl).toHaveBeenCalledWith(V4_TARIFFS_COPY.deepLinks.conciergeSetup);
   });
 });

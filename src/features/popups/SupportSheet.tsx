@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { Badge, Banner, Button, Card, Field, Segmented, Sheet, cx } from "../../ui";
 import { humanizeErrorText } from "../../shared/errors";
 import {
@@ -17,12 +18,7 @@ import {
 } from "./goal1Progress";
 import "./popups.css";
 
-const DONATION_TIERS = [
-  { amount: 190, label: "190 ₽", note: "Кофе" },
-  { amount: 490, label: "490 ₽", note: "Страж" },
-  { amount: 990, label: "990 ₽", note: "Страж + 5 дней" },
-  { amount: 2490, label: "2 490 ₽", note: "Покровитель" },
-] as const;
+const DONATION_TIERS = V4_TARIFFS_COPY.supporterTiers;
 
 export interface SupportSheetProps {
   open: boolean;
@@ -239,7 +235,7 @@ export function SupportSheet({
             }}
           >
             <b>{tier.label}</b>
-            <span>{tier.note}</span>
+            <span>{tier.compactReward}</span>
           </button>
         ))}
       </div>
@@ -258,8 +254,11 @@ export function SupportSheet({
           Поддержать в Telegram ({activeRub} ₽)
         </Button>
         <Button block icon="key" onClick={() => void openExternal(GIFT_72H_BOT_URL)}>
-          Подарить другу Прокси для ИИ
+          {V4_TARIFFS_COPY.giftForFriend.title}
         </Button>
+        <div className="za-hint">
+          <span>{V4_TARIFFS_COPY.giftForFriend.summary}</span>
+        </div>
       </div>
 
       {activatedNotice && (

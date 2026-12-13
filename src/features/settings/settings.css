@@ -34,4 +34,7 @@
 .zs-settings__rollback-title{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .zs-settings__rollback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .zs-settings__exc-actions{margin-top:var(--space-2);display:flex;justify-content:flex-end}
+.zs-settings__tg-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.zs-settings__tg-code{flex:0 0 144px;width:144px;height:28px;padding:0 var(--space-2);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.zs-settings__tg-code::placeholder{text-transform:none;letter-spacing:normal}
 .zs-row__body .zs-settings__path,.zs-settings__path{display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

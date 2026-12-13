@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { humanizeErrorText } from "../../shared/errors";
 import { Badge, Banner, Button, Card, Field, Modal } from "../../ui";
 import { WatchdogMascot } from "../mascot";
@@ -240,13 +241,32 @@ export function SupporterModal({
                 Живой прогресс-бар сбора — в Telegram-боте, а при поддержке от 490 ₽ бот сразу выдаёт ключ к золотому щиту для маскота.
               </p>
             )}
+            <div className="zs-supporter-tiers" aria-label="Комплименты за поддержку">
+              {V4_TARIFFS_COPY.supporterTiers.map((tier) => (
+                <div key={tier.amount} className="zs-supporter-tier">
+                  <div className="zs-supporter-tier__head">
+                    <b>{tier.label}</b>
+                    <span>{tier.title}</span>
+                  </div>
+                  <p className="zs-supporter-tier__reward">{tier.reward}</p>
+                </div>
+              ))}
+            </div>
+            <p className="zs-t-caption" style={{ color: "var(--ink-3)", margin: 0 }}>
+              Вся защита в программе бесплатна навсегда — бонусы дарим как честный комплимент за поддержку.
+            </p>
             <div className="zs-supporter-actions">
               <Button variant="primary" onClick={() => openExternal(SUPPORT_GOAL1_BOT_URL)}>
                 Открыть сбор в Telegram
               </Button>
               <Button variant="quiet" onClick={() => openExternal(GIFT_72H_BOT_URL)}>
-                Подарить другу 5 дней Прокси для ИИ
+                {V4_TARIFFS_COPY.giftForFriend.title}
               </Button>
+            </div>
+            <div className="zs-supporter-gift">
+              <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
+                {V4_TARIFFS_COPY.giftForFriend.summary}
+              </p>
             </div>
           </div>
         </Card>

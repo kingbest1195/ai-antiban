@@ -66,6 +66,14 @@ fn unwraps_import_and_k_wrappers_with_trailing_slashes_and_encoding() {
         Some("zastava://supporter/abc.sig".to_string())
     );
     assert_eq!(
+        normalize_deep_link_url("zastava://import?setup=ZSTV-ABCD-2345/"),
+        Some("zastava://setup/ZSTV-ABCD-2345".to_string())
+    );
+    assert_eq!(
+        normalize_deep_link_url("  \"ZASTAVA://setup/ZSTV-ABCD-2345/\" "),
+        Some("ZASTAVA://setup/ZSTV-ABCD-2345".to_string())
+    );
+    assert_eq!(
         normalize_deep_link_url("zastava://k/eyJ2IjoxfQ%3D%3D/"),
         Some("zastava://eyJ2IjoxfQ==".to_string())
     );

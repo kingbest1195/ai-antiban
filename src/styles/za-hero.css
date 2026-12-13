@@ -61,8 +61,10 @@
 
 .za-hero__ip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
+  max-width: 100%;
 }
 
 .za-hero__facts {

@@ -1,5 +1,6 @@
 import { buildChecks, buildPendingChecks, progressOf } from "../features/checks/checksModel";
 import { uncoveredAiApps } from "../features/coverage/coverageModel";
+import { PALETTE_INTENT_META_MAP } from "../features/shell-v4/searchIntents";
 import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "../features/shell-v4";
 import { formatCountryWithCode } from "../shared/lib/country";
 import type {
@@ -225,7 +226,19 @@ export interface QuickActionsInput {
   onOpenAbout: () => void;
 }
 
-/** Дополнительные быстрые команды для палитры `⌘K`. */
+function enrichQuickAction(action: ShellV4QuickAction): ShellV4QuickAction {
+  const meta = PALETTE_INTENT_META_MAP.get(action.id);
+  if (!meta) return action;
+  return {
+    ...action,
+    keywords: [action.keywords, meta.keywords].filter(Boolean).join(" "),
+    phrases: meta.phrases,
+    matchHint: meta.hint,
+    intentBoost: meta.boost,
+  };
+}
+
+/** Дополнительные быстрые команды для палитры `⌘K`, обогащённые намерениями. */
 export function buildShellQuickActions(input: QuickActionsInput): ShellV4QuickAction[] {
   return [
     {
@@ -253,7 +266,7 @@ export function buildShellQuickActions(input: QuickActionsInput): ShellV4QuickAc
       id: "quick:crash-test",
       label: "Тест обрыва VPN",
       where: "Проверки",
-      keywords: "обрыв тест симуляция killswitch",
+      keywords: "обрыв тест симуляция блокировка сети",
       onSelect: input.onOpenCrashTest,
     },
     {
@@ -263,5 +276,5 @@ export function buildShellQuickActions(input: QuickActionsInput): ShellV4QuickAc
       keywords: "версия о программе github",
       onSelect: input.onOpenAbout,
     },
-  ];
+  ].map(enrichQuickAction);
 }

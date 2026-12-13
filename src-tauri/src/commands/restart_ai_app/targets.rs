@@ -23,6 +23,22 @@ pub fn canonical_ai_app_name(raw: &str) -> Option<&'static str> {
     }
 }
 
+/// Maps Telegram Guard remote-restart app identifiers (`claude`, `cursor`, `codex`, `antigravity`)
+/// to canonical desktop app names.
+pub fn canonical_guard_restart_app(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "claude" => Some("Claude"),
+        "cursor" => Some("Cursor"),
+        "codex" => Some("Codex"),
+        "antigravity" => Some("Antigravity"),
+        _ => None,
+    }
+}
+
+pub(crate) fn canonical_restart_app_internal(raw: &str) -> Option<&'static str> {
+    canonical_ai_app_name(raw).or_else(|| (raw.trim() == "Codex").then_some("Codex"))
+}
+
 /// Returns the macOS `.app` bundle base name (without `.app`) for `app_name`.
 pub fn macos_bundle_name(app_name: &str) -> &str {
     match canonical_ai_app_name(app_name).unwrap_or_else(|| app_name.trim()) {

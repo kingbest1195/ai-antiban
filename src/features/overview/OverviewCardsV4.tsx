@@ -1,7 +1,9 @@
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Button, Icon } from "../../ui";
 import type { HeroTone } from "../../ui";
+import { buildAiRhythmViewModel, formatPeakHour, formatProductName } from "../ai-dna/aiDnaModel";
 import { StarNudgeBanner } from "../supporter";
+import { getAiRhythmStats, type AiRhythmSummary } from "../../utils/api/aiDna";
 import type { V33State } from "../../utils/api/supporter";
 
 export interface OverviewAdviceItem {
@@ -76,15 +78,56 @@ export function OverviewAdviceCard({ items, riskTone = "ok", cardRef }: Overview
 export interface OverviewWeekTeaserProps {
   archetypeLabel?: string;
   quoteText?: string;
+  initialSummary?: AiRhythmSummary;
   onOpenWeek: () => void;
 }
 
-/** Тизер-карточка «Твоя неделя в ИИ» (открывает локальную генерацию PNG и VpnBetrayalsCard). */
+export function formatOverviewRhythmTeaser(
+  summary: AiRhythmSummary,
+): { label: string; quote: string } | null {
+  const activeDays = Math.max(0, summary.active_days ?? 0);
+  if (summary.total_ai_hits <= 0 && activeDays <= 0) return null;
+  const peakStr = summary.peak_local_hour !== null && Number.isFinite(summary.peak_local_hour)
+    ? `Пик ${formatPeakHour(summary.peak_local_hour)}`
+    : null;
+  const stackItems = summary.top_stack.length > 0
+    ? summary.top_stack.slice(0, 2).map(formatProductName)
+    : summary.top_product
+      ? [formatProductName(summary.top_product)]
+      : [];
+  const stackStr = stackItems.length > 0 ? stackItems.join(" + ") : null;
+  const label = [peakStr, stackStr].filter(Boolean).join(" · ") || "Ритм недели готов";
+  const archetype = buildAiRhythmViewModel(summary, true).archetype;
+  return { label, quote: `${archetype.title} — ${archetype.tagline}` };
+}
+
+/** Тизер-карточка «Твоя неделя в ИИ» (подгружает короткую строку ритма и открывает локальный экспорт PNG). */
 export function OverviewWeekTeaser({
-  archetypeLabel = "Сводка недели и перехваты VPN",
-  quoteText = "Локальная карточка для соцсетей: собирается на устройстве без сети.",
+  archetypeLabel,
+  quoteText,
+  initialSummary,
   onOpenWeek,
 }: OverviewWeekTeaserProps) {
+  const [liveSummary, setLiveSummary] = useState<AiRhythmSummary | null>(initialSummary ?? null);
+
+  useEffect(() => {
+    if (archetypeLabel !== undefined || initialSummary) return;
+    let active = true;
+    void getAiRhythmStats(7)
+      .then((next) => {
+        if (active) setLiveSummary(next);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [archetypeLabel, initialSummary]);
+
+  const teaser = liveSummary ? formatOverviewRhythmTeaser(liveSummary) : null;
+  const resolvedLabel = archetypeLabel ?? teaser?.label ?? "Сводка недели и ритм в ИИ";
+  const resolvedQuote =
+    quoteText ?? teaser?.quote ?? "Локальная карточка для соцсетей: собирается на устройстве без сети.";
+
   return (
     <section className="zs-card za-teaser" aria-label="Твоя неделя в ИИ">
       <div className="za-teaser__row">
@@ -93,10 +136,10 @@ export function OverviewWeekTeaser({
         </span>
         <div className="zs-row__body">
           <p className="zs-row__title">Твоя неделя в ИИ</p>
-          <p className="zs-row__sub">{archetypeLabel}</p>
+          <p className="zs-row__sub">{resolvedLabel}</p>
         </div>
       </div>
-      <p className="za-quote">{quoteText}</p>
+      <p className="za-quote">{resolvedQuote}</p>
       <Button variant="secondary" icon="download" onClick={onOpenWeek}>
         Открыть карточку
       </Button>

@@ -1,31 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { isTauri } from "@tauri-apps/api/core";
 import { Button, Icon, Switch, cx } from "../../ui";
 import { WatchdogMascot } from "../mascot";
-import { auditConnection } from "../../utils/api/audit";
-import {
-  formatTzCity,
-  getTrayPopoverState,
-  hideTrayPopover,
-  showMainWindow,
-  type TrayPopoverState,
-} from "../../utils/api/trayPopover";
-import {
-  DEFAULT_TRAY_STATE,
-  countsFromReport,
-  formatTimeParts,
-  resolvePrimaryProvider,
-  resolveTrayStatusMeta,
-} from "./trayPopoverModel";
-import { shouldHandleTrayOpen, useTrayPopoverAutoSize } from "./trayPopoverSize";
+import type { TrayPopoverState } from "../../utils/api/trayPopover";
+import { TRAY_CLOSE_HINT, TRAY_QUIT_LABEL } from "./trayPopoverModel";
 import { TraySandboxRow } from "./TraySandboxRow";
-import { humanizeErrorText } from "../../shared/errors";
-import { launchCleanBrowser } from "../../utils/api/cleanRoom";
-import { toggleClaudeTelemetry } from "../../utils/api/claudeTelemetry";
-import { toggleNetworkKillswitch } from "../../utils/api/interception";
-import { getV33State } from "../../utils/api/supporter";
-import { syncOsTimezone, toggleSysproxy } from "../../utils/api/sysproxy";
+import { useTrayPopoverController } from "./useTrayPopoverController";
 import "./popups.css";
 
 export interface TrayPopoverWindowProps {
@@ -33,6 +11,8 @@ export interface TrayPopoverWindowProps {
   initialState?: TrayPopoverState;
   /** Статус «Стража Заставы» (при отсутствии читается из `getV33State`). */
   isGuardian?: boolean;
+  /** Статус «Рации в Telegram» (для предпросмотра и тестов). */
+  telegramConnected?: boolean;
   /** Счётчики проверок (переопределяют данные из getTrayPopoverState / auditConnection). */
   checksPassed?: number;
   checksTotal?: number;
@@ -42,346 +22,56 @@ export interface TrayPopoverWindowProps {
   onToggleSilence?: (next: boolean) => Promise<void> | void;
   onRunChecks?: () => Promise<void> | void;
   onOpenMain?: () => Promise<void> | void;
+  onOpenTelegramGuard?: () => Promise<void> | void;
   onOpenCleanRoom?: () => Promise<void> | void;
   onLaunchSandbox?: (profileId: string) => Promise<void> | void;
   onToggleStopAi?: (stop: boolean) => Promise<void> | void;
+  onQuitApp?: () => Promise<void> | void;
 }
 
 /** Поповер трея DS v4 (`?window=tray-popover` и `Popups kind="tray"`). */
-export function TrayPopoverWindow({
-  initialState,
-  isGuardian: isGuardianProp,
-  checksPassed,
-  checksTotal,
-  onToggleProtection,
-  onSyncTz,
-  onToggleSilence,
-  onRunChecks,
-  onOpenMain,
-  onOpenCleanRoom,
-  onLaunchSandbox,
-  onToggleStopAi,
-}: TrayPopoverWindowProps) {
-  const [state, setState] = useState<TrayPopoverState>(initialState ?? DEFAULT_TRAY_STATE);
-  const [supporterGuardian, setSupporterGuardian] = useState<boolean>(Boolean(isGuardianProp));
-  const [liveChecks, setLiveChecks] = useState<{ passed: number; total: number } | null>(() =>
-    typeof initialState?.checks_passed === "number" && typeof initialState?.checks_total === "number"
-      ? { passed: initialState.checks_passed, total: initialState.checks_total }
-      : null,
-  );
-  const [checking, setChecking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [sandboxLaunching, setSandboxLaunching] = useState(false);
-  const [sandboxError, setSandboxError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [openSeq, setOpenSeq] = useState(0);
-  const lastOpenAtRef = useRef<number | null>(null);
-  const sectionRef = useRef<HTMLElement | null>(null);
-
-  const refresh = useCallback(async () => {
-    void getV33State()
-      .then((v33) => setSupporterGuardian(Boolean(v33.supporter)))
-      .catch(() => {});
-    try {
-      const next = await getTrayPopoverState();
-      setState(next);
-      if (typeof next.checks_passed === "number" && typeof next.checks_total === "number") {
-        setLiveChecks({ passed: next.checks_passed, total: next.checks_total });
-      }
-      return next;
-    } catch {
-      // Тихий fallback при отсутствии бэкенда в превью.
-      return null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (initialState) {
-      setState(initialState);
-      if (typeof initialState.checks_passed === "number" && typeof initialState.checks_total === "number") {
-        setLiveChecks({ passed: initialState.checks_passed, total: initialState.checks_total });
-      }
-      return;
-    }
-    let active = true;
-    void refresh().then(async (next) => {
-      if (!active) return;
-      if (next && typeof next.checks_passed === "number" && typeof next.checks_total === "number") {
-        return;
-      }
-      try {
-        const report = await auditConnection(resolvePrimaryProvider(next?.primary_provider), false);
-        if (active) setLiveChecks(countsFromReport(report));
-      } catch {
-        // Нет данных до явной перепроверки.
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [initialState, refresh]);
-
-  // Реактивное обновление и повтор macOS-анимации при каждом открытии скрытого WebView.
-  useEffect(() => {
-    if (initialState) return;
-    let cancelled = false;
-    const unlistenFns: Array<() => void> = [];
-    const onRefresh = () => {
-      if (!cancelled) void refresh();
-    };
-    const onOpen = () => {
-      if (cancelled) return;
-      const now = Date.now();
-      if (!shouldHandleTrayOpen(lastOpenAtRef.current, now)) return;
-      lastOpenAtRef.current = now;
-      setOpenSeq((n) => n + 1);
-      void refresh();
-    };
-    const onVisibility = () => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        onOpen();
-      }
-    };
-
-    const tauriEnv = isTauri();
-    window.addEventListener("focus", onRefresh);
-    if (!tauriEnv && typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", onVisibility);
-    }
-
-    if (tauriEnv) {
-      const track = (p: Promise<() => void>) =>
-        p.then((u) => {
-          if (cancelled) u();
-          else unlistenFns.push(u);
-        });
-      track(listen("tray://popover-opened", onOpen));
-      for (const ev of [
-        "tray://state-changed",
-        "tray://killswitch-toggled",
-        "guard://pause-status-changed",
-        "network://changed",
-        "sysproxy://changed",
-        "interceptor://resolved",
-      ]) {
-        track(listen(ev, onRefresh));
-      }
-    }
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onRefresh);
-      if (!tauriEnv && typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", onVisibility);
-      }
-      unlistenFns.forEach((u) => u());
-    };
-  }, [initialState, refresh]);
-
-  // Обновление часов раз в минуту (на границе минуты).
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  // Подгоняем высоту окна `tray-popover` под содержимое + отступ тени без лишнего пустого хвоста.
-  useTrayPopoverAutoSize(sectionRef, !initialState, openSeq);
-
-  const isStopped = state.manual_killswitch || state.paused;
-  const isOn = state.protection_active;
-  const statusKind = !isOn ? "off" : isStopped ? "alert" : "ok";
-
-  const statusMeta = useMemo(
-    () => resolveTrayStatusMeta(statusKind, state.synced_target_tz),
-    [statusKind, state.synced_target_tz],
-  );
-
-  const realClock = useMemo(() => {
-    if (state.real_time && /^\d{1,2}:\d{2}$/.test(state.real_time)) {
-      const [hh, mm] = state.real_time.split(":");
-      return { hh: hh.padStart(2, "0"), mm };
-    }
-    return formatTimeParts(state.home_tz, nowMs);
-  }, [state.real_time, state.home_tz, nowMs]);
-
-  const sysClock = useMemo(
-    () => formatTimeParts(state.synced_target_tz ?? state.home_tz, nowMs),
-    [state.synced_target_tz, state.home_tz, nowMs],
-  );
-
-  const handleToggleProtection = async (next: boolean) => {
-    if (busy) return;
-    setBusy(true);
-    setState((prev) => ({ ...prev, protection_active: next, manual_killswitch: false }));
-    try {
-      if (onToggleProtection) await onToggleProtection(next);
-      else await toggleSysproxy(next);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSyncTz = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (onSyncTz) await onSyncTz();
-      else await syncOsTimezone();
-      setState((prev) => ({ ...prev, tz_synced: true }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleToggleSilence = async (next: boolean) => {
-    if (busy) return;
-    setBusy(true);
-    setState((prev) => ({ ...prev, claude_telemetry_active: next }));
-    try {
-      if (onToggleSilence) {
-        await onToggleSilence(next);
-      } else {
-        const res = await toggleClaudeTelemetry(next);
-        setState((prev) => ({ ...prev, claude_telemetry_active: res.profile !== "off" }));
-      }
-    } catch {
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRunChecks = async () => {
-    if (checking) return;
-    setChecking(true);
-    try {
-      if (onRunChecks) {
-        await onRunChecks();
-      } else {
-        const report = await auditConnection(resolvePrimaryProvider(state.primary_provider), true);
-        setLiveChecks(countsFromReport(report));
-        await refresh();
-      }
-    } catch {
-      await refresh();
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const handleOpenMain = async () => {
-    if (onOpenMain) {
-      await onOpenMain();
-      return;
-    }
-    await showMainWindow();
-    await hideTrayPopover();
-  };
-
-  const handleOpenCleanRoom = async () => {
-    if (onOpenCleanRoom) {
-      await onOpenCleanRoom();
-      return;
-    }
-    await showMainWindow("cleanroom");
-    await hideTrayPopover();
-  };
-
-  const handleLaunchSandbox = async (profileId: string) => {
-    if (sandboxLaunching) return;
-    setSandboxLaunching(true);
-    setSandboxError(null);
-    try {
-      if (onLaunchSandbox) {
-        await onLaunchSandbox(profileId);
-      } else {
-        await launchCleanBrowser(profileId);
-        await refresh();
-      }
-    } catch (err) {
-      setSandboxError(humanizeErrorText(err));
-    } finally {
-      setSandboxLaunching(false);
-    }
-  };
-
-  const handleStopOrResume = async () => {
-    if (busy) return;
-    if (!isOn) {
-      await handleToggleProtection(true);
-      return;
-    }
-    const nextStop = !isStopped;
-    setBusy(true);
-    setState((prev) => ({ ...prev, manual_killswitch: nextStop, paused: nextStop }));
-    try {
-      if (onToggleStopAi) await onToggleStopAi(nextStop);
-      else await toggleNetworkKillswitch(nextStop);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const silenceOn = state.claude_telemetry_active;
-  const resolvedChecksPassed = checksPassed ?? liveChecks?.passed ?? state.checks_passed ?? null;
-  const resolvedChecksTotal = checksTotal ?? liveChecks?.total ?? state.checks_total ?? null;
-  const checksSummary =
-    resolvedChecksPassed !== null && resolvedChecksTotal !== null
-      ? `${resolvedChecksPassed} из ${resolvedChecksTotal}`
-      : "Нет данных";
-  const hasRealHome = Boolean(state.home_tz_label || state.home_tz || state.current_os_tz);
-  const homeLabel = state.home_tz_label || state.current_os_tz || state.home_tz || "Исходный пояс";
-  const targetLabel = state.synced_target_tz || "пояс выхода";
-  const matchedCityLabel = formatTzCity(state.current_os_tz || state.synced_target_tz);
-  const tzMatched = !state.tz_synced && Boolean(state.tz_matches_exit);
-  const tzMismatchText =
-    hasRealHome && state.synced_target_tz
-      ? `${homeLabel} вместо ${state.synced_target_tz}`
-      : hasRealHome
-        ? `${homeLabel} (не синхронизирован с выходом)`
-        : "Пояс ОС не синхронизирован с выходом";
-  const feedText =
-    statusKind === "ok"
-      ? `${state.protected_requests} защищено · ${state.intercepted_leaks} сбоев · ${state.direct_bypassed_requests} напрямую`
-      : "Запросы к ИИ ждут";
-
-  const resolvedGuardian = isGuardianProp ?? supporterGuardian;
+export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
+  const c = useTrayPopoverController({
+    ...props,
+    isGuardianProp: props.isGuardian,
+    telegramConnectedProp: props.telegramConnected,
+  });
 
   return (
     <section
-      ref={sectionRef}
-      key={openSeq}
+      ref={c.sectionRef}
+      key={c.openSeq}
       className="zp-win zp-win--tray zp-tray"
       aria-label="Застава в трее"
     >
       <div className="zp-tray__head">
-        <WatchdogMascot state={statusMeta.mascot} size={32} variant="v4" guardian={resolvedGuardian} decorative />
+        <WatchdogMascot state={c.statusMeta.mascot} size={32} variant="v4" guardian={c.resolvedGuardian} decorative />
         <div className="zp-tray__st">
-          <b style={{ color: statusMeta.titleColor }}>{statusMeta.title}</b>
-          <span>{statusMeta.sub}</span>
+          <b style={{ color: c.statusMeta.titleColor }}>{c.statusMeta.title}</b>
+          <span>{c.statusMeta.sub}</span>
         </div>
-        <Switch checked={isOn} disabled={busy} aria-label="Защита" onChange={handleToggleProtection} />
+        <Switch checked={c.isOn} disabled={c.busy} aria-label="Защита" onChange={c.handleToggleProtection} />
       </div>
 
-      {state.tz_synced && (
+      {c.state.tz_synced && (
         <div className="zp-time" data-testid="tray-real-time">
           <div>
             <p className="zp-row__s">Ваше время</p>
             <p className="zp-time__big">
-              {realClock.hh}
+              {c.realClock.hh}
               <em>:</em>
-              {realClock.mm}
+              {c.realClock.mm}
             </p>
           </div>
           <div className="zp-time__meta">
-            <b>{homeLabel}</b>
-            Часы компьютера показывают {sysClock.hh}:{sysClock.mm} — это {targetLabel}, так нужно для защиты
+            <b>{c.homeLabel}</b>
+            Часы компьютера показывают {c.sysClock.hh}:{c.sysClock.mm} — это {c.targetLabel}, так нужно для защиты
           </div>
         </div>
       )}
 
       <div className="zp-rows">
-        {!state.tz_synced && tzMatched && (
+        {!c.state.tz_synced && c.tzMatched && (
           <div className="zp-row" data-testid="tray-tz-matched">
             <span style={{ color: "var(--brand-text)", display: "inline-flex" }}>
               <Icon name="check" size={16} />
@@ -389,20 +79,20 @@ export function TrayPopoverWindow({
             <div className="zp-row__b">
               <p className="zp-row__t">Часовой пояс</p>
               <p className="zp-row__s" style={{ color: "var(--brand-text)" }}>
-                {matchedCityLabel} · совпадает с выходом
+                {c.matchedCityLabel} · совпадает с выходом
               </p>
             </div>
           </div>
         )}
 
-        {!state.tz_synced && !tzMatched && (
+        {!c.state.tz_synced && !c.tzMatched && (
           <div className="zp-row" data-testid="tray-tz-unsynced">
             <Icon name="info" size={16} />
             <div className="zp-row__b">
               <p className="zp-row__t">Часовой пояс</p>
-              <p className="zp-row__s">{tzMismatchText}</p>
+              <p className="zp-row__s">{c.tzMismatchText}</p>
             </div>
-            <Button size="sm" disabled={busy} onClick={() => void handleSyncTz()}>
+            <Button size="sm" disabled={c.busy} onClick={() => void c.handleSyncTz()}>
               Синхронизировать
             </Button>
           </div>
@@ -412,34 +102,34 @@ export function TrayPopoverWindow({
           <Icon name="shield" size={16} />
           <div className="zp-row__b">
             <p className="zp-row__t">Тишина Claude</p>
-            <p className="zp-row__s">{silenceOn ? "Отчёты отключены" : "Отчёты отправляются"}</p>
+            <p className="zp-row__s">{c.silenceOn ? "Отчёты отключены" : "Отчёты отправляются"}</p>
           </div>
-          <Switch checked={silenceOn} disabled={busy} aria-label="Тишина Claude" onChange={handleToggleSilence} />
+          <Switch checked={c.silenceOn} disabled={c.busy} aria-label="Тишина Claude" onChange={c.handleToggleSilence} />
         </div>
 
         <TraySandboxRow
-          profileId={state.clean_room_profile_id}
-          profileLabel={state.clean_room_profile_label}
-          routeLabel={state.clean_room_route_label}
-          profileStatus={state.clean_room_profile_status}
-          sandboxRunning={Boolean(state.clean_room_sandbox_running)}
-          manualKillswitch={state.manual_killswitch}
-          launching={sandboxLaunching}
-          errorText={sandboxError}
-          onLaunch={(id) => void handleLaunchSandbox(id)}
-          onOpenCleanRoom={() => void handleOpenCleanRoom()}
+          profileId={c.state.clean_room_profile_id}
+          profileLabel={c.state.clean_room_profile_label}
+          routeLabel={c.state.clean_room_route_label}
+          profileStatus={c.state.clean_room_profile_status}
+          sandboxRunning={Boolean(c.state.clean_room_sandbox_running)}
+          manualKillswitch={c.state.manual_killswitch}
+          launching={c.sandboxLaunching}
+          errorText={c.sandboxError}
+          onLaunch={(id) => void c.handleLaunchSandbox(id)}
+          onOpenCleanRoom={() => void c.handleOpenCleanRoom()}
         />
 
         <div className="zp-row">
           <Icon name="pulse" size={16} />
           <div className="zp-row__b">
             <p className="zp-row__t">Проверки</p>
-            <p className="zp-row__s">{checking ? "Проверяем…" : checksSummary}</p>
+            <p className="zp-row__s">{c.checking ? "Проверяем…" : c.checksSummary}</p>
           </div>
-          {checking ? (
+          {c.checking ? (
             <span className="zp-mini-spin" aria-hidden="true" />
           ) : (
-            <Button size="sm" variant="quiet" onClick={() => void handleRunChecks()}>
+            <Button size="sm" variant="quiet" onClick={() => void c.handleRunChecks()}>
               Ещё раз
             </Button>
           )}
@@ -449,24 +139,52 @@ export function TrayPopoverWindow({
           <Icon name="zap" size={16} />
           <div className="zp-row__b">
             <p className="zp-row__t">Лента шлюза</p>
-            <p className="zp-row__s">{feedText}</p>
+            <p className="zp-row__s">{c.feedText}</p>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="zp-row zp-row--action"
+          data-testid="tray-telegram-radio"
+          onClick={() => void c.handleOpenTelegramGuard()}
+        >
+          <Icon name="radio" size={16} />
+          <div className="zp-row__b">
+            <p className="zp-row__t">{c.telegramMeta.title}</p>
+            <p className={cx("zp-row__s", c.telegramMeta.connected && "zp-row__s--ok")}>
+              {c.telegramMeta.statusText}
+            </p>
+          </div>
+          <Icon name="chev" size={14} />
+        </button>
       </div>
 
       <div className="zp-tray__foot">
-        <Button size="sm" onClick={() => void handleOpenMain()}>
+        <Button size="sm" onClick={() => void c.handleOpenMain()}>
           Открыть Заставу
         </Button>
         <Button
           size="sm"
-          variant={statusMeta.stopVariant}
-          disabled={busy}
-          className={cx(statusKind === "ok" && "zs-btn--danger")}
-          onClick={() => void handleStopOrResume()}
+          variant={c.statusMeta.stopVariant}
+          disabled={c.busy}
+          className={cx(c.statusKind === "ok" && "zs-btn--danger")}
+          onClick={() => void c.handleStopOrResume()}
         >
-          {statusMeta.stopLabel}
+          {c.statusMeta.stopLabel}
         </Button>
+      </div>
+
+      <div className="zp-tray__quitbar">
+        <span className="zp-tray__hint">{TRAY_CLOSE_HINT}</span>
+        <button
+          type="button"
+          className="zp-tray__quit"
+          data-testid="tray-quit-btn"
+          onClick={() => void c.handleQuitApp()}
+        >
+          {TRAY_QUIT_LABEL}
+        </button>
       </div>
     </section>
   );

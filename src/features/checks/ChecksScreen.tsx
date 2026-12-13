@@ -194,8 +194,14 @@ export function ChecksScreen({
     );
   }
 
+  const activeVpnNames = (coverageSnapshot?.vpn_connected ?? [])
+    .map((n) => n.trim())
+    .filter(Boolean);
+  const systemVpnActive = activeVpnNames.length > 0;
   const activePartial = partial?.provider === activeProvider ? partial : null;
-  const built = activeReport ? buildChecks(activeReport, state) : buildPendingChecks(activePartial, state);
+  const built = activeReport
+    ? buildChecks(activeReport, state, { systemVpnActive })
+    : buildPendingChecks(activePartial, state);
   const { items, counts, total } = built;
   const { actionItems: rawActionItems, passedItems: rawPassedItems } = partitionChecksForProvider(items, activeProvider);
   const hideWifiGeo = (item: CheckItem) =>
@@ -354,6 +360,7 @@ export function ChecksScreen({
               strictPinningEnabled={strictPinningEnabled}
               onToggleStrict={onToggleStrict}
               onUnpinIp={handleUnpin}
+              systemVpnNames={activeVpnNames.length > 0 ? activeVpnNames.join(", ") : undefined}
             />
           ))}
           {passedItems.length > 0 && (

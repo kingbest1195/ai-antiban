@@ -19,6 +19,8 @@ export interface AiRhythmSummary {
   total_ai_hits: number;
   active_days: number;
   estimated_ai_hours: number;
+  longest_session_mins?: number;
+  night_hours_count?: number;
   total_intercepted_leaks: number;
   window_intercepted_leaks: number;
   leak_free_streak_days: number;
@@ -53,25 +55,27 @@ function buildMockAiRhythmSummary(windowDays = 7): AiRhythmSummary {
   const days = Math.max(1, Math.round(windowDays));
   const scale = days >= 30 ? 4 : 1;
   const hours = [
-    18 * scale, 26 * scale, 14 * scale, 4 * scale, 0, 0,
+    24 * scale, 38 * scale, 18 * scale, 6 * scale, 0, 0,
     0, 2 * scale, 6 * scale, 10 * scale, 14 * scale, 12 * scale,
     9 * scale, 11 * scale, 15 * scale, 13 * scale, 8 * scale, 7 * scale,
-    12 * scale, 16 * scale, 20 * scale, 24 * scale, 31 * scale, 38 * scale,
+    12 * scale, 16 * scale, 20 * scale, 22 * scale, 27 * scale, 31 * scale,
   ];
   return {
     window_days: days,
     product_totals: [
       { product: "claude", hits: 142 * scale, share_pct: 52 },
       { product: "antigravity", hits: 76 * scale, share_pct: 28 },
-      { product: "chatgpt", hits: 55 * scale, share_pct: 20 },
+      { product: "codex", hits: 55 * scale, share_pct: 20 },
     ],
     top_product: "claude",
-    top_stack: ["claude", "antigravity", "chatgpt"],
-    peak_local_hour: 23,
+    top_stack: ["claude", "antigravity", "codex"],
+    peak_local_hour: 1,
     hours_local: hours,
     total_ai_hits: 273 * scale,
     active_days: days >= 30 ? 19 : 6,
     estimated_ai_hours: days >= 30 ? 42 : 14,
+    longest_session_mins: days >= 30 ? 225 : 200,
+    night_hours_count: days >= 30 ? 11 : 4,
     total_intercepted_leaks: 3,
     window_intercepted_leaks: days >= 30 ? 3 : 2,
     leak_free_streak_days: 12,

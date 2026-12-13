@@ -4,17 +4,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 
+use super::cdp_ws::{
+    CANCEL, FRAME_TIMEOUT, WsFrameState, handshake, read_text_until, write_frame,
+};
+
 pub const DEVTOOLS_ACTIVE_PORT_FILE: &str = "DevToolsActivePort";
-const MAX_WS_LEN: usize = 8 * 1024 * 1024;
-const CANCEL: &str = "__cdp_cancelled__";
-const FRAME_TIMEOUT: &str = "__cdp_frame_timeout__";
 const SET_TZ: &str = "Emulation.setTimezoneOverride";
 const SET_AA: &str = "Target.setAutoAttach";
 const NEED_TZ: u8 = 1;
@@ -22,9 +20,32 @@ const NEED_AA: u8 = 2;
 const SYNC_TIMEOUT: Duration = Duration::from_millis(1500);
 const NAV_TIMEOUT: Duration = Duration::from_secs(4);
 const POLL_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_RECONNECT_FAILURES: u32 = 5;
 
-fn ensure(ok: bool, msg: &str) -> Result<(), String> {
-    ok.then_some(()).ok_or_else(|| msg.to_string())
+/// Returns `true` for Cloudflare Turnstile / anti-bot challenge OOPIFs and sub-targets that
+/// must never receive `Target.attachToTarget`, `Target.setAutoAttach`, or `Emulation.setTimezoneOverride`.
+pub fn is_excluded_cdp_target(target_type: &str, url: &str) -> bool {
+    if target_type == "browser" {
+        return false;
+    }
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let host = url::Url::parse(&lower)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
+    if host == "challenges.cloudflare.com"
+        || host.ends_with(".challenges.cloudflare.com")
+        || host == "turnstile.cloudflare.com"
+        || host.ends_with(".turnstile.workers.dev")
+    {
+        return true;
+    }
+    (host == "cloudflare.com" || host.ends_with(".cloudflare.com"))
+        && (lower.contains("/cdn-cgi/challenge-platform") || lower.contains("/turnstile"))
 }
 
 pub type CdpNavigateFallback = Box<dyn FnOnce(String) + Send + 'static>;
@@ -86,6 +107,36 @@ pub(crate) fn spawn_cdp_tz_sync_with_fallback(
     })
 }
 
+async fn read_devtools_port(
+    file: &Path,
+    poll_timeout: Duration,
+    rx: &mut watch::Receiver<bool>,
+) -> Result<Option<(u16, String)>, String> {
+    let deadline = Instant::now() + poll_timeout;
+    loop {
+        if *rx.borrow() {
+            return Ok(None);
+        }
+        if let Ok(raw) = tokio::fs::read_to_string(file).await {
+            let mut lines = raw.lines().map(str::trim).filter(|l| !l.is_empty());
+            if let (Some(ps), Some(ws)) = (lines.next(), lines.next())
+                && let Ok(port) = ps.parse::<u16>()
+                && port > 0
+                && ws.starts_with('/')
+            {
+                return Ok(Some((port, ws.to_string())));
+            }
+        }
+        let rem = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or("DevToolsActivePort timeout")?;
+        tokio::select! {
+            _ = rx.changed() => return Ok(None),
+            _ = tokio::time::sleep(rem.min(Duration::from_millis(50))) => {}
+        }
+    }
+}
+
 pub async fn run_cdp_tz_sync_with_url(
     profile_dir: &Path,
     timezone_id: &str,
@@ -94,61 +145,121 @@ pub async fn run_cdp_tz_sync_with_url(
     rx: &mut watch::Receiver<bool>,
 ) -> Result<bool, String> {
     let file = profile_dir.join(DEVTOOLS_ACTIVE_PORT_FILE);
-    let deadline = Instant::now() + poll_timeout;
-    let (port, path) = loop {
-        if *rx.borrow() {
-            return Ok(false);
-        }
-        if let Ok(raw) = tokio::fs::read_to_string(&file).await {
-            let mut lines = raw.lines().map(str::trim).filter(|l| !l.is_empty());
-            if let (Some(ps), Some(ws)) = (lines.next(), lines.next())
-                && let Ok(port) = ps.parse::<u16>()
-                && port > 0
-                && ws.starts_with('/')
-            {
-                break (port, ws.to_string());
-            }
-        }
-        let rem = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or("DevToolsActivePort timeout")?;
-        tokio::select! {
-            _ = rx.changed() => return Ok(false),
-            _ = tokio::time::sleep(rem.min(Duration::from_millis(50))) => {}
-        }
+    let Some((mut port, mut path)) = read_devtools_port(&file, poll_timeout, rx).await? else {
+        return Ok(false);
     };
-    let s = tokio::select! {
-        _ = rx.changed() => return Ok(false),
-        r = TcpStream::connect(("127.0.0.1", port)) => r.map_err(|e| e.to_string())?,
-    };
-    let pending_url = target_url
+    let initial_url = target_url
         .map(str::trim)
         .filter(|u| !u.is_empty())
         .map(str::to_string);
-    let mut ws = WsConn {
-        s,
-        rx,
-        tz: timezone_id,
-        id: 1,
-        pending_url,
-        st: State::default(),
-    };
-    match ws.run(port, &path).await {
-        Err(ref e) if e == CANCEL => Ok(ws.st.navigated),
-        Ok(()) => Ok(ws.st.navigated),
-        Err(e) => Err(e),
+    let mut ever_connected = false;
+    let mut navigated = false;
+    let mut reconnect_failures = 0u32;
+
+    loop {
+        if *rx.borrow() {
+            return Ok(navigated);
+        }
+        let s = match tokio::select! {
+            _ = rx.changed() => return Ok(navigated),
+            r = TcpStream::connect(("127.0.0.1", port)) => r,
+        } {
+            Ok(stream) => stream,
+            Err(err) => {
+                if !ever_connected {
+                    return Err(err.to_string());
+                }
+                reconnect_failures += 1;
+                if reconnect_failures >= MAX_RECONNECT_FAILURES {
+                    crate::diagnostics::record(
+                        "clean_room:cdp_tz",
+                        &format!("CDP reconnect limit reached after WS EOF: {err}"),
+                    );
+                    return Ok(navigated);
+                }
+                let backoff = Duration::from_millis(60 * (1u64 << reconnect_failures.min(3)));
+                tokio::select! {
+                    _ = rx.changed() => return Ok(navigated),
+                    _ = tokio::time::sleep(backoff) => {}
+                }
+                if let Ok(Some((p, ws_path))) =
+                    read_devtools_port(&file, Duration::from_millis(200), rx).await
+                {
+                    port = p;
+                    path = ws_path;
+                }
+                continue;
+            }
+        };
+
+        let pending_url = if navigated { None } else { initial_url.clone() };
+        let mut ws = WsConn {
+            s,
+            rx,
+            tz: timezone_id,
+            id: 1,
+            pending_url,
+            st: State::default(),
+        };
+        if let Err(err) = handshake(&mut ws.s, ws.rx, &mut ws.st.ws.buf, port, &path).await {
+            if err == CANCEL {
+                return Ok(navigated);
+            }
+            if !ever_connected {
+                return Err(err);
+            }
+            reconnect_failures += 1;
+            if reconnect_failures >= MAX_RECONNECT_FAILURES {
+                return Ok(navigated);
+            }
+            let backoff = Duration::from_millis(60 * (1u64 << reconnect_failures.min(3)));
+            tokio::select! {
+                _ = ws.rx.changed() => return Ok(navigated),
+                _ = tokio::time::sleep(backoff) => {}
+            }
+            continue;
+        }
+        ever_connected = true;
+        reconnect_failures = 0;
+
+        let res = ws.run_session().await;
+        navigated |= ws.st.navigated;
+        match res {
+            Err(ref e) if e == CANCEL => return Ok(navigated),
+            Err(e) if initial_url.is_some() && !navigated && e == "initial page target attach timeout" => {
+                return Err(e);
+            }
+            Ok(()) | Err(_) => {
+                if *rx.borrow() {
+                    return Ok(navigated);
+                }
+                crate::diagnostics::record(
+                    "clean_room:cdp_tz",
+                    "CDP WebSocket disconnected (WS EOF), attempting reconnect",
+                );
+                tokio::select! {
+                    _ = rx.changed() => return Ok(navigated),
+                    _ = tokio::time::sleep(Duration::from_millis(60)) => {}
+                }
+                if let Ok(Some((p, ws_path))) =
+                    read_devtools_port(&file, Duration::from_millis(200), rx).await
+                {
+                    port = p;
+                    path = ws_path;
+                }
+            }
+        }
     }
 }
 
 #[derive(Default)]
 struct State {
-    buf: Vec<u8>,
-    frag_op: Option<u8>,
-    frag_buf: Vec<u8>,
+    ws: WsFrameState,
     pending: HashMap<u64, (&'static str, Option<String>, Option<String>)>,
     sessions: HashMap<String, (bool, u8, bool, Instant)>,
     seen: HashSet<String>,
     synced: HashSet<String>,
+    detach_after_resume: HashSet<String>,
     navigated: bool,
 }
 
@@ -162,8 +273,7 @@ struct WsConn<'a> {
 }
 
 impl WsConn<'_> {
-    async fn run(&mut self, port: u16, path: &str) -> Result<(), String> {
-        self.handshake(port, path).await?;
+    async fn run_session(&mut self) -> Result<(), String> {
         let nav_dl = self
             .pending_url
             .as_ref()
@@ -204,12 +314,12 @@ impl WsConn<'_> {
                 .fold(self.pending_url.as_ref().and(nav_dl), |acc, s| {
                     Some(acc.map_or(s.3 + SYNC_TIMEOUT, |c| c.min(s.3 + SYNC_TIMEOUT)))
                 });
-            let raw = match self.read_text_until(next_dl).await {
+            let raw = match read_text_until(&mut self.s, self.rx, &mut self.st.ws, next_dl).await {
                 Ok(Some(t)) => t,
                 Ok(None) => return Ok(()),
                 Err(e) if e == FRAME_TIMEOUT => continue,
                 Err(e) if e == CANCEL => {
-                    let _ = self.write_frame(0x8, &1000u16.to_be_bytes()).await;
+                    let _ = write_frame(&mut self.s, 0x8, &1000u16.to_be_bytes()).await;
                     return Err(e);
                 }
                 Err(e) => return Err(e),
@@ -224,8 +334,9 @@ impl WsConn<'_> {
                 }
                 if let Some(sid) = p["sessionId"].as_str() {
                     let ttype = p["targetInfo"]["type"].as_str().unwrap_or("");
+                    let url = p["targetInfo"]["url"].as_str().unwrap_or("");
                     let wfd = p["waitingForDebugger"].as_bool() == Some(true);
-                    self.on_attached(sid, ttype, wfd).await?;
+                    self.on_attached(sid, ttype, url, wfd).await?;
                 }
                 continue;
             }
@@ -250,8 +361,10 @@ impl WsConn<'_> {
                         continue;
                     };
                     let tt = info["type"].as_str().unwrap_or("");
+                    let url = info["url"].as_str().unwrap_or("");
                     let attached = info["attached"].as_bool() == Some(true);
                     if tt != "browser"
+                        && !is_excluded_cdp_target(tt, url)
                         && (!attached || tt == "page")
                         && self.st.seen.insert(tid.into())
                     {
@@ -265,7 +378,13 @@ impl WsConn<'_> {
             } else if method == "Target.attachToTarget"
                 && let Some(sid) = msg["result"]["sessionId"].as_str()
             {
-                self.on_attached(sid, ttype_opt.as_deref().unwrap_or("page"), false)
+                self.on_attached(sid, ttype_opt.as_deref().unwrap_or("page"), "", false)
+                    .await?;
+            } else if method == "Runtime.runIfWaitingForDebugger"
+                && let Some(sid) = sid_opt.as_deref()
+                && self.st.detach_after_resume.remove(sid)
+            {
+                self.cmd("Target.detachFromTarget", json!({ "sessionId": sid }), None)
                     .await?;
             } else if let Some(sid) = sid_opt.as_deref()
                 && let Some(st) = self.st.sessions.get_mut(sid)
@@ -281,7 +400,28 @@ impl WsConn<'_> {
         }
     }
 
-    async fn on_attached(&mut self, sid: &str, ttype: &str, waiting: bool) -> Result<(), String> {
+    async fn on_attached(
+        &mut self,
+        sid: &str,
+        ttype: &str,
+        url: &str,
+        waiting: bool,
+    ) -> Result<(), String> {
+        if is_excluded_cdp_target(ttype, url) {
+            crate::diagnostics::record(
+                "clean_room:cdp_tz",
+                &format!("skipped excluded CDP target ({ttype}): {url}"),
+            );
+            if waiting {
+                self.st.detach_after_resume.insert(sid.to_string());
+                self.cmd("Runtime.runIfWaitingForDebugger", json!({}), Some(sid))
+                    .await?;
+            } else {
+                self.cmd("Target.detachFromTarget", json!({ "sessionId": sid }), None)
+                    .await?;
+            }
+            return Ok(());
+        }
         if !self.st.synced.insert(sid.to_string()) {
             if waiting && let Some(st) = self.st.sessions.get_mut(sid) {
                 st.2 = true;
@@ -329,155 +469,6 @@ impl WsConn<'_> {
         Ok(())
     }
 
-    async fn read_sock(&mut self, deadline: Option<Instant>) -> Result<(), String> {
-        ensure(!*self.rx.borrow(), CANCEL)?;
-        let mut tmp = [0u8; 4096];
-        let sleep = async {
-            match deadline {
-                Some(dl) => tokio::time::sleep_until(dl.into()).await,
-                None => std::future::pending::<()>().await,
-            }
-        };
-        let got = tokio::select! {
-            _ = self.rx.changed() => return Err(CANCEL.into()),
-            _ = sleep => return Err(FRAME_TIMEOUT.into()),
-            r = self.s.read(&mut tmp) => r.map_err(|e| e.to_string())?,
-        };
-        ensure(got > 0, "WS EOF")?;
-        self.st.buf.extend_from_slice(&tmp[..got]);
-        Ok(())
-    }
-
-    async fn handshake(&mut self, port: u16, path: &str) -> Result<(), String> {
-        let key = STANDARD.encode(uuid::Uuid::new_v4().as_bytes());
-        let mut ctx = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
-        ctx.update(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes());
-        let expected = STANDARD.encode(ctx.finish().as_ref());
-        let req = format!(
-            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        );
-        self.s
-            .write_all(req.as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
-        let end = loop {
-            if let Some(p) = self.st.buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                break p;
-            }
-            ensure(self.st.buf.len() < 16 * 1024, "WS headers too large")?;
-            self.read_sock(None).await?;
-        };
-        let head = std::str::from_utf8(&self.st.buf[..end]).map_err(|_| "WS non-UTF8")?;
-        let mut lines = head.split("\r\n");
-        let status = lines.next().unwrap_or("");
-        let (mut acc, mut upg, mut conn) = (false, false, false);
-        for (k, v) in lines.filter_map(|l| l.split_once(':')) {
-            let (kl, vt) = (k.trim().to_ascii_lowercase(), v.trim());
-            acc |= kl == "sec-websocket-accept" && vt == expected;
-            upg |= kl == "upgrade" && vt.eq_ignore_ascii_case("websocket");
-            conn |= kl == "connection" && vt.to_ascii_lowercase().contains("upgrade");
-        }
-        let ok_status = status.contains(" 101 ") || status.ends_with(" 101");
-        ensure(ok_status && acc && upg && conn, "WS handshake rejected")?;
-        self.st.buf = self.st.buf.split_off(end + 4);
-        Ok(())
-    }
-
-    async fn write_frame(&mut self, op: u8, payload: &[u8]) -> Result<(), String> {
-        let mut f = Vec::with_capacity(14 + payload.len());
-        f.push(0x80 | (op & 0x0f));
-        let n = payload.len();
-        if n < 126 {
-            f.push(0x80 | n as u8);
-        } else if n <= 65535 {
-            f.extend_from_slice(&[0xfe, (n >> 8) as u8, n as u8]);
-        } else {
-            f.push(0xff);
-            f.extend_from_slice(&(n as u64).to_be_bytes());
-        }
-        let mask = *uuid::Uuid::new_v4().as_bytes();
-        f.extend_from_slice(&mask[..4]);
-        f.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i & 3]));
-        self.s.write_all(&f).await.map_err(|e| e.to_string())
-    }
-
-    fn try_pop_frame(&mut self) -> Result<Option<(bool, u8, Vec<u8>)>, String> {
-        let buf = &mut self.st.buf;
-        if buf.len() < 2 {
-            return Ok(None);
-        }
-        let (fin, op, b) = ((buf[0] & 0x80) != 0, buf[0] & 0x0f, buf[1] & 0x7f);
-        let mut hdr = 2usize;
-        let len: usize = if b < 126 {
-            b as usize
-        } else {
-            let ext = if b == 126 { 2 } else { 8 };
-            if buf.len() < hdr + ext {
-                return Ok(None);
-            }
-            let raw = &buf[hdr..hdr + ext];
-            hdr += ext;
-            usize::try_from(raw.iter().fold(0u64, |a, &x| (a << 8) | x as u64))
-                .map_err(|_| "WS size")?
-        };
-        ensure(len <= MAX_WS_LEN, "WS frame too large")?;
-        let mask_len = if (buf[1] & 0x80) != 0 { 4 } else { 0 };
-        if buf.len() < hdr + mask_len + len {
-            return Ok(None);
-        }
-        let mut payload = buf[hdr + mask_len..hdr + mask_len + len].to_vec();
-        if mask_len == 4 {
-            let mask = &buf[hdr..hdr + 4];
-            payload
-                .iter_mut()
-                .enumerate()
-                .for_each(|(i, x)| *x ^= mask[i & 3]);
-        }
-        buf.drain(..hdr + mask_len + len);
-        Ok(Some((fin, op, payload)))
-    }
-
-    async fn read_text_until(&mut self, dl: Option<Instant>) -> Result<Option<String>, String> {
-        loop {
-            while let Some((fin, op, payload)) = self.try_pop_frame()? {
-                match op {
-                    0x8 => {
-                        let _ = self
-                            .write_frame(0x8, &payload[..payload.len().min(2)])
-                            .await;
-                        return Ok(None);
-                    }
-                    0x9 => {
-                        self.write_frame(0xA, &payload).await?;
-                        continue;
-                    }
-                    0xA => continue,
-                    0..=2 => {
-                        if op != 0 {
-                            self.st.frag_op = Some(op);
-                            self.st.frag_buf.clear();
-                        } else {
-                            ensure(self.st.frag_op.is_some(), "WS continuation")?;
-                        }
-                        ensure(
-                            self.st.frag_buf.len() + payload.len() <= MAX_WS_LEN,
-                            "WS overflow",
-                        )?;
-                        self.st.frag_buf.extend_from_slice(&payload);
-                        if fin && self.st.frag_op.take() == Some(0x1) {
-                            let bytes = std::mem::take(&mut self.st.frag_buf);
-                            return String::from_utf8(bytes)
-                                .map(Some)
-                                .map_err(|_| "WS UTF-8".into());
-                        }
-                    }
-                    _ => return Err("WS unsupported opcode".into()),
-                }
-            }
-            self.read_sock(dl).await?;
-        }
-    }
-
     async fn cmd(
         &mut self,
         method: &'static str,
@@ -490,7 +481,7 @@ impl WsConn<'_> {
         if let Some(s) = sid {
             cmd["sessionId"] = Value::String(s.into());
         }
-        self.write_frame(0x1, cmd.to_string().as_bytes()).await?;
+        write_frame(&mut self.s, 0x1, cmd.to_string().as_bytes()).await?;
         let sid_owned = sid.map(str::to_string);
         self.st.pending.insert(id, (method, sid_owned, None));
         Ok(id)

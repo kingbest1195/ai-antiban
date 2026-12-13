@@ -41,6 +41,7 @@ pub struct GatewayStatsTracker {
     pub direct_bypassed_requests: AtomicU64,
     pub active_ai_tunnels: AtomicU64,
     pub telemetry_blocked_count: AtomicU64,
+    pub pending_survival_leaks: AtomicU64,
     pub last_protected_host: std::sync::RwLock<Option<String>>,
     pub recent_events: std::sync::RwLock<VecDeque<RecentGatewayEvent>>,
 }
@@ -73,6 +74,7 @@ impl GatewayStatsTracker {
             direct_bypassed_requests: AtomicU64::new(0),
             active_ai_tunnels: AtomicU64::new(0),
             telemetry_blocked_count: AtomicU64::new(0),
+            pending_survival_leaks: AtomicU64::new(0),
             last_protected_host: std::sync::RwLock::new(None),
             recent_events: std::sync::RwLock::new(VecDeque::with_capacity(MAX_RECENT_EVENTS)),
         }
@@ -84,6 +86,12 @@ impl GatewayStatsTracker {
 
     pub fn telemetry_blocked_count(&self) -> u64 {
         self.telemetry_blocked_count.load(Ordering::Relaxed)
+    }
+
+    /// Atomically drains intercepted leaks since the last persistence sync.
+    pub fn drain_pending_survival_leaks(&self) -> u32 {
+        let count = self.pending_survival_leaks.swap(0, Ordering::SeqCst);
+        u32::try_from(count).unwrap_or(u32::MAX)
     }
 
     pub fn record_protected(&self, host: &str, provider: &str, country: &str) {
@@ -120,6 +128,7 @@ impl GatewayStatsTracker {
             return;
         }
         self.intercepted_leaks.fetch_add(1, Ordering::SeqCst);
+        self.pending_survival_leaks.fetch_add(1, Ordering::SeqCst);
         let event = RecentGatewayEvent {
             timestamp: crate::auditor::network::current_timestamp(),
             host: host.to_string(),

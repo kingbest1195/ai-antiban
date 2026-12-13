@@ -586,3 +586,62 @@ async fn clean_checkout_and_payshield_confirmation_record_payment_without_kyc() 
 
     srv_task.abort();
 }
+
+#[test]
+fn honest_longest_session_night_hours_legacy_compat_and_codex_bucket_separation() {
+    use zastava_lib::state::classify_ai_product_with_hint;
+
+    let store = AiDnaStore::new_in_memory();
+    let d1 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+    let d2 = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let base_ts: u64 = 1_796_860_800; // monotonic unix seconds
+
+    // Continuous 45-min session with gaps <= 15 min (0m, +12m, +26m, +40m, +45m), then 16m break (+61m).
+    for (idx, offset_mins) in [0u64, 12, 26, 40, 45, 61].iter().enumerate() {
+        let inst = std::time::Instant::now() + Duration::from_secs((idx as u64 + 1) * 40);
+        store.record_domain_hit_with_ts(
+            "api.anthropic.com:443",
+            Some("claude-code/1.0"),
+            None,
+            inst,
+            d1,
+            if *offset_mins < 60 { 1 } else { 2 },
+            base_ts + offset_mins * 60,
+        );
+    }
+    // Night hours on d1: hours 0, 1, 2 (00:00..03:00 -> 3 slots). Add hour 0 & 4 on d2, plus 05:00 & 14:00.
+    store.record_domain_hit_at("claude.ai", d1, 0);
+    store.record_domain_hit_at("api.openai.com", d2, 0);
+    store.record_domain_hit_at("api.openai.com", d2, 4);
+    store.record_domain_hit_at("api.openai.com", d2, 5);
+    store.record_domain_hit_at("api.openai.com", d2, 14);
+
+    let summary = store.build_summary_at(7, d2);
+    assert_eq!(summary.active_days, 2);
+    assert_eq!(summary.longest_session_mins, 45, "must measure <=15m continuous gap, not slot hours");
+    assert_eq!(summary.night_hours_count, 5, "slots 0,1,2 on d1 + slots 0,4 on d2");
+
+    // Legacy ai_dna_stats.json without longest_session_mins deserializes cleanly.
+    let legacy_json = r#"{
+        "schema_version": 1,
+        "days": {
+            "2026-12-10": {
+                "products": { "claude": 3 },
+                "hours_local": [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                "intercepted_leaks": 0
+            }
+        }
+    }"#;
+    let legacy: AiRhythmStats = serde_json::from_str(legacy_json).unwrap();
+    let leg_sum = legacy.build_summary_at(7, d1);
+    assert_eq!(leg_sum.longest_session_mins, 0);
+    assert_eq!(leg_sum.night_hours_count, 1);
+    assert_eq!(leg_sum.active_days, 1);
+
+    // Zero-MITM codex / chatgpt / cursor / claude disambiguation.
+    assert_eq!(classify_ai_product_with_hint("api.openai.com:443", Some("codex-cli/0.2.0"), None), Some("codex"));
+    assert_eq!(classify_ai_product_with_hint("chatgpt.com:443", None, Some("codex-desktop")), Some("codex"));
+    assert_eq!(classify_ai_product_with_hint("chatgpt.com:443", Some("Mozilla/5.0"), None), Some("chatgpt"));
+    assert_eq!(classify_ai_product_with_hint("api.anthropic.com:443", Some("Cursor/0.46"), None), Some("cursor"));
+    assert_eq!(classify_ai_product_with_hint("api.anthropic.com:443", Some("claude-code/1.0"), None), Some("claude"));
+}

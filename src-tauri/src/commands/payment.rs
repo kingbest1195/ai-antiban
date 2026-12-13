@@ -304,11 +304,13 @@ pub async fn activate_post_payment_quarantine(
     exit_ip: Option<String>,
     exit_asn: Option<u32>,
     exit_country: Option<String>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     auditor: tauri::State<'_, Auditor>,
     ai_dna: tauri::State<'_, crate::state::AiDnaStore>,
 ) -> Result<PostPaymentQuarantineStatus, String> {
-    activate_post_payment_quarantine_with(
+    let pid_for_label = profile_id.clone();
+    let status = activate_post_payment_quarantine_with(
         QuarantineActivationInput {
             profile_id,
             route_id,
@@ -320,7 +322,18 @@ pub async fn activate_post_payment_quarantine(
         &auditor,
         Some(&ai_dna),
     )
-    .await
+    .await?;
+    if status.active {
+        let label = super::clean_room::resolve_quarantine_profile_label(
+            &state,
+            pid_for_label.as_deref(),
+        )
+        .await;
+        let started_at = status.quarantine.as_ref().map(|q| q.started_at);
+        super::clean_room::notify_guard_quarantine_async(&app, &state, "start", label, started_at)
+            .await;
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -335,9 +348,15 @@ pub async fn get_post_payment_quarantine_status(
 pub async fn override_post_payment_quarantine(
     profile_id: Option<String>,
     reason: Option<String>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
 ) -> Result<PostPaymentQuarantineStatus, String> {
-    override_quarantine_in(&state, profile_id.as_deref(), reason.as_deref()).await
+    let pid_for_label = profile_id.clone();
+    let status = override_quarantine_in(&state, profile_id.as_deref(), reason.as_deref()).await?;
+    let label =
+        super::clean_room::resolve_quarantine_profile_label(&state, pid_for_label.as_deref()).await;
+    super::clean_room::notify_guard_quarantine_async(&app, &state, "stop", label, None).await;
+    Ok(status)
 }
 
 #[tauri::command]

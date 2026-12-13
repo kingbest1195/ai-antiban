@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { RouteView, UpstreamProxyConfig } from "../../types";
 import { openZastavaBot } from "../../utils/opener";
 import {
@@ -18,6 +19,8 @@ import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { formatRouteEntryFallback, resolveRouteCountry, resolveRouteExitIp } from "../../shared/lib/routeDisplay";
 import { formatRemainingTimeRu, isGiftRoute } from "../../shared/lib/zastavaKey";
+import { isSetupBundleInput } from "../../utils/api/setupBundle";
+import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
 export type AddKeyScope = "all" | "save_only";
@@ -36,6 +39,7 @@ interface AddKeyFormProps {
   connecting: boolean;
   onAddKey: () => void;
   suppressPrimaryCta?: boolean;
+  focusKeySeq?: number;
 }
 
 function AddKeyForm({
@@ -47,8 +51,30 @@ function AddKeyForm({
   connecting,
   onAddKey,
   suppressPrimaryCta = false,
+  focusKeySeq,
 }: AddKeyFormProps) {
   const keyExplain = useExplainProps("key");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isSetupCode = isSetupBundleInput(inputKey);
+  useEffect(() => {
+    if (!focusKeySeq || typeof window === "undefined") return;
+    const id = window.requestAnimationFrame(() => {
+      inputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      inputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [focusKeySeq]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onFocusReq = () => {
+      window.requestAnimationFrame(() => {
+        inputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        inputRef.current?.focus();
+      });
+    };
+    window.addEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+    return () => window.removeEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+  }, []);
   return (
     <div className="zs-stack gap-3">
       <div className="zs-stack gap-1">
@@ -61,8 +87,9 @@ function AddKeyForm({
         />
       </div>
       <Field
+        ref={inputRef}
         label={copy.key.fieldLabel}
-        placeholder={copy.key.placeholder}
+        placeholder="ZSTV-XXXX-XXXX, zastava://… или host:port:user:pass"
         value={inputKey}
         onChange={(e) => onInputKeyChange(e.target.value)}
         onKeyDown={(e) => {
@@ -74,7 +101,7 @@ function AddKeyForm({
         error={error ?? undefined}
         action={
           <Button onClick={onAddKey} disabled={connecting} {...keyExplain}>
-            {connecting ? copy.key.connecting : copy.key.connect}
+            {isSetupCode ? "Проверить код" : connecting ? copy.key.connecting : copy.key.connect}
           </Button>
         }
       />
@@ -110,6 +137,7 @@ interface RouteListSectionProps {
   onLegacyToggle: () => void;
   onLegacyDisconnect: () => void;
   suppressPrimaryCta?: boolean;
+  focusKeySeq?: number;
 }
 
 export function RouteListSection({
@@ -137,6 +165,7 @@ export function RouteListSection({
   onLegacyToggle,
   onLegacyDisconnect,
   suppressPrimaryCta = false,
+  focusKeySeq,
 }: RouteListSectionProps) {
   const hasRoutes = routes.length > 0;
   const isLegacyConfigured = Boolean(upstream);
@@ -315,6 +344,7 @@ export function RouteListSection({
               connecting={connecting}
               onAddKey={onAddKey}
               suppressPrimaryCta={suppressPrimaryCta}
+              focusKeySeq={focusKeySeq}
             />
           </div>
         </>
@@ -363,6 +393,7 @@ export function RouteListSection({
           connecting={connecting}
           onAddKey={onAddKey}
           suppressPrimaryCta={suppressPrimaryCta}
+          focusKeySeq={focusKeySeq}
         />
       )}
     </Card>

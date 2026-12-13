@@ -208,6 +208,12 @@ impl NetworkResolver {
         Some(entry.telemetry.clone())
     }
 
+    /// Returns the most recent direct-path telemetry entry in cache without triggering network probes.
+    pub async fn last_known_direct_telemetry(&self) -> Option<NetworkTelemetry> {
+        let r = self.cache.read().await;
+        r.get(&None).map(|entry| entry.telemetry.clone())
+    }
+
     /// Returns `true` when direct-path telemetry is present in cache and still within TTL.
     pub async fn has_fresh_direct_cache(&self) -> bool {
         let r = self.cache.read().await;

@@ -23,7 +23,10 @@ export type ExplainKey =
   | "watch"
   | "stop"
   | "unpin"
-  | "crash";
+  | "crash"
+  | "protectionCheck"
+  | "setupCode"
+  | "telegramGuard";
 
 export interface ExplainEntry {
   readonly tone: ExplainTone;
@@ -128,6 +131,21 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
     tone: "ok",
     title: "Тест обрыва",
     text: "Покажу, как остановлю запросы, если VPN пропадёт. Сеть по-настоящему не трогаю.",
+  },
+  protectionCheck: {
+    tone: "ok",
+    title: "Проверка защиты",
+    text: "Покажу ваш уровень защиты от 0 до 100 и сколько дней всё работает без утечек.",
+  },
+  setupCode: {
+    tone: "ok",
+    title: "Код настройки",
+    text: "Вставьте код ZSTV-XXXX-XXXX — покажу список изменений до записи. Без паролей и доступа к компьютеру, с откатом в один клик.",
+  },
+  telegramGuard: {
+    tone: "ok",
+    title: "Уведомления и пульт в Telegram",
+    text: "Выключено по умолчанию: программа ничего не отправляет, пока вы сами не привяжете её 6-значным кодом из бота.",
   },
 };
 

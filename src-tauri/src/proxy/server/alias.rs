@@ -65,6 +65,7 @@ impl ProxyServer {
         Ok(RouteSelection::Route(route))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn handle_alias_connect(
         &self,
         client: &mut TcpStream,
@@ -72,6 +73,8 @@ impl ProxyServer {
         port: u16,
         provider_opt: Option<ProviderId>,
         is_canary: bool,
+        peer_port: u16,
+        user_agent: Option<&str>,
     ) -> Result<(), std::io::Error> {
         if !self.check_telemetry_shield(client, host).await? {
             return Ok(());
@@ -174,7 +177,9 @@ impl ProxyServer {
                     return send_routing_changed(client).await;
                 }
                 if !is_canary {
-                    self.ai_dna.record_domain_hit(host);
+                    let app_hint = self.coverage.cached_app_hint(peer_port, user_agent);
+                    self.ai_dna
+                        .record_domain_hit_with_hint(host, user_agent, app_hint.as_deref());
                 }
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -233,7 +238,9 @@ impl ProxyServer {
                     }
                 };
                 if !is_canary {
-                    self.ai_dna.record_domain_hit(host);
+                    let app_hint = self.coverage.cached_app_hint(peer_port, user_agent);
+                    self.ai_dna
+                        .record_domain_hit_with_hint(host, user_agent, app_hint.as_deref());
                 }
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")

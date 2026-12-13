@@ -68,11 +68,13 @@ export function UpdatesSection({
 
   const versionSub = checkingUpdate
     ? copy.updates.checkingAction
-    : updateInfo
-      ? updateInfo.update_available
-        ? copy.updates.availableAction(updateInfo.latest_version)
-        : copy.updates.upToDate(updateInfo.current_version)
-      : copy.rollback.currentSub;
+    : lastCheckError
+      ? copy.updates.checkErrorTitle
+      : updateInfo
+        ? updateInfo.update_available
+          ? copy.updates.availableAction(updateInfo.latest_version)
+          : copy.updates.upToDate(updateInfo.current_version)
+        : copy.rollback.currentSub;
 
   const handleToggleRollback = () => {
     const next = !rollbackOpen;

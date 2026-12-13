@@ -514,4 +514,25 @@ describe("§7.7 Fail-closed UI: проверка, инвалидация и rout
     expect(globalFail.verdict).toBe(copy.verdict.partial);
     expect(globalFail.services.find((s) => s.id === "anthropic")?.status).toBe("missing");
   });
+
+  it("при guardPauseStatus.paused === true возвращает isPaused=true, tone='warn' и verdict 'ИИ на паузе'", () => {
+    const r = report({ provider: "anthropic", overall_status: "green", trust_score: 100 });
+    const m = model({
+      reports: { anthropic: r },
+      activeReport: r,
+      sysproxyActive: true,
+      guardPauseStatus: {
+        paused: true,
+        mode: "until_network_change",
+        gate: "blocked",
+        gate_reason: "IP сменился после выхода из сна",
+        manual_killswitch: false,
+        pending_providers: [],
+        blocked_providers: ["anthropic"],
+      },
+    });
+    expect(m.isPaused).toBe(true);
+    expect(m.tone).toBe("warn");
+    expect(m.verdict).toBe(copy.verdict.paused);
+  });
 });

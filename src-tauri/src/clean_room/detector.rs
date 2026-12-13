@@ -56,10 +56,13 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
 
     let ip_is_tainted = check_ip_collision(input, exit_ip.as_deref(), &mut findings);
     let tz_eval = evaluate_tz_guard(env.is_windows(), input.os_tz, exit_timezone.as_deref());
-    let cdp_override_available =
-        super::tz_guard::resolve_target_tz_for_spawn(env.is_windows(), exit_timezone.as_deref())
-            .is_some();
-    let requires_os_sync = env.is_windows() && tz_eval.requires_os_sync && !cdp_override_available;
+    let target_tz =
+        super::tz_guard::resolve_target_tz_for_spawn(env.is_windows(), exit_timezone.as_deref());
+    let auto_tz_sync_available = target_tz.as_deref().is_some_and(|tz| {
+        input.state_data.v42.clean_room.use_cdp_tz_fallback
+            || crate::os_tz::iana_to_windows_tz(tz).is_some()
+    });
+    let requires_os_sync = env.is_windows() && tz_eval.requires_os_sync && !auto_tz_sync_available;
     check_network_and_os_hygiene(
         input.risk_report,
         input.audit_error,
@@ -104,6 +107,8 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
         critical_count,
         warning_count,
         ready_to_launch,
+        route_reachable: None,
+        route_error: None,
     }
 }
 

@@ -1,6 +1,9 @@
 import type { ProviderId, RiskReport } from "../../types";
 import { countChecks } from "../checks/checksModel";
-import type { TrayPopoverState } from "../../utils/api/trayPopover";
+import { formatTzCity, type TrayPopoverState } from "../../utils/api/trayPopover";
+
+export const TRAY_CLOSE_HINT = "Крестик ✕ сворачивает в трей";
+export const TRAY_QUIT_LABEL = "Выйти и отключить защиту";
 
 export const DEFAULT_TRAY_STATE: TrayPopoverState = {
   protection_active: true,
@@ -87,4 +90,38 @@ export function resolveTrayStatusMeta(statusKind: "off" | "alert" | "ok", synced
     stopLabel: "Остановить ИИ",
     stopVariant: "danger" as const,
   };
+}
+
+export function resolveTelegramRadioMeta(connected: boolean) {
+  return {
+    title: "Рация в Telegram",
+    statusText: connected ? "На связи" : "Выключена",
+    connected,
+  };
+}
+
+export function resolveTrayDisplayLabels(
+  state: TrayPopoverState,
+  statusKind: "off" | "alert" | "ok",
+  checksPassed: number | null,
+  checksTotal: number | null,
+) {
+  const checksSummary =
+    checksPassed !== null && checksTotal !== null ? `${checksPassed} из ${checksTotal}` : "Нет данных";
+  const hasRealHome = Boolean(state.home_tz_label || state.home_tz || state.current_os_tz);
+  const homeLabel = state.home_tz_label || state.current_os_tz || state.home_tz || "Исходный пояс";
+  const targetLabel = state.synced_target_tz || "пояс выхода";
+  const matchedCityLabel = formatTzCity(state.current_os_tz || state.synced_target_tz);
+  const tzMatched = !state.tz_synced && Boolean(state.tz_matches_exit);
+  const tzMismatchText =
+    hasRealHome && state.synced_target_tz
+      ? `${homeLabel} вместо ${state.synced_target_tz}`
+      : hasRealHome
+        ? `${homeLabel} (не синхронизирован с выходом)`
+        : "Пояс ОС не синхронизирован с выходом";
+  const feedText =
+    statusKind === "ok"
+      ? `${state.protected_requests} защищено · ${state.intercepted_leaks} сбоев · ${state.direct_bypassed_requests} напрямую`
+      : "Запросы к ИИ ждут";
+  return { checksSummary, homeLabel, targetLabel, matchedCityLabel, tzMatched, tzMismatchText, feedText };
 }

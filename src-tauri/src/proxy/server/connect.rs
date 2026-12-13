@@ -34,6 +34,7 @@ impl ProxyServer {
         let provider_opt = super::http_handler::resolve_connect_provider(&host, &st_snapshot);
 
         if self.is_alias {
+            let ua_hint = user_agent.clone();
             if !is_canary && provider_opt.is_some() {
                 self.coverage.record_incoming(
                     peer_port,
@@ -42,7 +43,15 @@ impl ProxyServer {
                 );
             }
             return self
-                .handle_alias_connect(client, &host, port, provider_opt, is_canary)
+                .handle_alias_connect(
+                    client,
+                    &host,
+                    port,
+                    provider_opt,
+                    is_canary,
+                    peer_port,
+                    ua_hint.as_deref(),
+                )
                 .await;
         }
 
@@ -64,6 +73,7 @@ impl ProxyServer {
             return Ok(());
         }
 
+        let ua_for_dna = user_agent.clone();
         let provider = match provider_opt {
             Some(p) => {
                 // Only a tunnel to an enabled AI host is an AI request (the canary is Zastava's
@@ -287,7 +297,11 @@ impl ProxyServer {
             self.state
                 .stats()
                 .record_protected(&host, provider.as_str(), "ALLOWED");
-            self.ai_dna.record_domain_hit(&host);
+            let app_hint = self
+                .coverage
+                .cached_app_hint(peer_port, ua_for_dna.as_deref());
+            self.ai_dna
+                .record_domain_hit_with_hint(&host, ua_for_dna.as_deref(), app_hint.as_deref());
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;
@@ -397,7 +411,11 @@ impl ProxyServer {
                     &report.telemetry.country_code,
                 );
             }
-            self.ai_dna.record_domain_hit(&host);
+            let app_hint = self
+                .coverage
+                .cached_app_hint(peer_port, ua_for_dna.as_deref());
+            self.ai_dna
+                .record_domain_hit_with_hint(&host, ua_for_dna.as_deref(), app_hint.as_deref());
             return self
                 .tunnel_to_target(client, &host, port, Some(provider), &selection)
                 .await;

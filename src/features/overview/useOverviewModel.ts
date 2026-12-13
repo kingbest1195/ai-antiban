@@ -29,6 +29,7 @@ export type PinState = "pinned" | "changed" | "none";
 export interface OverviewModel {
   verdict: string;
   tone: HeroTone;
+  isPaused: boolean;
   checksPassed: number;
   checksTotal: number;
   /** Сколько проверок не удалось выполнить (не «применимо» и не «пройдено»). */
@@ -194,6 +195,10 @@ export function useOverviewModel({
       !refreshing &&
       (Boolean(auditError) || enabledProviderIds.some((id) => Boolean(staleOnError?.[id])));
 
+    const guardPaused = Boolean(
+      guardPauseStatus?.paused && !killswitchFrozen && !guardPauseStatus?.manual_killswitch,
+    );
+
     let verdict: string = copy.verdict.ok;
     let tone: HeroTone = "ok";
     if (killswitchFrozen || guardPauseStatus?.manual_killswitch) {
@@ -206,6 +211,9 @@ export function useOverviewModel({
     } else if (routeUnavailable) {
       verdict = copy.verdict.routeUnavailable;
       tone = "danger";
+    } else if (guardPaused) {
+      verdict = copy.verdict.paused;
+      tone = "warn";
     } else if (anyRed) {
       verdict = copy.verdict.stopped;
       tone = "danger";
@@ -278,6 +286,7 @@ export function useOverviewModel({
     return {
       verdict,
       tone,
+      isPaused: guardPaused,
       checksPassed,
       checksTotal,
       checksUnknown: counts.unknown,

@@ -501,4 +501,48 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
     expect(onRecovered).toHaveBeenCalledTimes(1);
     refreshedSpy.mockRestore();
   });
+
+  it("formatHeroPinBadge(false, false) включает понятный tooltip, почему важно закрепить адрес", () => {
+    const badge = formatHeroPinBadge(false, false);
+    expect(badge.label).toBe("Адрес не закреплён");
+    expect(badge.tooltip).toContain(
+      "Закрепите адрес, если IP постоянный — без этого Застава ставит ИИ на паузу при любой смене IP",
+    );
+  });
+
+  it("при активной паузе защиты показывает «ИИ на паузе», gate_reason, кнопки и футтер «Нашли баг?» без красного «Высокий риск»", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ShellV4Layout,
+        {
+          section: "overview",
+          onSelectSection: vi.fn(),
+          status: { protectionOn: true, version: "4.2.0" },
+        },
+        createElement(OverviewV4Screen, {
+          ...baseProps,
+          trustScore: 100,
+          guardPauseStatus: {
+            paused: true,
+            mode: "until_network_change",
+            gate: "blocked",
+            gate_reason: "Сменился IP — ждём восстановления сети",
+            manual_killswitch: false,
+            pending_providers: [],
+            blocked_providers: ["anthropic"],
+          },
+        }),
+      ),
+    );
+
+    expect(html).toContain("Доверие к адресу 100 из 100");
+    expect(html).toContain("ИИ на паузе");
+    expect(html).not.toContain("Высокий риск");
+    expect(html).toContain("Сменился IP — ждём восстановления сети");
+    expect(html).toContain("Разблокировать");
+    expect(html).toContain("Закрепить этот адрес");
+    expect(html).toContain("Реакция при смене сети");
+    expect(html).toContain("Нашли баг?");
+    expect(html).toContain("Отправить отчёт без секретов");
+  });
 });

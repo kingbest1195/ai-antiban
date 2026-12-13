@@ -1,5 +1,6 @@
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
 import { Banner, Button, Card, HintCard, Icon } from "../../ui";
+import { V4_TARIFFS_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { openExternal } from "../../utils/opener";
@@ -184,14 +185,12 @@ export function ConnectScreen({
             <span className="zs-row__icon zs-row__icon--ok">
               <Icon name="zap" />
             </span>
-            <p className="zs-row__title">Подарить другу 5 дней Прокси для ИИ</p>
+            <p className="zs-row__title">{V4_TARIFFS_COPY.giftForFriend.title}</p>
           </div>
-          <p className="zs-row__sub">
-            Готовый пропуск на 5 дней Прокси для ИИ через Telegram — сама Застава всегда бесплатна
-          </p>
+          <p className="zs-row__sub">{V4_TARIFFS_COPY.giftForFriend.summary}</p>
           <div>
             <Button size="sm" variant="secondary" onClick={() => void openExternal(ZASTAVA_GIFT_72H_URL)}>
-              Подарить 5 дней в Telegram
+              {V4_TARIFFS_COPY.giftForFriend.ctaLabel}
             </Button>
           </div>
         </div>

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { ExplainContextState, ExplainKey } from "../../shared/copy/ru/exTexts";
-import { MascotSayBubble, useMascotExplain } from "../mascot";
+import type { ShowToast } from "../../shared/hooks";
+import { MascotSayBubble, TelegramGuardModal, useGuardBridge, useMascotExplain } from "../mascot";
 import type { UseMascotExplainResult } from "../mascot";
 import { CommandPalette } from "./CommandPalette";
 import { Sidebar } from "./Sidebar";
@@ -54,6 +55,12 @@ export function useCompactMode(overrideCompact?: boolean): boolean {
 
 const ShellV4ExplainContext = createContext<UseMascotExplainResult | null>(null);
 const ShellV4CompactContext = createContext<boolean>(false);
+const ShellV4NavigateContext = createContext<((section: ShellV4SectionId) => void) | null>(null);
+
+/** Возвращает функцию навигации между разделами из `ShellV4Layout`. */
+export function useShellV4Navigate(): ((section: ShellV4SectionId) => void) | null {
+  return useContext(ShellV4NavigateContext);
+}
 
 /** Возвращает контекст подсказок маскота (`.za-say`) из `ShellV4Layout`. */
 export function useShellV4Explain(): UseMascotExplainResult | null {
@@ -83,6 +90,13 @@ export interface ShellV4LayoutProps {
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
   onCheckUpdates?: () => void;
+  onOpenGuide?: (guideId?: string) => void;
+  onOpenSos?: (branch?: "persona" | "sms" | "payment" | "banned") => void;
+  onOpenCleanRoom?: (tab?: "launchpad" | "payment", step?: number) => void;
+  onFocusConnectKey?: () => void;
+  onToast?: ShowToast;
+  onRefreshState?: () => Promise<unknown> | void;
+  openTelegramModalSeq?: number;
   tourOpen?: boolean;
   tourOverlay?: ReactNode;
   onStartTour?: () => void;
@@ -108,6 +122,13 @@ export function ShellV4Layout({
   onOpenSupport,
   onOpenGithub,
   onCheckUpdates,
+  onOpenGuide,
+  onOpenSos,
+  onOpenCleanRoom,
+  onFocusConnectKey,
+  onToast,
+  onRefreshState,
+  openTelegramModalSeq = 0,
   tourOpen = false,
   tourOverlay,
   onStartTour,
@@ -116,6 +137,8 @@ export function ShellV4Layout({
 }: ShellV4LayoutProps) {
   const isCompact = useCompactMode(compact);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [tgModalOpen, setTgModalOpen] = useState(false);
+  const { status: tgStatus } = useGuardBridge();
 
   const explain = useMascotExplain({
     protectionOn: status.protectionOn,
@@ -130,6 +153,12 @@ export function ShellV4Layout({
     }
   }, [tourOpen, explain.clearExplain]);
 
+  useEffect(() => {
+    if (openTelegramModalSeq > 0) {
+      setTgModalOpen(true);
+    }
+  }, [openTelegramModalSeq]);
+
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const togglePalette = useCallback(() => setPaletteOpen((prev) => !prev), []);
@@ -139,8 +168,9 @@ export function ShellV4Layout({
     .join(" ");
 
   return (
-    <ShellV4CompactContext.Provider value={isCompact}>
-      <ShellV4ExplainContext.Provider value={explain}>
+    <ShellV4NavigateContext.Provider value={onSelectSection}>
+      <ShellV4CompactContext.Provider value={isCompact}>
+        <ShellV4ExplainContext.Provider value={explain}>
         <div className={winClass} data-compact={isCompact ? "true" : "false"}>
         <Sidebar
           section={section}
@@ -149,6 +179,9 @@ export function ShellV4Layout({
           onOpenSupport={onOpenSupport}
           onOpenGithub={onOpenGithub}
           onMascotClick={status.guardian && !tourOpen ? () => { explain.triggerGuardianReply(); } : undefined}
+          onOpenTelegramGuard={() => setTgModalOpen(true)}
+          telegramConnected={tgStatus.connected}
+          telegramDeviceLabel={tgStatus.device_label}
           isCompact={isCompact}
           isTalking={explain.isTalking}
           status={status}
@@ -168,6 +201,14 @@ export function ShellV4Layout({
 
         <MascotSayBubble entry={tourOpen ? null : explain.entry} compact={isCompact} />
 
+        <TelegramGuardModal
+          open={tgModalOpen}
+          onClose={() => setTgModalOpen(false)}
+          guardian={status.guardian}
+          onToast={onToast}
+          onStateUpdated={onRefreshState}
+        />
+
         <CommandPalette
           open={paletteOpen}
           onClose={closePalette}
@@ -177,10 +218,15 @@ export function ShellV4Layout({
           onRecheck={onRefresh}
           onOpenSupport={onOpenSupport}
           onCheckUpdates={onCheckUpdates}
+          onOpenGuide={onOpenGuide}
+          onOpenSos={onOpenSos}
+          onOpenCleanRoom={onOpenCleanRoom}
+          onFocusConnectKey={onFocusConnectKey}
           onStartTour={onStartTour}
         />
       </div>
       </ShellV4ExplainContext.Provider>
     </ShellV4CompactContext.Provider>
+    </ShellV4NavigateContext.Provider>
   );
 }

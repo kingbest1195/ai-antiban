@@ -47,7 +47,10 @@ export function GuidesV4MethodCard({
   return (
     <Card>
       <div className="zs-card__head">
-        <h3 className="zs-card__title">Свой VPN</h3>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <h3 className="zs-card__title">Свой VPN</h3>
+          <Badge tone="ok">Бесплатно</Badge>
+        </div>
         {method === "vless_one_cmd" && <Badge tone="neutral">{copy.vps.vless.os}</Badge>}
         {method === "cascade" && <Badge tone="neutral">{copy.vps.cascade.step2Text}</Badge>}
       </div>
