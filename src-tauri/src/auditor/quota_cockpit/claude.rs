@@ -158,7 +158,7 @@ fn parse_claude_file_streaming(
     let mut bucket_map: BTreeMap<(u64, Option<String>), ClaudeUsageBucket> = BTreeMap::new();
     let mut last_ts: Option<u64> = None;
 
-    for ev in deduped.into_values().chain(unkeyed.into_iter()) {
+    for ev in deduped.into_values().chain(unkeyed) {
         summary.input_tokens = summary.input_tokens.saturating_add(ev.input_tokens);
         summary.output_tokens = summary.output_tokens.saturating_add(ev.output_tokens);
         summary.cache_creation_tokens = summary
