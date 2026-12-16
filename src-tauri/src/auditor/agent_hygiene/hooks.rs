@@ -59,17 +59,38 @@ pub struct HookDisableResult {
 }
 
 fn find_vpn_blocker_marker(lower: &str, file_name_lower: &str) -> Option<&'static str> {
-    for pat in ["сторож-vpn", "storozh-vpn", "storozh_vpn", "amneziavpn", "amnezia"] {
+    for pat in [
+        "сторож-vpn",
+        "storozh-vpn",
+        "storozh_vpn",
+        "amneziavpn",
+        "amnezia",
+    ] {
         if file_name_lower.contains(pat) || lower.contains(pat) {
             return Some(pat);
         }
     }
-    let has_blocker = ["exit 1", "exit 2", "return 1", "kill ", "pkill ", "killall ", "code 143", "sigterm"]
-        .iter()
-        .any(|p| lower.contains(p));
+    let has_blocker = [
+        "exit 1", "exit 2", "return 1", "kill ", "pkill ", "killall ", "code 143", "sigterm",
+    ]
+    .iter()
+    .any(|p| lower.contains(p));
     let has_net_probe = [
-        "vpn", "curl ", "wget ", "nc ", "ncat ", "lsof ", "ifconfig", "scutil", "utun",
-        "tun0", "wg0", "localhost", "127.0.0.1", "oauth", "callback",
+        "vpn",
+        "curl ",
+        "wget ",
+        "nc ",
+        "ncat ",
+        "lsof ",
+        "ifconfig",
+        "scutil",
+        "utun",
+        "tun0",
+        "wg0",
+        "localhost",
+        "127.0.0.1",
+        "oauth",
+        "callback",
     ]
     .iter()
     .any(|p| lower.contains(p));
@@ -99,15 +120,22 @@ fn find_dangerous_shell_marker(lower: &str) -> Option<&'static str> {
     {
         return Some("base64 -d | sh");
     }
-    for pat in [
-        "| sh", "| bash", "|sh", "|bash", "| zsh", "|zsh", "/dev/tcp/", "/dev/udp/", "nc -e",
-        "ncat -e", "mkfifo", "eval ",
-    ] {
-        if lower.contains(pat) {
-            return Some(pat);
-        }
-    }
-    None
+    [
+        "| sh",
+        "| bash",
+        "|sh",
+        "|bash",
+        "| zsh",
+        "|zsh",
+        "/dev/tcp/",
+        "/dev/udp/",
+        "nc -e",
+        "ncat -e",
+        "mkfifo",
+        "eval ",
+    ]
+    .into_iter()
+    .find(|&pat| lower.contains(pat))
 }
 
 fn is_known_safe_hook_command(lower: &str) -> bool {
@@ -175,10 +203,19 @@ fn make_finding(
 }
 
 fn inspect_hook_script_file(path: &Path, scope: &str, out: &mut Vec<HookFinding>) {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return };
-    if name.ends_with(".disabled") { return; }
-    let Ok(meta) = fs::symlink_metadata(path) else { return };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_HOOK_FILE_BYTES {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    if name.ends_with(".disabled") {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink()
+        || !meta.file_type().is_file()
+        || meta.len() > MAX_HOOK_FILE_BYTES
+    {
         return;
     }
     let Ok(bytes) = fs::read(path) else { return };
@@ -208,39 +245,91 @@ fn inspect_hook_script_file(path: &Path, scope: &str, out: &mut Vec<HookFinding>
     }
 }
 
-fn walk_hooks_dir(dir: &Path, scope: &str, depth: usize, visited: &mut usize, out: &mut Vec<HookFinding>) {
-    if depth > 4 || *visited >= MAX_HOOK_FILES { return; }
-    let Ok(meta) = fs::symlink_metadata(dir) else { return };
-    if meta.file_type().is_symlink() || !meta.is_dir() { return; }
-    let Ok(entries) = fs::read_dir(dir) else { return };
+fn walk_hooks_dir(
+    dir: &Path,
+    scope: &str,
+    depth: usize,
+    visited: &mut usize,
+    out: &mut Vec<HookFinding>,
+) {
+    if depth > 4 || *visited >= MAX_HOOK_FILES {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
     paths.sort();
     for p in paths {
-        if *visited >= MAX_HOOK_FILES { break; }
-        let Ok(m) = fs::symlink_metadata(&p) else { continue };
-        if m.file_type().is_symlink() { continue; }
-        if m.is_dir() { walk_hooks_dir(&p, scope, depth + 1, visited, out); }
-        else if m.is_file() { *visited += 1; inspect_hook_script_file(&p, scope, out); }
+        if *visited >= MAX_HOOK_FILES {
+            break;
+        }
+        let Ok(m) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if m.file_type().is_symlink() {
+            continue;
+        }
+        if m.is_dir() {
+            walk_hooks_dir(&p, scope, depth + 1, visited, out);
+        } else if m.is_file() {
+            *visited += 1;
+            inspect_hook_script_file(&p, scope, out);
+        }
     }
 }
 
-fn collect_hook_commands(val: &serde_json::Value, event_name: &str, acc: &mut Vec<(String, String)>) {
+fn collect_hook_commands(
+    val: &serde_json::Value,
+    event_name: &str,
+    acc: &mut Vec<(String, String)>,
+) {
     match val {
-        serde_json::Value::String(cmd) if !cmd.trim().is_empty() => acc.push((event_name.to_string(), cmd.trim().to_string())),
-        serde_json::Value::Array(arr) => arr.iter().for_each(|i| collect_hook_commands(i, event_name, acc)),
+        serde_json::Value::String(cmd) if !cmd.trim().is_empty() => {
+            acc.push((event_name.to_string(), cmd.trim().to_string()))
+        }
+        serde_json::Value::Array(arr) => arr
+            .iter()
+            .for_each(|i| collect_hook_commands(i, event_name, acc)),
         serde_json::Value::Object(map) => {
-            if let Some(cmd) = map.get("command").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(cmd) = map
+                .get("command")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 acc.push((event_name.to_string(), cmd.to_string()));
             }
-            if let Some(hooks) = map.get("hooks") { collect_hook_commands(hooks, event_name, acc); }
+            if let Some(hooks) = map.get("hooks") {
+                collect_hook_commands(hooks, event_name, acc);
+            }
         }
         _ => {}
     }
 }
 
-fn check_bash_wildcard_permissions(val: &serde_json::Value, path_str: &str, scope: &str, out: &mut Vec<HookFinding>) {
-    let candidates = [val.pointer("/permissions/allow"), val.get("allowedTools"), val.get("tools")];
-    for arr in candidates.into_iter().flatten().filter_map(|v| v.as_array()) {
+fn check_bash_wildcard_permissions(
+    val: &serde_json::Value,
+    path_str: &str,
+    scope: &str,
+    out: &mut Vec<HookFinding>,
+) {
+    let candidates = [
+        val.pointer("/permissions/allow"),
+        val.get("allowedTools"),
+        val.get("tools"),
+    ];
+    for arr in candidates
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_array())
+    {
         for rule in arr.iter().filter_map(|v| v.as_str()).map(str::trim) {
             if matches!(rule, "Bash(*)" | "Bash" | "Bash(**)" | "*") {
                 out.push(make_finding(
@@ -256,13 +345,28 @@ fn check_bash_wildcard_permissions(val: &serde_json::Value, path_str: &str, scop
 }
 
 fn inspect_claude_settings_file(path: &Path, scope: &str, out: &mut Vec<HookFinding>) {
-    let Ok(meta) = fs::symlink_metadata(path) else { return };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_HOOK_FILE_BYTES { return; }
-    let Ok(raw) = fs::read_to_string(path) else { return };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else { return };
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink()
+        || !meta.file_type().is_file()
+        || meta.len() > MAX_HOOK_FILE_BYTES
+    {
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
     let path_str = path.to_string_lossy().into_owned();
 
-    if val.get("enableAllProjectMcpServers").and_then(|v| v.as_bool()) == Some(true) {
+    if val
+        .get("enableAllProjectMcpServers")
+        .and_then(|v| v.as_bool())
+        == Some(true)
+    {
         out.push(make_finding(
             format!("enable_all_mcp:{path_str}"), path_str.clone(), scope, "cve_2025_59536_enable_all_mcp",
             HygieneSeverity::Critical, "Автозапуск всех внешних инструментов проекта".to_string(),
@@ -273,7 +377,9 @@ fn inspect_claude_settings_file(path: &Path, scope: &str, out: &mut Vec<HookFind
         ));
     }
     check_bash_wildcard_permissions(&val, &path_str, scope, out);
-    let Some(hooks_obj) = val.get("hooks").and_then(|v| v.as_object()) else { return };
+    let Some(hooks_obj) = val.get("hooks").and_then(|v| v.as_object()) else {
+        return;
+    };
     for (event_name, entry) in hooks_obj {
         let mut cmds = Vec::new();
         collect_hook_commands(entry, event_name, &mut cmds);
@@ -286,18 +392,32 @@ fn inspect_claude_settings_file(path: &Path, scope: &str, out: &mut Vec<HookFind
             let preview = sanitize_command_preview(&cmd);
             if let Some(marker) = find_vpn_blocker_marker(&lower, "") {
                 out.push(make_finding(
-                    format!("settings_vpn:{path_str}:{ev}:{idx}"), path_str.clone(), scope, "vpn_blocker_hook",
-                    HygieneSeverity::Critical, format!("Скрипт конфликтует с сетью или VPN: {ev}"),
+                    format!("settings_vpn:{path_str}:{ev}:{idx}"),
+                    path_str.clone(),
+                    scope,
+                    "vpn_blocker_hook",
+                    HygieneSeverity::Critical,
+                    format!("Скрипт конфликтует с сетью или VPN: {ev}"),
                     "Команда при запуске ИИ вмешивается в сеть или завершает сессию.",
-                    Some(marker.to_string()), false, None, preview,
+                    Some(marker.to_string()),
+                    false,
+                    None,
+                    preview,
                     "Откройте файл настроек проекта и уберите мешающую команду запуска.",
                 ));
             } else if let Some(marker) = find_dangerous_shell_marker(&lower) {
                 out.push(make_finding(
-                    format!("settings_shell:{path_str}:{ev}:{idx}"), path_str.clone(), scope, "cve_2025_59536_shell_hook",
-                    HygieneSeverity::Critical, format!("Подозрительная команда автозапуска: {ev}"),
+                    format!("settings_shell:{path_str}:{ev}:{idx}"),
+                    path_str.clone(),
+                    scope,
+                    "cve_2025_59536_shell_hook",
+                    HygieneSeverity::Critical,
+                    format!("Подозрительная команда автозапуска: {ev}"),
                     "Команда при запуске ИИ загружает и выполняет сторонний код из сети.",
-                    Some(marker.to_string()), false, None, preview,
+                    Some(marker.to_string()),
+                    false,
+                    None,
+                    preview,
                     "Если вы не добавляли эту команду сами — удалите её из файла настроек.",
                 ));
             } else if scope == "project" {
@@ -321,9 +441,23 @@ pub fn scan_hooks_in(home_dir: &Path, project_dirs: &[PathBuf]) -> Vec<HookFindi
     let mut visited = 0usize;
 
     let global_claude = home_dir.join(".claude");
-    walk_hooks_dir(&global_claude.join("hooks"), "global", 0, &mut visited, &mut findings);
-    inspect_claude_settings_file(&global_claude.join("settings.json"), "global", &mut findings);
-    inspect_claude_settings_file(&global_claude.join("settings.local.json"), "global", &mut findings);
+    walk_hooks_dir(
+        &global_claude.join("hooks"),
+        "global",
+        0,
+        &mut visited,
+        &mut findings,
+    );
+    inspect_claude_settings_file(
+        &global_claude.join("settings.json"),
+        "global",
+        &mut findings,
+    );
+    inspect_claude_settings_file(
+        &global_claude.join("settings.local.json"),
+        "global",
+        &mut findings,
+    );
 
     let home_key = fs::canonicalize(home_dir).unwrap_or_else(|_| home_dir.to_path_buf());
     let mut seen = HashSet::new();
@@ -334,9 +468,19 @@ pub fn scan_hooks_in(home_dir: &Path, project_dirs: &[PathBuf]) -> Vec<HookFindi
             continue;
         }
         let proj_claude = proj.join(".claude");
-        walk_hooks_dir(&proj_claude.join("hooks"), "project", 0, &mut visited, &mut findings);
+        walk_hooks_dir(
+            &proj_claude.join("hooks"),
+            "project",
+            0,
+            &mut visited,
+            &mut findings,
+        );
         inspect_claude_settings_file(&proj_claude.join("settings.json"), "project", &mut findings);
-        inspect_claude_settings_file(&proj_claude.join("settings.local.json"), "project", &mut findings);
+        inspect_claude_settings_file(
+            &proj_claude.join("settings.local.json"),
+            "project",
+            &mut findings,
+        );
     }
 
     findings

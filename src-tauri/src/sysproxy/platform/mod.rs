@@ -39,8 +39,6 @@ pub use macos::{
     parse_scutil_proxy, parse_service_order, parse_webproxy,
 };
 pub use real::{RealPlatform, invalidate_temp_dns_cache};
-#[cfg(test)]
-pub(crate) use tmutil::clear_tmutil_cache_for_test;
 pub use tmutil::{
     TMUTIL_MARKER_FILE, is_path_excluded, mark_tmutil_excluded, run_tmutil_exclusion_blocking,
 };
@@ -342,3 +340,5 @@ pub use fakes::{FakePlatform, PlatOp};
 
 #[cfg(test)]
 use real::{dry_run_gate, write_gate};
+#[cfg(test)]
+pub(crate) use tmutil::clear_tmutil_cache_for_test;

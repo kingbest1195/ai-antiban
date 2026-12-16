@@ -64,12 +64,17 @@ fn orca_cache_parses_codex_resets_expired_windows_and_filters_glitchy_zeros() {
     let codex = parsed.codex.expect("codex cache present");
     assert_eq!(codex.updated_at, Some(now - 90));
     assert_eq!(codex.session.as_ref().map(|w| w.used_pct), Some(24.0));
-    assert_eq!(codex.session.as_ref().and_then(|w| w.resets_at), Some(now + 7_200));
+    assert_eq!(
+        codex.session.as_ref().and_then(|w| w.resets_at),
+        Some(now + 7_200)
+    );
     assert_eq!(codex.weekly.as_ref().map(|w| w.used_pct), Some(48.0));
 
     let ag = parsed.antigravity.expect("ag cache present");
     assert_eq!(ag.updated_at, Some(now - 300));
-    let g5 = ag.gemini_5h.expect("expired gemini-5h preserved as 0% reset window");
+    let g5 = ag
+        .gemini_5h
+        .expect("expired gemini-5h preserved as 0% reset window");
     assert_eq!(g5.used_pct, 0.0);
     assert_eq!(g5.resets_at, None);
     let g7 = ag.gemini_7d.expect("gemini-weekly glitchy zero recovered");

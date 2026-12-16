@@ -199,15 +199,35 @@ fn clean_antigravity_session_in_dirs_backs_up_and_preserves_user_data_on_macos_a
 
 #[test]
 fn process_matchers_target_antigravity_and_never_kill_vscode_or_windsurf() {
-    assert!(is_windows_antigravity_process("Antigravity.exe", r"C:\Users\alice\AppData\Local\Programs\Antigravity\Antigravity.exe"));
-    assert!(is_windows_antigravity_process("language_server_windows_x64.exe", r"C:\Users\alice\.gemini\antigravity\bin\language_server_windows_x64.exe"));
-    assert!(!is_windows_antigravity_process("Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"));
-    assert!(!is_windows_antigravity_process("language_server_windows_x64.exe", r"C:\Program Files\Windsurf\resources\app\language_server_windows_x64.exe"));
+    assert!(is_windows_antigravity_process(
+        "Antigravity.exe",
+        r"C:\Users\alice\AppData\Local\Programs\Antigravity\Antigravity.exe"
+    ));
+    assert!(is_windows_antigravity_process(
+        "language_server_windows_x64.exe",
+        r"C:\Users\alice\.gemini\antigravity\bin\language_server_windows_x64.exe"
+    ));
+    assert!(!is_windows_antigravity_process(
+        "Code.exe",
+        r"C:\Program Files\Microsoft VS Code\Code.exe"
+    ));
+    assert!(!is_windows_antigravity_process(
+        "language_server_windows_x64.exe",
+        r"C:\Program Files\Windsurf\resources\app\language_server_windows_x64.exe"
+    ));
 
-    assert!(is_macos_antigravity_process("/Applications/Antigravity.app/Contents/MacOS/Antigravity --no-sandbox"));
-    assert!(is_macos_antigravity_process("/Users/alice/.gemini/antigravity/bin/language_server_macos_arm --lsp"));
-    assert!(!is_macos_antigravity_process("/Applications/Visual Studio Code.app/Contents/MacOS/Electron"));
-    assert!(!is_macos_antigravity_process("/Applications/Windsurf.app/Contents/Resources/app/language_server_macos_arm"));
+    assert!(is_macos_antigravity_process(
+        "/Applications/Antigravity.app/Contents/MacOS/Antigravity --no-sandbox"
+    ));
+    assert!(is_macos_antigravity_process(
+        "/Users/alice/.gemini/antigravity/bin/language_server_macos_arm --lsp"
+    ));
+    assert!(!is_macos_antigravity_process(
+        "/Applications/Visual Studio Code.app/Contents/MacOS/Electron"
+    ));
+    assert!(!is_macos_antigravity_process(
+        "/Applications/Windsurf.app/Contents/Resources/app/language_server_macos_arm"
+    ));
 
     assert!(is_linux_antigravity_process("/opt/Antigravity/antigravity"));
     assert!(!is_linux_antigravity_process("/usr/share/code/code"));
@@ -226,7 +246,9 @@ fn preserves_rules_mcp_settings_vscdb_and_detects_locks_including_symlinks() {
     assert!(is_antigravity_preserved(&ag_sub.join("mcp_config.json")));
     assert!(is_antigravity_preserved(&ag_sub.join("mcp.json")));
     assert!(is_antigravity_preserved(&cfg_ag.join("User/settings.json")));
-    assert!(is_antigravity_preserved(&cfg_ag.join("User/globalStorage/state.vscdb")));
+    assert!(is_antigravity_preserved(
+        &cfg_ag.join("User/globalStorage/state.vscdb")
+    ));
 
     fs::write(ag_sub.join("region_cache.json"), r#"{"country":"RU"}"#).unwrap();
     fs::write(cfg_ag.join("Local State"), r#"{"variations_country":"ru"}"#).unwrap();
@@ -238,8 +260,26 @@ fn preserves_rules_mcp_settings_vscdb_and_detects_locks_including_symlinks() {
 
     let (cli, el) = resolve_antigravity_scan_dirs_in_home(home, None, None);
     let scan = scan_antigravity_locks_and_caches_in_dirs(&cli, &el);
-    assert!(scan.locks.iter().any(|l| l.contains("SingletonLock")), "{:?}", scan.locks);
-    assert!(scan.locks.iter().any(|l| l.contains("SingletonCookie")), "{:?}", scan.locks);
-    assert!(scan.region_caches.iter().any(|c| c.contains("region_cache.json")), "{:?}", scan.region_caches);
-    assert!(scan.region_caches.iter().any(|c| c.contains("Local State")), "{:?}", scan.region_caches);
+    assert!(
+        scan.locks.iter().any(|l| l.contains("SingletonLock")),
+        "{:?}",
+        scan.locks
+    );
+    assert!(
+        scan.locks.iter().any(|l| l.contains("SingletonCookie")),
+        "{:?}",
+        scan.locks
+    );
+    assert!(
+        scan.region_caches
+            .iter()
+            .any(|c| c.contains("region_cache.json")),
+        "{:?}",
+        scan.region_caches
+    );
+    assert!(
+        scan.region_caches.iter().any(|c| c.contains("Local State")),
+        "{:?}",
+        scan.region_caches
+    );
 }

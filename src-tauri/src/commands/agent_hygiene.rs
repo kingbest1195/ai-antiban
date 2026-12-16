@@ -50,21 +50,19 @@ pub async fn scan_agent_hygiene_with_env(
     if tampered_count > 0
         && let Some(g) = guard
     {
-        report.alert_dispatched = evaluate_hygiene_tamper_alert_with(
-            state,
-            g,
-            tampered_count,
-            gateway_port,
-            now_secs,
-        )
-        .await;
+        report.alert_dispatched =
+            evaluate_hygiene_tamper_alert_with(state, g, tampered_count, gateway_port, now_secs)
+                .await;
     }
 
     Ok(report)
 }
 
 /// Core explicit hook-disable helper (shared by Tauri IPC and E2E tests).
-pub fn disable_agent_hook_in(hook_path: &Path, backup_root: &Path) -> Result<HookDisableResult, String> {
+pub fn disable_agent_hook_in(
+    hook_path: &Path,
+    backup_root: &Path,
+) -> Result<HookDisableResult, String> {
     disable_problematic_hook_in(hook_path, backup_root)
 }
 
@@ -156,7 +154,10 @@ pub async fn fix_enable_all_mcp(
 ) -> Result<HygieneFixResult, String> {
     let clean = settings_path.trim().to_string();
     if clean.is_empty() {
-        return Err(cmd_err("APP_DIR_NOT_FOUND", "Укажите путь к файлу настроек."));
+        return Err(cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Укажите путь к файлу настроек.",
+        ));
     }
     let (_, backup_root) = resolve_home_and_backup(&app, &state)?;
     let target = PathBuf::from(clean);
@@ -177,7 +178,10 @@ pub async fn clean_unicode_file(
 ) -> Result<HygieneFixResult, String> {
     let clean = file_path.trim().to_string();
     if clean.is_empty() {
-        return Err(cmd_err("APP_DIR_NOT_FOUND", "Укажите путь к файлу для очистки."));
+        return Err(cmd_err(
+            "APP_DIR_NOT_FOUND",
+            "Укажите путь к файлу для очистки.",
+        ));
     }
     let (_, backup_root) = resolve_home_and_backup(&app, &state)?;
     let target = PathBuf::from(clean);

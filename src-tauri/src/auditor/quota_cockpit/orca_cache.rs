@@ -65,21 +65,27 @@ pub fn resolve_orca_readings_paths_for(
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
     match target_os {
-        "macos" => if let Some(h) = home_dir {
-            out.push(h.join("Library/Application Support/orca/orca-usage-readings.json"));
-        },
+        "macos" => {
+            if let Some(h) = home_dir {
+                out.push(h.join("Library/Application Support/orca/orca-usage-readings.json"));
+            }
+        }
         "windows" => {
             if let Some(ad) = app_data.filter(|s| !s.is_empty()) {
                 out.push(PathBuf::from(ad).join("orca/orca-usage-readings.json"));
             }
             if let Some(h) = home_dir {
                 let roaming = h.join("AppData/Roaming/orca/orca-usage-readings.json");
-                if !out.contains(&roaming) { out.push(roaming); }
+                if !out.contains(&roaming) {
+                    out.push(roaming);
+                }
             }
         }
-        _ => if let Some(h) = home_dir {
-            out.push(h.join(".config/orca/orca-usage-readings.json"));
-        },
+        _ => {
+            if let Some(h) = home_dir {
+                out.push(h.join(".config/orca/orca-usage-readings.json"));
+            }
+        }
     }
     out
 }
@@ -96,7 +102,11 @@ pub fn resolve_orca_readings_path(home_dir: &Path) -> Option<PathBuf> {
 }
 
 fn norm_ts(raw: u64) -> u64 {
-    if raw > 10_000_000_000 { raw / 1000 } else { raw }
+    if raw > 10_000_000_000 {
+        raw / 1000
+    } else {
+        raw
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -113,18 +123,37 @@ fn parse_series_latest(val: &serde_json::Value, metric: &str, now_secs: u64) -> 
         .get("windowMinutes")
         .and_then(|v| v.as_u64())
         .map(|m| m.saturating_mul(60))
-        .unwrap_or(if metric.contains("weekly") { SEVEN_DAYS_SECS } else { FIVE_HOURS_SECS });
+        .unwrap_or(if metric.contains("weekly") {
+            SEVEN_DAYS_SECS
+        } else {
+            FIVE_HOURS_SECS
+        });
     let mut pts = Vec::new();
     let mut best: Option<RawPoint> = None;
     for pt in obj.get("points")?.as_array()? {
         let arr = pt.as_array()?;
         let (Some(ts), Some(used_pct)) = (
             arr.first().and_then(|v| v.as_u64()).map(norm_ts),
-            arr.get(1).and_then(|v| v.as_f64()).map(|p| p.clamp(0.0, 100.0)),
-        ) else { continue };
-        if ts > now_secs.saturating_add(300) { continue; }
-        let resets_at = arr.get(2).and_then(|v| v.as_u64()).map(norm_ts).filter(|&r| r > 0);
-        let raw = RawPoint { ts, used_pct, resets_at, window_secs };
+            arr.get(1)
+                .and_then(|v| v.as_f64())
+                .map(|p| p.clamp(0.0, 100.0)),
+        ) else {
+            continue;
+        };
+        if ts > now_secs.saturating_add(300) {
+            continue;
+        }
+        let resets_at = arr
+            .get(2)
+            .and_then(|v| v.as_u64())
+            .map(norm_ts)
+            .filter(|&r| r > 0);
+        let raw = RawPoint {
+            ts,
+            used_pct,
+            resets_at,
+            window_secs,
+        };
         pts.push(raw);
         if best.is_none_or(|prev| ts >= prev.ts) {
             best = Some(raw);
@@ -177,12 +206,13 @@ fn to_window(pt: Option<RawPoint>, latest_ts: u64, now_secs: u64) -> Option<Orca
             resets_at: None,
             updated_at: Some(pt.ts),
         }),
-        None if pt.used_pct > 0.0 => (now_secs.saturating_sub(pt.ts) <= pt.window_secs)
-            .then_some(OrcaQuotaWindow {
+        None if pt.used_pct > 0.0 => {
+            (now_secs.saturating_sub(pt.ts) <= pt.window_secs).then_some(OrcaQuotaWindow {
                 used_pct: pt.used_pct,
                 resets_at: None,
                 updated_at: Some(pt.ts),
-            }),
+            })
+        }
         None => (now_secs.saturating_sub(latest_ts) <= PROFILE_FRESH_SECS
             && now_secs.saturating_sub(pt.ts) <= SEVEN_DAYS_SECS)
             .then_some(OrcaQuotaWindow {
@@ -202,8 +232,18 @@ struct ProfileRaw {
 fn extract_session_weekly_profile(
     profiles: &HashMap<String, ProfileRaw>,
     now_secs: u64,
-) -> Option<(Option<OrcaQuotaWindow>, Option<OrcaQuotaWindow>, Option<u64>)> {
-    let mut best: Option<(u64, Option<OrcaQuotaWindow>, Option<OrcaQuotaWindow>, Option<u64>)> = None;
+) -> Option<(
+    Option<OrcaQuotaWindow>,
+    Option<OrcaQuotaWindow>,
+    Option<u64>,
+)> {
+    type BestProfile = (
+        u64,
+        Option<OrcaQuotaWindow>,
+        Option<OrcaQuotaWindow>,
+        Option<u64>,
+    );
+    let mut best: Option<BestProfile> = None;
     for (k, p) in profiles {
         let s = to_window(p.metrics.get("session").copied(), p.max_ts, now_secs);
         let w = to_window(p.metrics.get("weekly").copied(), p.max_ts, now_secs);
@@ -219,7 +259,10 @@ fn extract_session_weekly_profile(
     best.map(|(_, s, w, updated_at)| (s, w, updated_at))
 }
 
-fn extract_claude_cache(profiles: &HashMap<String, ProfileRaw>, now_secs: u64) -> Option<OrcaClaudeCache> {
+fn extract_claude_cache(
+    profiles: &HashMap<String, ProfileRaw>,
+    now_secs: u64,
+) -> Option<OrcaClaudeCache> {
     let (s, w, updated_at) = extract_session_weekly_profile(profiles, now_secs)?;
     Some(OrcaClaudeCache {
         pct_5h: s.as_ref().map(|x| x.used_pct),
@@ -230,19 +273,32 @@ fn extract_claude_cache(profiles: &HashMap<String, ProfileRaw>, now_secs: u64) -
     })
 }
 
-fn extract_codex_cache(profiles: &HashMap<String, ProfileRaw>, now_secs: u64) -> Option<OrcaCodexCache> {
+fn extract_codex_cache(
+    profiles: &HashMap<String, ProfileRaw>,
+    now_secs: u64,
+) -> Option<OrcaCodexCache> {
     let (session, weekly, updated_at) = extract_session_weekly_profile(profiles, now_secs)?;
-    Some(OrcaCodexCache { session, weekly, updated_at })
+    Some(OrcaCodexCache {
+        session,
+        weekly,
+        updated_at,
+    })
 }
 
-fn extract_ag_cache(profiles: &HashMap<String, ProfileRaw>, now_secs: u64) -> Option<OrcaAntigravityCache> {
+fn extract_ag_cache(
+    profiles: &HashMap<String, ProfileRaw>,
+    now_secs: u64,
+) -> Option<OrcaAntigravityCache> {
     let mut best: Option<(u64, OrcaAntigravityCache)> = None;
     for p in profiles.values() {
         let g5 = to_window(p.metrics.get("gemini-5h").copied(), p.max_ts, now_secs);
         let g7 = to_window(p.metrics.get("gemini-weekly").copied(), p.max_ts, now_secs);
         let tp5 = to_window(p.metrics.get("3p-5h").copied(), p.max_ts, now_secs);
         let tp7 = to_window(p.metrics.get("3p-weekly").copied(), p.max_ts, now_secs);
-        let score = [g5.as_ref(), g7.as_ref(), tp5.as_ref(), tp7.as_ref()].into_iter().flatten().count() as u64;
+        let score = [g5.as_ref(), g7.as_ref(), tp5.as_ref(), tp7.as_ref()]
+            .into_iter()
+            .flatten()
+            .count() as u64;
         if score == 0 {
             continue;
         }
@@ -286,7 +342,12 @@ pub fn read_orca_usage_from_path(path: &Path, now_secs: u64) -> Option<OrcaUsage
         let target = match prov {
             "codex" if matches!(metric, "session" | "weekly") => &mut codex_profiles,
             "claude" if matches!(metric, "session" | "weekly") => &mut claude_profiles,
-            "antigravity" if matches!(metric, "gemini-5h" | "gemini-weekly" | "3p-5h" | "3p-weekly") => {
+            "antigravity"
+                if matches!(
+                    metric,
+                    "gemini-5h" | "gemini-weekly" | "3p-5h" | "3p-weekly"
+                ) =>
+            {
                 &mut ag_profiles
             }
             _ => continue,
@@ -301,8 +362,11 @@ pub fn read_orca_usage_from_path(path: &Path, now_secs: u64) -> Option<OrcaUsage
     let codex = extract_codex_cache(&codex_profiles, now_secs);
     let claude = extract_claude_cache(&claude_profiles, now_secs);
     let antigravity = extract_ag_cache(&ag_profiles, now_secs);
-    (codex.is_some() || claude.is_some() || antigravity.is_some())
-        .then_some(OrcaUsageReadings { codex, claude, antigravity })
+    (codex.is_some() || claude.is_some() || antigravity.is_some()).then_some(OrcaUsageReadings {
+        codex,
+        claude,
+        antigravity,
+    })
 }
 
 /// Reads `orca-usage-readings.json` relative to `home_dir` if present and fresh.
@@ -340,7 +404,9 @@ pub fn apply_orca_codex(status: &mut CodexQuotaStatus, orca: &OrcaCodexCache, no
 
     let mut applied = false;
     if let Some(ref s) = orca.session
-        && (orca_newer || (primary_missing_or_expired && (orca_has_active_session || status.primary_used_percent.is_none())))
+        && (orca_newer
+            || (primary_missing_or_expired
+                && (orca_has_active_session || status.primary_used_percent.is_none())))
     {
         let used = s.used_pct.clamp(0.0, 100.0);
         status.primary_used_percent = Some(used);
@@ -354,7 +420,9 @@ pub fn apply_orca_codex(status: &mut CodexQuotaStatus, orca: &OrcaCodexCache, no
         applied = true;
     }
     if let Some(ref w) = orca.weekly
-        && (orca_newer || (secondary_missing_or_expired && (orca_has_active_weekly || status.secondary_used_percent.is_none())))
+        && (orca_newer
+            || (secondary_missing_or_expired
+                && (orca_has_active_weekly || status.secondary_used_percent.is_none())))
     {
         let used = w.used_pct.clamp(0.0, 100.0);
         status.secondary_used_percent = Some(used);
@@ -381,7 +449,10 @@ pub fn apply_orca_claude(status: &mut ClaudeQuotaStatus, orca: &OrcaClaudeCache,
     status.orca_7d_used_pct = orca.pct_7d;
     status.orca_7d_resets_at = orca.resets_7d;
     status.orca_source = Some(ORCA_SOURCE_LABEL.to_string());
-    if !status.window_5h_active && let Some(r) = orca.resets_5h && r > now_secs {
+    if !status.window_5h_active
+        && let Some(r) = orca.resets_5h
+        && r > now_secs
+    {
         status.window_5h_active = true;
         status.window_5h_resets_at = Some(r);
         status.window_5h_reset_in_secs = Some(r - now_secs);
@@ -389,8 +460,10 @@ pub fn apply_orca_claude(status: &mut ClaudeQuotaStatus, orca: &OrcaClaudeCache,
 }
 
 pub fn apply_orca_antigravity(status: &mut AntigravityQuotaStatus, orca: &OrcaAntigravityCache) {
-    if orca.gemini_5h.is_none() && orca.gemini_7d.is_none()
-        && orca.third_party_5h.is_none() && orca.third_party_7d.is_none()
+    if orca.gemini_5h.is_none()
+        && orca.gemini_7d.is_none()
+        && orca.third_party_5h.is_none()
+        && orca.third_party_7d.is_none()
     {
         return;
     }

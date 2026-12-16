@@ -159,9 +159,18 @@ fn unknown_field_and_malformed_tokens_are_rejected_and_zero_pubkey_fails_closed(
     // Embedded production pubkey is configured; zero pubkey / empty lookup fails closed.
     assert!(is_pro_pubkey_configured());
     let valid_token = sign_pro_token(&sample_payload(ProPlan::Pro, 100, 200), &pair);
-    assert_eq!(verify_pro_token_with_pubkey(&valid_token, &[0u8; 32]), Err(ProTokenVerifyError::PubkeyNotConfigured));
-    assert_eq!(verify_pro_token_with_lookup(&valid_token, |_| None), Err(ProTokenVerifyError::PubkeyNotConfigured));
-    assert_eq!(verify_pro_token(&valid_token), Err(ProTokenVerifyError::InvalidSignature));
+    assert_eq!(
+        verify_pro_token_with_pubkey(&valid_token, &[0u8; 32]),
+        Err(ProTokenVerifyError::PubkeyNotConfigured)
+    );
+    assert_eq!(
+        verify_pro_token_with_lookup(&valid_token, |_| None),
+        Err(ProTokenVerifyError::PubkeyNotConfigured)
+    );
+    assert_eq!(
+        verify_pro_token(&valid_token),
+        Err(ProTokenVerifyError::InvalidSignature)
+    );
 
     // Unknown kid fails with UnsupportedKeyId.
     let mut unknown_kid_payload = sample_payload(ProPlan::Pro, 100, 200);
@@ -447,7 +456,13 @@ async fn guard_bridge_403_downgrades_pro_gracefully_without_stopping_protection(
 
     {
         let mut w = state.write().await;
-        apply_verified_pro_payload(&mut w.v43.pro_entitlement, &tok, &payload, "guard_pair", now);
+        apply_verified_pro_payload(
+            &mut w.v43.pro_entitlement,
+            &tok,
+            &payload,
+            "guard_pair",
+            now,
+        );
         assert_eq!(w.v43.pro_entitlement.status, ProEntitlementStatus::Active);
         w.v42.guard_bridge.enabled = true;
         w.v42.guard_bridge.endpoint_url = format!("http://{addr}");
@@ -560,9 +575,18 @@ fn passive_ingest_never_clobbers_active_pro_with_expired_or_weaker_token() {
     let expired_exp = now - 3600;
 
     let strong_tok = sign_pro_token(&sample_payload(ProPlan::Pro, now - 60, strong_exp), &pair);
-    let weaker_tok = sign_pro_token(&sample_payload(ProPlan::ZastavaVpn, now - 60, weaker_exp), &pair);
-    let expired_tok = sign_pro_token(&sample_payload(ProPlan::ZastavaVpn, now - 86_400, expired_exp), &pair);
-    let stronger_tok = sign_pro_token(&sample_payload(ProPlan::Team, now - 60, stronger_exp), &pair);
+    let weaker_tok = sign_pro_token(
+        &sample_payload(ProPlan::ZastavaVpn, now - 60, weaker_exp),
+        &pair,
+    );
+    let expired_tok = sign_pro_token(
+        &sample_payload(ProPlan::ZastavaVpn, now - 86_400, expired_exp),
+        &pair,
+    );
+    let stronger_tok = sign_pro_token(
+        &sample_payload(ProPlan::Team, now - 60, stronger_exp),
+        &pair,
+    );
 
     let mut data = AppStateData::default();
     let lookup = |k: &str| (k == "p1").then_some(pubkey);
@@ -647,17 +671,16 @@ fn guard_403_only_downgrades_guard_activated_entitlements() {
             &mut data.v43.pro_entitlement,
             now
         ));
-        assert_eq!(data.v43.pro_entitlement.status, ProEntitlementStatus::Active);
+        assert_eq!(
+            data.v43.pro_entitlement.status,
+            ProEntitlementStatus::Active
+        );
     }
 
     for guard_src in ["guard_pair", "guard_poll", "guard_heartbeat"] {
         let mut data = AppStateData::default();
         assert!(apply_pro_token_to_data_with_lookup(
-            &mut data,
-            &tok,
-            guard_src,
-            now,
-            lookup,
+            &mut data, &tok, guard_src, now, lookup,
         ));
         assert!(apply_guard_403_downgrade_to_data(
             &mut data.v43.pro_entitlement,

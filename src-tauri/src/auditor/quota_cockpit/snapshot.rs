@@ -36,7 +36,10 @@ impl QuotaCockpitEnv {
             codex_home,
             secret_dir,
             base_urls: ProviderBaseUrls::default(),
-            ag_endpoints: DEFAULT_AG_ENDPOINTS.iter().map(|s| (*s).to_string()).collect(),
+            ag_endpoints: DEFAULT_AG_ENDPOINTS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
             now_secs: None,
             gateway_port,
         })
@@ -80,7 +83,8 @@ pub async fn collect_quota_cockpit_snapshot_with_env(
                 scan_claude_quota_in(&home_dir, &mut cache, &mut buckets, now_secs);
             let ag = scan_antigravity_quota_in(&home_dir, now_secs);
             if let Some(orca_codex) =
-                super::orca_cache::read_orca_usage_in_home(&home_dir, now_secs).and_then(|r| r.codex)
+                super::orca_cache::read_orca_usage_in_home(&home_dir, now_secs)
+                    .and_then(|r| r.codex)
             {
                 super::orca_cache::apply_orca_codex(&mut codex, &orca_codex, now_secs);
             }
@@ -103,12 +107,8 @@ pub async fn collect_quota_cockpit_snapshot_with_env(
     }
 
     let (deepseek, openrouter, api_changed) = if killswitch_active {
-        let (ds, or) = cached_api_balances_blocked_by_killswitch(
-            &keys,
-            &cache,
-            pro_allowed,
-            include_network,
-        );
+        let (ds, or) =
+            cached_api_balances_blocked_by_killswitch(&keys, &cache, pro_allowed, include_network);
         (ds, or, false)
     } else {
         refresh_api_balances(
@@ -139,9 +139,11 @@ pub async fn collect_quota_cockpit_snapshot_with_env(
             status: "ok".to_string(),
             ..Default::default()
         };
-        if cache.codex.as_ref().is_none_or(|p| {
-            p.remaining_pct != snap.remaining_pct || p.reset_at != snap.reset_at
-        }) {
+        if cache
+            .codex
+            .as_ref()
+            .is_none_or(|p| p.remaining_pct != snap.remaining_pct || p.reset_at != snap.reset_at)
+        {
             cache.codex = Some(snap);
             codex_changed = true;
         }

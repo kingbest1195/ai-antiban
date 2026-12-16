@@ -8,7 +8,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::backup::record_backup;
-pub use super::backup::{HygieneBackupEntry, HygieneRestoreResult, restore_agent_hygiene_backup_in};
+pub use super::backup::{
+    HygieneBackupEntry, HygieneRestoreResult, restore_agent_hygiene_backup_in,
+};
 use super::hooks::{HookDisableResult, scan_hooks_in};
 use super::resolve_hygiene_project_dirs;
 use super::unicode::{is_dangerous_unicode_char_in_context, scan_unicode_in};
@@ -44,7 +46,10 @@ pub struct HygieneFixAllResult {
     pub message: String,
 }
 
-fn validate_regular_file(path: &Path, max_bytes: u64) -> Result<(PathBuf, PathBuf, String), String> {
+fn validate_regular_file(
+    path: &Path,
+    max_bytes: u64,
+) -> Result<(PathBuf, PathBuf, String), String> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("Недопустимый путь: переходы `..` запрещены.".to_string());
     }
@@ -54,7 +59,10 @@ fn validate_regular_file(path: &Path, max_bytes: u64) -> Result<(PathBuf, PathBu
         return Err("Исправлять можно только обычный файл (не папку и не ссылку).".to_string());
     }
     if meta.len() > max_bytes {
-        return Err(format!("Файл слишком большой для безопасной правки: {}", path.display()));
+        return Err(format!(
+            "Файл слишком большой для безопасной правки: {}",
+            path.display()
+        ));
     }
     let file_name = path
         .file_name()
@@ -112,7 +120,10 @@ fn is_allowed_unicode_target(canonical: &Path, canonical_parent: &Path, file_nam
 
 /// Safely disables a hook script inside `.claude/hooks`: creates a `0600` backup
 /// in `hygiene_backups/` with a rollback entry and renames to `<name>.disabled`.
-pub fn disable_problematic_hook_in(hook_path: &Path, backup_root: &Path) -> Result<HookDisableResult, String> {
+pub fn disable_problematic_hook_in(
+    hook_path: &Path,
+    backup_root: &Path,
+) -> Result<HookDisableResult, String> {
     let (canonical_hook, canonical_parent, file_name) =
         validate_regular_file(hook_path, MAX_REMEDIATE_JSON_BYTES)?;
     if file_name.ends_with(".disabled") {
@@ -120,12 +131,21 @@ pub fn disable_problematic_hook_in(hook_path: &Path, backup_root: &Path) -> Resu
     }
     if matches!(
         file_name.to_ascii_lowercase().as_str(),
-        "settings.json" | "settings.local.json" | "mcp.json" | ".mcp.json" | "claude.md" | "agents.md" | "gemini.md"
+        "settings.json"
+            | "settings.local.json"
+            | "mcp.json"
+            | ".mcp.json"
+            | "claude.md"
+            | "agents.md"
+            | "gemini.md"
     ) {
         return Err("Отключение файла настроек целиком не поддерживается.".to_string());
     }
     if !path_has_dir_pair(&canonical_parent, ".claude", "hooks") {
-        return Err("Безопасное отключение разрешено только для скриптов внутри папки `.claude/hooks`.".to_string());
+        return Err(
+            "Безопасное отключение разрешено только для скриптов внутри папки `.claude/hooks`."
+                .to_string(),
+        );
     }
 
     let mut disabled_os = OsString::from(canonical_hook.as_os_str());
@@ -160,7 +180,10 @@ pub fn disable_problematic_hook_in(hook_path: &Path, backup_root: &Path) -> Resu
 
 /// Safely sets `"enableAllProjectMcpServers": false` in `.claude/settings*.json`
 /// while preserving all other fields and creating a `0600` rollback backup.
-pub fn fix_enable_all_mcp_in(settings_path: &Path, backup_root: &Path) -> Result<HygieneFixResult, String> {
+pub fn fix_enable_all_mcp_in(
+    settings_path: &Path,
+    backup_root: &Path,
+) -> Result<HygieneFixResult, String> {
     let (canonical, canonical_parent, file_name) =
         validate_regular_file(settings_path, MAX_REMEDIATE_JSON_BYTES)?;
     let lower = file_name.to_ascii_lowercase();
@@ -181,7 +204,11 @@ pub fn fix_enable_all_mcp_in(settings_path: &Path, backup_root: &Path) -> Result
         .ok_or_else(|| "Ожидался JSON-объект в файле настроек.".to_string())?;
     let path_str = canonical.to_string_lossy().into_owned();
 
-    if obj.get("enableAllProjectMcpServers").and_then(|v| v.as_bool()) != Some(true) {
+    if obj
+        .get("enableAllProjectMcpServers")
+        .and_then(|v| v.as_bool())
+        != Some(true)
+    {
         return Ok(HygieneFixResult {
             success: true,
             changed: false,
@@ -195,10 +222,14 @@ pub fn fix_enable_all_mcp_in(settings_path: &Path, backup_root: &Path) -> Result
         });
     }
 
-    let (backup_id, backup_file) = record_backup(&canonical, backup_root, "fix_enable_all_mcp", None)?;
-    obj.insert("enableAllProjectMcpServers".to_string(), serde_json::Value::Bool(false));
-    let mut out = serde_json::to_vec_pretty(&val)
-        .map_err(|e| format!("Ошибка сохранения настроек: {e}"))?;
+    let (backup_id, backup_file) =
+        record_backup(&canonical, backup_root, "fix_enable_all_mcp", None)?;
+    obj.insert(
+        "enableAllProjectMcpServers".to_string(),
+        serde_json::Value::Bool(false),
+    );
+    let mut out =
+        serde_json::to_vec_pretty(&val).map_err(|e| format!("Ошибка сохранения настроек: {e}"))?;
     out.push(b'\n');
 
     RealFs
@@ -220,11 +251,17 @@ pub fn fix_enable_all_mcp_in(settings_path: &Path, backup_root: &Path) -> Result
 
 /// Removes only hidden dangerous Unicode characters (`U+202A..=202E`, `U+2066..=2069`,
 /// `U+200B..=200D`, `U+2060`, and mid-file `U+FEFF`) after creating a `0600` backup.
-pub fn clean_unicode_file_in(file_path: &Path, backup_root: &Path) -> Result<HygieneFixResult, String> {
+pub fn clean_unicode_file_in(
+    file_path: &Path,
+    backup_root: &Path,
+) -> Result<HygieneFixResult, String> {
     let (canonical, canonical_parent, file_name) =
         validate_regular_file(file_path, MAX_REMEDIATE_TEXT_BYTES)?;
     if !is_allowed_unicode_target(&canonical, &canonical_parent, &file_name) {
-        return Err("Очистка скрытых символов разрешена только для файлов правил и настроек ИИ.".to_string());
+        return Err(
+            "Очистка скрытых символов разрешена только для файлов правил и настроек ИИ."
+                .to_string(),
+        );
     }
 
     let bytes = fs::read(&canonical).map_err(|e| format!("Не удалось прочитать файл: {e}"))?;

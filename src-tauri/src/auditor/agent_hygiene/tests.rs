@@ -24,7 +24,11 @@ fn unicode_scanner_detects_bidi_zero_width_and_mid_bom_without_modifying_files()
 
     let findings = scan_unicode_in(&home, std::slice::from_ref(&proj));
     assert_eq!(findings.len(), 6, "unexpected findings: {findings:?}");
-    assert!(findings.iter().all(|f| f.can_fix && f.fix_action.as_deref() == Some("clean_unicode")));
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.can_fix && f.fix_action.as_deref() == Some("clean_unicode"))
+    );
     for f in &findings {
         assert!(!f.description.contains("Bidi") && !f.description.contains("Zero-Width"));
     }
@@ -113,27 +117,44 @@ fn hook_scanner_detects_vpn_hook_and_cve_settings_and_disables_only_on_explicit_
     .unwrap();
 
     let findings = scan_hooks_in(&home, std::slice::from_ref(&proj));
-    let vpn_f = findings.iter().find(|f| f.kind == "vpn_blocker_hook").unwrap();
+    let vpn_f = findings
+        .iter()
+        .find(|f| f.kind == "vpn_blocker_hook")
+        .unwrap();
     assert!(vpn_f.can_disable);
     assert!(vpn_f.can_fix);
     assert_eq!(vpn_f.fix_action.as_deref(), Some("disable_hook"));
     assert!(vpn_f.command_preview.is_some());
     assert!(!vpn_f.fix_hint.is_empty());
 
-    let mcp_f = findings.iter().find(|f| f.kind == "cve_2025_59536_enable_all_mcp").unwrap();
+    let mcp_f = findings
+        .iter()
+        .find(|f| f.kind == "cve_2025_59536_enable_all_mcp")
+        .unwrap();
     assert!(mcp_f.can_fix);
     assert_eq!(mcp_f.fix_action.as_deref(), Some("fix_enable_all_mcp"));
     assert_eq!(mcp_f.cve, None);
 
-    let bash_f = findings.iter().find(|f| f.kind == "unrestricted_bash_tool").unwrap();
+    let bash_f = findings
+        .iter()
+        .find(|f| f.kind == "unrestricted_bash_tool")
+        .unwrap();
     assert_eq!(bash_f.severity, HygieneSeverity::Info);
     assert!(!bash_f.can_fix);
     assert_eq!(bash_f.cve, None);
 
-    let shell_f = findings.iter().find(|f| f.kind == "cve_2025_59536_shell_hook").unwrap();
+    let shell_f = findings
+        .iter()
+        .find(|f| f.kind == "cve_2025_59536_shell_hook")
+        .unwrap();
     assert_eq!(shell_f.severity, HygieneSeverity::Critical);
     assert_eq!(shell_f.cve, None);
-    assert!(shell_f.command_preview.as_deref().is_some_and(|p| p.contains("curl")));
+    assert!(
+        shell_f
+            .command_preview
+            .as_deref()
+            .is_some_and(|p| p.contains("curl"))
+    );
     assert!(!shell_f.fix_hint.is_empty());
 
     // Scan never alters files
@@ -212,9 +233,17 @@ fn disable_problematic_hook_rejects_traversal_and_non_claude_hooks_dirs() {
     // 1. Explicit `..` traversal (`~/.claude/hooks/../../.ssh/id_rsa`, `../hooks/`) must be rejected
     let traversal_home = home.join(".claude/hooks/../../.ssh/id_rsa");
     assert!(disable_problematic_hook_in(&traversal_home, &backup).is_err());
-    assert!(disable_problematic_hook_in(std::path::Path::new("~/.claude/hooks/../../.ssh/id_rsa"), &backup).is_err());
+    assert!(
+        disable_problematic_hook_in(
+            std::path::Path::new("~/.claude/hooks/../../.ssh/id_rsa"),
+            &backup
+        )
+        .is_err()
+    );
     assert!(disable_problematic_hook_in(std::path::Path::new("../hooks/"), &backup).is_err());
-    assert!(disable_problematic_hook_in(&tmp.path().join("hooks/../hooks/script.sh"), &backup).is_err());
+    assert!(
+        disable_problematic_hook_in(&tmp.path().join("hooks/../hooks/script.sh"), &backup).is_err()
+    );
     assert!(id_rsa.exists());
 
     // 2. `.git/hooks/pre-commit`, `.claude/other/hooks/evil.sh`, and `/tmp/.../hooks/script.sh` must be rejected
@@ -286,7 +315,11 @@ fn orca_and_rtk_hooks_with_home_in_project_dirs_produce_zero_false_alerts_or_dup
     assert_eq!(f.severity, HygieneSeverity::Info);
     assert_eq!(f.cve, None);
     assert!(!f.can_fix);
-    assert!(f.command_preview.as_deref().is_some_and(|p| p.contains("prettier")));
+    assert!(
+        f.command_preview
+            .as_deref()
+            .is_some_and(|p| p.contains("prettier"))
+    );
     assert!(!f.fix_hint.is_empty());
 }
 

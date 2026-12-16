@@ -77,25 +77,42 @@ fn auto_discovery_never_scans_documents_desktop_or_downloads_unless_explicit() {
     // Explicit user-provided root under Documents still works when requested.
     let explicit_docs = home.join("Documents");
     let with_explicit = discover_teleport_projects_in(home, &[explicit_docs]);
-    assert!(
-        with_explicit
-            .iter()
-            .any(|p| p.name == "secret-Documents")
-    );
+    assert!(with_explicit.iter().any(|p| p.name == "secret-Documents"));
 }
 
 #[test]
 fn is_macos_tcc_protected_dir_matches_documents_desktop_downloads_only() {
     let home = Path::new("/Users/tester");
-    assert!(is_macos_tcc_protected_dir(home, Path::new("/Users/tester/Documents")));
-    assert!(is_macos_tcc_protected_dir(home, Path::new("/Users/tester/Documents/my-proj")));
-    assert!(is_macos_tcc_protected_dir(home, Path::new("/Users/tester/desktop/notes")));
-    assert!(is_macos_tcc_protected_dir(home, Path::new("/Users/tester/Downloads/archive")));
+    assert!(is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/Documents")
+    ));
+    assert!(is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/Documents/my-proj")
+    ));
+    assert!(is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/desktop/notes")
+    ));
+    assert!(is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/Downloads/archive")
+    ));
     assert!(is_macos_tcc_protected_dir(
         home,
         Path::new("/Users/tester/Projects/../Documents/secret")
     ));
-    assert!(!is_macos_tcc_protected_dir(home, Path::new("/Users/tester/Projects/app")));
-    assert!(!is_macos_tcc_protected_dir(home, Path::new("/Users/tester/Developer/Documents")));
-    assert!(!is_macos_tcc_protected_dir(home, Path::new("/Users/other/Documents/proj")));
+    assert!(!is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/Projects/app")
+    ));
+    assert!(!is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/tester/Developer/Documents")
+    ));
+    assert!(!is_macos_tcc_protected_dir(
+        home,
+        Path::new("/Users/other/Documents/proj")
+    ));
 }

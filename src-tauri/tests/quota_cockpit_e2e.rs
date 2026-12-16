@@ -17,8 +17,8 @@ use zastava_lib::auditor::quota_cockpit::claude::scan_claude_quota_in;
 use zastava_lib::auditor::quota_cockpit::codex::scan_codex_quota_in;
 use zastava_lib::auditor::quota_cockpit::{QuotaApiProvider, build_tray_summary};
 use zastava_lib::commands::quota_cockpit::{
-    get_quota_cockpit_snapshot_with_env, has_stored_quota_secret,
-    remove_quota_api_key_in, save_quota_api_key_in, trigger_quota_reserve_runway_in,
+    get_quota_cockpit_snapshot_with_env, has_stored_quota_secret, remove_quota_api_key_in,
+    save_quota_api_key_in, trigger_quota_reserve_runway_in,
 };
 use zastava_lib::guard_bridge::evaluate_quota_alerts_with;
 use zastava_lib::proxy::NetworkGuard;
@@ -52,7 +52,10 @@ fn codex_missing_returns_not_seen_and_tail_reads_huge_rollout() {
     let flat_file = flat_dir.join("rollout-2026-12-16T01-00-00-flat.jsonl");
     fs::write(
         &flat_file,
-        format!("{{\"rate_limits\":{{\"primary\":{{\"used_percent\":90.0,\"resets_at\":{}}}}}}}\n", now + 900),
+        format!(
+            "{{\"rate_limits\":{{\"primary\":{{\"used_percent\":90.0,\"resets_at\":{}}}}}}}\n",
+            now + 900
+        ),
     )
     .unwrap();
     let flat = scan_codex_quota_in(tmp.path(), now);
@@ -86,7 +89,11 @@ async fn claude_windows_dedup_pricing_and_mtime_size_cache_on_append() {
         // Synthetic line must be ignored
         serde_json::json!({"timestamp": ts_1h, "message": {"id": "ms", "model": "<synthetic>", "usage": {"input_tokens": 500, "output_tokens": 500}}}),
     ];
-    let mut body = lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+    let mut body = lines
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
     body.push('\n');
     fs::write(&jsonl, &body).unwrap();
 
@@ -222,11 +229,22 @@ async fn api_balance_respects_pro_gate_zero_requests_and_offline_cache_fallback(
     let env = make_cockpit_env(tmp.path(), &api_srv.base_url, vec![], now);
 
     // 1. Free user with saved key -> 0 network requests!
-    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-secret-123456", now).await.unwrap();
-    assert!(has_stored_quota_secret(tmp.path(), QuotaApiProvider::Deepseek));
-    assert!(!fs::read_to_string(&state_path).unwrap().contains("sk-ds-secret-123456"));
+    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-secret-123456", now)
+        .await
+        .unwrap();
+    assert!(has_stored_quota_secret(
+        tmp.path(),
+        QuotaApiProvider::Deepseek
+    ));
+    assert!(
+        !fs::read_to_string(&state_path)
+            .unwrap()
+            .contains("sk-ds-secret-123456")
+    );
 
-    let free_snap = get_quota_cockpit_snapshot_with_env(&state, None, true, &env).await.unwrap();
+    let free_snap = get_quota_cockpit_snapshot_with_env(&state, None, true, &env)
+        .await
+        .unwrap();
     assert!(!free_snap.pro_allowed && free_snap.deepseek.pro_required);
     assert_eq!(api_srv.hit_count(), 0);
 
@@ -235,13 +253,25 @@ async fn api_balance_respects_pro_gate_zero_requests_and_offline_cache_fallback(
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    let cached_only = get_quota_cockpit_snapshot_with_env(&state, None, false, &env).await.unwrap();
+    let cached_only = get_quota_cockpit_snapshot_with_env(&state, None, false, &env)
+        .await
+        .unwrap();
     assert!(cached_only.pro_allowed);
     assert_eq!(api_srv.hit_count(), 0);
 
     // 3. Pro user + OpenRouter key + include_network=true -> fetches both
-    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-v1-secret-999999", now).await.unwrap();
-    let live = get_quota_cockpit_snapshot_with_env(&state, None, true, &env).await.unwrap();
+    save_quota_api_key_in(
+        &state,
+        tmp.path(),
+        "openrouter",
+        "sk-or-v1-secret-999999",
+        now,
+    )
+    .await
+    .unwrap();
+    let live = get_quota_cockpit_snapshot_with_env(&state, None, true, &env)
+        .await
+        .unwrap();
     assert_eq!(api_srv.hit_count(), 2);
     assert_eq!(live.deepseek.balance_usd, Some(18.75));
     assert_eq!(live.deepseek.currency.as_deref(), Some("USD"));
@@ -251,18 +281,27 @@ async fn api_balance_respects_pro_gate_zero_requests_and_offline_cache_fallback(
 
     // 4. Shutdown mock server -> offline fallback returns stale cached balances without leaking key
     api_srv.shutdown();
-    let offline = get_quota_cockpit_snapshot_with_env(&state, None, true, &env).await.unwrap();
+    let offline = get_quota_cockpit_snapshot_with_env(&state, None, true, &env)
+        .await
+        .unwrap();
     assert!(offline.deepseek.stale && offline.deepseek.offline);
     assert_eq!(offline.deepseek.balance_usd, Some(18.75));
     assert_eq!(offline.deepseek.status, "stale_offline");
     assert!(offline.openrouter.stale && offline.openrouter.offline);
     assert_eq!(offline.openrouter.limit_remaining_usd, Some(42.5));
     let snap_json = serde_json::to_string(&offline).unwrap();
-    assert!(!snap_json.contains("sk-ds-secret-123456") && !snap_json.contains("sk-or-v1-secret-999999"));
+    assert!(
+        !snap_json.contains("sk-ds-secret-123456") && !snap_json.contains("sk-or-v1-secret-999999")
+    );
 
     // 5. Removing key clears secret store and cache
-    remove_quota_api_key_in(&state, tmp.path(), "deepseek").await.unwrap();
-    assert!(!has_stored_quota_secret(tmp.path(), QuotaApiProvider::Deepseek));
+    remove_quota_api_key_in(&state, tmp.path(), "deepseek")
+        .await
+        .unwrap();
+    assert!(!has_stored_quota_secret(
+        tmp.path(),
+        QuotaApiProvider::Deepseek
+    ));
 }
 
 #[tokio::test]
@@ -303,21 +342,13 @@ async fn guard_bridge_quota_alerts_debounce_and_reserve_runway_e2e() {
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    let sent1 =
-        evaluate_quota_alerts_with(&state, &guard, &codex_low, &ag_429, None, 0, now).await;
+    let sent1 = evaluate_quota_alerts_with(&state, &guard, &codex_low, &ag_429, None, 0, now).await;
     assert_eq!(sent1, vec!["codex_low", "ag_429"]);
     assert_eq!(gb_srv.hit_count(), 2);
 
-    let sent_debounced = evaluate_quota_alerts_with(
-        &state,
-        &guard,
-        &codex_low,
-        &ag_429,
-        Some(10.0),
-        0,
-        now + 60,
-    )
-    .await;
+    let sent_debounced =
+        evaluate_quota_alerts_with(&state, &guard, &codex_low, &ag_429, Some(10.0), 0, now + 60)
+            .await;
     assert!(sent_debounced.is_empty());
     assert_eq!(gb_srv.hit_count(), 2);
 
@@ -339,41 +370,35 @@ async fn guard_bridge_quota_alerts_debounce_and_reserve_runway_e2e() {
 
     // 3b. Manual killswitch or pause blocks quota alerts before send_event (0 HTTP calls)
     guard.set_manual_killswitch(true, &state).await;
-    let blocked_ks = evaluate_quota_alerts_with(
-        &state,
-        &guard,
-        &codex_low,
-        &ag_429,
-        None,
-        0,
-        now + 20_000,
-    )
-    .await;
+    let blocked_ks =
+        evaluate_quota_alerts_with(&state, &guard, &codex_low, &ag_429, None, 0, now + 20_000)
+            .await;
     assert!(blocked_ks.is_empty());
     assert_eq!(gb_srv.hit_count(), 3);
     guard.set_manual_killswitch(false, &state).await;
     guard.pause_until_network_change(&state, None).await;
-    let blocked_pause = evaluate_quota_alerts_with(
-        &state,
-        &guard,
-        &codex_low,
-        &ag_429,
-        None,
-        0,
-        now + 20_001,
-    )
-    .await;
+    let blocked_pause =
+        evaluate_quota_alerts_with(&state, &guard, &codex_low, &ag_429, None, 0, now + 20_001)
+            .await;
     assert!(blocked_pause.is_empty());
     assert_eq!(gb_srv.hit_count(), 3);
 
     // 4. Reserve Runway switches clean room + runs teleport
     let proj_dir = tmp.path().join("projects/demo-app");
     fs::create_dir_all(&proj_dir).unwrap();
-    fs::write(proj_dir.join("CLAUDE.md"), "# Project Rules\nKeep tests green.\n").unwrap();
+    fs::write(
+        proj_dir.join("CLAUDE.md"),
+        "# Project Rules\nKeep tests green.\n",
+    )
+    .unwrap();
     {
         let mut w = state.write().await;
-        w.clean_room.profiles.push(make_clean_room("room-main", "Main", now));
-        w.clean_room.profiles.push(make_clean_room("room-backup", "Reserve", now));
+        w.clean_room
+            .profiles
+            .push(make_clean_room("room-main", "Main", now));
+        w.clean_room
+            .profiles
+            .push(make_clean_room("room-backup", "Reserve", now));
         w.clean_room.active_profile_id = Some("room-main".to_string());
     }
 
@@ -384,7 +409,12 @@ async fn guard_bridge_quota_alerts_debounce_and_reserve_runway_e2e() {
     assert!(proj_dir.join("AGENTS.md").is_file());
     assert!(proj_dir.join(".gemini/GEMINI.md").is_file());
     assert_eq!(
-        state.get_data().await.clean_room.active_profile_id.as_deref(),
+        state
+            .get_data()
+            .await
+            .clean_room
+            .active_profile_id
+            .as_deref(),
         Some("room-backup")
     );
 
@@ -439,14 +469,25 @@ async fn killswitch_blocks_ag_probe_and_api_balances_even_with_include_network_t
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-ks-1", now).await.unwrap();
-    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-ks-1", now).await.unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-ks-1", now)
+        .await
+        .unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-ks-1", now)
+        .await
+        .unwrap();
     write_codex_rollout(&tmp.path().join(".codex"), 4, 20.0, now + 3600);
 
-    let env = make_cockpit_env(tmp.path(), &net_srv.base_url, vec![net_srv.base_url.clone()], now);
+    let env = make_cockpit_env(
+        tmp.path(),
+        &net_srv.base_url,
+        vec![net_srv.base_url.clone()],
+        now,
+    );
 
     // Warm up cache while killswitch is OFF.
-    let online = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let online = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert!(online.include_network && online.antigravity.health_probes.len() == 1);
     assert_eq!(online.deepseek.balance_usd, Some(18.75));
     assert_eq!(online.openrouter.limit_remaining_usd, Some(42.5));
@@ -455,13 +496,23 @@ async fn killswitch_blocks_ag_probe_and_api_balances_even_with_include_network_t
 
     // Engage manual killswitch ("СТОП СЕТИ"): include_network=true MUST make 0 HTTP calls!
     guard.set_manual_killswitch(true, &state).await;
-    let blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(net_srv.hit_count(), hits_before_ks);
     assert!(!blocked.include_network && blocked.antigravity.health_probes.is_empty());
     assert!(blocked.codex.installed_or_seen && blocked.codex.primary_remaining_pct == Some(80.0));
-    assert!(blocked.deepseek.stale && blocked.deepseek.offline && blocked.deepseek.status == "stale_offline");
+    assert!(
+        blocked.deepseek.stale
+            && blocked.deepseek.offline
+            && blocked.deepseek.status == "stale_offline"
+    );
     assert_eq!(blocked.deepseek.balance_usd, Some(18.75));
-    assert!(blocked.openrouter.stale && blocked.openrouter.offline && blocked.openrouter.status == "stale_offline");
+    assert!(
+        blocked.openrouter.stale
+            && blocked.openrouter.offline
+            && blocked.openrouter.status == "stale_offline"
+    );
     assert_eq!(blocked.openrouter.limit_remaining_usd, Some(42.5));
     assert!(blocked.network_paused);
 }
@@ -474,7 +525,10 @@ async fn fail_closed_on_paused_gate_blocked_and_missing_route_makes_zero_http_re
     let guard = NetworkGuard::new();
     let now = 1_797_350_000u64;
     let srv = MockHttpServer::start(|path, _| match path {
-        "/user/balance" => (200, r#"{"balance_infos":[{"currency":"USD","total_balance":"9.5"}]}"#.to_string()),
+        "/user/balance" => (
+            200,
+            r#"{"balance_infos":[{"currency":"USD","total_balance":"9.5"}]}"#.to_string(),
+        ),
         "/api/v1/key" => (200, r#"{"data":{"limit_remaining":15.0}}"#.to_string()),
         _ => (200, r#"{"ok":true}"#.to_string()),
     });
@@ -484,18 +538,26 @@ async fn fail_closed_on_paused_gate_blocked_and_missing_route_makes_zero_http_re
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-fc-1", now).await.unwrap();
-    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-fc-1", now).await.unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-fc-1", now)
+        .await
+        .unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-fc-1", now)
+        .await
+        .unwrap();
     let env = make_cockpit_env(tmp.path(), &srv.base_url, vec![srv.base_url.clone()], now);
     // Warm cache when open
-    let _ = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let _ = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     let baseline_hits = srv.hit_count();
     assert!(baseline_hits >= 3);
 
     // 1. Gate::Blocked on antigravity -> 0 HTTP requests, network_paused=true, stale_offline
     let _ = state.block_provider("antigravity").await;
     guard.sync_gates_with_state(&state).await;
-    let s_blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let s_blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(srv.hit_count(), baseline_hits);
     assert!(s_blocked.network_paused);
     assert!(s_blocked.antigravity.health_probes.is_empty());
@@ -504,7 +566,9 @@ async fn fail_closed_on_paused_gate_blocked_and_missing_route_makes_zero_http_re
 
     // 2. is_paused() -> 0 HTTP requests
     guard.pause_until_network_change(&state, None).await;
-    let s_paused = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let s_paused = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(srv.hit_count(), baseline_hits);
     assert!(s_paused.network_paused);
 
@@ -515,7 +579,9 @@ async fn fail_closed_on_paused_gate_blocked_and_missing_route_makes_zero_http_re
         w.blocked_providers.clear();
         w.default_route_id = Some("missing-route-id".to_string());
     }
-    let s_missing = get_quota_cockpit_snapshot_with_env(&state, Some(&open_guard), true, &env).await.unwrap();
+    let s_missing = get_quota_cockpit_snapshot_with_env(&state, Some(&open_guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(srv.hit_count(), baseline_hits);
     assert!(s_missing.antigravity.health_probes.is_empty());
     assert_eq!(s_missing.deepseek.status, "stale_offline");
@@ -539,7 +605,11 @@ fn orca_usage_readings_parses_claude_ag_windows_windows_path_and_expiry_without_
         "windows",
     );
     assert!(win_paths[0].to_string_lossy().contains("Alice"));
-    assert!(win_paths[0].to_string_lossy().ends_with("orca-usage-readings.json"));
+    assert!(
+        win_paths[0]
+            .to_string_lossy()
+            .ends_with("orca-usage-readings.json")
+    );
 
     // Real Orca structure (fresh + expired + multi-profile with email key that must NOT leak)
     let mac_file = &mac_paths[0];
@@ -568,10 +638,20 @@ fn orca_usage_readings_parses_claude_ag_windows_windows_path_and_expiry_without_
     assert!(ag.installed_or_seen);
     assert_eq!(ag.orca_gemini_5h.as_ref().map(|w| w.used_pct), Some(32.0));
     assert_eq!(ag.orca_gemini_7d.as_ref().map(|w| w.used_pct), Some(70.0));
-    assert_eq!(ag.orca_third_party_5h.as_ref().map(|w| w.used_pct), Some(0.0));
-    assert_eq!(ag.orca_third_party_7d.as_ref().map(|w| w.used_pct), Some(5.0));
+    assert_eq!(
+        ag.orca_third_party_5h.as_ref().map(|w| w.used_pct),
+        Some(0.0)
+    );
+    assert_eq!(
+        ag.orca_third_party_7d.as_ref().map(|w| w.used_pct),
+        Some(5.0)
+    );
 
-    let serialized = format!("{}{}", serde_json::to_string(&claude).unwrap(), serde_json::to_string(&ag).unwrap());
+    let serialized = format!(
+        "{}{}",
+        serde_json::to_string(&claude).unwrap(),
+        serde_json::to_string(&ag).unwrap()
+    );
     assert!(!serialized.contains("secret.person@example.com"));
 
     // Expired resetAt -> returns reset window (0% used, resets_at: None) so Gemini 5h never vanishes from UI
@@ -584,10 +664,18 @@ fn orca_usage_readings_parses_claude_ag_windows_windows_path_and_expiry_without_
     });
     fs::write(mac_file, expired.to_string()).unwrap();
     let parsed_expired = read_orca_usage_from_path(mac_file, now).expect("reset window preserved");
-    assert_eq!(parsed_expired.claude.as_ref().and_then(|c| c.pct_5h), Some(0.0));
-    assert_eq!(parsed_expired.claude.as_ref().and_then(|c| c.resets_5h), None);
+    assert_eq!(
+        parsed_expired.claude.as_ref().and_then(|c| c.pct_5h),
+        Some(0.0)
+    );
+    assert_eq!(
+        parsed_expired.claude.as_ref().and_then(|c| c.resets_5h),
+        None
+    );
     let ag_fallback = scan_antigravity_quota_in(tmp.path(), now);
-    let g5_reset = ag_fallback.orca_gemini_5h.expect("Gemini 5h stays visible as 0% reset window");
+    let g5_reset = ag_fallback
+        .orca_gemini_5h
+        .expect("Gemini 5h stays visible as 0% reset window");
     assert_eq!(g5_reset.used_pct, 0.0);
     assert_eq!(g5_reset.resets_at, None);
     assert_eq!(g5_reset.updated_at, Some(now - 20_000));
@@ -602,7 +690,10 @@ async fn direct_with_chained_proxy_routes_api_balance_and_ag_probe_through_chain
     let now = 1_797_350_000u64;
 
     let srv = MockHttpServer::start(|path, _| match path {
-        "/user/balance" => (200, r#"{"balance_infos":[{"currency":"USD","total_balance":"33.25"}]}"#.to_string()),
+        "/user/balance" => (
+            200,
+            r#"{"balance_infos":[{"currency":"USD","total_balance":"33.25"}]}"#.to_string(),
+        ),
         "/api/v1/key" => (200, r#"{"data":{"limit_remaining":21.5}}"#.to_string()),
         _ => (200, r#"{"ok":true}"#.to_string()),
     });
@@ -613,22 +704,33 @@ async fn direct_with_chained_proxy_routes_api_balance_and_ag_probe_through_chain
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-cp-1", now).await.unwrap();
-    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-cp-1", now).await.unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-cp-1", now)
+        .await
+        .unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-cp-1", now)
+        .await
+        .unwrap();
     let env = make_cockpit_env(tmp.path(), &srv.base_url, vec![srv.base_url.clone()], now);
 
-    let snap = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let snap = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert!(!snap.network_paused);
     assert_eq!(snap.antigravity.health_probes.len(), 1);
     assert!(snap.antigravity.health_probes[0].reachable);
     assert_eq!(snap.deepseek.balance_usd, Some(33.25));
     assert_eq!(snap.openrouter.limit_remaining_usd, Some(21.5));
-    assert_eq!(proxy.hit_count(), 3, "all 3 Direct requests must pass through chained_proxy");
+    assert_eq!(
+        proxy.hit_count(),
+        3,
+        "all 3 Direct requests must pass through chained_proxy"
+    );
     assert_eq!(srv.hit_count(), 3);
 }
 
 #[tokio::test]
-async fn direct_cold_start_without_chained_proxy_or_vpn_and_blocked_providers_makes_zero_http_requests() {
+async fn direct_cold_start_without_chained_proxy_or_vpn_and_blocked_providers_makes_zero_http_requests()
+ {
     let _sys_lock = acquire_sys_lock().await;
     let tmp = TempDir::new().unwrap();
     let state = AppState::load_or_default(tmp.path().join("state.json"));
@@ -640,12 +742,18 @@ async fn direct_cold_start_without_chained_proxy_or_vpn_and_blocked_providers_ma
         let mut w = state.write().await;
         activate_pro_in_state(&mut w, now);
     }
-    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-cold-1", now).await.unwrap();
-    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-cold-1", now).await.unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "deepseek", "sk-ds-cold-1", now)
+        .await
+        .unwrap();
+    save_quota_api_key_in(&state, tmp.path(), "openrouter", "sk-or-cold-1", now)
+        .await
+        .unwrap();
     let env = make_cockpit_env(tmp.path(), &srv.base_url, vec![srv.base_url.clone()], now);
 
     // 1. Direct cold start without chained_proxy and without VPN -> 0 HTTP calls
-    let cold = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let cold = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(srv.hit_count(), 0);
     assert!(cold.antigravity.health_probes.is_empty());
     assert_eq!(cold.deepseek.status, "stale_offline");
@@ -653,7 +761,9 @@ async fn direct_cold_start_without_chained_proxy_or_vpn_and_blocked_providers_ma
 
     // 2. Direct cold start with !blocked_providers.is_empty() -> 0 HTTP calls and network_paused=true
     let _ = state.block_provider("openai").await;
-    let blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env).await.unwrap();
+    let blocked = get_quota_cockpit_snapshot_with_env(&state, Some(&guard), true, &env)
+        .await
+        .unwrap();
     assert_eq!(srv.hit_count(), 0);
     assert!(blocked.network_paused);
     assert!(!blocked.include_network);

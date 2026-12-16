@@ -18,8 +18,8 @@ use crate::proxy::{Gate, NetworkGuard};
 use crate::routing::RouteSelection;
 
 use super::{
-    FIVE_HOURS_SECS, file_mtime_secs, parse_log_line_timestamp, read_tail_utf8_lines,
-    TAIL_READ_BYTES,
+    FIVE_HOURS_SECS, TAIL_READ_BYTES, file_mtime_secs, parse_log_line_timestamp,
+    read_tail_utf8_lines,
 };
 
 pub const DEFAULT_AG_ENDPOINTS: [&str; 2] = [
@@ -82,7 +82,10 @@ fn detect_oauth_token_metadata(home_dir: &Path) -> (bool, Option<u64>) {
             .join(".gemini")
             .join("antigravity")
             .join("antigravity-oauth-token"),
-        home_dir.join(".gemini").join("antigravity").join("oauth-token"),
+        home_dir
+            .join(".gemini")
+            .join("antigravity")
+            .join("oauth-token"),
         home_dir
             .join(".gemini")
             .join("antigravity-cli")
@@ -91,7 +94,10 @@ fn detect_oauth_token_metadata(home_dir: &Path) -> (bool, Option<u64>) {
             .join(".config")
             .join("antigravity")
             .join("antigravity-oauth-token"),
-        home_dir.join(".config").join("antigravity").join("oauth-token"),
+        home_dir
+            .join(".config")
+            .join("antigravity")
+            .join("oauth-token"),
     ];
 
     for parent in [home_dir.join(".gemini"), home_dir.join(".config")] {
@@ -132,7 +138,10 @@ fn detect_oauth_token_metadata(home_dir: &Path) -> (bool, Option<u64>) {
 }
 
 fn find_cli_log_path(home_dir: &Path) -> Option<PathBuf> {
-    let primary = home_dir.join(".gemini").join("antigravity-cli").join("cli.log");
+    let primary = home_dir
+        .join(".gemini")
+        .join("antigravity-cli")
+        .join("cli.log");
     if fs::metadata(&primary).is_ok_and(|m| m.is_file()) {
         return Some(primary);
     }
@@ -234,8 +243,8 @@ pub fn scan_antigravity_quota_in(home_dir: &Path, now_secs: u64) -> AntigravityQ
         }
     }
 
-    let rate_limited = last_429_at
-        .is_some_and(|ts| now_secs >= ts && now_secs - ts < FIVE_HOURS_SECS);
+    let rate_limited =
+        last_429_at.is_some_and(|ts| now_secs >= ts && now_secs - ts < FIVE_HOURS_SECS);
     let (recovery_resets_at, recovery_remaining_secs) = if rate_limited {
         let ts = last_429_at.unwrap_or(now_secs);
         let resets = ts.saturating_add(FIVE_HOURS_SECS);
@@ -243,8 +252,8 @@ pub fn scan_antigravity_quota_in(home_dir: &Path, now_secs: u64) -> AntigravityQ
     } else {
         (None, None)
     };
-    let failed_precondition = last_fp_at
-        .is_some_and(|ts| now_secs >= ts && now_secs - ts < FIVE_HOURS_SECS);
+    let failed_precondition =
+        last_fp_at.is_some_and(|ts| now_secs >= ts && now_secs - ts < FIVE_HOURS_SECS);
     let installed_or_seen = oauth_token_present || cli_log_path.is_some();
 
     let source_label = if rate_limited {
@@ -272,8 +281,8 @@ pub fn scan_antigravity_quota_in(home_dir: &Path, now_secs: u64) -> AntigravityQ
         health_probes: Vec::new(),
         ..Default::default()
     };
-    if let Some(orca) = super::orca_cache::read_orca_usage_in_home(home_dir, now_secs)
-        .and_then(|r| r.antigravity)
+    if let Some(orca) =
+        super::orca_cache::read_orca_usage_in_home(home_dir, now_secs).and_then(|r| r.antigravity)
     {
         super::orca_cache::apply_orca_antigravity(&mut status, &orca);
     }

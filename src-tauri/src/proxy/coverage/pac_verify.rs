@@ -255,12 +255,22 @@ pub(crate) fn is_vpn_connected() -> bool {
                 adapters.iter().any(|a| {
                     a.is_up
                         && (a.if_type == 131
-                            || ["wintun", "wireguard", "openvpn", "amnezia", "happ", "sing-box", "clash", "xray", "v2ray"]
-                                .iter()
-                                .any(|m| {
-                                    a.friendly_name.to_ascii_lowercase().contains(m)
-                                        || a.description.to_ascii_lowercase().contains(m)
-                                }))
+                            || [
+                                "wintun",
+                                "wireguard",
+                                "openvpn",
+                                "amnezia",
+                                "happ",
+                                "sing-box",
+                                "clash",
+                                "xray",
+                                "v2ray",
+                            ]
+                            .iter()
+                            .any(|m| {
+                                a.friendly_name.to_ascii_lowercase().contains(m)
+                                    || a.description.to_ascii_lowercase().contains(m)
+                            }))
                 })
             })
     }

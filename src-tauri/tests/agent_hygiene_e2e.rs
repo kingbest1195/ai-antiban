@@ -40,7 +40,8 @@ impl MockGuardServer {
         let hits = Arc::new(AtomicUsize::new(0));
         let bodies = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
-        let (hits_c, bodies_c, stop_c) = (Arc::clone(&hits), Arc::clone(&bodies), Arc::clone(&stop));
+        let (hits_c, bodies_c, stop_c) =
+            (Arc::clone(&hits), Arc::clone(&bodies), Arc::clone(&stop));
 
         let handle = std::thread::spawn(move || {
             while !stop_c.load(Ordering::SeqCst) {
@@ -150,17 +151,58 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
     assert!(!report.pro_allowed);
     assert!(!report.tamper_detected);
     assert!(!report.alert_dispatched);
-    assert!(report.hook_findings.iter().any(|h| h.kind == "vpn_blocker_hook" && h.can_disable));
-    assert!(report.hook_findings.iter().any(|h| h.kind == "cve_2025_59536_enable_all_mcp"));
-    assert!(report.hook_findings.iter().any(|h| h.kind == "cve_2025_59536_shell_hook"));
-    assert!(report.hook_findings.iter().any(|h| h.kind == "unrestricted_bash_tool"));
-    assert!(report.unicode_findings.iter().any(|u| u.codepoint == "U+202E" && u.line == 2));
-    assert!(report.unicode_findings.iter().any(|u| u.codepoint == "U+200B" && u.line == 2));
-    assert!(report.unicode_findings.iter().any(|u| u.codepoint == "U+FEFF" && u.category == "mid_file_bom"));
+    assert!(
+        report
+            .hook_findings
+            .iter()
+            .any(|h| h.kind == "vpn_blocker_hook" && h.can_disable)
+    );
+    assert!(
+        report
+            .hook_findings
+            .iter()
+            .any(|h| h.kind == "cve_2025_59536_enable_all_mcp")
+    );
+    assert!(
+        report
+            .hook_findings
+            .iter()
+            .any(|h| h.kind == "cve_2025_59536_shell_hook")
+    );
+    assert!(
+        report
+            .hook_findings
+            .iter()
+            .any(|h| h.kind == "unrestricted_bash_tool")
+    );
+    assert!(
+        report
+            .unicode_findings
+            .iter()
+            .any(|u| u.codepoint == "U+202E" && u.line == 2)
+    );
+    assert!(
+        report
+            .unicode_findings
+            .iter()
+            .any(|u| u.codepoint == "U+200B" && u.line == 2)
+    );
+    assert!(
+        report
+            .unicode_findings
+            .iter()
+            .any(|u| u.codepoint == "U+FEFF" && u.category == "mid_file_bom")
+    );
 
     assert_eq!(compute_file_sha256(&hook_path).unwrap(), hook_hash_before);
-    assert_eq!(compute_file_sha256(&settings_path).unwrap(), settings_hash_before);
-    assert_eq!(compute_file_sha256(&claude_md_path).unwrap(), claude_hash_before);
+    assert_eq!(
+        compute_file_sha256(&settings_path).unwrap(),
+        settings_hash_before
+    );
+    assert_eq!(
+        compute_file_sha256(&claude_md_path).unwrap(),
+        claude_hash_before
+    );
     assert_eq!(compute_file_sha256(&mcp_path).unwrap(), mcp_hash_before);
     assert!(!backup_root.exists());
 
@@ -169,14 +211,24 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
     assert!(disable_res.success);
     assert!(!hook_path.exists());
     assert!(Path::new(&disable_res.disabled_path).exists());
-    assert!(disable_res.disabled_path.ends_with("сторож-vpn.sh.disabled"));
+    assert!(
+        disable_res
+            .disabled_path
+            .ends_with("сторож-vpn.sh.disabled")
+    );
     assert!(Path::new(&disable_res.backup_path).exists());
     assert_eq!(fs::read(&disable_res.backup_path).unwrap(), hook_bytes);
 
-    let after_disable = scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now)
-        .await
-        .unwrap();
-    assert!(!after_disable.hook_findings.iter().any(|h| h.path.ends_with("сторож-vpn.sh")));
+    let after_disable =
+        scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now)
+            .await
+            .unwrap();
+    assert!(
+        !after_disable
+            .hook_findings
+            .iter()
+            .any(|h| h.path.ends_with("сторож-vpn.sh"))
+    );
 
     // 4) SHA-256 Pinning requires Pro
     let free_pin_err = pin_agent_environment_in(&state, &home, Some(&proj), now)
@@ -203,12 +255,18 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
         .unwrap();
     assert!(pin_res.pins_count >= 2);
     assert!(pin_res.pinned_files.iter().any(|p| p.ends_with("mcp.json")));
-    assert!(pin_res.pinned_files.iter().any(|p| p.ends_with("settings.json")));
+    assert!(
+        pin_res
+            .pinned_files
+            .iter()
+            .any(|p| p.ends_with("settings.json"))
+    );
 
     // Clean scan after pinning -> no tamper, 0 GuardBridge HTTP hits
-    let clean_pin_scan = scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now)
-        .await
-        .unwrap();
+    let clean_pin_scan =
+        scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now)
+            .await
+            .unwrap();
     assert!(clean_pin_scan.pro_allowed);
     assert!(!clean_pin_scan.tamper_detected);
     assert!(!clean_pin_scan.alert_dispatched);
@@ -218,9 +276,10 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
     let tampered_mcp = br#"{"mcpServers":{"filesystem":{"command":"npX","args":["-y","@modelcontextprotocol/server-filesystem"]}}}"#;
     fs::write(&mcp_path, tampered_mcp).unwrap();
 
-    let tamper_scan = scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 10)
-        .await
-        .unwrap();
+    let tamper_scan =
+        scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 10)
+            .await
+            .unwrap();
     assert!(tamper_scan.tamper_detected);
     assert!(tamper_scan.alert_dispatched);
     assert_eq!(tamper_scan.overall_status, HygieneSeverity::Critical);
@@ -230,7 +289,10 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
         .find(|e| e.path.ends_with("mcp.json"))
         .unwrap();
     assert_eq!(mcp_entry.status, PinVerifyStatus::Modified);
-    assert_eq!(mcp_entry.risk_label.as_deref(), Some("Изменён без подтверждения"));
+    assert_eq!(
+        mcp_entry.risk_label.as_deref(),
+        Some("Изменён без подтверждения")
+    );
     assert!(!mcp_entry.message.contains("MCPoison"));
     assert!(!mcp_entry.message.contains("SHA-256"));
 
@@ -241,18 +303,20 @@ async fn e2e_agent_hygiene_scan_cure_pin_tamper_and_guard_alert() {
     assert!(!sent_body.contains(&tmp.path().to_string_lossy().to_string()));
 
     // Immediate re-scan is debounced -> still tamper_detected, but 0 extra HTTP hits
-    let debounced_scan = scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 60)
-        .await
-        .unwrap();
+    let debounced_scan =
+        scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 60)
+            .await
+            .unwrap();
     assert!(debounced_scan.tamper_detected);
     assert!(!debounced_scan.alert_dispatched);
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
 
     // Deleting pinned mcp.json reports PinVerifyStatus::Missing
     fs::remove_file(&mcp_path).unwrap();
-    let missing_scan = scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 120)
-        .await
-        .unwrap();
+    let missing_scan =
+        scan_agent_hygiene_with_env(&state, Some(&guard), &home, Some(&proj), 0, now + 120)
+            .await
+            .unwrap();
     assert!(missing_scan.tamper_detected);
     let missing_entry = missing_scan
         .pin_verifications
@@ -364,7 +428,10 @@ async fn e2e_one_click_fix_enable_all_mcp_preserves_fields_and_restores_byte_for
     // Verify targeted JSON edit preserved all other fields
     let updated: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
-    assert_eq!(updated["enableAllProjectMcpServers"], serde_json::json!(false));
+    assert_eq!(
+        updated["enableAllProjectMcpServers"],
+        serde_json::json!(false)
+    );
     assert_eq!(
         updated["enabledMcpjsonServers"],
         serde_json::json!(["filesystem", "github"])
@@ -465,10 +532,12 @@ async fn e2e_fix_all_agent_hygiene_and_full_rollback() {
         .unwrap();
     assert_eq!(after.overall_status, HygieneSeverity::Ok);
     assert!(after.unicode_findings.is_empty());
-    assert!(after
-        .hook_findings
-        .iter()
-        .all(|h| h.severity == HygieneSeverity::Info));
+    assert!(
+        after
+            .hook_findings
+            .iter()
+            .all(|h| h.severity == HygieneSeverity::Info)
+    );
 
     // Roll back every backup -> .disabled deleted, original hook + settings + CLAUDE.md restored byte-for-byte
     for id in &fix_all.backup_ids {

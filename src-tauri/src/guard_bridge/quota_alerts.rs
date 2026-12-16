@@ -148,7 +148,10 @@ pub(super) async fn check_periodic_quota_alerts(
 
     let Ok((codex, ag)) = tokio::task::spawn_blocking(move || {
         let Some(home) = resolve_home_dir() else {
-            return (CodexQuotaStatus::default(), AntigravityQuotaStatus::default());
+            return (
+                CodexQuotaStatus::default(),
+                AntigravityQuotaStatus::default(),
+            );
         };
         let codex_home = resolve_codex_home(&home);
         (
@@ -189,12 +192,9 @@ pub(super) async fn check_periodic_quota_alerts(
         };
         let changed = {
             let mut w = state.write().await;
-            let same = w
-                .v43
-                .quota_cockpit_cache
-                .codex
-                .as_ref()
-                .is_some_and(|p| p.remaining_pct == snap.remaining_pct && p.reset_at == snap.reset_at);
+            let same = w.v43.quota_cockpit_cache.codex.as_ref().is_some_and(|p| {
+                p.remaining_pct == snap.remaining_pct && p.reset_at == snap.reset_at
+            });
             if !same {
                 w.v43.quota_cockpit_cache.codex = Some(snap);
                 w.v43.quota_cockpit_cache.updated_at = Some(now_secs);

@@ -9,10 +9,7 @@ static APP_LOCK: Mutex<Option<fs::FsLock>> = Mutex::new(None);
 /// life of the process. Unlike the journal lock (held for one operation) it is long-lived, so a
 /// `--cleanup` started while the app runs can tell and leaves the app's PAC alone. A second call
 /// in the same process does nothing. `Locked` when another process holds it.
-pub(crate) fn hold_app_lock(
-    fs: &dyn fs::Fs,
-    data_dir: &Path,
-) -> Result<(), journal::JournalError> {
+pub(crate) fn hold_app_lock(fs: &dyn fs::Fs, data_dir: &Path) -> Result<(), journal::JournalError> {
     let mut slot = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if slot.is_some() {
         return Ok(());

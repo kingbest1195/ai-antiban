@@ -349,8 +349,7 @@ pub async fn get_os_timezone_sync_status_cmd(
             "Не удалось определить каталог данных приложения.",
         )
     })?;
-    let resolved_target =
-        helpers::resolve_os_tz_target_cached(&state, &auditor, target_tz).await;
+    let resolved_target = helpers::resolve_os_tz_target_cached(&state, &auditor, target_tz).await;
 
     tokio::task::spawn_blocking(move || {
         os_tz::get_os_timezone_sync_status_for_target(&data_dir, resolved_target.as_deref())

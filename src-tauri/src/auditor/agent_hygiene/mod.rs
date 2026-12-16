@@ -67,7 +67,10 @@ fn push_unique_dir(p: &Path, seen: &mut HashSet<PathBuf>, dirs: &mut Vec<PathBuf
 /// excluding `home_dir` so `~/.claude` is never double-scanned as a project).
 /// On macOS, `~/.claude.json` entries inside `~/Documents`, `~/Desktop`, or `~/Downloads` are
 /// skipped unless the user explicitly provided that `project_dir`.
-pub fn resolve_hygiene_project_dirs(home_dir: &Path, explicit_project_dir: Option<&Path>) -> Vec<PathBuf> {
+pub fn resolve_hygiene_project_dirs(
+    home_dir: &Path,
+    explicit_project_dir: Option<&Path>,
+) -> Vec<PathBuf> {
     resolve_hygiene_project_dirs_with(home_dir, explicit_project_dir, cfg!(target_os = "macos"))
 }
 
@@ -126,13 +129,19 @@ fn compute_overall_status(
     tamper_detected: bool,
 ) -> HygieneSeverity {
     if tamper_detected
-        || hooks.iter().any(|h| h.severity == HygieneSeverity::Critical)
-        || unicode.iter().any(|u| u.severity == HygieneSeverity::Critical)
+        || hooks
+            .iter()
+            .any(|h| h.severity == HygieneSeverity::Critical)
+        || unicode
+            .iter()
+            .any(|u| u.severity == HygieneSeverity::Critical)
     {
         return HygieneSeverity::Critical;
     }
     if hooks.iter().any(|h| h.severity == HygieneSeverity::Warning)
-        || unicode.iter().any(|u| u.severity == HygieneSeverity::Warning)
+        || unicode
+            .iter()
+            .any(|u| u.severity == HygieneSeverity::Warning)
     {
         return HygieneSeverity::Warning;
     }
@@ -150,7 +159,12 @@ fn build_hygiene_summary(
     }
     let actionable_hooks = hooks
         .iter()
-        .filter(|h| matches!(h.severity, HygieneSeverity::Warning | HygieneSeverity::Critical))
+        .filter(|h| {
+            matches!(
+                h.severity,
+                HygieneSeverity::Warning | HygieneSeverity::Critical
+            )
+        })
         .count();
     if actionable_hooks == 0 && unicode.is_empty() {
         return if pins_count > 0 {
@@ -189,7 +203,13 @@ pub async fn run_agent_hygiene_scan_in(
             let unicode_findings = scan_unicode_in(&home, &proj_dirs);
             let pin_summary = verify_agent_pins(&pins);
             let pin_targets = discover_pin_targets(&home, &proj_dirs);
-            (proj_dirs, hook_findings, unicode_findings, pin_summary, pin_targets)
+            (
+                proj_dirs,
+                hook_findings,
+                unicode_findings,
+                pin_summary,
+                pin_targets,
+            )
         })
         .await
         .map_err(|e| format!("Agent hygiene scan task failed: {e}"))?;

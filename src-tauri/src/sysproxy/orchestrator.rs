@@ -203,9 +203,9 @@ fn recover_in_mode(
     }
 }
 
-pub(crate) use super::app_lock::{cleanup_cli_gate, hold_app_lock};
 #[cfg(test)]
 pub(super) use super::app_lock::take_app_lock;
+pub(crate) use super::app_lock::{cleanup_cli_gate, hold_app_lock};
 
 /// `--cleanup`: journal recovery, CLI/IDE file cleanup, orphaned Clean Room sandbox termination,
 /// and `os_tz_baseline.json` restoration. Exit codes: 0 ok (or running app without `--wait`),

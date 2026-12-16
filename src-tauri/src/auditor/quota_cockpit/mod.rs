@@ -16,7 +16,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use chrono::{Datelike, DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::auditor::claude_exporter::get_home_dir;
@@ -159,10 +159,7 @@ pub(crate) fn parse_log_line_timestamp(line: &str, now_secs: u64) -> Option<u64>
         return Some(ts);
     }
     let bytes = trimmed.as_bytes();
-    if bytes.len() >= 15
-        && matches!(bytes[0], b'I' | b'W' | b'E' | b'F')
-        && bytes[5] == b' '
-    {
+    if bytes.len() >= 15 && matches!(bytes[0], b'I' | b'W' | b'E' | b'F') && bytes[5] == b' ' {
         let month: u32 = trimmed.get(1..3)?.parse().ok()?;
         let day: u32 = trimmed.get(3..5)?.parse().ok()?;
         let time_part = trimmed.get(6..14)?;
@@ -238,7 +235,10 @@ pub fn build_tray_summary_with_mode(
             parts.push("AG: ошибка 400".to_string());
         } else if let Some(ref g5) = ag.orca_gemini_5h {
             if used_mode {
-                parts.push(format!("AG {}%", g5.used_pct.clamp(0.0, 100.0).round() as u32));
+                parts.push(format!(
+                    "AG {}%",
+                    g5.used_pct.clamp(0.0, 100.0).round() as u32
+                ));
             } else {
                 let rem = (100.0 - g5.used_pct).clamp(0.0, 100.0);
                 parts.push(format!("AG: ост. {}%", rem.round() as u32));

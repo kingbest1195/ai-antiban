@@ -13,7 +13,8 @@ pub struct ClaudeModelPricing {
 pub fn pricing_for_model(model: Option<&str>) -> ClaudeModelPricing {
     let lower = model.unwrap_or("").trim().to_ascii_lowercase();
     if lower.contains("haiku") {
-        if lower.contains("haiku-3-5") || lower.contains("3-5-haiku") || lower.contains("3.5-haiku") {
+        if lower.contains("haiku-3-5") || lower.contains("3-5-haiku") || lower.contains("3.5-haiku")
+        {
             return ClaudeModelPricing {
                 input_per_mtok: 0.80,
                 output_per_mtok: 4.00,

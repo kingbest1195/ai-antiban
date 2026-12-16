@@ -100,7 +100,9 @@ fn exempt_dns_unknown_syncs_effective_counts_to_12_of_12() {
 #[tokio::test]
 async fn v2box_hybrid_route_suppresses_false_vpn_conflict_and_keeps_provider_toggle_synced() {
     use zastava_lib::commands::tray_window::should_suppress_vpn_conflict_for_test;
-    use zastava_lib::routing::{Entry, EntryProto, Route, hybrid_key_routed_providers, is_default_route_direct};
+    use zastava_lib::routing::{
+        Entry, EntryProto, Route, hybrid_key_routed_providers, is_default_route_direct,
+    };
 
     let dir = tempdir().unwrap();
     let state = AppState::load_or_default(dir.path().join("state.json"));

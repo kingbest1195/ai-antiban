@@ -164,7 +164,8 @@ pub async fn get_tray_popover_state(
     let primary_provider = primary_provider_id.map(|p| p.as_str().to_string());
     let direct_telemetry = auditor.resolver.last_known_direct_telemetry().await;
     let direct_tz_cached = auditor.resolver.cached_direct_timezone().await;
-    let selected_route = match primary_provider_id.map(|p| routing::select_route(&data, p.as_str())) {
+    let selected_route = match primary_provider_id.map(|p| routing::select_route(&data, p.as_str()))
+    {
         Some(sel @ routing::RouteSelection::Route(_)) => sel,
         _ => routing::select_any_active_route(&data),
     };

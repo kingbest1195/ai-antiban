@@ -9,20 +9,37 @@ use crate::auditor::geo_matrix::ProviderId;
 /// Returns `true` only when a Windows executable path belongs to Claude Desktop,
 /// rejecting native Claude Code CLI (`claude.exe`) paths and bare unqualified names.
 pub fn is_windows_claude_desktop_exe(executable_path: &str) -> bool {
-    let normalized = executable_path.trim().replace('\\', "/").to_ascii_lowercase();
+    let normalized = executable_path
+        .trim()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     if !normalized.ends_with("/claude.exe") {
         return false;
     }
     const CLI_EXCLUSIONS: &[&str] = &[
-        "/.local/bin/", "/.claude/", "/npm/", "/nodejs/", "/scoop/", "/cargo/",
-        "/claude-code/", "/claude_code/", "/nvm/", "/volta/", "/fnm/",
+        "/.local/bin/",
+        "/.claude/",
+        "/npm/",
+        "/nodejs/",
+        "/scoop/",
+        "/cargo/",
+        "/claude-code/",
+        "/claude_code/",
+        "/nvm/",
+        "/volta/",
+        "/fnm/",
     ];
     if CLI_EXCLUSIONS.iter().any(|m| normalized.contains(m)) {
         return false;
     }
     const DESKTOP_MARKERS: &[&str] = &[
-        "/windowsapps/claude_", "/anthropicclaude/", "/claude desktop/", "/claude-desktop/",
-        "/program files/claude/", "/program files (x86)/claude/", "/appdata/local/programs/claude/",
+        "/windowsapps/claude_",
+        "/anthropicclaude/",
+        "/claude desktop/",
+        "/claude-desktop/",
+        "/program files/claude/",
+        "/program files (x86)/claude/",
+        "/appdata/local/programs/claude/",
     ];
     DESKTOP_MARKERS.iter().any(|m| normalized.contains(m))
 }
@@ -72,7 +89,9 @@ pub fn soft_close_antigravity() -> usize {
 
 #[cfg(target_os = "windows")]
 fn query_windows_claude_desktop_pids() -> Vec<u32> {
-    let Ok(entries) = crate::win_native::process::list_processes() else { return Vec::new() };
+    let Ok(entries) = crate::win_native::process::list_processes() else {
+        return Vec::new();
+    };
     let mut pids: Vec<u32> = entries
         .into_iter()
         .filter(|p| p.pid > 0 && p.exe_name.eq_ignore_ascii_case("claude.exe"))
@@ -110,7 +129,9 @@ fn soft_close_chatgpt_desktop() -> usize {
 #[cfg(target_os = "windows")]
 fn soft_close_antigravity_impl() -> usize {
     terminate_windows_pids_and_wait(|| {
-        let Ok(entries) = crate::win_native::process::list_processes() else { return Vec::new() };
+        let Ok(entries) = crate::win_native::process::list_processes() else {
+            return Vec::new();
+        };
         entries
             .into_iter()
             .filter(|p| p.pid > 0)
@@ -126,7 +147,10 @@ fn soft_close_antigravity_impl() -> usize {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn ps_pid_commands() -> Vec<(String, String)> {
-    let Ok(out) = crate::sysproxy::silent_command("ps").args(["-axo", "pid=,command="]).output() else {
+    let Ok(out) = crate::sysproxy::silent_command("ps")
+        .args(["-axo", "pid=,command="])
+        .output()
+    else {
         return Vec::new();
     };
     if !out.status.success() {
@@ -160,7 +184,9 @@ fn collect_macos_desktop_pids(app: &str) -> Vec<String> {
         .filter_map(|(pid, cmd)| {
             let matched = match app {
                 "Claude" => is_macos_claude_desktop_cmd(&cmd),
-                "ChatGPT" => cmd.to_ascii_lowercase().contains("chatgpt.app/contents/macos/chatgpt"),
+                "ChatGPT" => cmd
+                    .to_ascii_lowercase()
+                    .contains("chatgpt.app/contents/macos/chatgpt"),
                 "Antigravity" => is_macos_antigravity_process(&cmd),
                 _ => false,
             };
@@ -176,14 +202,22 @@ fn soft_close_macos_app(app: &str) -> usize {
         return 0;
     }
     let script = format!("tell application \"{app}\" to quit");
-    let _ = crate::sysproxy::silent_command("osascript").args(["-e", &script]).output();
+    let _ = crate::sysproxy::silent_command("osascript")
+        .args(["-e", &script])
+        .output();
     let rem = poll_until_empty(8, || collect_macos_desktop_pids(app));
     if !rem.is_empty() {
-        let _ = crate::sysproxy::silent_command("kill").arg("-TERM").args(&rem).output();
+        let _ = crate::sysproxy::silent_command("kill")
+            .arg("-TERM")
+            .args(&rem)
+            .output();
         if app == "Antigravity" {
             let hung = poll_until_empty(4, || collect_macos_desktop_pids(app));
             if !hung.is_empty() {
-                let _ = crate::sysproxy::silent_command("kill").arg("-KILL").args(&hung).output();
+                let _ = crate::sysproxy::silent_command("kill")
+                    .arg("-KILL")
+                    .args(&hung)
+                    .output();
             }
         }
     }
@@ -191,13 +225,19 @@ fn soft_close_macos_app(app: &str) -> usize {
 }
 
 #[cfg(target_os = "macos")]
-fn soft_close_claude_desktop() -> usize { soft_close_macos_app("Claude") }
+fn soft_close_claude_desktop() -> usize {
+    soft_close_macos_app("Claude")
+}
 
 #[cfg(target_os = "macos")]
-fn soft_close_chatgpt_desktop() -> usize { soft_close_macos_app("ChatGPT") }
+fn soft_close_chatgpt_desktop() -> usize {
+    soft_close_macos_app("ChatGPT")
+}
 
 #[cfg(target_os = "macos")]
-fn soft_close_antigravity_impl() -> usize { soft_close_macos_app("Antigravity") }
+fn soft_close_antigravity_impl() -> usize {
+    soft_close_macos_app("Antigravity")
+}
 
 #[cfg(target_os = "linux")]
 fn collect_linux_antigravity_pids() -> Vec<String> {
@@ -213,19 +253,31 @@ fn soft_close_antigravity_impl() -> usize {
     if initial.is_empty() {
         return 0;
     }
-    let _ = crate::sysproxy::silent_command("kill").arg("-TERM").args(&initial).output();
+    let _ = crate::sysproxy::silent_command("kill")
+        .arg("-TERM")
+        .args(&initial)
+        .output();
     let hung = poll_until_empty(4, collect_linux_antigravity_pids);
     if !hung.is_empty() {
-        let _ = crate::sysproxy::silent_command("kill").arg("-KILL").args(&hung).output();
+        let _ = crate::sysproxy::silent_command("kill")
+            .arg("-KILL")
+            .args(&hung)
+            .output();
     }
     initial.len()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn soft_close_claude_desktop() -> usize { 0 }
+fn soft_close_claude_desktop() -> usize {
+    0
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn soft_close_chatgpt_desktop() -> usize { 0 }
+fn soft_close_chatgpt_desktop() -> usize {
+    0
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-fn soft_close_antigravity_impl() -> usize { 0 }
+fn soft_close_antigravity_impl() -> usize {
+    0
+}

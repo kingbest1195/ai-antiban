@@ -100,9 +100,9 @@ async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_o
 }
 
 #[tokio::test]
-async fn creator_preset_and_custom_ai_domains_bypass_openai_gate_block_and_only_stop_on_killswitch() {
-    let (state, server, route, key_attempts, srv_task) =
-        spawn_key_proxy_env("creator-key").await;
+async fn creator_preset_and_custom_ai_domains_bypass_openai_gate_block_and_only_stop_on_killswitch()
+{
+    let (state, server, route, key_attempts, srv_task) = spawn_key_proxy_env("creator-key").await;
     state
         .add_custom_ai_domain("studio-llm.example.org".to_string())
         .await

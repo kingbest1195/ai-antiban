@@ -57,7 +57,10 @@ pub fn compute_file_sha256(path: &Path) -> Result<String, String> {
     let meta = fs::symlink_metadata(path)
         .map_err(|e| format!("Файл недоступен ({}): {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err(format!("Цель не является обычным файлом: {}", path.display()));
+        return Err(format!(
+            "Цель не является обычным файлом: {}",
+            path.display()
+        ));
     }
     if meta.len() > MAX_PINNED_FILE_BYTES {
         return Err(format!("Файл превышает лимит 16 МиБ: {}", path.display()));
@@ -136,7 +139,8 @@ pub fn verify_agent_pins(pins: &[AgentConfigPin]) -> PinVerificationSummary {
                 status: PinVerifyStatus::Missing,
                 tamper_detected: true,
                 risk_label: Some("Файл удалён".to_string()),
-                message: "Защищённый файл настроек был удалён или перемещён без подтверждения.".to_string(),
+                message: "Защищённый файл настроек был удалён или перемещён без подтверждения."
+                    .to_string(),
             }
         } else {
             match compute_file_sha256(path) {
@@ -160,7 +164,8 @@ pub fn verify_agent_pins(pins: &[AgentConfigPin]) -> PinVerificationSummary {
                         status: PinVerifyStatus::Modified,
                         tamper_detected: true,
                         risk_label: Some("Изменён без подтверждения".to_string()),
-                        message: "Файл настроек изменился с момента последней фиксации защиты.".to_string(),
+                        message: "Файл настроек изменился с момента последней фиксации защиты."
+                            .to_string(),
                     }
                 }
                 Err(err) => {

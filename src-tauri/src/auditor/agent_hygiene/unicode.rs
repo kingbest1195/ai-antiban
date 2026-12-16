@@ -114,7 +114,10 @@ pub fn scan_file_for_unicode(path: &Path, scope: &str, out: &mut Vec<UnicodeFind
     let Ok(meta) = fs::symlink_metadata(path) else {
         return;
     };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_UNICODE_AUDIT_BYTES {
+    if meta.file_type().is_symlink()
+        || !meta.file_type().is_file()
+        || meta.len() > MAX_UNICODE_AUDIT_BYTES
+    {
         return;
     }
     let Ok(bytes) = fs::read(path) else {
@@ -133,7 +136,8 @@ pub fn scan_file_for_unicode(path: &Path, scope: &str, out: &mut Vec<UnicodeFind
     let mut char_idx = 0usize;
     while let Some(ch) = iter.next() {
         let next = iter.peek().copied();
-        if let Some((category, desc, severity)) = classify_suspicious_char(prev, ch, next, char_idx) {
+        if let Some((category, desc, severity)) = classify_suspicious_char(prev, ch, next, char_idx)
+        {
             let codepoint = format!("U+{:04X}", ch as u32);
             out.push(UnicodeFinding {
                 id: format!("unicode:{path_str}:{line}:{col}:{codepoint}"),
@@ -160,7 +164,13 @@ pub fn scan_file_for_unicode(path: &Path, scope: &str, out: &mut Vec<UnicodeFind
     }
 }
 
-fn walk_cursor_rules(dir: &Path, scope: &str, depth: usize, visited: &mut usize, out: &mut Vec<UnicodeFinding>) {
+fn walk_cursor_rules(
+    dir: &Path,
+    scope: &str,
+    depth: usize,
+    visited: &mut usize,
+    out: &mut Vec<UnicodeFinding>,
+) {
     if depth > 4 || *visited >= MAX_RULE_FILES {
         return;
     }
@@ -224,7 +234,13 @@ pub fn scan_unicode_in(home_dir: &Path, project_dirs: &[PathBuf]) -> Vec<Unicode
     ] {
         scan_if_unseen(home_dir.join(rel), "global", &mut seen_files, &mut findings);
     }
-    walk_cursor_rules(&home_dir.join(".cursor/rules"), "global", 0, &mut visited_rules, &mut findings);
+    walk_cursor_rules(
+        &home_dir.join(".cursor/rules"),
+        "global",
+        0,
+        &mut visited_rules,
+        &mut findings,
+    );
 
     let mut seen_projects = HashSet::new();
     for proj in project_dirs {
@@ -235,7 +251,13 @@ pub fn scan_unicode_in(home_dir: &Path, project_dirs: &[PathBuf]) -> Vec<Unicode
         for rel in ["CLAUDE.md", "AGENTS.md", ".gemini/GEMINI.md"] {
             scan_if_unseen(proj.join(rel), "project", &mut seen_files, &mut findings);
         }
-        walk_cursor_rules(&proj.join(".cursor/rules"), "project", 0, &mut visited_rules, &mut findings);
+        walk_cursor_rules(
+            &proj.join(".cursor/rules"),
+            "project",
+            0,
+            &mut visited_rules,
+            &mut findings,
+        );
     }
 
     findings

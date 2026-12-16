@@ -77,7 +77,13 @@ impl ProxyServer {
         if !is_canary && super::http_handler::is_creator_or_custom_host(&host, &st_snapshot) {
             return self
                 .handle_creator_or_custom_connect(
-                    client, &host, port, provider_opt, &st_snapshot, peer_port, ua_for_dna,
+                    client,
+                    &host,
+                    port,
+                    provider_opt,
+                    &st_snapshot,
+                    peer_port,
+                    ua_for_dna,
                 )
                 .await;
         }

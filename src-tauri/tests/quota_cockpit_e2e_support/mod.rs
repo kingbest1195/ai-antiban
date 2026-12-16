@@ -30,7 +30,10 @@ impl Drop for SysProxyLockGuard<'_> {
 pub async fn acquire_sys_lock() -> SysProxyLockGuard<'static> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     force_os_dry_run();
-    let guard = LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await;
+    let guard = LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
     set_chained_proxy(None);
     SysProxyLockGuard { _guard: guard }
 }
@@ -213,16 +216,27 @@ pub fn make_local_http_route(id: &str, proxy_addr: SocketAddr) -> Route {
 }
 
 pub async fn bind_local_mock_route(state: &AppState, id: &str, proxy_addr: SocketAddr) {
-    state.upsert_route(make_local_http_route(id, proxy_addr)).await.unwrap();
+    state
+        .upsert_route(make_local_http_route(id, proxy_addr))
+        .await
+        .unwrap();
     state.set_default_route(Some(id)).await.unwrap();
 }
 
-pub fn make_cockpit_env(home: &Path, base_url: &str, ag_endpoints: Vec<String>, now: u64) -> QuotaCockpitEnv {
+pub fn make_cockpit_env(
+    home: &Path,
+    base_url: &str,
+    ag_endpoints: Vec<String>,
+    now: u64,
+) -> QuotaCockpitEnv {
     QuotaCockpitEnv {
         home_dir: home.to_path_buf(),
         codex_home: home.join(".codex"),
         secret_dir: Some(home.to_path_buf()),
-        base_urls: ProviderBaseUrls { deepseek: base_url.to_string(), openrouter: base_url.to_string() },
+        base_urls: ProviderBaseUrls {
+            deepseek: base_url.to_string(),
+            openrouter: base_url.to_string(),
+        },
         ag_endpoints,
         now_secs: Some(now),
         gateway_port: 0,

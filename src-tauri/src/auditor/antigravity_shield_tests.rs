@@ -222,7 +222,10 @@ async fn reanimator_4_vectors_detect_failed_precondition_pac_only_ipv6_leak_and_
     let mut route = make_nl_route("r-ag-pac");
     route.country = Some("NL".to_string());
     state.upsert_route(route).await.unwrap();
-    state.bind_provider_route("antigravity", Some("r-ag-pac")).await.unwrap();
+    state
+        .bind_provider_route("antigravity", Some("r-ag-pac"))
+        .await
+        .unwrap();
     {
         let mut w = state.write().await;
         w.clean_room.active_profile_id = Some("cr-1".to_string());
@@ -242,9 +245,15 @@ async fn reanimator_4_vectors_detect_failed_precondition_pac_only_ipv6_leak_and_
             completed_checklist: Vec::new(),
             post_payment_quarantine: None,
         });
-        w.ip_history.entry("antigravity".to_string()).or_default().push(IpHistoryEntry::new(
-            "198.51.100.1", "US", None, crate::auditor::network::current_timestamp().saturating_sub(60),
-        ));
+        w.ip_history
+            .entry("antigravity".to_string())
+            .or_default()
+            .push(IpHistoryEntry::new(
+                "198.51.100.1",
+                "US",
+                None,
+                crate::auditor::network::current_timestamp().saturating_sub(60),
+            ));
     }
 
     let mut sys = FakeSystem::healthy();
@@ -266,16 +275,31 @@ async fn reanimator_4_vectors_detect_failed_precondition_pac_only_ipv6_leak_and_
         system: Arc::new(sys),
     };
     let auditor = Auditor::with_env(env).unwrap();
-    auditor.resolver.set_cached(crate::auditor::NetworkTelemetry {
-        ip: "185.212.1.2".into(), country_code: "NL".into(), hostname: None, asn: None,
-        org: None, isp: None, timezone: Some("Europe/Amsterdam".into()),
-        resolved_at: crate::auditor::network::current_timestamp(),
-    }).await;
-    auditor.set_protection_flags(AuditProtectionFlags { sysproxy_active: true, ..Default::default() });
+    auditor
+        .resolver
+        .set_cached(crate::auditor::NetworkTelemetry {
+            ip: "185.212.1.2".into(),
+            country_code: "NL".into(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: Some("Europe/Amsterdam".into()),
+            resolved_at: crate::auditor::network::current_timestamp(),
+        })
+        .await;
+    auditor.set_protection_flags(AuditProtectionFlags {
+        sysproxy_active: true,
+        ..Default::default()
+    });
 
     let rep = evaluate_antigravity_reanimator_with_inputs(
-        &auditor, &state, Some(&home), Some(&["CLIProxyAPI"]),
-    ).await;
+        &auditor,
+        &state,
+        Some(&home),
+        Some(&["CLIProxyAPI"]),
+    )
+    .await;
     assert!(!rep.overall_ok);
     assert!(rep.pac_only_warning);
     assert!(rep.failed_precondition_detected);
@@ -288,9 +312,26 @@ async fn reanimator_4_vectors_detect_failed_precondition_pac_only_ipv6_leak_and_
     assert_eq!(rep.vectors[3].status, AntigravityVectorStatus::Critical);
     assert!(rep.conflicting_tools.contains(&"CLIProxyAPI".to_string()));
     for v in &rep.vectors {
-        let joined = format!("{} {} {}", v.title, v.summary, v.action_hint.as_deref().unwrap_or(""));
-        for banned in ["language_server", "gRPC", "cloudcode-pa", "FAILED_PRECONDITION", "state.vscdb", "lock-файлы", "*.googleapis.com"] {
-            assert!(!joined.contains(banned), "jargon '{banned}' leaked into vector {}: {joined}", v.id);
+        let joined = format!(
+            "{} {} {}",
+            v.title,
+            v.summary,
+            v.action_hint.as_deref().unwrap_or("")
+        );
+        for banned in [
+            "language_server",
+            "gRPC",
+            "cloudcode-pa",
+            "FAILED_PRECONDITION",
+            "state.vscdb",
+            "lock-файлы",
+            "*.googleapis.com",
+        ] {
+            assert!(
+                !joined.contains(banned),
+                "jargon '{banned}' leaked into vector {}: {joined}",
+                v.id
+            );
         }
     }
 }
@@ -304,20 +345,30 @@ async fn reanimator_reports_pac_only_warning_even_when_cloudcode_responds_200() 
     let mut route = make_nl_route("r-ag-pac-only");
     route.country = Some("NL".to_string());
     state.upsert_route(route).await.unwrap();
-    state.bind_provider_route("antigravity", Some("r-ag-pac-only")).await.unwrap();
+    state
+        .bind_provider_route("antigravity", Some("r-ag-pac-only"))
+        .await
+        .unwrap();
 
     let mut sys = FakeSystem::healthy();
     sys.global_ipv6 = Some(false);
     let env = AuditEnv {
         dns: Arc::new(FakeDns::new(LookupOutcome::NotFound)),
-        probe: Arc::new(FakeProbe::new(HttpProbeOutcome::Response { status: 404, body: "Not Found".into() })),
+        probe: Arc::new(FakeProbe::new(HttpProbeOutcome::Response {
+            status: 404,
+            body: "Not Found".into(),
+        })),
         udp: Arc::new(FakeUdp::new()),
         system: Arc::new(sys),
     };
     let auditor = Auditor::with_env(env).unwrap();
-    auditor.set_protection_flags(AuditProtectionFlags { sysproxy_active: true, ..Default::default() });
+    auditor.set_protection_flags(AuditProtectionFlags {
+        sysproxy_active: true,
+        ..Default::default()
+    });
 
-    let rep = evaluate_antigravity_reanimator_with_inputs(&auditor, &state, Some(&home), Some(&[])).await;
+    let rep =
+        evaluate_antigravity_reanimator_with_inputs(&auditor, &state, Some(&home), Some(&[])).await;
     assert!(rep.pac_only_warning);
     assert!(!rep.failed_precondition_detected);
     assert_eq!(rep.vectors[0].status, AntigravityVectorStatus::Ok);
@@ -327,7 +378,10 @@ async fn reanimator_reports_pac_only_warning_even_when_cloudcode_responds_200() 
     assert_eq!(rep.vectors[2].status, AntigravityVectorStatus::Warning);
     assert_eq!(rep.vectors[2].title, "Доступность серверов Antigravity");
     assert_eq!(rep.vectors[3].status, AntigravityVectorStatus::Ok);
-    assert_eq!(rep.vectors[3].title, "Стабильность страны для Google-аккаунта");
+    assert_eq!(
+        rep.vectors[3].title,
+        "Стабильность страны для Google-аккаунта"
+    );
 }
 
 #[test]

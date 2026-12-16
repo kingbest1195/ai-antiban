@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_mtime_secs, parse_timestamp_value, read_tail_utf8_lines, TAIL_READ_BYTES};
+use super::{TAIL_READ_BYTES, file_mtime_secs, parse_timestamp_value, read_tail_utf8_lines};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +48,9 @@ fn collect_rollout_files(dir: &Path, out: &mut Vec<(u64, PathBuf)>) {
         } else if ft.is_file() {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("rollout-") && name.ends_with(".jsonl") {
-                let mtime = fs::metadata(&path).map(|m| file_mtime_secs(&m)).unwrap_or(0);
+                let mtime = fs::metadata(&path)
+                    .map(|m| file_mtime_secs(&m))
+                    .unwrap_or(0);
                 out.push((mtime, path));
             }
         }
@@ -147,8 +149,12 @@ fn parse_rate_limits_line(line: &str, now_secs: u64, file_path: &Path) -> Option
         .map(str::to_string);
     let credits = rl.get("credits").and_then(|v| v.as_object());
     let credits_balance = credits.and_then(|c| parse_f64_or_str(c.get("balance")));
-    let credits_has_credits = credits.and_then(|c| c.get("has_credits")).and_then(|v| v.as_bool());
-    let credits_unlimited = credits.and_then(|c| c.get("unlimited")).and_then(|v| v.as_bool());
+    let credits_has_credits = credits
+        .and_then(|c| c.get("has_credits"))
+        .and_then(|v| v.as_bool());
+    let credits_unlimited = credits
+        .and_then(|c| c.get("unlimited"))
+        .and_then(|v| v.as_bool());
     let window_expired = primary_expired;
 
     Some(CodexQuotaStatus {

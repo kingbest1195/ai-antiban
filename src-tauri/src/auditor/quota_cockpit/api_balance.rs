@@ -11,7 +11,9 @@ use crate::auditor::network::{
 };
 use crate::proxy::coverage::is_vpn_connected;
 use crate::routing::{Route, RouteSelection};
-use crate::state::{OptInProviderKeyRef, ProviderQuotaSnapshot, QuotaApiKeysState, QuotaCockpitCacheState};
+use crate::state::{
+    OptInProviderKeyRef, ProviderQuotaSnapshot, QuotaApiKeysState, QuotaCockpitCacheState,
+};
 
 use super::secret_store::{QuotaApiProvider, load_quota_secret};
 
@@ -272,6 +274,7 @@ async fn fetch_openrouter_balance(
     Ok((view, snap))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn refresh_single_provider(
     provider: QuotaApiProvider,
     key_ref: &OptInProviderKeyRef,
@@ -296,7 +299,15 @@ async fn refresh_single_provider(
         let mut missing_ref = key_ref.clone();
         missing_ref.enabled = false;
         return (
-            from_cached_snapshot(provider, &missing_ref, pro_allowed, None, false, false, None),
+            from_cached_snapshot(
+                provider,
+                &missing_ref,
+                pro_allowed,
+                None,
+                false,
+                false,
+                None,
+            ),
             None,
         );
     };
@@ -368,10 +379,26 @@ async fn refresh_single_provider(
     };
     let fetched = match provider {
         QuotaApiProvider::Deepseek => {
-            fetch_deepseek_balance(base_url, &api_key, route_opt, gateway_port, network_blocked, now_secs).await
+            fetch_deepseek_balance(
+                base_url,
+                &api_key,
+                route_opt,
+                gateway_port,
+                network_blocked,
+                now_secs,
+            )
+            .await
         }
         QuotaApiProvider::Openrouter => {
-            fetch_openrouter_balance(base_url, &api_key, route_opt, gateway_port, network_blocked, now_secs).await
+            fetch_openrouter_balance(
+                base_url,
+                &api_key,
+                route_opt,
+                gateway_port,
+                network_blocked,
+                now_secs,
+            )
+            .await
         }
     };
     match fetched {
@@ -463,7 +490,15 @@ pub fn cached_api_balances_blocked_by_killswitch(
                  key_ref: &OptInProviderKeyRef,
                  cached: Option<&ProviderQuotaSnapshot>| {
         if !pro_allowed || !key_ref.enabled {
-            return from_cached_snapshot(provider, key_ref, pro_allowed, cached, false, false, None);
+            return from_cached_snapshot(
+                provider,
+                key_ref,
+                pro_allowed,
+                cached,
+                false,
+                false,
+                None,
+            );
         }
         if network_requested {
             from_cached_snapshot(
@@ -480,7 +515,11 @@ pub fn cached_api_balances_blocked_by_killswitch(
         }
     };
     (
-        build(QuotaApiProvider::Deepseek, &keys.deepseek, cache.deepseek.as_ref()),
+        build(
+            QuotaApiProvider::Deepseek,
+            &keys.deepseek,
+            cache.deepseek.as_ref(),
+        ),
         build(
             QuotaApiProvider::Openrouter,
             &keys.openrouter,

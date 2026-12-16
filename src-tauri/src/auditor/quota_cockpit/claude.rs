@@ -70,11 +70,15 @@ fn parse_usage_line(line: &[u8]) -> Option<(Option<(String, String)>, ParsedUsag
     if raw_model == Some("<synthetic>") {
         return None;
     }
-    let model = raw_model
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-    let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+    let model = raw_model.filter(|s| !s.is_empty()).map(str::to_string);
+    let input_tokens = usage
+        .get("input_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let output_tokens = usage
+        .get("output_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
     let cache_creation_tokens = usage
         .get("cache_creation_input_tokens")
         .and_then(|v| v.as_u64())
@@ -182,9 +186,7 @@ fn parse_claude_file_streaming(
         entry.cache_creation_tokens = entry
             .cache_creation_tokens
             .saturating_add(ev.cache_creation_tokens);
-        entry.cache_read_tokens = entry
-            .cache_read_tokens
-            .saturating_add(ev.cache_read_tokens);
+        entry.cache_read_tokens = entry.cache_read_tokens.saturating_add(ev.cache_read_tokens);
         entry.cache_creation_1h_tokens = entry
             .cache_creation_1h_tokens
             .saturating_add(ev.cache_creation_1h_tokens);
@@ -221,8 +223,8 @@ pub fn scan_claude_quota_in(
     }
     if files.is_empty() {
         let mut status = ClaudeQuotaStatus::default();
-        if let Some(orca) = super::orca_cache::read_orca_usage_in_home(home_dir, now_secs)
-            .and_then(|r| r.claude)
+        if let Some(orca) =
+            super::orca_cache::read_orca_usage_in_home(home_dir, now_secs).and_then(|r| r.claude)
         {
             super::orca_cache::apply_orca_claude(&mut status, &orca, now_secs);
         }
@@ -271,7 +273,9 @@ pub fn scan_claude_quota_in(
         if let Some(entry) = cache.claude_jsonl.get(&key)
             && let Some(ts) = entry.usage_summary.last_event_at
             && let Some(model) = entry.usage_summary.model.as_ref()
-            && latest_model.as_ref().is_none_or(|(prev_ts, _)| ts >= *prev_ts)
+            && latest_model
+                .as_ref()
+                .is_none_or(|(prev_ts, _)| ts >= *prev_ts)
         {
             latest_model = Some((ts, model.clone()));
         }
@@ -298,10 +302,11 @@ pub fn scan_claude_quota_in(
     let sessions_count = active_keys
         .iter()
         .filter(|k| {
-            cache
-                .claude_jsonl
-                .get(*k)
-                .is_some_and(|e| e.usage_summary.last_event_at.is_some_and(|t| t >= cutoff_7d))
+            cache.claude_jsonl.get(*k).is_some_and(|e| {
+                e.usage_summary
+                    .last_event_at
+                    .is_some_and(|t| t >= cutoff_7d)
+            })
         })
         .count();
 
@@ -314,8 +319,8 @@ pub fn scan_claude_quota_in(
         files_parsed,
         now_secs,
     );
-    if let Some(orca) = super::orca_cache::read_orca_usage_in_home(home_dir, now_secs)
-        .and_then(|r| r.claude)
+    if let Some(orca) =
+        super::orca_cache::read_orca_usage_in_home(home_dir, now_secs).and_then(|r| r.claude)
     {
         super::orca_cache::apply_orca_claude(&mut status, &orca, now_secs);
     }
