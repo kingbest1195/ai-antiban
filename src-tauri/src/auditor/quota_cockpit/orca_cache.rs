@@ -72,10 +72,18 @@ pub fn resolve_orca_readings_paths_for(
         }
         "windows" => {
             if let Some(ad) = app_data.filter(|s| !s.is_empty()) {
-                out.push(PathBuf::from(ad).join("orca/orca-usage-readings.json"));
+                out.push(
+                    PathBuf::from(ad)
+                        .join("orca")
+                        .join("orca-usage-readings.json"),
+                );
             }
             if let Some(h) = home_dir {
-                let roaming = h.join("AppData/Roaming/orca/orca-usage-readings.json");
+                let roaming = h
+                    .join("AppData")
+                    .join("Roaming")
+                    .join("orca")
+                    .join("orca-usage-readings.json");
                 if !out.contains(&roaming) {
                     out.push(roaming);
                 }
@@ -92,7 +100,13 @@ pub fn resolve_orca_readings_paths_for(
 
 /// Resolves the existing `orca-usage-readings.json` path relative to `home_dir` (plus `%APPDATA%` on Windows).
 pub fn resolve_orca_readings_path(home_dir: &Path) -> Option<PathBuf> {
-    let is_real = super::resolve_home_dir().is_some_and(|sys| sys == home_dir);
+    let is_real = super::resolve_home_dir().is_some_and(|sys| {
+        sys == home_dir
+            || fs::canonicalize(&sys)
+                .ok()
+                .zip(fs::canonicalize(home_dir).ok())
+                .is_some_and(|(a, b)| a == b)
+    });
     let app_data = (cfg!(target_os = "windows") && is_real)
         .then(|| std::env::var_os("APPDATA"))
         .flatten();

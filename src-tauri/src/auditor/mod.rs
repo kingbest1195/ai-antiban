@@ -1,5 +1,7 @@
 pub mod agent_hygiene;
 pub mod antigravity_cleaner;
+pub mod antigravity_reanimator;
+mod antigravity_reanimator_checks;
 pub mod antigravity_shield;
 #[cfg(test)]
 mod antigravity_shield_tests;

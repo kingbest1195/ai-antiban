@@ -3,6 +3,7 @@
 
 pub mod antigravity;
 pub mod api_balance;
+mod api_balance_providers;
 pub mod claude;
 pub mod claude_agg;
 pub mod claude_pricing;

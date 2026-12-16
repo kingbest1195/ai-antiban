@@ -8,9 +8,11 @@ use std::fs;
 
 use support::{make_cockpit_env, write_codex_rollout};
 use tempfile::TempDir;
+use zastava_lib::auditor::quota_cockpit::antigravity::scan_antigravity_quota_in;
+use zastava_lib::auditor::quota_cockpit::claude::scan_claude_quota_in;
 use zastava_lib::auditor::quota_cockpit::codex::scan_codex_quota_in;
 use zastava_lib::auditor::quota_cockpit::orca_cache::{
-    read_orca_usage_from_path, resolve_orca_readings_paths_for,
+    read_orca_usage_from_path, resolve_orca_readings_path, resolve_orca_readings_paths_for,
 };
 use zastava_lib::commands::quota_cockpit::get_quota_cockpit_snapshot_with_env;
 use zastava_lib::state::AppState;
@@ -162,4 +164,109 @@ async fn snapshot_merges_fresher_orca_codex_without_losing_plan_type_or_credits(
     assert!(!snap.codex.window_expired);
     assert_eq!(snap.codex.plan_type.as_deref(), Some("plus"));
     assert_eq!(snap.codex.credits_balance, Some(12.5));
+}
+
+#[test]
+fn orca_usage_readings_parses_claude_ag_windows_windows_path_and_expiry_without_email_leak() {
+    let tmp = TempDir::new().unwrap();
+    let now = 1_797_428_000u64;
+
+    // Cross-platform paths: macOS & Windows %APPDATA%
+    let mac_paths = resolve_orca_readings_paths_for(Some(tmp.path()), None, "macos");
+    assert!(mac_paths[0].ends_with("Library/Application Support/orca/orca-usage-readings.json"));
+    let win_paths = resolve_orca_readings_paths_for(
+        Some(tmp.path()),
+        Some(std::ffi::OsStr::new("C:\\Users\\Alice\\AppData\\Roaming")),
+        "windows",
+    );
+    assert!(win_paths[0].to_string_lossy().contains("Alice"));
+    assert!(
+        win_paths[0]
+            .to_string_lossy()
+            .ends_with("orca-usage-readings.json")
+    );
+    let win_home_paths = resolve_orca_readings_paths_for(Some(tmp.path()), None, "windows");
+    assert!(
+        win_home_paths[0]
+            .to_string_lossy()
+            .replace('\\', "/")
+            .ends_with("AppData/Roaming/orca/orca-usage-readings.json")
+    );
+
+    // Real Orca structure (fresh + expired + multi-profile with email key that must NOT leak)
+    // Write to the host OS path so resolve_orca_readings_path(tmp.path()) works on macOS, Linux, and Windows.
+    let os_file = resolve_orca_readings_paths_for(Some(tmp.path()), None, std::env::consts::OS)
+        .into_iter()
+        .next()
+        .unwrap();
+    fs::create_dir_all(os_file.parent().unwrap()).unwrap();
+    let payload = serde_json::json!({
+        "version": 1,
+        "series": {
+            "local|claude|default|session": { "windowMinutes": 300, "points": [[now - 120, 38, now + 10_000]] },
+            "local|claude|default|weekly": { "windowMinutes": 10080, "points": [[now - 600, 58, now + 300_000]] },
+            "local|antigravity|old-uuid|gemini-5h": { "windowMinutes": 300, "points": [[now - 86_400, 99, now - 100]] },
+            "local|antigravity|secret.person@example.com|gemini-5h": { "windowMinutes": 300, "points": [[now - 60, 32, now + 7_200]] },
+            "local|antigravity|secret.person@example.com|gemini-weekly": { "windowMinutes": 10080, "points": [[now - 60, 70, now + 400_000]] },
+            "local|antigravity|secret.person@example.com|3p-5h": { "windowMinutes": 300, "points": [[now - 3600, 0, null]] },
+            "local|antigravity|secret.person@example.com|3p-weekly": { "windowMinutes": 10080, "points": [[now - 3600, 5, now + 500_000]] }
+        }
+    });
+    fs::write(&os_file, payload.to_string()).unwrap();
+    assert_eq!(
+        resolve_orca_readings_path(tmp.path()).as_ref(),
+        Some(&os_file)
+    );
+
+    let mut c_cache = Default::default();
+    let mut b_cache = Default::default();
+    let (claude, _) = scan_claude_quota_in(tmp.path(), &mut c_cache, &mut b_cache, now);
+    let ag = scan_antigravity_quota_in(tmp.path(), now);
+    assert!(claude.installed_or_seen);
+    assert_eq!(claude.orca_5h_used_pct, Some(38.0));
+    assert_eq!(claude.orca_7d_used_pct, Some(58.0));
+    assert!(ag.installed_or_seen);
+    assert_eq!(ag.orca_gemini_5h.as_ref().map(|w| w.used_pct), Some(32.0));
+    assert_eq!(ag.orca_gemini_7d.as_ref().map(|w| w.used_pct), Some(70.0));
+    assert_eq!(
+        ag.orca_third_party_5h.as_ref().map(|w| w.used_pct),
+        Some(0.0)
+    );
+    assert_eq!(
+        ag.orca_third_party_7d.as_ref().map(|w| w.used_pct),
+        Some(5.0)
+    );
+
+    let serialized = format!(
+        "{}{}",
+        serde_json::to_string(&claude).unwrap(),
+        serde_json::to_string(&ag).unwrap()
+    );
+    assert!(!serialized.contains("secret.person@example.com"));
+
+    // Expired resetAt -> returns reset window (0% used, resets_at: None) so Gemini 5h never vanishes from UI
+    let expired = serde_json::json!({
+        "version": 1,
+        "series": {
+            "local|claude|default|session": { "windowMinutes": 300, "points": [[now - 20_000, 88, now - 10]] },
+            "local|antigravity|p1|gemini-5h": { "windowMinutes": 300, "points": [[now - 20_000, 91, now - 10]] }
+        }
+    });
+    fs::write(&os_file, expired.to_string()).unwrap();
+    let parsed_expired = read_orca_usage_from_path(&os_file, now).expect("reset window preserved");
+    assert_eq!(
+        parsed_expired.claude.as_ref().and_then(|c| c.pct_5h),
+        Some(0.0)
+    );
+    assert_eq!(
+        parsed_expired.claude.as_ref().and_then(|c| c.resets_5h),
+        None
+    );
+    let ag_fallback = scan_antigravity_quota_in(tmp.path(), now);
+    let g5_reset = ag_fallback
+        .orca_gemini_5h
+        .expect("Gemini 5h stays visible as 0% reset window");
+    assert_eq!(g5_reset.used_pct, 0.0);
+    assert_eq!(g5_reset.resets_at, None);
+    assert_eq!(g5_reset.updated_at, Some(now - 20_000));
 }
