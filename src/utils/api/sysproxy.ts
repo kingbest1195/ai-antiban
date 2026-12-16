@@ -5,10 +5,12 @@ import type {
   CliSettings,
   CoworkGuardStatus,
   OsTzSyncStatus,
+  VpnConflictInfo,
 } from "../../types";
 import { isTauri, tauriInvoke } from "./client";
 import { currentMockStartup } from "./mocks/audit";
-import { mockFlags, mockOption, mockState } from "./mocks/state";
+import { currentMockVpnScenario } from "./mocks/coverage";
+import { mockFlags, mockOption, mockRoutesSnapshot, mockState } from "./mocks/state";
 
 export async function toggleSysproxy(enable: boolean): Promise<boolean> {
   if (isTauri()) {
@@ -288,4 +290,25 @@ export async function installOrRepairCoworkGuard(): Promise<CoworkGuardStatus> {
   mockFlags.coworkTaskInstalled = true;
   mockState.cowork_guard_enabled = true;
   return getCoworkGuardStatus();
+}
+
+export async function getThirdPartyVpnConflict(): Promise<VpnConflictInfo | null> {
+  if (isTauri()) {
+    return await tauriInvoke<VpnConflictInfo | null>("get_third_party_vpn_conflict");
+  }
+  const hasSelectiveRoute =
+    Boolean(mockState.upstream_proxy?.enabled) ||
+    Object.values(mockRoutesSnapshot.effective ?? {}).some((id) => Boolean(id) && id !== "__direct__");
+  if (!hasSelectiveRoute) return null;
+  const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("mockVpnConflict") : null;
+  const vpnName = mockFlags.thirdPartyVpnConflict || fromUrl || (currentMockVpnScenario() === "overrides" ? "V2BOX Pro" : null);
+  if (!vpnName) return null;
+  return {
+    vpn_name: vpnName,
+    vpn_names: [vpnName],
+    summary: `Сторонний VPN «${vpnName}» перехватывает системный маршрут и перекрывает ключ Заставы.`,
+    effective_pac_enabled: false,
+    effective_url_matches: false,
+    browser_pac_policy_active: false,
+  };
 }

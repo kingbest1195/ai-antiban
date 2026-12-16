@@ -69,15 +69,17 @@ pub(crate) fn broadcast_user_env_change() {
 }
 
 mod admin_auth;
+mod app_lock;
 mod orchestrator;
 mod parsing;
 mod state;
 
 pub use admin_auth::register_admin_auth_required_hook;
 pub use orchestrator::{
-    enable_sysproxy, enable_sysproxy_privileged, is_browser_pac_policy_active, is_os_pac_deferred,
-    is_sysproxy_active, reapply_browser_policies, recover_ownership_on_start,
-    refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode, set_data_dir,
+    clear_third_party_vpn_conflict, enable_sysproxy, enable_sysproxy_privileged,
+    is_browser_pac_policy_active, is_os_pac_deferred, is_sysproxy_active, reapply_browser_policies,
+    recover_ownership_on_start, refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode,
+    set_data_dir, third_party_vpn_conflict,
 };
 
 /// Resets self-heal rewrite cooldowns on OS wake so post-sleep reconfiguration is never suppressed.
@@ -96,7 +98,7 @@ pub use parsing::{
 #[cfg(any(test, feature = "test-support"))]
 pub use state::force_os_dry_run;
 pub use state::{
-    APP_IDENTIFIER, OS_DRY_RUN_ENV, default_app_data_dir, dry_run_blocked_calls,
+    APP_IDENTIFIER, OS_DRY_RUN_ENV, VpnConflictInfo, default_app_data_dir, dry_run_blocked_calls,
     dry_run_blocked_programs, os_effects_enabled,
 };
 
@@ -164,6 +166,9 @@ pub struct SysproxyStatus {
     /// (browser PAC policies and CLI/IDE protection are active).
     #[serde(default)]
     pub os_pac_deferred: bool,
+    /// Detected third-party VPN conflict (`scutil --proxy` overridden while VPN is active).
+    #[serde(default)]
+    pub third_party_vpn_conflict: Option<VpnConflictInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

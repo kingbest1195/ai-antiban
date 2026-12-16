@@ -8,9 +8,12 @@
 
 mod cache;
 mod dns;
+mod hedged;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+#[cfg(test)]
+mod hedged_tests;
 #[cfg(test)]
 mod tests;
 
@@ -294,109 +297,23 @@ async fn resolve_entry_checked_with(
         return Ok(cached);
     }
 
-    let mut last_err: Option<io::Error> = None;
-    let mut fake_ip_candidate: Option<Vec<SocketAddr>> = None;
-    let mut saw_policy_rejection = false;
-    for (attempt, attempt_timeout) in [SYSTEM_DNS_ATTEMPT_TIMEOUT, SYSTEM_DNS_RETRY_TIMEOUT]
-        .into_iter()
-        .enumerate()
-    {
-        if attempt > 0 {
-            if last_err
-                .as_ref()
-                .is_some_and(|e| e.kind() == io::ErrorKind::TimedOut)
-            {
-                break;
-            }
-            tokio::time::sleep(SYSTEM_DNS_RETRY_DELAY).await;
-        }
-        match backend
-            .system_lookup(&entry.host, entry.port, attempt_timeout)
-            .await
-        {
-            Ok(addrs) if !addrs.is_empty() => {
-                match classify_entry_addrs(&entry.host, addrs, allow_local, gateway_port, "system")
-                {
-                    Ok(AddrsOutcome::Clean(clean)) => {
-                        cache.insert(key, clean.clone());
-                        return Ok(clean);
-                    }
-                    Ok(AddrsOutcome::FakeIp(fake)) => {
-                        if fast_fake_ip_with_chained {
-                            cache.insert(key.clone(), fake.clone());
-                            if allow_bg_refresh
-                                && cache
-                                    .mark_stale_and_claim_refresh(&key, EMERGENCY_REFRESH_COOLDOWN)
-                            {
-                                spawn_background_dns_refresh(
-                                    entry.clone(),
-                                    allow_local,
-                                    gateway_port,
-                                );
-                            }
-                            return Ok(fake);
-                        }
-                        fake_ip_candidate = Some(fake);
-                        break;
-                    }
-                    Err(e) => {
-                        saw_policy_rejection = true;
-                        last_err = Some(e);
-                        break;
-                    }
-                }
-            }
-            Ok(_) => {
-                last_err = Some(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "entry host did not resolve to any address",
-                ));
-            }
-            Err(e) => {
-                last_err = Some(e);
-            }
-        }
+    let outcome = hedged::resolve_hedged_with(
+        entry,
+        allow_local,
+        gateway_port,
+        backend,
+        cache,
+        &key,
+        allow_bg_refresh,
+        fast_fake_ip_with_chained,
+    )
+    .await;
+    if let Some(addrs) = outcome.clean_or_fast {
+        return Ok(addrs);
     }
-
-    match backend.fallback_lookup(&entry.host, entry.port).await {
-        Ok(addrs) if !addrs.is_empty() => {
-            match classify_entry_addrs(&entry.host, addrs, allow_local, gateway_port, "fallback") {
-                Ok(AddrsOutcome::Clean(clean)) => {
-                    cache.insert(key, clean.clone());
-                    crate::diagnostics::record(
-                        "routing:dns",
-                        &format!(
-                            "entry {} resolved via public DNS fallback after system lookup",
-                            entry.host
-                        ),
-                    );
-                    return Ok(clean);
-                }
-                Ok(AddrsOutcome::FakeIp(fake)) => {
-                    if fake_ip_candidate.is_none() {
-                        fake_ip_candidate = Some(fake);
-                    }
-                }
-                Err(e) => {
-                    saw_policy_rejection = true;
-                    last_err = Some(e);
-                }
-            }
-        }
-        Ok(_) => {
-            if last_err.is_none() {
-                last_err = Some(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "entry host did not resolve to any address",
-                ));
-            }
-        }
-        Err(e) => {
-            if last_err.is_none() {
-                last_err = Some(e);
-            }
-        }
-    }
+    let last_err = outcome.last_err;
+    let fake_ip_candidate = outcome.fake_ip_candidate;
+    let saw_policy_rejection = outcome.saw_policy_rejection;
 
     if !saw_policy_rejection && let Some(fake) = fake_ip_candidate {
         crate::diagnostics::record(

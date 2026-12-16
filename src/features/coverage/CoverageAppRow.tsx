@@ -3,7 +3,15 @@ import type { AppCoverageItem, CoverageSnapshot } from "../../types";
 import { Badge, Banner, Button, CopyBlock, ExpandRow, Row, Spinner, Steps } from "../../ui";
 import { coverage as copy } from "../../shared/copy/ru";
 import { buildManualSetup, isAntigravity } from "./manualSetup";
-import { isProtectionOn, isSystemVpnAdvisoryApp, protectionControl, sinceLastSeen, viewOf } from "./coverageModel";
+import {
+  UDP_QUIC_NATIVE_CLIENT_HINT,
+  isProtectionOn,
+  isSystemVpnAdvisoryApp,
+  isUdpQuicBypassClient,
+  protectionControl,
+  sinceLastSeen,
+  viewOf,
+} from "./coverageModel";
 import type { ProtectionKind, WaitingMap } from "./coverageModel";
 import { COVERAGE_BADGES, COVERAGE_ICONS, coverageRowTone } from "./CoverageBadges";
 
@@ -53,7 +61,7 @@ export function CoverageAppRow({
   const badge = COVERAGE_BADGES[view];
   const rowTone = advisorySystemVpn ? "neutral" : coverageRowTone(view);
   const since = sinceLastSeen(app, now);
-  const sub =
+  const baseSub =
     view === "confirmed" && app.ai_requests > 0
       ? copy.seen(app.ai_requests, since)
       : view === "waiting"
@@ -69,6 +77,12 @@ export function CoverageAppRow({
             : view === "direct"
               ? app.detail || copy.statusSub.direct
               : app.detail;
+  const udpQuicBypass = isUdpQuicBypassClient(app, view);
+  const sub = udpQuicBypass
+    ? baseSub
+      ? `${baseSub} · ${UDP_QUIC_NATIVE_CLIENT_HINT}`
+      : UDP_QUIC_NATIVE_CLIENT_HINT
+    : baseSub;
   const trail = advisorySystemVpn ? (
     <Badge tone="info" icon="info">
       Системный VPN

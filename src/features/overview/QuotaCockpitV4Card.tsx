@@ -1,0 +1,454 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Badge, Banner, Button, Icon, Skeleton, cx } from "../../ui";
+import type { ShowToast } from "../../shared/hooks";
+import { humanizeErrorText } from "../../shared/errors";
+import { getGuardBridgeStatus, type GuardBridgeStatus } from "../../utils/api/guardBridge";
+import {
+  QUOTA_MODE_EVENT,
+  QUOTA_MODE_STORAGE_KEY,
+  getQuotaCockpitSnapshot,
+  readQuotaDisplayMode,
+  triggerQuotaReserveRunway,
+  writeQuotaDisplayMode,
+  type QuotaCockpitSnapshot,
+  type QuotaDisplayMode,
+  type ReserveRunwayResult,
+} from "../../utils/api/quotaCockpit";
+import {
+  buildQuotaCockpitViewModel,
+  type QuotaBadgeTone,
+  type QuotaBarWindow,
+} from "./quotaCockpitModel";
+import "./overviewQuota.css";
+
+export interface QuotaCockpitV4CardProps {
+  initialSnapshot?: QuotaCockpitSnapshot | null;
+  initialGuardStatus?: GuardBridgeStatus | null;
+  initialMode?: QuotaDisplayMode;
+  cardRef?: RefObject<HTMLElement | null>;
+  onToast?: ShowToast;
+  onOpenSettings?: () => void;
+}
+
+function badgeIcon(tone: QuotaBadgeTone): "check" | "alert" | undefined {
+  if (tone === "warn" || tone === "danger") return "alert";
+  if (tone === "ok") return "check";
+  return undefined;
+}
+
+function groupWindowPairs(windows: QuotaBarWindow[]): QuotaBarWindow[][] {
+  const groups = new Map<number, QuotaBarWindow[]>();
+  for (const w of windows) {
+    const arr = groups.get(w.pairGroup) ?? [];
+    arr.push(w);
+    groups.set(w.pairGroup, arr);
+  }
+  return Array.from(groups.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, list]) => list);
+}
+
+/** Карточка «Пульт квот и комнат» в стиле Orca Usage (F2). */
+export function QuotaCockpitV4Card({
+  initialSnapshot = null,
+  initialGuardStatus = null,
+  initialMode,
+  cardRef,
+  onToast,
+  onOpenSettings,
+}: QuotaCockpitV4CardProps) {
+  const [snapshot, setSnapshot] = useState<QuotaCockpitSnapshot | null>(initialSnapshot);
+  const [guardStatus, setGuardStatus] = useState<GuardBridgeStatus | null>(initialGuardStatus);
+  const [mode, setMode] = useState<QuotaDisplayMode>(() => initialMode ?? readQuotaDisplayMode());
+  const [loading, setLoading] = useState(!initialSnapshot);
+  const [refreshing, setRefreshing] = useState(false);
+  const [switchingRunway, setSwitchingRunway] = useState(false);
+  const [autoTeleport, setAutoTeleport] = useState(true);
+  const [runwayResult, setRunwayResult] = useState<ReserveRunwayResult | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [expandedCache, setExpandedCache] = useState<Record<string, boolean>>({});
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const hasLoadedRef = useRef(Boolean(initialSnapshot));
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const localInFlightRef = useRef(false);
+
+  const loadCockpit = useCallback(async (includeNetwork: boolean) => {
+    if (!includeNetwork && localInFlightRef.current) return;
+    if (includeNetwork) setRefreshing(true);
+    else {
+      localInFlightRef.current = true;
+      setLoading((prev) => prev && !snapshotRef.current);
+    }
+    try {
+      const [snap, guard] = await Promise.all([
+        getQuotaCockpitSnapshot(includeNetwork),
+        getGuardBridgeStatus().catch(() => null),
+      ]);
+      hasLoadedRef.current = true;
+      setSnapshot(snap);
+      if (guard) setGuardStatus(guard);
+      setErrorText(null);
+    } catch (err) {
+      const msg = humanizeErrorText(err);
+      setErrorText(msg);
+      if (includeNetwork) {
+        onToastRef.current?.("Не удалось обновить пульт квот", msg, "error");
+      }
+    } finally {
+      if (!includeNetwork) localInFlightRef.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialSnapshot || hasLoadedRef.current) return;
+    hasLoadedRef.current = true;
+    void loadCockpit(false);
+  }, [initialSnapshot, loadCockpit]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onRefreshLocal = () => {
+      void loadCockpit(false);
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void loadCockpit(false);
+      }
+    };
+    const intervalId = window.setInterval(onRefreshLocal, 60_000);
+    window.addEventListener?.("focus", onRefreshLocal);
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener?.("focus", onRefreshLocal);
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    };
+  }, [loadCockpit]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onProChanged = () => void loadCockpit(false);
+    const onModeEvent = (ev: Event) => {
+      const next = (ev as CustomEvent<{ mode?: QuotaDisplayMode }>).detail?.mode;
+      if (next === "used" || next === "remaining") setMode(next);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === QUOTA_MODE_STORAGE_KEY && (ev.newValue === "used" || ev.newValue === "remaining")) {
+        setMode(ev.newValue);
+      }
+    };
+    window.addEventListener("zastava:pro-status-changed", onProChanged);
+    window.addEventListener(QUOTA_MODE_EVENT, onModeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("zastava:pro-status-changed", onProChanged);
+      window.removeEventListener(QUOTA_MODE_EVENT, onModeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [loadCockpit]);
+
+  const view = useMemo(
+    () => (snapshot ? buildQuotaCockpitViewModel(snapshot, nowSec, mode) : null),
+    [snapshot, nowSec, mode],
+  );
+
+  useEffect(() => {
+    if (!view?.hasNextResetTimer) return;
+    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000);
+    return () => window.clearInterval(id);
+  }, [view?.hasNextResetTimer]);
+
+  const toggleDisplayMode = () => {
+    const next: QuotaDisplayMode = mode === "used" ? "remaining" : "used";
+    setMode(next);
+    writeQuotaDisplayMode(next);
+  };
+
+  const handleReserveRunway = async () => {
+    if (switchingRunway) return;
+    setSwitchingRunway(true);
+    try {
+      const res = await triggerQuotaReserveRunway(null, autoTeleport);
+      setRunwayResult(res);
+      onToast?.(
+        "Запасной аэродром активирован",
+        `Комната переключена на «${res.switchedRoomLabel}».`,
+        "success",
+      );
+      void loadCockpit(false);
+    } catch (err) {
+      onToast?.("Не удалось переключить комнату", humanizeErrorText(err), "error");
+    } finally {
+      setSwitchingRunway(false);
+    }
+  };
+
+  return (
+    <section
+      ref={cardRef}
+      className="zs-card"
+      aria-label="Пульт квот и комнат"
+      data-testid="quota-cockpit-card"
+    >
+      <div className="zs-card__head">
+        <h3 className="zs-card__title">Пульт квот и комнат</h3>
+        <div className="za-quota__head-actions">
+          <button
+            type="button"
+            className="za-quota__mode-pill"
+            data-testid="quota-mode-toggle"
+            aria-pressed={mode === "used"}
+            aria-label="Переключить отображение: Использовано или Осталось"
+            onClick={toggleDisplayMode}
+          >
+            <span>{mode === "used" ? "Использовано" : "Осталось"}</span>
+            <span className="za-quota__mode-arrows" aria-hidden="true">⇅</span>
+          </button>
+          {snapshot?.proAllowed && <Badge tone="ok">Pro</Badge>}
+          <Button
+            variant="quiet"
+            size="sm"
+            iconOnly
+            icon="refresh"
+            aria-label="Обновить квоты и балансы"
+            disabled={refreshing || Boolean(snapshot?.networkPaused)}
+            onClick={() => void loadCockpit(true)}
+          />
+        </div>
+      </div>
+
+      {view?.networkPaused && (
+        <div className="za-quota__pause-wrap">
+          <span className="za-quota__pause-chip" data-testid="quota-network-paused">
+            Сеть на паузе · только локально
+          </span>
+        </div>
+      )}
+
+      {loading && !snapshot ? (
+        <Skeleton variant="text" lines={3} />
+      ) : errorText && !snapshot ? (
+        <Banner tone="warn" icon="alert" title="Не удалось загрузить квоты">
+          {errorText}
+        </Banner>
+      ) : snapshot && view ? (
+        <>
+          {view.items.length > 0 ? (
+            <ul className="za-quota__list">
+              {view.items.map((item) => {
+                const isExpanded = Boolean(expandedRows[item.id]);
+                const pairs = groupWindowPairs(item.windows);
+                return (
+                  <li
+                    key={item.id}
+                    className={cx("za-quota__row", isExpanded && "za-quota__row--open")}
+                    data-quota-tool={item.id}
+                  >
+                    <button
+                      type="button"
+                      className="za-quota__row-btn"
+                      data-testid={`quota-row-toggle-${item.id}`}
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedRows((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                      }
+                    >
+                      <div className="za-quota__top">
+                        <span className="za-quota__title-group">
+                          <span className="za-quota__name">{item.name}</span>
+                          {item.planLabel && (
+                            <span className="za-quota__plan">· {item.planLabel}</span>
+                          )}
+                        </span>
+                        <span className="za-quota__right-meta">
+                          {item.statusBadge ? (
+                            <Badge tone={item.badgeTone} icon={badgeIcon(item.badgeTone)}>
+                              {item.statusBadge}
+                            </Badge>
+                          ) : item.resetSummary ? (
+                            <span className="za-quota__reset">{item.resetSummary}</span>
+                          ) : null}
+                          <Icon
+                            name="chev"
+                            size={14}
+                            className={cx("za-quota__chev", isExpanded && "za-quota__chev--open")}
+                          />
+                        </span>
+                      </div>
+
+                      {pairs.length > 0 ? (
+                        <div className="za-quota__mini-groups">
+                          {pairs.map((group, idx) => (
+                            <div key={`${item.id}-g-${idx}`} className="za-quota__mini-row">
+                              {group.map((w) => (
+                                <span key={w.id} className="za-quota__mini-item">
+                                  <span className="za-quota__mini-label">{w.shortLabel}</span>
+                                  <span className="za-quota__mini-track" aria-hidden="true">
+                                    <span
+                                      className={cx(
+                                        "za-quota__fill",
+                                        w.tone === "warn" && "za-quota__fill--warn",
+                                        w.tone === "danger" && "za-quota__fill--danger",
+                                      )}
+                                      style={{ width: `${w.displayPct}%` }}
+                                    />
+                                  </span>
+                                  <span className="za-quota__mini-pct">{w.displayPct}%</span>
+                                </span>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      ) : item.fallbackLine ? (
+                        <p className="za-quota__detail">{item.fallbackLine}</p>
+                      ) : null}
+                    </button>
+
+                    {isExpanded && (
+                      <div className="za-quota__drawer" data-testid={`quota-drawer-${item.id}`}>
+                        {item.windows.map((w) => (
+                          <div key={`${w.id}-wide`} className="za-quota__wide-item">
+                            <div className="za-quota__wide-head">
+                              <span className="za-quota__wide-label">{w.detailLabel}</span>
+                              <span className="za-quota__wide-right">
+                                {w.resetLabel && (
+                                  <span className="za-quota__wide-reset">{w.resetLabel}</span>
+                                )}
+                                <strong className="za-quota__wide-pct">
+                                  {w.displayPct}% {mode === "used" ? "исп." : "ост."}
+                                </strong>
+                              </span>
+                            </div>
+                            <div
+                              className="za-quota__track za-quota__track--wide"
+                              role="progressbar"
+                              aria-label={`${item.name} ${w.detailLabel}`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={w.displayPct}
+                            >
+                              <span
+                                className={cx(
+                                  "za-quota__fill",
+                                  w.tone === "warn" && "za-quota__fill--warn",
+                                  w.tone === "danger" && "za-quota__fill--danger",
+                                )}
+                                style={{ width: `${w.displayPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+
+                        {item.secondaryLine && (
+                          <div className="za-quota__sub-row">
+                            <p className="za-quota__sub">{item.secondaryLine}</p>
+                            {item.expandedDetail && (
+                              <button
+                                type="button"
+                                className="za-quota__more"
+                                aria-expanded={Boolean(expandedCache[item.id])}
+                                onClick={() =>
+                                  setExpandedCache((prev) => ({
+                                    ...prev,
+                                    [item.id]: !prev[item.id],
+                                  }))
+                                }
+                              >
+                                {expandedCache[item.id] ? "Скрыть кэш" : "Кэш и API-экв."}
+                              </button>
+                            )}
+                            {item.supportsManualProbe && (
+                              <Button
+                                size="sm"
+                                variant="quiet"
+                                disabled={refreshing || view.networkPaused}
+                                onClick={() => void loadCockpit(true)}
+                              >
+                                Проверить шлюз
+                              </Button>
+                            )}
+                          </div>
+                        )}
+
+                        {item.expandedDetail && expandedCache[item.id] && (
+                          <p className="za-quota__sub" data-testid={`quota-expanded-${item.id}`}>
+                            {item.expandedDetail}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="zs-row__sub">Локальные ИИ-инструменты пока не обнаружены.</p>
+          )}
+
+          {view.notFoundTools.length > 0 && (
+            <p className="za-quota__missing" data-testid="quota-not-found">
+              Не найдено на этом ПК: {view.notFoundTools.join(", ")}
+            </p>
+          )}
+
+          {snapshot.proAllowed ? (
+            <div className="za-quota__pro-bar" data-testid="quota-pro-controls">
+              <div className="za-quota__pro-actions">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={switchingRunway}
+                  onClick={() => void handleReserveRunway()}
+                >
+                  {switchingRunway ? "Переключаем…" : "Запасной аэродром"}
+                </Button>
+                <label className="za-quota__check">
+                  <input
+                    type="checkbox"
+                    checked={autoTeleport}
+                    onChange={(e) => setAutoTeleport(e.target.checked)}
+                  />
+                  <span>Авто-Телепорт правил</span>
+                </label>
+              </div>
+              <div className="za-quota__tg">
+                <span>
+                  ТГ-уведомления:{" "}
+                  {guardStatus?.connected
+                    ? `подключены (${guardStatus.device_label})`
+                    : "не подключены"}
+                </span>
+                {!guardStatus?.connected && onOpenSettings && (
+                  <Button size="sm" variant="quiet" onClick={onOpenSettings}>
+                    Настроить
+                  </Button>
+                )}
+              </div>
+              {runwayResult && (
+                <Banner tone="ok" icon="check" title={`Активна комната: ${runwayResult.switchedRoomLabel}`}>
+                  {runwayResult.teleportResult
+                    ? "Контекст правил перенесён автоматически."
+                    : "Переключение выполнено без переноса правил."}
+                </Banner>
+              )}
+            </div>
+          ) : (
+            <p className="za-quota__free-note" data-testid="quota-free-note">
+              Авто-смена комнаты и ТГ-алерты о сбросе — в Pro
+            </p>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}

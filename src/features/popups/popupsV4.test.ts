@@ -204,6 +204,8 @@ describe("Popups DS v4", () => {
       createElement(WelcomeSheet, { open: true, onClose: () => {} }),
     );
     expect(welcomeHtml).toContain("Привет, я Застава");
+    expect(welcomeHtml).toContain("72-часовой прогрев");
+    expect(welcomeHtml).not.toContain("96-часовой прогрев");
     expect(welcomeHtml).toContain("Осмотрюсь сам");
 
     const summary: AiRhythmSummary = {
@@ -330,13 +332,33 @@ describe("Popups DS v4", () => {
     expect(matchedHtml).not.toContain("Europe/Stockholm");
   });
 
-  it("computeTrayPopoverWindowHeight зажимает высоту в [240, 480] с учётом отступа (+12px)", () => {
+  it("TrayPopoverWindow при tz_exit_pending === true (холодный старт) показывает нейтральный статус ожидания без ложного несовпадения", () => {
+    const pendingHtml = renderToStaticMarkup(
+      createElement(TrayPopoverWindow, {
+        initialState: {
+          ...BASE_TRAY_STATE,
+          tz_synced: false,
+          home_tz: null,
+          home_tz_label: null,
+          synced_target_tz: null,
+          tz_matches_exit: false,
+          tz_exit_pending: true,
+        },
+      }),
+    );
+    expect(pendingHtml).toContain('data-testid="tray-tz-pending"');
+    expect(pendingHtml).toContain("Определяем пояс выхода…");
+    expect(pendingHtml).not.toContain('data-testid="tray-tz-unsynced"');
+    expect(pendingHtml).not.toContain("Синхронизировать");
+  });
+
+  it("computeTrayPopoverWindowHeight зажимает высоту в [240, 560] с учётом отступа (+12px)", () => {
     expect(computeTrayPopoverWindowHeight(150)).toBe(240);
     expect(computeTrayPopoverWindowHeight(320)).toBe(332);
     expect(computeTrayPopoverWindowHeight(320.2)).toBe(333);
-    expect(computeTrayPopoverWindowHeight(470)).toBe(480);
-    expect(computeTrayPopoverWindowHeight(0)).toBe(440);
-    expect(computeTrayPopoverWindowHeight(Number.NaN)).toBe(440);
+    expect(computeTrayPopoverWindowHeight(555)).toBe(560);
+    expect(computeTrayPopoverWindowHeight(0)).toBe(496);
+    expect(computeTrayPopoverWindowHeight(Number.NaN)).toBe(496);
   });
 
   it("shouldHandleTrayOpen отсекает повторные открытия в пределах 350мс", () => {

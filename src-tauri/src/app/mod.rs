@@ -445,6 +445,7 @@ impl StartupSteps for RealSteps {
 
     fn enable_protection(&self) {
         enable_default_protection(&self.app, &self.app_state, &self.pac_url);
+        tauri::async_runtime::block_on(self.auditor.resolver.check_cache().os.clear());
     }
 
     /// Network guard: detects sudden IP changes and freezes AI traffic until confirmed.

@@ -493,6 +493,8 @@ jobs:
           node scripts/verify-release.mjs "${args[@]}"
 
   # Публикация только после зелёного verify.
+  # Пост-релизный чеклист (F5.3): в первые часы после публикации релиза обязательно подать
+  # релизный Windows `zastava.exe` / `-setup.exe` в Microsoft WDSI (Security Intelligence — False Positive).
   publish:
     name: Publish release
     needs: verify

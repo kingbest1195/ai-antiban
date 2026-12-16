@@ -32,6 +32,10 @@ fn sample_report(provider: auditor::ProviderId, ip: &str) -> auditor::RiskReport
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 0,
+        effective_total_count: 0,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 

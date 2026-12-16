@@ -326,6 +326,30 @@ impl AppState {
         self.save_async().await
     }
 
+    pub async fn is_creator_preset_enabled(&self) -> bool {
+        self.inner.read().await.v43.creator_preset_enabled
+    }
+
+    pub async fn set_creator_preset_enabled(&self, enabled: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v43.creator_preset_enabled = enabled;
+        }
+        self.save_async().await
+    }
+
+    pub async fn is_tmutil_excluded(&self) -> bool {
+        self.inner.read().await.v43.tmutil_excluded
+    }
+
+    pub async fn set_tmutil_excluded(&self, excluded: bool) -> Result<(), StateError> {
+        {
+            let mut w = self.inner.write().await;
+            w.v43.tmutil_excluded = excluded;
+        }
+        self.save_async().await
+    }
+
     pub async fn claude_telemetry_state(&self) -> super::ClaudeTelemetryState {
         self.inner.read().await.v4.claude_telemetry.clone()
     }

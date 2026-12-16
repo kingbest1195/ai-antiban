@@ -11,10 +11,12 @@ import type {
   RouteUnavailablePayload,
   RoutesSnapshot,
   UpdateCheckResult,
+  VpnConflictInfo,
 } from "../../types";
 import { openZastavaBot } from "../../utils/opener";
 import { classifyRouteExpiry, findExpiringRoute, isTrialRoute } from "../connect/routeExpiry";
 import { isRouteExpiredReason, refreshExpiredRouteAndSync } from "../connect/routeDisableModel";
+import { switchZastavaToUserVpnMode } from "../connect/switchToUserVpn";
 import { useShellV4Navigate } from "../shell-v4";
 
 export interface OverviewRouteBannersProps {
@@ -30,6 +32,8 @@ export interface OverviewRouteBannersProps {
   blockedProviderNames: string;
   unblocking: boolean;
   onUnblockProviders: () => void;
+  thirdPartyVpnConflict?: VpnConflictInfo | null;
+  hasUpstreamProxy?: boolean;
   guardPauseStatus?: GuardPauseStatus | null;
   pinned?: boolean;
   canPinCurrentIp?: boolean;
@@ -58,6 +62,8 @@ export function OverviewRouteBanners({
   blockedProviderNames,
   unblocking,
   onUnblockProviders,
+  thirdPartyVpnConflict = null,
+  hasUpstreamProxy = false,
   guardPauseStatus,
   pinned = false,
   canPinCurrentIp = false,
@@ -72,8 +78,32 @@ export function OverviewRouteBanners({
   onToast,
 }: OverviewRouteBannersProps) {
   const [refreshingSub, setRefreshingSub] = useState(false);
+  const [switchingToUserVpn, setSwitchingToUserVpn] = useState(false);
   const shellNavigate = useShellV4Navigate();
   const openNetworkSettings = onOpenNetworkSettings ?? (shellNavigate ? () => shellNavigate("settings") : undefined);
+
+  const handleSwitchToUserVpn = async () => {
+    if (switchingToUserVpn) return;
+    setSwitchingToUserVpn(true);
+    try {
+      await switchZastavaToUserVpnMode({
+        routesSnapshot,
+        hasUpstreamProxy,
+        onRefreshRoutes,
+        onRefreshState,
+        onAuditRefresh: () => onRetry(),
+      });
+      onToast?.(
+        "Режим «Через ваш VPN» включён",
+        "Застава работает поверх вашего системного VPN и больше не конфликтует за системный прокси.",
+        "success",
+      );
+    } catch {
+      onToast?.("Не удалось переключить режим", "Откройте «Подключение» для ручного переключения.", "error");
+    } finally {
+      setSwitchingToUserVpn(false);
+    }
+  };
 
   const expiredBanner =
     routeUnavailableBanner &&
@@ -175,6 +205,33 @@ export function OverviewRouteBanners({
           }
         >
           {auditError}
+        </Banner>
+      )}
+
+      {!killswitchFrozen && thirdPartyVpnConflict && (
+        <Banner
+          tone="warn"
+          title={`Сторонний VPN (${thirdPartyVpnConflict.vpn_names?.length ? thirdPartyVpnConflict.vpn_names.join(", ") : thirdPartyVpnConflict.vpn_name}) перекрывает ключ Заставы`}
+          action={
+            <div className="zs-banner__actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={switchingToUserVpn}
+                onClick={() => void handleSwitchToUserVpn()}
+              >
+                {switchingToUserVpn ? "Переключаем…" : "Переключить Заставу в «Через ваш VPN»"}
+              </Button>
+              {onOpenConnect && (
+                <Button size="sm" variant="quiet" onClick={onOpenConnect}>
+                  Маршруты
+                </Button>
+              )}
+            </div>
+          }
+        >
+          {thirdPartyVpnConflict.summary ||
+            "Активный VPN перехватывает системный маршрут. Переключите Заставу в режим «Через ваш VPN» или отключите сторонний VPN."}
         </Banner>
       )}
 

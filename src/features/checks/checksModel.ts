@@ -3,6 +3,19 @@ import { checks as copy } from "../../shared/copy/ru";
 import type { CheckGroupId, CheckId } from "../../shared/copy/ru";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { resolvePinnedIp } from "../../shared/lib/format";
+import {
+  EXEMPT_DNS_CODES,
+  isExemptDnsUnknown,
+  resolveEffectiveCheckCounts,
+  type EffectiveCheckCounts,
+} from "./checksEffectiveCounts";
+
+export {
+  EXEMPT_DNS_CODES,
+  isExemptDnsUnknown,
+  resolveEffectiveCheckCounts,
+  type EffectiveCheckCounts,
+};
 
 /** Что можно сделать с непройденной проверкой. */
 export type CheckAction = "pin" | "sync-timezone" | "guide";
@@ -291,6 +304,11 @@ export interface BuiltChecks {
   counts: CheckCounts;
   /** M в «N из M»: из отчёта (applicable_count) или из числа проверок; берётся большее. */
   total: number;
+  effectivePassed: number;
+  effectiveTotal: number;
+  dnsProbeExemptCount: number;
+  dnsProbeExempt: boolean;
+  nonExemptUnknown: number;
 }
 
 /** Проверки отчёта, сгруппированные по смыслу. Без побочных эффектов. */
@@ -335,7 +353,30 @@ export function buildChecks(
   })).filter((g) => g.items.length > 0);
   const counts = countChecks(items.map((i) => i.result));
   const total = Math.max(counts.applicable, report.applicable_count ?? 0);
-  return { groups, items, counts, total };
+  const exemptFromItems = items.filter((item) => isExemptDnsUnknown(item.id, item.result)).length;
+  const dnsProbeExemptCount =
+    typeof report.dns_probe_exempt_count === "number" ? report.dns_probe_exempt_count : exemptFromItems;
+  const dnsProbeExempt = Boolean(report.dns_probe_exempt) || dnsProbeExemptCount > 0;
+  const effectiveTotal =
+    typeof report.effective_total_count === "number" && report.effective_total_count > 0
+      ? report.effective_total_count
+      : Math.max(0, total - dnsProbeExemptCount);
+  const effectivePassed =
+    typeof report.effective_passed_count === "number" && (report.effective_total_count ?? 0) > 0
+      ? report.effective_passed_count
+      : counts.ok;
+  const nonExemptUnknown = Math.max(0, counts.unknown - dnsProbeExemptCount);
+  return {
+    groups,
+    items,
+    counts,
+    total,
+    effectivePassed,
+    effectiveTotal,
+    dnsProbeExemptCount,
+    dnsProbeExempt,
+    nonExemptUnknown,
+  };
 }
 
 /** Заглушка, пока результата нет: в счёт не попадает (см. `pending`). */
@@ -378,7 +419,17 @@ export function buildPendingChecks(partial: PartialAudit | null, state: AppState
   });
   const groups = built.groups.map((g) => ({ ...g, items: items.filter((i) => i.group === g.id) }));
   const counts = countItems(items);
-  return { groups, items, counts, total: items.length };
+  return {
+    groups,
+    items,
+    counts,
+    total: items.length,
+    effectivePassed: counts.ok,
+    effectiveTotal: items.length,
+    dnsProbeExemptCount: 0,
+    dnsProbeExempt: false,
+    nonExemptUnknown: counts.unknown,
+  };
 }
 
 /** Сколько проверок уже дало результат из скольких всего (для «Проверено N из M»). */

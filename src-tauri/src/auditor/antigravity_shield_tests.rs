@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use super::antigravity_shield::{
-    AntigravityVectorStatus, apply_antigravity_full_preset, diagnose_google_400,
-    evaluate_antigravity_shield,
+    AntigravityVectorStatus, apply_antigravity_full_preset, classify_conflicting_oauth_tools,
+    diagnose_google_400, evaluate_antigravity_reanimator_with_inputs, evaluate_antigravity_shield,
 };
 use super::seams::fakes::{FakeDns, FakeProbe, FakeSystem, FakeUdp};
 use super::seams::{AuditEnv, HttpProbeOutcome, LookupOutcome};
 use super::{AuditProtectionFlags, Auditor};
 use crate::routing::{Route, RouteSelection, parse_route_key};
-use crate::state::AppState;
+use crate::state::{AppState, CleanProfileStatus, CleanRoomProfile, IpHistoryEntry};
 
 fn make_nl_route(id: &str) -> Route {
     let mut r = parse_route_key("socks5://127.0.0.1:1080#nl-ag", 1_700_000_000).unwrap();
@@ -196,4 +196,164 @@ async fn antigravity_shield_recognizes_working_shared_direct_vpn_as_active_and_o
     assert!(report.vectors[0].summary.contains("текущий VPN (GB)"));
     assert_eq!(report.vectors[4].status, AntigravityVectorStatus::Ok);
     assert!(report.vectors[4].summary.contains("Сеть и время в порядке"));
+}
+
+#[test]
+fn conflicting_oauth_tools_classifier_detects_cliproxyapi_and_ignores_zastava() {
+    let tools = classify_conflicting_oauth_tools(
+        &["CLIProxyAPI.exe", "/usr/local/bin/mitmdump", "antigravity"],
+        &["http://127.0.0.1:8899", "http://127.0.0.1:8317"],
+    );
+    assert!(tools.iter().any(|t| t == "CLIProxyAPI"), "{tools:?}");
+    assert!(tools.iter().any(|t| t == "mitmproxy"), "{tools:?}");
+    assert!(tools.iter().any(|t| t.contains("8317")), "{tools:?}");
+    assert!(!tools.iter().any(|t| t.contains("8899")), "{tools:?}");
+}
+
+#[tokio::test]
+async fn reanimator_4_vectors_detect_failed_precondition_pac_only_ipv6_leak_and_room_jump() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join(".config/antigravity")).unwrap();
+    std::fs::write(home.join(".config/antigravity/SingletonLock"), "stale").unwrap();
+    std::fs::write(home.join(".config/antigravity/Local State"), "{}").unwrap();
+
+    let state = AppState::load_or_default(tmp.path().join("state.json"));
+    let mut route = make_nl_route("r-ag-pac");
+    route.country = Some("NL".to_string());
+    state.upsert_route(route).await.unwrap();
+    state.bind_provider_route("antigravity", Some("r-ag-pac")).await.unwrap();
+    {
+        let mut w = state.write().await;
+        w.clean_room.active_profile_id = Some("cr-1".to_string());
+        w.clean_room.profiles.push(CleanRoomProfile {
+            id: "cr-1".to_string(),
+            label: "Google US".to_string(),
+            provider: "antigravity".to_string(),
+            browser_engine: "chromium".to_string(),
+            bound_route_id: Some("r-ag-pac".to_string()),
+            last_exit_ip: Some("198.51.100.1".to_string()),
+            last_exit_country: Some("US".to_string()),
+            status: CleanProfileStatus::Active,
+            created_at: 1_700_000_000,
+            last_opened_at: None,
+            warmup_started_at: None,
+            launchpad_step: 1,
+            completed_checklist: Vec::new(),
+            post_payment_quarantine: None,
+        });
+        w.ip_history.entry("antigravity".to_string()).or_default().push(IpHistoryEntry::new(
+            "198.51.100.1", "US", None, crate::auditor::network::current_timestamp().saturating_sub(60),
+        ));
+    }
+
+    let mut sys = FakeSystem::healthy();
+    sys.global_ipv6 = Some(true);
+    let env = AuditEnv {
+        dns: Arc::new(
+            FakeDns::new(LookupOutcome::NotFound)
+                .with("cloudcode-pa.googleapis.com", LookupOutcome::Addrs(vec!["2a00:1450:4010::1".parse().unwrap()])),
+        ),
+        probe: Arc::new(
+            FakeProbe::new(HttpProbeOutcome::Response { status: 200, body: "ip=185.212.1.2\nloc=NL\n".into() })
+                .with_route("2606:4700:4700::1111", HttpProbeOutcome::Response { status: 200, body: "loc=RU\n".into() })
+                .with_route("cloudcode-pa.googleapis.com", HttpProbeOutcome::Response {
+                    status: 400,
+                    body: r#"{"error":{"code":400,"status":"FAILED_PRECONDITION","message":"User location is not supported"}}"#.into(),
+                }),
+        ),
+        udp: Arc::new(FakeUdp::new()),
+        system: Arc::new(sys),
+    };
+    let auditor = Auditor::with_env(env).unwrap();
+    auditor.resolver.set_cached(crate::auditor::NetworkTelemetry {
+        ip: "185.212.1.2".into(), country_code: "NL".into(), hostname: None, asn: None,
+        org: None, isp: None, timezone: Some("Europe/Amsterdam".into()),
+        resolved_at: crate::auditor::network::current_timestamp(),
+    }).await;
+    auditor.set_protection_flags(AuditProtectionFlags { sysproxy_active: true, ..Default::default() });
+
+    let rep = evaluate_antigravity_reanimator_with_inputs(
+        &auditor, &state, Some(&home), Some(&["CLIProxyAPI"]),
+    ).await;
+    assert!(!rep.overall_ok);
+    assert!(rep.pac_only_warning);
+    assert!(rep.failed_precondition_detected);
+    assert!(rep.ipv6_leak_detected);
+    assert!(rep.clean_room_country_jump);
+    assert_eq!(rep.vectors.len(), 4);
+    assert_eq!(rep.vectors[0].status, AntigravityVectorStatus::Critical);
+    assert_eq!(rep.vectors[1].status, AntigravityVectorStatus::Warning);
+    assert_eq!(rep.vectors[2].status, AntigravityVectorStatus::Critical);
+    assert_eq!(rep.vectors[3].status, AntigravityVectorStatus::Critical);
+    assert!(rep.conflicting_tools.contains(&"CLIProxyAPI".to_string()));
+    for v in &rep.vectors {
+        let joined = format!("{} {} {}", v.title, v.summary, v.action_hint.as_deref().unwrap_or(""));
+        for banned in ["language_server", "gRPC", "cloudcode-pa", "FAILED_PRECONDITION", "state.vscdb", "lock-файлы", "*.googleapis.com"] {
+            assert!(!joined.contains(banned), "jargon '{banned}' leaked into vector {}: {joined}", v.id);
+        }
+    }
+}
+
+#[tokio::test]
+async fn reanimator_reports_pac_only_warning_even_when_cloudcode_responds_200() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("clean_home");
+    std::fs::create_dir_all(&home).unwrap();
+    let state = AppState::load_or_default(tmp.path().join("state.json"));
+    let mut route = make_nl_route("r-ag-pac-only");
+    route.country = Some("NL".to_string());
+    state.upsert_route(route).await.unwrap();
+    state.bind_provider_route("antigravity", Some("r-ag-pac-only")).await.unwrap();
+
+    let mut sys = FakeSystem::healthy();
+    sys.global_ipv6 = Some(false);
+    let env = AuditEnv {
+        dns: Arc::new(FakeDns::new(LookupOutcome::NotFound)),
+        probe: Arc::new(FakeProbe::new(HttpProbeOutcome::Response { status: 404, body: "Not Found".into() })),
+        udp: Arc::new(FakeUdp::new()),
+        system: Arc::new(sys),
+    };
+    let auditor = Auditor::with_env(env).unwrap();
+    auditor.set_protection_flags(AuditProtectionFlags { sysproxy_active: true, ..Default::default() });
+
+    let rep = evaluate_antigravity_reanimator_with_inputs(&auditor, &state, Some(&home), Some(&[])).await;
+    assert!(rep.pac_only_warning);
+    assert!(!rep.failed_precondition_detected);
+    assert_eq!(rep.vectors[0].status, AntigravityVectorStatus::Ok);
+    assert_eq!(rep.vectors[0].title, "Проверка IPv6 для сервисов Google");
+    assert_eq!(rep.vectors[1].status, AntigravityVectorStatus::Ok);
+    assert_eq!(rep.vectors[1].title, "Старый кэш страны и зависшие файлы");
+    assert_eq!(rep.vectors[2].status, AntigravityVectorStatus::Warning);
+    assert_eq!(rep.vectors[2].title, "Доступность серверов Antigravity");
+    assert_eq!(rep.vectors[3].status, AntigravityVectorStatus::Ok);
+    assert_eq!(rep.vectors[3].title, "Стабильность страны для Google-аккаунта");
+}
+
+#[test]
+fn empty_reanimator_report_serializes_vec_fields_as_empty_arrays_never_omitted() {
+    use super::antigravity_shield::AntigravityReanimatorReport;
+
+    let report = AntigravityReanimatorReport {
+        checked_at: 1_765_000_000,
+        overall_ok: true,
+        pac_only_warning: false,
+        failed_precondition_detected: false,
+        ipv6_leak_detected: false,
+        clean_room_country_jump: false,
+        exit_ip: None,
+        exit_country: None,
+        detected_locks: Vec::new(),
+        detected_region_caches: Vec::new(),
+        conflicting_tools: Vec::new(),
+        vectors: Vec::new(),
+    };
+    let val = serde_json::to_value(&report).expect("serialize report");
+    assert_eq!(val.get("detectedLocks"), Some(&serde_json::json!([])));
+    assert_eq!(
+        val.get("detectedRegionCaches"),
+        Some(&serde_json::json!([]))
+    );
+    assert_eq!(val.get("conflictingTools"), Some(&serde_json::json!([])));
+    assert_eq!(val.get("vectors"), Some(&serde_json::json!([])));
 }

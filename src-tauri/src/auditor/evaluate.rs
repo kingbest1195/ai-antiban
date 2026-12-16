@@ -439,6 +439,10 @@ impl Auditor {
                 unknown_count: verdict.unknown_count,
                 applicable_count: verdict.applicable_count,
                 incomplete: verdict.incomplete,
+                effective_passed_count: verdict.effective_passed_count,
+                effective_total_count: verdict.effective_total_count,
+                dns_probe_exempt_count: verdict.dns_probe_exempt_count,
+                dns_probe_exempt: verdict.dns_probe_exempt,
                 gateway_latency_ms: measured_exit_ms,
             })
         })

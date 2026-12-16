@@ -4,6 +4,8 @@
 pub mod commands;
 mod commands_ops;
 pub mod contract;
+pub mod hygiene_alerts;
+pub mod quota_alerts;
 pub mod sanitize;
 pub mod status;
 #[cfg(test)]
@@ -29,6 +31,8 @@ pub use contract::{
     GuardPolledCommand, GuardQuarantinePayload, GuardRouteSummary, GuardStatusSnapshot,
     parse_polled_command,
 };
+pub use hygiene_alerts::evaluate_hygiene_tamper_alert_with;
+pub use quota_alerts::{QUOTA_ALERT_DEBOUNCE_SECS, evaluate_quota_alerts_with};
 pub use sanitize::{
     ALLOWED_EVENT_PAYLOAD_KEYS, ALLOWED_EVENT_TYPES, compute_device_fingerprint_hash,
     is_supported_event_type, sanitize_event_payload, sanitize_route_id,
@@ -54,6 +58,8 @@ pub const GUARD_POLL_TIMEOUT: Duration = Duration::from_secs(30);
 struct PairResponse {
     device_token: Option<String>,
     device_label: Option<String>,
+    #[serde(default)]
+    pro_token: Option<String>,
 }
 
 pub fn default_device_label() -> String {
@@ -169,10 +175,10 @@ pub async fn pair_with_code(
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty())
                 .ok_or_else(|| "Сервер не выдал токен устройства.".to_string())?;
-            Ok((token, parsed.device_label))
+            Ok((token, parsed.device_label, parsed.pro_token))
         }
     };
-    let (token, srv_label) = send_with_cascade(
+    let (token, srv_label, pro_token) = send_with_cascade(
         &routes,
         gateway_port,
         GUARD_SHORT_TIMEOUT,
@@ -186,6 +192,15 @@ pub async fn pair_with_code(
     w.v42.guard_bridge.device_token_enc = Some(token);
     w.v42.guard_bridge.device_label = srv_label.filter(|s| !s.trim().is_empty()).unwrap_or(label);
     w.v42.guard_bridge.last_ack_at = Some(current_timestamp());
+    if let Some(ref pro_tok) = pro_token {
+        crate::licensing::apply_pro_token_to_data_with_lookup(
+            &mut w,
+            pro_tok,
+            "guard_pair",
+            current_timestamp(),
+            crate::licensing::resolve_pro_pubkey,
+        );
+    }
     let status = status_from_state(&w);
     drop(w);
     state.save_async().await.map_err(|e| e.to_string())?;

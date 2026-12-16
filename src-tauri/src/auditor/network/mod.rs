@@ -32,8 +32,16 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 pub use cascade::{build_entry_client, build_route_client, build_upstream_client};
+pub(crate) use exit_probe::build_chained_probe_client;
 pub use exit_probe::{CloudflareTrace, parse_cloudflare_trace};
 pub use resolver::NetworkResolver;
+
+/// Returns the active upstream chained proxy if configured and not pointing to Zastava's gateway.
+pub(crate) fn active_chained_proxy(gateway_port: u16) -> Option<String> {
+    crate::sysproxy::get_chained_proxy().filter(|cp| {
+        !crate::sysproxy::is_gateway_host_port(cp, (gateway_port > 0).then_some(gateway_port))
+    })
+}
 
 pub const CACHE_TTL_SECONDS: u64 = 15;
 pub const REQUEST_TIMEOUT_MS: u64 = 3500;

@@ -298,6 +298,10 @@ fn readiness_gate_fail_closed_preferences_and_path_traversal_guard() {
         applicable_count: 1,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 1,
+        effective_total_count: 1,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
 
     let clean_audit = run_clean_room_audit_with(

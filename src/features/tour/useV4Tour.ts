@@ -49,6 +49,7 @@ export function useV4Tour({
   const [rawOpen, setRawOpen] = useState(false);
   const selectSectionRef = useRef(onSelectSection);
   selectSectionRef.current = onSelectSection;
+  const prevSectionRef = useRef(section);
 
   const suppressed = Boolean(welcomeOpen || isCrisis || hasBlockingModal);
   const tourOpen = rawOpen && !suppressed && activeSteps.length > 0;
@@ -157,6 +158,16 @@ export function useV4Tour({
   }, []);
 
   useEffect(() => {
+    const prevSection = prevSectionRef.current;
+    prevSectionRef.current = section;
+    if (prevSection !== section && rawOpen) {
+      const step = activeSteps[stepIndex];
+      if (step && step.section !== section) {
+        markSectionSeen(step.section);
+        setRawOpen(false);
+        return;
+      }
+    }
     if (!autoStartOnFirstVisit || !onboardingDone || suppressed || rawOpen) return;
     if (seenSections.includes(section)) return;
     const sectionSteps = getTourStepsForSection(section);
@@ -164,7 +175,7 @@ export function useV4Tour({
     setActiveSteps(sectionSteps);
     setStepIndex(0);
     setRawOpen(true);
-  }, [autoStartOnFirstVisit, onboardingDone, suppressed, rawOpen, seenSections, section]);
+  }, [autoStartOnFirstVisit, onboardingDone, suppressed, rawOpen, seenSections, section, activeSteps, stepIndex, markSectionSeen]);
 
   return useMemo(
     () => ({

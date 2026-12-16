@@ -1,11 +1,12 @@
 /**
  * Pure deep-link pre-router for incoming `zastava://` URIs.
  * Normalizes Windows shell/browser quirks (quotes, CRLF, trailing slashes, percent-encoding,
- * and `import?...` / `k/...` / `k#...` wrappers) before routing to supporter, preset, or route_key.
+ * and `import?...` / `k/...` / `k#...` wrappers) before routing to supporter, pro_token, preset, setup, or route_key.
  */
 
 export type DeepLinkRoute =
   | { kind: "supporter"; rawUrl: string; token: string }
+  | { kind: "pro_token"; rawUrl: string; token: string }
   | { kind: "preset"; rawUrl: string; payload: string }
   | { kind: "setup"; rawUrl: string; codeOrUrl: string }
   | { kind: "route_key"; rawUrl: string }
@@ -14,6 +15,7 @@ export type DeepLinkRoute =
 const ZASTAVA_SCHEME_RE = /^zastava:\/\//i;
 const ZASTAVA_ENCODED_SCHEME_RE = /^zastava%3a%2f%2f/i;
 const SUPPORTER_PREFIX_RE = /^supporter(?:\/|$)/i;
+const PRO_PREFIX_RE = /^pro(?:\/|$)/i;
 const PRESET_PREFIX_RE = /^preset(?:\/|$)/i;
 const SETUP_PREFIX_RE = /^setup(?:\/|$)/i;
 const BASE64URL_NO_PAD_RE = /^[A-Za-z0-9_-]+$/;
@@ -51,6 +53,7 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
   let preset: string | null = null;
   let supporter: string | null = null;
   let setup: string | null = null;
+  let pro: string | null = null;
 
   for (const pair of query.split("&")) {
     const eqIdx = pair.indexOf("=");
@@ -67,6 +70,8 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
       supporter = val;
     } else if (key === "setup" && setup === null) {
       setup = val;
+    } else if (key === "pro" && pro === null) {
+      pro = val;
     }
   }
 
@@ -82,6 +87,9 @@ function unwrapImportQuery(scheme: string, query: string, rawUrl: string, depth:
   }
   if (setup !== null) {
     return normalizeDeepLinkUrl(`${scheme}setup/${setup}`, depth + 1);
+  }
+  if (pro !== null) {
+    return normalizeDeepLinkUrl(`${scheme}pro/${pro}`, depth + 1);
   }
   return { ok: false, rawUrl, reason: "Malformed import deep link: missing key parameter" };
 }
@@ -137,25 +145,30 @@ function normalizeDeepLinkUrl(rawUrl: string, depth = 0): NormalizeResult {
   return { ok: true, url: `${scheme}${cleanRest}` };
 }
 
-function classifySupporter(rawUrl: string, rest: string): DeepLinkRoute {
-  if (!/^supporter\//i.test(rest)) {
-    return invalid(rawUrl, "Malformed supporter deep link: missing '/' after supporter");
+function classifySignedToken(
+  rawUrl: string,
+  rest: string,
+  prefix: "supporter" | "pro",
+  kind: "supporter" | "pro_token",
+): DeepLinkRoute {
+  if (!new RegExp(`^${prefix}/`, "i").test(rest)) {
+    return invalid(rawUrl, `Malformed ${prefix} deep link: missing '/' after ${prefix}`);
   }
-  const token = rest.slice("supporter/".length);
+  const token = rest.slice(prefix.length + 1);
   if (!token) {
-    return invalid(rawUrl, "Malformed supporter deep link: empty token");
+    return invalid(rawUrl, `Malformed ${prefix} deep link: empty token`);
   }
   if (/[?#/\s\\]/.test(token)) {
-    return invalid(rawUrl, "Malformed supporter deep link: unexpected URL characters");
+    return invalid(rawUrl, `Malformed ${prefix} deep link: unexpected URL characters`);
   }
   const parts = token.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    return invalid(rawUrl, "Malformed supporter deep link: expected <payload>.<sig>");
+    return invalid(rawUrl, `Malformed ${prefix} deep link: expected <payload>.<sig>`);
   }
   if (!BASE64URL_NO_PAD_RE.test(parts[0]) || !BASE64URL_NO_PAD_RE.test(parts[1])) {
-    return invalid(rawUrl, "Malformed supporter deep link: token is not valid base64url");
+    return invalid(rawUrl, `Malformed ${prefix} deep link: token is not valid base64url`);
   }
-  return { kind: "supporter", rawUrl, token };
+  return kind === "supporter" ? { kind: "supporter", rawUrl, token } : { kind: "pro_token", rawUrl, token };
 }
 
 function classifyPreset(rawUrl: string, rest: string): DeepLinkRoute {
@@ -184,8 +197,8 @@ function classifySetup(rawUrl: string, rest: string): DeepLinkRoute {
 }
 
 /**
- * Classifies an incoming deep link string into `supporter`, `preset`, `setup`, `route_key`, or `invalid`.
- * Malformed `supporter/...`, `preset/...`, and `setup/...` links never fall through to `route_key`.
+ * Classifies an incoming deep link string into `supporter`, `pro_token`, `preset`, `setup`, `route_key`, or `invalid`.
+ * Malformed `supporter/...`, `pro/...`, `preset/...`, and `setup/...` links never fall through to `route_key`.
  */
 export function classifyDeepLink(rawUrl: string): DeepLinkRoute {
   if (typeof rawUrl !== "string") {
@@ -201,7 +214,11 @@ export function classifyDeepLink(rawUrl: string): DeepLinkRoute {
   const rest = clean.slice("zastava://".length);
 
   if (SUPPORTER_PREFIX_RE.test(rest)) {
-    return classifySupporter(clean, rest);
+    return classifySignedToken(clean, rest, "supporter", "supporter");
+  }
+
+  if (PRO_PREFIX_RE.test(rest)) {
+    return classifySignedToken(clean, rest, "pro", "pro_token");
   }
 
   if (PRESET_PREFIX_RE.test(rest)) {

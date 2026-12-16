@@ -4,7 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { resizeTrayPopover } from "../../utils/api/trayPopover";
 
 export const TRAY_POPOVER_MIN_HEIGHT = 240;
-export const TRAY_POPOVER_MAX_HEIGHT = 480;
+export const TRAY_POPOVER_MAX_HEIGHT = 560;
 /** Суммарный вертикальный padding `.zp-tray-win` (6px сверху + 6px снизу). */
 export const TRAY_POPOVER_VERTICAL_PADDING = 12;
 export const TRAY_POPOVER_OPEN_DEDUPE_MS = 350;
@@ -15,10 +15,10 @@ export function shouldHandleTrayOpen(lastOpenAt: number | null, now: number): bo
   return now - lastOpenAt >= TRAY_POPOVER_OPEN_DEDUPE_MS;
 }
 
-/** Вычисляет зажатую в `[240, 480]` высоту окна `tray-popover` с учётом отступа под тень. */
+/** Вычисляет зажатую в `[240, 560]` высоту окна `tray-popover` с учётом отступа под тень. */
 export function computeTrayPopoverWindowHeight(contentHeight: number): number {
   if (!Number.isFinite(contentHeight) || contentHeight <= 0) {
-    return 440;
+    return 496;
   }
   return Math.min(
     TRAY_POPOVER_MAX_HEIGHT,

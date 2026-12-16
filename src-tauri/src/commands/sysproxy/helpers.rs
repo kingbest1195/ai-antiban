@@ -14,6 +14,20 @@ pub(super) const PARTIAL_RESTORE_TEXT: &str = "Часть системных н�
 pub(super) const TEMP_DNS_DEFERRED_TEXT: &str = "TEMP_DNS_DEFERRED:Системный прокси (OS PAC) остаётся \
 активным, пока VPN удерживает временный DNS. Он отключится после отключения VPN или при следующем запуске Заставы.";
 
+fn extract_safe_telemetry_tz(tel: &auditor::NetworkTelemetry) -> Option<String> {
+    if is_sanctioned_or_blocked_country(&tel.country_code) {
+        return None;
+    }
+    let raw_tz = tel.timezone.as_deref()?;
+    let clean = sysproxy::sanitize_timezone(raw_tz)?;
+    if os_tz::validate_iana_tz(&clean).is_err()
+        || auditor::os_env::is_russian_or_belarusian_timezone(&clean)
+    {
+        return None;
+    }
+    Some(clean)
+}
+
 /// Detects a safe (non-sanctioned, non-RU/BY) IANA timezone across providers, falling back from
 /// `Anthropic` to `Openai` and `Gemini` when earlier providers have no telemetry or timezone yet.
 /// Returns `Err(blocked_cc)` only when no safe provider timezone was found and at least one
@@ -36,11 +50,7 @@ pub(super) async fn detect_safe_provider_timezone(
             saw_blocked_country.get_or_insert(tel.country_code);
             continue;
         }
-        if let Some(raw_tz) = tel.timezone.as_deref()
-            && let Some(clean) = sysproxy::sanitize_timezone(raw_tz)
-            && os_tz::validate_iana_tz(&clean).is_ok()
-            && !auditor::os_env::is_russian_or_belarusian_timezone(&clean)
-        {
+        if let Some(clean) = extract_safe_telemetry_tz(&tel) {
             return Ok(Some(clean));
         }
     }
@@ -275,6 +285,7 @@ pub(super) async fn disable_protection_shared(
 
 pub(super) async fn resolve_os_tz_target_cached(
     state: &state::AppState,
+    auditor: &auditor::Auditor,
     target_tz: Option<String>,
 ) -> Option<String> {
     if let Some(tz) = target_tz
@@ -285,10 +296,40 @@ pub(super) async fn resolve_os_tz_target_cached(
     {
         return Some(tz);
     }
-    state
-        .get_data()
-        .await
+    let data = state.get_data().await;
+    if let Some(tz) = data
         .synced_ai_timezone
         .as_deref()
         .and_then(|s| os_tz::validate_iana_tz(s).ok())
+    {
+        return Some(tz);
+    }
+    for pid in [
+        auditor::ProviderId::Anthropic,
+        auditor::ProviderId::Openai,
+        auditor::ProviderId::Gemini,
+        auditor::ProviderId::Antigravity,
+    ] {
+        if data.is_provider_disabled(pid.as_str()) {
+            continue;
+        }
+        let tel = match crate::routing::select_route(&data, pid.as_str()) {
+            crate::routing::RouteSelection::Route(r) => {
+                auditor.resolver.last_known_telemetry_for_route(&r).await
+            }
+            crate::routing::RouteSelection::Direct => {
+                auditor.resolver.last_known_direct_telemetry().await
+            }
+            _ => None,
+        };
+        if let Some(clean) = tel.as_ref().and_then(extract_safe_telemetry_tz) {
+            return Some(clean);
+        }
+    }
+    auditor
+        .resolver
+        .last_known_direct_telemetry()
+        .await
+        .as_ref()
+        .and_then(extract_safe_telemetry_tz)
 }

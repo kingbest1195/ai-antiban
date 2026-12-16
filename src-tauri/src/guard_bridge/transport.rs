@@ -115,6 +115,18 @@ pub(crate) fn is_permanent_client_error(err: &str) -> bool {
     matches!(err, "HTTP 400" | "HTTP 401" | "HTTP 403" | "HTTP 422")
 }
 
+fn extract_pro_token_from_json_bytes(bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() || bytes.len() > 64 * 1024 {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    val.get("pro_token")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 async fn post_authed(
     base: &str,
     path: &str,
@@ -122,7 +134,7 @@ async fn post_authed(
     body: &serde_json::Value,
     routes: &[Route],
     gateway_port: u16,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     let url = format!("{base}{path}");
     let send = |client: reqwest::Client| {
         let (url, token, body) = (url.clone(), token.to_string(), body.clone());
@@ -135,7 +147,8 @@ async fn post_authed(
                 .await
                 .map_err(|_| "Сетевая ошибка при обращении к Telegram-пульту.".to_string())?;
             if resp.status().is_success() {
-                Ok(())
+                let bytes = resp.bytes().await.unwrap_or_default();
+                Ok(bytes.to_vec())
             } else {
                 Err(format!("HTTP {}", resp.status().as_u16()))
             }
@@ -169,16 +182,18 @@ pub async fn poll_once(
                 .await
                 .map_err(|_| "Ошибка long-poll".to_string())?;
             if resp.status().as_u16() == 204 {
-                return Ok(None);
+                return Ok((None, None));
             }
             if !resp.status().is_success() {
                 return Err(format!("HTTP {}", resp.status().as_u16()));
             }
             let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-            parse_polled_command(&bytes)
+            let pro_token = extract_pro_token_from_json_bytes(&bytes);
+            let cmd = parse_polled_command(&bytes)?;
+            Ok((cmd, pro_token))
         }
     };
-    send_with_cascade(
+    match send_with_cascade(
         &routes,
         gateway_port,
         GUARD_POLL_TIMEOUT,
@@ -186,6 +201,20 @@ pub async fn poll_once(
         send,
     )
     .await
+    {
+        Ok((cmd, pro_token)) => {
+            if let Some(ref pro_tok) = pro_token {
+                crate::licensing::ingest_pro_token_into_state(state, pro_tok, "guard_poll").await;
+            }
+            Ok(cmd)
+        }
+        Err(err) => {
+            if err == "HTTP 403" {
+                crate::licensing::handle_guard_403_pro_downgrade(state).await;
+            }
+            Err(err)
+        }
+    }
 }
 
 pub async fn send_heartbeat(
@@ -208,7 +237,7 @@ pub async fn send_heartbeat_with_uptime(
     let data = state.get_data().await;
     let payload = build_heartbeat_payload(&data, guard, state.route_health(), uptime_seconds);
     let body = serde_json::to_value(payload).map_err(|e| e.to_string())?;
-    post_authed(
+    let bytes = match post_authed(
         &base,
         "/guard/heartbeat",
         &token,
@@ -216,7 +245,19 @@ pub async fn send_heartbeat_with_uptime(
         &routes,
         gateway_port,
     )
-    .await?;
+    .await
+    {
+        Ok(b) => b,
+        Err(err) => {
+            if err == "HTTP 403" {
+                crate::licensing::handle_guard_403_pro_downgrade(state).await;
+            }
+            return Err(err);
+        }
+    };
+    if let Some(ref pro_tok) = extract_pro_token_from_json_bytes(&bytes) {
+        crate::licensing::ingest_pro_token_into_state(state, pro_tok, "guard_heartbeat").await;
+    }
     Ok(true)
 }
 
@@ -239,7 +280,13 @@ pub async fn send_event(
     } else {
         serde_json::json!({ "event_type": event_type.trim(), "payload": clean_payload })
     };
-    post_authed(&base, "/guard/event", &token, &body, &routes, gateway_port).await?;
+    if let Err(err) = post_authed(&base, "/guard/event", &token, &body, &routes, gateway_port).await
+    {
+        if err == "HTTP 403" {
+            crate::licensing::handle_guard_403_pro_downgrade(state).await;
+        }
+        return Err(err);
+    }
     Ok(true)
 }
 
@@ -252,7 +299,12 @@ pub async fn send_ack(
         return Ok(false);
     };
     let body = serde_json::to_value(ack).map_err(|e| e.to_string())?;
-    post_authed(&base, "/guard/ack", &token, &body, &routes, gateway_port).await?;
+    if let Err(err) = post_authed(&base, "/guard/ack", &token, &body, &routes, gateway_port).await {
+        if err == "HTTP 403" {
+            crate::licensing::handle_guard_403_pro_downgrade(state).await;
+        }
+        return Err(err);
+    }
     {
         state.write().await.v42.guard_bridge.last_ack_at = Some(current_timestamp());
     }
@@ -287,7 +339,7 @@ pub async fn send_quarantine_sync(
         started_at,
     };
     let body = serde_json::to_value(payload).map_err(|e| e.to_string())?;
-    post_authed(
+    if let Err(err) = post_authed(
         &base,
         "/guard/quarantine",
         &token,
@@ -295,6 +347,12 @@ pub async fn send_quarantine_sync(
         &routes,
         gateway_port,
     )
-    .await?;
+    .await
+    {
+        if err == "HTTP 403" {
+            crate::licensing::handle_guard_403_pro_downgrade(state).await;
+        }
+        return Err(err);
+    }
     Ok(true)
 }

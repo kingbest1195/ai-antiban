@@ -98,3 +98,53 @@ async fn perplexity_and_comet_bypass_anthropic_block_by_default_and_route_when_o
     dead_task.abort();
     srv_task.abort();
 }
+
+#[tokio::test]
+async fn creator_preset_and_custom_ai_domains_bypass_openai_gate_block_and_only_stop_on_killswitch() {
+    let (state, server, route, key_attempts, srv_task) =
+        spawn_key_proxy_env("creator-key").await;
+    state
+        .add_custom_ai_domain("studio-llm.example.org".to_string())
+        .await
+        .unwrap();
+    state.set_creator_preset_enabled(true).await.unwrap();
+
+    // OpenAI & Anthropic gates are Blocked ("network changed"), yet manual_killswitch is OFF.
+    server.guard.set_gate_for_test(Gate::Blocked);
+    assert_eq!(server.guard.gate_for(ProviderId::Openai), Gate::Blocked);
+    assert_eq!(server.guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
+
+    // 1. Direct mode ("Через ваш VPN", no active route): midjourney.com, suno.com, and
+    //    custom studio-llm.example.org must NOT be blocked by OpenAI/Anthropic Gate::Blocked.
+    for host in ["midjourney.com", "suno.com", "studio-llm.example.org"] {
+        let resp = send_connect_head(server.bound_addr, host).await;
+        assert!(
+            resp.contains("200 Connection Established"),
+            "{host} must bypass OpenAI Gate::Blocked in Direct mode: {resp}"
+        );
+    }
+    assert_eq!(server.direct_connects.load(Ordering::SeqCst), 3);
+
+    // 2. With an active Zastava route: they route through the active key even while Gate::Blocked.
+    state.set_default_route(Some(&route.id)).await.unwrap();
+    for host in ["midjourney.com", "studio-llm.example.org"] {
+        let resp = send_connect_head(server.bound_addr, host).await;
+        assert!(
+            resp.contains("200 Connection Established"),
+            "{host} must succeed via active_route despite Gate::Blocked: {resp}"
+        );
+    }
+    assert!(key_attempts.load(Ordering::SeqCst) >= 2);
+
+    // 3. Explicit manual kill-switch MUST block creator & custom domains with 403.
+    server.guard.set_manual_killswitch(true, &state).await;
+    for host in ["midjourney.com", "studio-llm.example.org"] {
+        let resp = send_connect_head(server.bound_addr, host).await;
+        assert!(
+            resp.contains("403"),
+            "{host} must be blocked by manual killswitch: {resp}"
+        );
+    }
+
+    srv_task.abort();
+}

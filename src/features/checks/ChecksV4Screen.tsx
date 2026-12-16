@@ -20,6 +20,7 @@ import {
   progressOf,
 } from "./checksModel";
 import type { CheckItem } from "./checksModel";
+import { AgentHygieneV4Card } from "./AgentHygieneV4Card";
 import { ChecksV4TestsCard } from "./ChecksV4TestsCard";
 import { PreFlightHeroCard } from "./PreFlightHeroCard";
 import "./checks.css";
@@ -140,7 +141,7 @@ export function ChecksV4Screen({
   const built = activeReport
     ? buildChecks(activeReport, state, { systemVpnActive })
     : buildPendingChecks(activePartial, state);
-  const { items, counts, total } = built;
+  const { items, counts, effectivePassed, effectiveTotal, dnsProbeExempt, nonExemptUnknown } = built;
   const { actionItems: rawActionItems, passedItems: rawPassedItems } = partitionChecksForProvider(items, activeProvider);
   const hideWifiGeo = (item: CheckItem) =>
     IS_MAC && item.id === "wifi_geo" && item.result.code === "OS_LOCATION_NOT_APPLICABLE";
@@ -149,9 +150,8 @@ export function ChecksV4Screen({
   const waiting = counts.pending > 0;
   const progress = progressOf(built);
   const failed = counts.warn + counts.crit;
-  const unknown = counts.unknown;
-  const ratioPassed = waiting ? progress.done : counts.ok;
-  const ratioTotal = waiting ? progress.total : total;
+  const ratioPassed = waiting ? progress.done : effectivePassed;
+  const ratioTotal = waiting ? progress.total : effectiveTotal;
   const animRatioPassed = useAnimatedNumber(ratioPassed, 360);
   const animRatioTotal = useAnimatedNumber(ratioTotal, 240);
   const ip = activeReport?.telemetry.ip ?? activePartial?.telemetry?.ip ?? "";
@@ -180,7 +180,7 @@ export function ChecksV4Screen({
 
   const checksTitle = checksBusy
     ? "Проверяем…"
-    : failed === 0 && unknown === 0
+    : failed === 0 && nonExemptUnknown === 0
       ? "Чисто"
       : failed > 0
         ? copy.fixHeadline(failed)
@@ -251,7 +251,9 @@ export function ChecksV4Screen({
               </span>
             </div>
             <p className="zs-row__sub">
-              Неприменимые проверки не считаем. Это не гарантия, что аккаунт не ограничат, но риск заметно ниже.
+              {dnsProbeExempt && failed === 0
+                ? "DNS-проба ограничена сетью, утечек нет. Остальные проверки пройдены."
+                : "Неприменимые проверки не считаем. Это не гарантия, что аккаунт не ограничат, но риск заметно ниже."}
             </p>
             {dataAgeMinutes != null && (
               <p className="zs-row__sub zs-checks-v4__age">{copy.dataAge(dataAgeMinutes, Boolean(auditError))}</p>
@@ -334,6 +336,8 @@ export function ChecksV4Screen({
           </>
         )}
       </Card>
+
+      <AgentHygieneV4Card onToast={onToast} />
 
       {showCoverage && (
         <CoverageSection

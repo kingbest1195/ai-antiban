@@ -66,3 +66,5 @@ export { Tip, InfoTip, clampTooltipPosition } from "./Tooltip";
 export type { TipProps, InfoTipProps, TooltipBounds } from "./Tooltip";
 export { HintCard, isHintDismissed } from "./HintCard";
 export type { HintCardProps, HintCardAction } from "./HintCard";
+export { ErrorBoundary } from "./ErrorBoundary";
+export type { ErrorBoundaryProps } from "./ErrorBoundary";

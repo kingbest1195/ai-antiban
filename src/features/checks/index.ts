@@ -2,6 +2,8 @@ export { ChecksScreen } from "./ChecksScreen";
 export type { ChecksScreenProps } from "./ChecksScreen";
 export { ChecksV4Screen } from "./ChecksV4Screen";
 export type { ChecksV4ScreenProps } from "./ChecksV4Screen";
+export { AgentHygieneV4Card } from "./AgentHygieneV4Card";
+export type { AgentHygieneV4CardProps } from "./AgentHygieneV4Card";
 export { PreFlightHeroCard } from "./PreFlightHeroCard";
 export type { PreFlightHeroCardProps } from "./PreFlightHeroCard";
 export { AccountsRiskV4Screen } from "./AccountsRiskV4Screen";

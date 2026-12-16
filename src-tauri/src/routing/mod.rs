@@ -30,8 +30,9 @@ use crate::state::UpstreamProxyConfig;
 
 pub use key::parse_route_key;
 pub use select::{
-    RouteSelection, apply_profile_binding, apply_profile_key, mask_raw_key, route_fingerprint,
-    select_any_active_route, select_route, select_route_id,
+    RouteSelection, apply_profile_binding, apply_profile_key, hybrid_key_routed_providers,
+    is_default_route_direct, mask_raw_key, route_fingerprint, select_any_active_route,
+    select_route, select_route_id,
 };
 pub use view::{
     DanglingBinding, EntryView, RouteHealth, RouteHealthRegistry, RouteStatus, RouteView,

@@ -340,6 +340,7 @@ pub async fn restore_os_timezone_cmd(
 pub async fn get_os_timezone_sync_status_cmd(
     app: tauri::AppHandle,
     state: tauri::State<'_, state::AppState>,
+    auditor: tauri::State<'_, auditor::Auditor>,
     target_tz: Option<String>,
 ) -> Result<os_tz::OsTzSyncStatus, String> {
     let data_dir = os_tz::resolve_app_data_dir(Some(&app)).ok_or_else(|| {
@@ -348,7 +349,8 @@ pub async fn get_os_timezone_sync_status_cmd(
             "Не удалось определить каталог данных приложения.",
         )
     })?;
-    let resolved_target = helpers::resolve_os_tz_target_cached(&state, target_tz).await;
+    let resolved_target =
+        helpers::resolve_os_tz_target_cached(&state, &auditor, target_tz).await;
 
     tokio::task::spawn_blocking(move || {
         os_tz::get_os_timezone_sync_status_for_target(&data_dir, resolved_target.as_deref())
@@ -370,6 +372,18 @@ pub fn open_os_network_settings_cmd() -> Result<(), String> {
 #[tauri::command]
 pub fn get_sysproxy_status() -> Result<bool, String> {
     Ok(sysproxy::is_sysproxy_active())
+}
+
+#[tauri::command]
+pub async fn get_third_party_vpn_conflict(
+    state: tauri::State<'_, state::AppState>,
+) -> Result<Option<sysproxy::VpnConflictInfo>, String> {
+    let data = state.get_data().await;
+    if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
+        sysproxy::clear_third_party_vpn_conflict();
+        return Ok(None);
+    }
+    Ok(sysproxy::third_party_vpn_conflict())
 }
 
 #[tauri::command]

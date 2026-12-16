@@ -70,8 +70,53 @@
 .za-hero__facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: var(--space-3);
+}
+
+.za-hero__note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+}
+
+.za-hero__split {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--ink-2);
+}
+
+.za-hero__split-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.za-hero__split-k {
+  color: var(--ink-3);
+}
+
+.za-hero__split-v {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.za-hero__split-meta {
+  color: var(--ink-3);
+}
+
+.za-hero__split-direct {
+  color: var(--brand-text);
+  font-weight: 600;
 }
 
 .za-hero__side {

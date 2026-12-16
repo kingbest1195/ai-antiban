@@ -14,6 +14,7 @@ pub use events::{
     is_tray_popover_visible, resize_tray_popover_on_main, toggle_tray_popover_from_cmd,
 };
 pub use menu::{build_tray, refresh_profiles_submenu};
+pub(crate) use time_badge::tz_city_label;
 pub(crate) use view::*;
 
 #[cfg(all(feature = "tray-stress", debug_assertions))]
@@ -218,13 +219,9 @@ pub fn update_tray_from_report(
     has_blocked: bool,
 ) {
     if !report.checks.is_empty() {
-        let passed = report
-            .checks
-            .iter()
-            .filter(|c| c.status == auditor::CheckStatus::Ok)
-            .count() as u16;
-        let (_, applicable) = auditor::count_checks(&report.checks);
-        let total = u16::from(applicable.max(report.applicable_count));
+        let counts = auditor::effective_check_counts(&report.checks);
+        let passed = u16::from(counts.passed);
+        let total = u16::from(counts.effective_total);
         *LAST_CHECK_COUNTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((passed, total));
     }
     if let Some(priority_view) = guard_priority_view_for_app(app, has_blocked) {

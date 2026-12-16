@@ -154,4 +154,214 @@ fn tray_popover_state_deserializes_with_default_clean_room_fields() {
     assert_eq!(parsed.clean_room_route_label, None);
     assert_eq!(parsed.clean_room_profile_status, None);
     assert!(!parsed.clean_room_sandbox_running);
+    assert_eq!(parsed.ai_exit_label, None);
+    assert_eq!(parsed.ai_exit_country, None);
+    assert_eq!(parsed.ai_exit_tz, None);
+    assert_eq!(parsed.direct_exit_label, None);
+    assert_eq!(parsed.direct_exit_tz, None);
+    assert!(!parsed.is_selective_ai_route);
+    assert_eq!(parsed.third_party_vpn_conflict, None);
+    assert!(!parsed.vpn_connected);
+    assert!(!parsed.default_route_is_direct);
+    assert!(parsed.key_routed_providers.is_empty());
+}
+
+#[test]
+fn split_exit_status_separates_selective_zastava_us_route_from_direct_minsk_tz() {
+    use crate::auditor::{NetworkTelemetry, ProviderId};
+
+    let mut data = AppStateData::default();
+    data.routes.push(make_route("route-us", "Zastava · США"));
+    data.provider_routes
+        .insert("anthropic".to_string(), "route-us".to_string());
+
+    let direct_tel = NetworkTelemetry {
+        ip: "198.51.100.2".into(),
+        country_code: "BY".into(),
+        hostname: None,
+        asn: None,
+        org: None,
+        isp: None,
+        timezone: Some("Europe/Minsk".into()),
+        resolved_at: 1_700_000_000,
+    };
+    let route_tel = NetworkTelemetry {
+        ip: "198.51.100.10".into(),
+        country_code: "US".into(),
+        hostname: None,
+        asn: None,
+        org: None,
+        isp: None,
+        timezone: Some("America/New_York".into()),
+        resolved_at: 1_700_000_000,
+    };
+
+    // 1. Selective US key + direct Europe/Minsk + OS TZ Europe/Minsk + tz_synced=false:
+    //    must NEVER claim synced_target_tz = Europe/Minsk or tz_matches_exit = true!
+    let split = resolve_tray_exit_status(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Minsk"),
+        Some(&route_tel),
+        false,
+        None,
+        Some("Europe/Minsk"),
+    );
+    assert!(split.is_selective_ai_route);
+    assert_eq!(split.ai_exit_label.as_deref(), Some("США"));
+    assert_eq!(split.ai_exit_country.as_deref(), Some("US"));
+    assert_eq!(split.ai_exit_tz.as_deref(), Some("America/New_York"));
+    assert_eq!(split.direct_exit_tz.as_deref(), Some("Europe/Minsk"));
+    assert_eq!(split.direct_exit_label.as_deref(), Some("Минск"));
+    assert_eq!(
+        split.effective_target_tz.as_deref(),
+        Some("America/New_York")
+    );
+    assert!(!split.tz_matches_exit);
+
+    // 2. Selective US key without route telemetry yet: effective_target_tz stays None, never Minsk.
+    let no_route_tel = resolve_tray_exit_status(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Minsk"),
+        None,
+        false,
+        None,
+        Some("Europe/Minsk"),
+    );
+    assert!(no_route_tel.is_selective_ai_route);
+    assert_eq!(no_route_tel.ai_exit_label.as_deref(), Some("США"));
+    assert_eq!(no_route_tel.effective_target_tz, None);
+    assert!(!no_route_tel.tz_matches_exit);
+    assert_eq!(no_route_tel.direct_exit_tz.as_deref(), Some("Europe/Minsk"));
+
+    // 3. When OS TZ is synced to America/New_York, tz_matches_exit becomes true.
+    let synced = resolve_tray_exit_status(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Minsk"),
+        Some(&route_tel),
+        true,
+        Some("America/New_York"),
+        Some("America/New_York"),
+    );
+    assert!(synced.tz_matches_exit);
+
+    // 4. Direct ("Через ваш VPN") keeps direct exit and tz_matches_exit=true when OS TZ matches.
+    data.provider_routes.clear();
+    let direct = resolve_tray_exit_status(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Minsk"),
+        None,
+        false,
+        None,
+        Some("Europe/Minsk"),
+    );
+    assert!(!direct.is_selective_ai_route);
+    assert_eq!(direct.ai_exit_label.as_deref(), Some("Через ваш VPN"));
+    assert_eq!(direct.ai_exit_tz.as_deref(), Some("Europe/Minsk"));
+    assert_eq!(direct.direct_exit_label, None);
+    assert_eq!(direct.direct_exit_tz, None);
+    assert!(direct.tz_matches_exit);
+}
+
+#[test]
+fn tray_exit_status_honestly_labels_vpn_and_hybrid_key_providers() {
+    use crate::auditor::{NetworkTelemetry, ProviderId};
+
+    let mut data = AppStateData::default();
+    let mut nl_route = make_route("route-nl", "Zastava · Нидерланды");
+    nl_route.country = Some("NL".to_string());
+    data.routes.push(nl_route);
+    data.default_route_id = None;
+    data.provider_routes
+        .insert("antigravity".to_string(), "route-nl".to_string());
+
+    let direct_tel = NetworkTelemetry {
+        ip: "198.51.100.2".into(),
+        country_code: "RU".into(),
+        hostname: None,
+        asn: None,
+        org: None,
+        isp: None,
+        timezone: Some("Europe/Moscow".into()),
+        resolved_at: 1_700_000_000,
+    };
+    let nl_tel = NetworkTelemetry {
+        ip: "198.51.100.10".into(),
+        country_code: "NL".into(),
+        hostname: None,
+        asn: None,
+        org: None,
+        isp: None,
+        timezone: Some("Europe/Amsterdam".into()),
+        resolved_at: 1_700_000_000,
+    };
+
+    // Hybrid: primary_provider=Anthropic (Direct/VPN), Antigravity on NL key, vpn_connected=true.
+    let hybrid = resolve_tray_exit_status_with_vpn(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Moscow"),
+        Some(&nl_tel),
+        false,
+        None,
+        Some("Europe/Moscow"),
+        true,
+    );
+    assert!(hybrid.is_selective_ai_route);
+    assert_eq!(hybrid.ai_exit_label.as_deref(), Some("Нидерланды"));
+    assert_eq!(hybrid.direct_exit_label.as_deref(), Some("Через ваш VPN"));
+    assert!(routing::is_default_route_direct(&data));
+    assert_eq!(
+        routing::hybrid_key_routed_providers(&data),
+        vec!["Antigravity".to_string()]
+    );
+
+    // Pure "Через текущий VPN" with vpn_connected=true: both labels report "Через ваш VPN".
+    data.provider_routes.clear();
+    let vpn_all = resolve_tray_exit_status_with_vpn(
+        &data,
+        Some(ProviderId::Anthropic),
+        Some(&direct_tel),
+        Some("Europe/Moscow"),
+        None,
+        false,
+        None,
+        Some("Europe/Moscow"),
+        true,
+    );
+    assert!(!vpn_all.is_selective_ai_route);
+    assert_eq!(vpn_all.ai_exit_label.as_deref(), Some("Через ваш VPN"));
+    assert_eq!(vpn_all.direct_exit_label.as_deref(), Some("Через ваш VPN"));
+    assert!(routing::hybrid_key_routed_providers(&data).is_empty());
+}
+
+#[test]
+fn cold_start_without_exit_tz_marks_tz_exit_pending_instead_of_mismatch() {
+    use crate::auditor::ProviderId;
+
+    let data = AppStateData::default();
+    let cold = resolve_tray_exit_status_with_vpn(
+        &data,
+        Some(ProviderId::Anthropic),
+        None,
+        None,
+        None,
+        false,
+        None,
+        Some("Europe/Moscow"),
+        false,
+    );
+    assert_eq!(cold.ai_exit_tz, None);
+    assert_eq!(cold.direct_exit_tz, None);
+    assert_eq!(cold.effective_target_tz, None);
+    assert!(!cold.tz_matches_exit);
+    assert!(cold.tz_exit_pending);
 }

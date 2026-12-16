@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { AppShell } from "./app/AppShell";
 import { AlertWindowPage } from "./features/alert";
 import { TrayPopoverPage } from "./features/popups";
+import { ErrorBoundary } from "./ui";
 import "./App.css";
 
 /** Окна alert-popup и tray-popover по URL известны сразу: главное окно в них не монтируем. */
@@ -68,17 +69,29 @@ function App() {
     document.body.classList.toggle("is-alert-popup", isAlert);
   }, [windowLabel]);
 
-  // Окно alert-popup: диалог обрыва VPN на прозрачном фоне
-  if (windowLabel === "alert-popup") {
-    return <AlertWindowPage />;
-  }
+  const content =
+    windowLabel === "alert-popup" ? (
+      <AlertWindowPage />
+    ) : windowLabel === "tray-popover" ? (
+      <TrayPopoverPage />
+    ) : (
+      <AppShell />
+    );
 
-  // Окно tray-popover: компактное меню в трее
-  if (windowLabel === "tray-popover") {
-    return <TrayPopoverPage />;
-  }
-
-  return <AppShell />;
+  return (
+    <ErrorBoundary
+      resetKey={windowLabel}
+      onGoOverview={
+        windowLabel === "main"
+          ? () => {
+              if (typeof window !== "undefined") window.location.hash = "";
+            }
+          : undefined
+      }
+    >
+      {content}
+    </ErrorBoundary>
+  );
 }
 
 export default App;

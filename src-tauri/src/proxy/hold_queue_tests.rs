@@ -247,6 +247,10 @@ fn build_gate_reason_omits_english_code_prefix() {
         applicable_count: 1,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
     let reason = build_gate_reason(Some(&report), None, false);
     assert!(!reason.contains("PINNED_IP_MISMATCH"), "{reason}");

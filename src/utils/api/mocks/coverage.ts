@@ -138,6 +138,10 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
     apps.splice(3, 0, item);
   }
   const vpn = currentMockVpnScenario();
+  const conflictName =
+    mockFlags.thirdPartyVpnConflict ||
+    (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("mockVpnConflict") : null) ||
+    (vpn === "overrides" ? "V2BOX Pro" : null);
   return {
     sysproxy_enabled: sys,
     cli_protection_enabled: cli,
@@ -152,5 +156,15 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
     browser_pac_policy_active: sys ? vpn === "effective" || mockPacPolicyApplied : false,
     browsers_pac_active: sys && (vpn === "effective" || mockPacPolicyApplied) ? ["Google Chrome"] : [],
     browsers_needing_restart: sys && vpn === "overrides" && !mockPacPolicyApplied ? ["Google Chrome"] : [],
+    third_party_vpn_conflict: conflictName
+      ? {
+          vpn_name: conflictName,
+          vpn_names: [conflictName],
+          summary: `Сторонний VPN «${conflictName}» перехватывает системный маршрут и перекрывает ключ Заставы.`,
+          effective_pac_enabled: false,
+          effective_url_matches: false,
+          browser_pac_policy_active: sys ? vpn === "effective" || mockPacPolicyApplied : false,
+        }
+      : null,
   };
 }

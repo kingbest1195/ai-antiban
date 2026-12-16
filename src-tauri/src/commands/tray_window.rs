@@ -22,6 +22,8 @@ pub struct TrayPopoverState {
     pub current_os_tz: Option<String>,
     #[serde(default)]
     pub tz_matches_exit: bool,
+    #[serde(default)]
+    pub tz_exit_pending: bool,
     pub real_time: Option<String>,
     pub hour: Option<u8>,
     pub keep_system_tz_on_exit: bool,
@@ -43,79 +45,42 @@ pub struct TrayPopoverState {
     pub clean_room_profile_status: Option<String>,
     #[serde(default)]
     pub clean_room_sandbox_running: bool,
+    #[serde(default)]
+    pub ai_exit_label: Option<String>,
+    #[serde(default)]
+    pub ai_exit_country: Option<String>,
+    #[serde(default)]
+    pub ai_exit_tz: Option<String>,
+    #[serde(default)]
+    pub direct_exit_label: Option<String>,
+    #[serde(default)]
+    pub direct_exit_tz: Option<String>,
+    #[serde(default)]
+    pub is_selective_ai_route: bool,
+    #[serde(default)]
+    pub third_party_vpn_conflict: Option<sysproxy::VpnConflictInfo>,
+    #[serde(default)]
+    pub quota_summary: Option<String>,
+    #[serde(default)]
+    pub vpn_connected: bool,
+    #[serde(default)]
+    pub default_route_is_direct: bool,
+    #[serde(default)]
+    pub key_routed_providers: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TrayCleanRoomSummary {
-    pub profile_id: Option<String>,
-    pub profile_label: Option<String>,
-    pub route_label: Option<String>,
-    pub profile_status: Option<String>,
-    pub sandbox_running: bool,
+#[path = "tray_window_helpers.rs"]
+mod helpers;
+pub(crate) use helpers::should_suppress_vpn_conflict;
+#[cfg(any(test, feature = "test-support"))]
+pub fn should_suppress_vpn_conflict_for_test(data: &state::AppStateData) -> bool {
+    should_suppress_vpn_conflict(data)
 }
-
-pub(crate) fn resolve_tray_clean_room_summary(
-    data: &state::AppStateData,
-    sandbox_registry: &SandboxProcessRegistry,
-    is_pid_alive: impl Fn(u32) -> bool,
-) -> TrayCleanRoomSummary {
-    let active_profile = data
-        .clean_room
-        .active_profile_id
-        .as_deref()
-        .and_then(|id| data.clean_room.profiles.iter().find(|p| p.id == id))
-        .or_else(|| data.clean_room.profiles.first());
-
-    let Some(profile) = active_profile else {
-        return TrayCleanRoomSummary {
-            profile_id: None,
-            profile_label: None,
-            route_label: None,
-            profile_status: None,
-            sandbox_running: false,
-        };
-    };
-
-    let route_label = match profile
-        .bound_route_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && *s != routing::DIRECT_ROUTE_ID)
-    {
-        Some(rid) => data
-            .routes
-            .iter()
-            .find(|r| r.id == rid)
-            .map(|r| {
-                let lbl = r.label.trim();
-                if lbl.is_empty() {
-                    rid.to_string()
-                } else {
-                    lbl.to_string()
-                }
-            })
-            .unwrap_or_else(|| "Маршрут не найден".to_string()),
-        None => "Через ваш VPN".to_string(),
-    };
-
-    let profile_status = match profile.status {
-        state::CleanProfileStatus::Tainted => "tainted",
-        state::CleanProfileStatus::Active
-        | state::CleanProfileStatus::WarmingUp
-        | state::CleanProfileStatus::Ready => "clean",
-    }
-    .to_string();
-
-    let sandbox_running = sandbox_registry.is_profile_running_with(&profile.id, is_pid_alive);
-
-    TrayCleanRoomSummary {
-        profile_id: Some(profile.id.clone()),
-        profile_label: Some(profile.label.clone()),
-        route_label: Some(route_label),
-        profile_status: Some(profile_status),
-        sandbox_running,
-    }
-}
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use helpers::{
+    TrayCleanRoomSummary, resolve_tray_clean_room_summary, resolve_tray_exit_status,
+    resolve_tray_exit_status_with_vpn,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct V4SettingsSnapshot {
@@ -170,9 +135,13 @@ pub async fn get_tray_popover_state(
         .unwrap_or(false);
 
     let app_for_tz = app.clone();
+    let cache_for_tray = data.v43.quota_cockpit_cache.clone();
+    let buckets_for_tray = data.v43.claude_usage_buckets.clone();
     let (
         (tz_synced, baseline_home_tz, home_tz_label, synced_target_tz, real_time, hour),
         current_os_tz,
+        quota_summary,
+        vpn_connected,
     ) = tokio::task::spawn_blocking(move || {
         let snap = tray::read_tray_time_snapshot(&app_for_tz);
         let live_os_tz = RealSystem
@@ -180,41 +149,60 @@ pub async fn get_tray_popover_state(
             .ok()
             .map(|tz| os_tz::canonicalize_iana_tz(&tz).to_string())
             .filter(|tz| !tz.is_empty());
-        (snap, live_os_tz)
+        let q_sum = auditor::quota_cockpit::collect_tray_quota_summary(
+            &cache_for_tray,
+            &buckets_for_tray,
+            auditor::network::current_timestamp(),
+        );
+        let vpn = proxy::coverage::is_vpn_connected();
+        (snap, live_os_tz, q_sum, vpn)
     })
     .await
-    .unwrap_or(((false, None, None, None, None, None), None));
+    .unwrap_or(((false, None, None, None, None, None), None, None, false));
 
-    let live_exit_tz = auditor
-        .resolver
-        .cached_direct_timezone()
-        .await
-        .map(|tz| os_tz::canonicalize_iana_tz(&tz).to_string());
-    let exit_tz_for_match = live_exit_tz.as_deref().or(synced_target_tz.as_deref());
-    let tz_matches_exit = match (current_os_tz.as_deref(), exit_tz_for_match) {
-        (Some(cur), Some(exit)) => {
-            os_tz::canonicalize_iana_tz(cur).eq_ignore_ascii_case(os_tz::canonicalize_iana_tz(exit))
+    let primary_provider_id = crate::commands::audit::primary_tray_provider(&data);
+    let primary_provider = primary_provider_id.map(|p| p.as_str().to_string());
+    let direct_telemetry = auditor.resolver.last_known_direct_telemetry().await;
+    let direct_tz_cached = auditor.resolver.cached_direct_timezone().await;
+    let selected_route = match primary_provider_id.map(|p| routing::select_route(&data, p.as_str())) {
+        Some(sel @ routing::RouteSelection::Route(_)) => sel,
+        _ => routing::select_any_active_route(&data),
+    };
+    let route_telemetry = match selected_route {
+        routing::RouteSelection::Route(ref route) => {
+            auditor.resolver.last_known_telemetry_for_route(route).await
         }
-        _ => false,
+        _ => None,
     };
-    let effective_target_tz = if tz_synced {
-        synced_target_tz.or(live_exit_tz)
-    } else {
-        live_exit_tz.or(synced_target_tz)
-    };
+    let exit_status = resolve_tray_exit_status_with_vpn(
+        &data,
+        primary_provider_id,
+        direct_telemetry.as_ref(),
+        direct_tz_cached.as_deref(),
+        route_telemetry.as_ref(),
+        tz_synced,
+        synced_target_tz.as_deref(),
+        current_os_tz.as_deref(),
+        vpn_connected,
+    );
 
     let home_tz = baseline_home_tz.or_else(|| data.home_tz().map(str::to_string));
     let (checks_passed, checks_total) = match tray::last_check_counts() {
         Some((passed, total)) => (Some(passed), Some(total)),
         None => (None, None),
     };
-    let primary_provider =
-        crate::commands::audit::primary_tray_provider(&data).map(|p| p.as_str().to_string());
     let clean_room_summary = resolve_tray_clean_room_summary(
         &data,
         &sandbox_registry,
         crate::clean_room::sandbox_proc::is_sandbox_pid_alive,
     );
+    let default_route_is_direct = routing::is_default_route_direct(&data);
+    let key_routed_providers = routing::hybrid_key_routed_providers(&data);
+    let third_party_vpn_conflict = if should_suppress_vpn_conflict(&data) {
+        None
+    } else {
+        sysproxy::third_party_vpn_conflict()
+    };
 
     Ok(TrayPopoverState {
         protection_active,
@@ -225,9 +213,10 @@ pub async fn get_tray_popover_state(
         tz_synced,
         home_tz,
         home_tz_label: if tz_synced { home_tz_label } else { None },
-        synced_target_tz: effective_target_tz,
+        synced_target_tz: exit_status.effective_target_tz,
         current_os_tz,
-        tz_matches_exit,
+        tz_matches_exit: exit_status.tz_matches_exit,
+        tz_exit_pending: exit_status.tz_exit_pending,
         real_time: if tz_synced { real_time } else { None },
         hour: if tz_synced { hour } else { None },
         keep_system_tz_on_exit: data.keep_system_tz_on_exit,
@@ -244,6 +233,17 @@ pub async fn get_tray_popover_state(
         clean_room_route_label: clean_room_summary.route_label,
         clean_room_profile_status: clean_room_summary.profile_status,
         clean_room_sandbox_running: clean_room_summary.sandbox_running,
+        ai_exit_label: exit_status.ai_exit_label,
+        ai_exit_country: exit_status.ai_exit_country,
+        ai_exit_tz: exit_status.ai_exit_tz,
+        direct_exit_label: exit_status.direct_exit_label,
+        direct_exit_tz: exit_status.direct_exit_tz,
+        is_selective_ai_route: exit_status.is_selective_ai_route,
+        third_party_vpn_conflict,
+        quota_summary,
+        vpn_connected,
+        default_route_is_direct,
+        key_routed_providers,
     })
 }
 

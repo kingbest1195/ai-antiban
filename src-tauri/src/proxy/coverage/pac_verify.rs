@@ -230,6 +230,46 @@ pub(crate) fn detect_macos_vpn_state(platform: &dyn Platform) -> (Vec<String>, b
     (names, temp_dns)
 }
 
+/// Fast read-only check whether a third-party/system VPN is currently active.
+pub(crate) fn is_vpn_connected() -> bool {
+    if crate::sysproxy::is_os_pac_deferred() || crate::sysproxy::get_chained_proxy().is_some() {
+        return true;
+    }
+    if !crate::sysproxy::os_effects_enabled() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let p = crate::sysproxy::platform::RealPlatform;
+        if p.has_active_kernel_tunnel_interface() {
+            return true;
+        }
+        let (names, temp_dns) = detect_macos_vpn_state(&p);
+        !names.is_empty() || temp_dns
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::win_native::network::get_adapters_addresses()
+            .ok()
+            .is_some_and(|adapters| {
+                adapters.iter().any(|a| {
+                    a.is_up
+                        && (a.if_type == 131
+                            || ["wintun", "wireguard", "openvpn", "amnezia", "happ", "sing-box", "clash", "xray", "v2ray"]
+                                .iter()
+                                .any(|m| {
+                                    a.friendly_name.to_ascii_lowercase().contains(m)
+                                        || a.description.to_ascii_lowercase().contains(m)
+                                }))
+                })
+            })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
+}
+
 /// `scutil --proxy` against our PAC: the proxy the system really applies, which follows the
 /// primary service (so a VPN that took over shows up here although Wi-Fi carries our PAC).
 /// `None` when it cannot be read.

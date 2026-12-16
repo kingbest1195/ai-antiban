@@ -1,6 +1,6 @@
 use crate::auditor::geo_matrix::{
-    ProviderId, is_custom_ai_host, is_github_oauth_host, is_perplexity_host,
-    is_shared_companion_host, is_shared_google_auth_host, is_x_oauth_host,
+    ProviderId, is_creator_preset_host, is_custom_ai_host, is_github_oauth_host,
+    is_perplexity_host, is_shared_companion_host, is_shared_google_auth_host, is_x_oauth_host,
 };
 use crate::routing::{
     DIRECT_ROUTE_ID, INVALID_PROFILE_ROUTE_ID, RouteSelection, select_any_active_route,
@@ -113,12 +113,90 @@ fn pick_routed_or_enabled(
         })
 }
 
+pub(super) fn is_creator_or_custom_host(host: &str, st: &AppStateData) -> bool {
+    (st.v43.creator_preset_enabled && is_creator_preset_host(host))
+        || (ProviderId::from_host(host).is_none() && is_custom_ai_host(host, &st.custom_ai_domains))
+}
+
+impl super::ProxyServer {
+    /// Routes AI-Creator preset and user `custom_ai_domains` through `select_any_active_route`
+    /// (`Route` or `Direct`), decoupled from OpenAI/Anthropic `NetworkGuard` gates and blocked
+    /// only by an explicit manual kill-switch.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn handle_creator_or_custom_connect(
+        &self,
+        client: &mut tokio::net::TcpStream,
+        host: &str,
+        port: u16,
+        provider_opt: Option<ProviderId>,
+        st_snapshot: &AppStateData,
+        peer_port: u16,
+        ua_for_dna: Option<String>,
+    ) -> Result<(), std::io::Error> {
+        self.coverage.record_incoming(
+            peer_port,
+            ua_for_dna.clone(),
+            crate::proxy::coverage::TrafficKind::AiRequest,
+        );
+        let provider_tag = provider_opt.map_or("creator", |p| p.as_str());
+        if self.guard.is_manual_killswitch() {
+            self.state
+                .stats()
+                .record_intercepted(host, provider_tag, "BLOCKED", "??");
+            self.ai_dna.record_intercepted_leak(host);
+            return super::responses::send_forbidden(
+                client,
+                "Network kill-switch is engaged in Zastava: all AI traffic is stopped.",
+            )
+            .await;
+        }
+        let selection = select_any_active_route(st_snapshot);
+        let country_tag = match &selection {
+            RouteSelection::Route(r) => {
+                if let Err(reason) = r.check_usable(crate::auditor::network::current_timestamp()) {
+                    return self
+                        .refuse_route_down(
+                            client,
+                            host,
+                            provider_opt.unwrap_or(ProviderId::Openai),
+                            &r.id,
+                            reason,
+                            None,
+                            false,
+                        )
+                        .await;
+                }
+                r.country.as_deref().unwrap_or("ROUTE")
+            }
+            _ => "DIRECT",
+        };
+        self.state
+            .stats()
+            .record_protected(host, provider_tag, country_tag);
+        let app_hint = self
+            .coverage
+            .cached_app_hint(peer_port, ua_for_dna.as_deref());
+        self.ai_dna
+            .record_domain_hit_with_hint(host, ua_for_dna.as_deref(), app_hint.as_deref());
+        self.tunnel_to_target(client, host, port, None, &selection)
+            .await
+    }
+
+    pub(super) fn record_connect_block(&self, host: &str, provider: &str, country: &str) {
+        self.state
+            .stats()
+            .record_intercepted(host, provider, "BLOCKED", country);
+        self.ai_dna.record_intercepted_leak(host);
+    }
+}
+
 pub(super) fn is_shared_or_custom_host(host: &str, st: &AppStateData) -> bool {
     is_shared_google_auth_host(host)
         || is_shared_companion_host(host)
         || (st.proxy_github_oauth && is_github_oauth_host(host))
         || (st.proxy_x_oauth && is_x_oauth_host(host))
         || (st.v4.proxy_perplexity && is_perplexity_host(host))
+        || (st.v43.creator_preset_enabled && is_creator_preset_host(host))
         || (ProviderId::from_host(host).is_none() && is_custom_ai_host(host, &st.custom_ai_domains))
 }
 
@@ -168,6 +246,7 @@ pub(super) fn resolve_connect_provider(host: &str, st: &AppStateData) -> Option<
     if (st.proxy_github_oauth && is_github_oauth_host(host))
         || (st.proxy_x_oauth && is_x_oauth_host(host))
         || (st.v4.proxy_perplexity && is_perplexity_host(host))
+        || (st.v43.creator_preset_enabled && is_creator_preset_host(host))
     {
         return pick_routed_or_enabled(st, &[ProviderId::Openai], true);
     }

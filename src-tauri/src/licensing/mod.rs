@@ -1,4 +1,14 @@
-//! Layer 2 Ed25519 signature verification for offline `zastava://supporter/...` tokens.
+//! Layer 2 Ed25519 signature verification for offline `zastava://supporter/...` and `zastava://pro/...` tokens.
+
+pub mod pro_token;
+
+pub use pro_token::{
+    PRO_TOKEN_KEY_ID_P1, PRO_TOKEN_PUBKEY_P1, ProTokenVerifyError,
+    apply_guard_403_downgrade_to_data, apply_pro_token_to_data_with_lookup,
+    apply_verified_pro_payload, handle_guard_403_pro_downgrade, ingest_pro_token_into_state,
+    is_pro_pubkey_configured, now_unix_secs, resolve_pro_access_from_state, resolve_pro_pubkey,
+    verify_pro_token, verify_pro_token_with_lookup, verify_pro_token_with_pubkey,
+};
 
 use ring::signature::{ED25519, UnparsedPublicKey};
 use thiserror::Error;

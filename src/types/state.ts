@@ -150,6 +150,10 @@ export interface AppStateData {
   bin_radar_opt_in?: boolean;
   /** Состояние v4.2.0 (статистика живучести и opt-in GuardBridge). */
   v42?: V42State;
+  /** Состояние v4.3.0 (пресет AI-Креатор и метаданные Pro). */
+  v43?: {
+    creator_preset_enabled?: boolean;
+  };
 }
 
 /** Состояние синхронизации системного часового пояса ОС (`os_tz::OsTzSyncStatus`). */

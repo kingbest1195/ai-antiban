@@ -33,3 +33,14 @@
 .zs-cov__legend-list li{display:contents}
 .zs-cov__legend-list li span:last-child{padding-top:3px}
 .zs-cov__legend-list .zs-badge{justify-self:start}
+
+/* Пресет «AI-Креатор»: чипы 7 доменов и строка маршрута внутри строки */
+.zs-creator-row.zs-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:var(--space-2);align-items:center}
+.zs-creator-row.zs-row .zs-row__icon{grid-column:1;grid-row:1}
+.zs-creator-row.zs-row .zs-row__body{grid-column:2;grid-row:1;min-width:0;flex:none}
+.zs-creator-row.zs-row .zs-row__trail{grid-column:3;grid-row:1;margin-left:0}
+.zs-creator-row__detail{grid-column:2/-1;grid-row:2;display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.zs-creator-row__route{margin:0;font-size:12px;line-height:16px;color:var(--ink-2)}
+.zs-creator-row__chips{display:flex;flex-wrap:wrap;gap:6px}
+.zs-creator-row__chip{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border-radius:var(--radius-pill);background:var(--bg-2);border:1px solid var(--line);font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--ink-2)}
+@media (max-width:520px){.zs-creator-row__detail{grid-column:1/-1}}

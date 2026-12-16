@@ -15,6 +15,7 @@ mod dns;
 mod macos;
 mod real;
 mod temp_dns_cache;
+mod tmutil;
 mod tunnel_iface;
 mod win_per_conn;
 mod win_per_conn_ffi;
@@ -33,13 +34,18 @@ pub use dns::{
     parse_scutil_dns,
 };
 pub use macos::{
-    classify_service, classify_services, is_admin_auth_error, is_virtual_tunnel_device,
-    parse_autoproxy, parse_bypass_domains, parse_nc_list, parse_scutil_proxy, parse_service_order,
-    parse_webproxy,
+    classify_service, classify_services, is_admin_auth_error, is_virtual_or_non_routable_service,
+    is_virtual_tunnel_device, parse_autoproxy, parse_bypass_domains, parse_nc_list,
+    parse_scutil_proxy, parse_service_order, parse_webproxy,
 };
 pub use real::{RealPlatform, invalidate_temp_dns_cache};
+#[cfg(test)]
+pub(crate) use tmutil::clear_tmutil_cache_for_test;
+pub use tmutil::{
+    TMUTIL_MARKER_FILE, is_path_excluded, mark_tmutil_excluded, run_tmutil_exclusion_blocking,
+};
 #[cfg(any(test, feature = "test-support"))]
-pub use tunnel_iface::is_active_kernel_tunnel_candidate;
+pub use tunnel_iface::{is_active_kernel_tunnel_candidate, is_active_physical_interface_addr};
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 pub(crate) use win_per_conn::is_wininet_self_write_recent;
 pub(crate) use win_per_conn_ffi::sweep_orphaned_wininet_per_conn;
@@ -294,6 +300,11 @@ pub trait Platform: Send + Sync {
     /// Read-only (macOS): is an active userspace/kernel tunnel interface (`utun`/`tun`/`ppp`)
     /// up with a routed non-link-local address (excluding system Apple `fe80::` `utun*`)?
     fn has_active_kernel_tunnel_interface(&self) -> bool;
+    /// Read-only (macOS): physical device names (`en0`, `en5`, ...) with an active link and valid
+    /// non-link-local IP. `None` means link filtering is unavailable/disabled (all physical eligible).
+    fn active_physical_devices(&self) -> Option<std::collections::HashSet<String>> {
+        None
+    }
     /// Read-only: the connection services (`scutil --nc list`) with their state.
     fn vpn_connections(&self) -> PResult<Vec<VpnConnection>>;
     /// Read-only: the proxy the system effectively applies now (`scutil --proxy`).

@@ -331,6 +331,10 @@ fn report_allowed_for_state_allows_yellow_and_trusted_exceptions_without_blockin
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 0,
+        effective_total_count: 0,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
     let st = AppStateData::default();
     assert!(crate::proxy::guard::report_allowed_for_state(

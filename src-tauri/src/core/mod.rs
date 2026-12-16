@@ -13,6 +13,7 @@ pub mod payment_advisor;
 mod payment_advisor_scenarios;
 pub mod preflight;
 pub mod preset;
+pub mod pro_token;
 pub mod providers_manifest;
 pub mod redact;
 pub mod sanctions;

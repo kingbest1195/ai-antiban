@@ -10,8 +10,8 @@ import { humanizeErrorText } from "../../shared/errors";
 const copy = subscription.warmup;
 const list = subscription.checklist;
 
-/** Рекомендуемый срок прогрева, часы (4 дня): совет, а не гарантия; источника статистики нет. */
-export const WARMUP_TARGET_HOURS = 96;
+/** Рекомендуемый срок прогрева, часы (3 дня): совет, а не гарантия; источника статистики нет. */
+export const WARMUP_TARGET_HOURS = 72;
 
 /** Состояние прогрева по времени старта (поддерживает Unix-секунды и миллисекунды). */
 export function warmupProgress(startedAt: number | null | undefined, now: number = Date.now()) {
@@ -34,7 +34,7 @@ export interface WarmupProps {
   onResetWarmup?: () => Promise<unknown> | void;
   /** Скрыть кнопку сброса (если таймер привязан к профилю песочницы). */
   hideReset?: boolean;
-  /** Честный дисклеймер о том, что 96ч снижает эвристические риски, но не гарантирует отсутствие KYC. */
+  /** Честный дисклеймер о том, что 72ч снижает эвристические риски, но не гарантирует отсутствие KYC. */
   disclaimer?: ReactNode;
   onStateChange?: () => void;
   onNavigateToPaymentGuide?: () => void;

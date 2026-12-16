@@ -201,6 +201,37 @@ describe("F5: Умный офлайн-поиск по намерению (search
 
     items.find((i) => i.id === "quick:antigravity-unlock")!.onSelect();
     expect(onNavigate).toHaveBeenCalledWith("antigravity");
+
+    // Wave 4C v4.3.0 intents
+    const v43Queries: Array<{ q: string; id: string; section: string }> = [
+      { q: "квоты codex", id: "quick:quota-cockpit", section: "overview" },
+      { q: "лимиты claude", id: "quick:quota-cockpit", section: "overview" },
+      { q: "пульс квот", id: "quick:quota-cockpit", section: "overview" },
+      { q: "запасной аэродром", id: "quick:quota-cockpit", section: "overview" },
+      { q: "реаниматор antigravity", id: "quick:antigravity-reanimator", section: "antigravity" },
+      { q: "neon не работает", id: "quick:antigravity-reanimator", section: "antigravity" },
+      { q: "failed_precondition", id: "quick:antigravity-reanimator", section: "antigravity" },
+      { q: "сторож-vpn хук", id: "quick:agent-env-shield", section: "checks" },
+      { q: "щит среды агента", id: "quick:agent-env-shield", section: "checks" },
+      { q: "unicode rules", id: "quick:agent-env-shield", section: "checks" },
+      { q: "mcp.json sha256", id: "quick:agent-env-shield", section: "checks" },
+      { q: "ai-креатор", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "midjourney", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "suno", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "higgsfield", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "runway", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "kling", id: "quick:ai-creator-apps", section: "apps" },
+      { q: "ссылка sub happ", id: "quick:sub-happ-pro", section: "connect" },
+      { q: "zstv-pro", id: "quick:sub-happ-pro", section: "connect" },
+      { q: "zastava://pro", id: "quick:sub-happ-pro", section: "connect" },
+    ];
+    for (const { q, id, section } of v43Queries) {
+      const top3 = rankPaletteItems(items, q).slice(0, 3).map((r) => r.item.id);
+      expect(top3, `Запрос «${q}» должен находить ${id}`).toContain(id);
+      onNavigate.mockClear();
+      items.find((i) => i.id === id)!.onSelect();
+      expect(onNavigate).toHaveBeenCalledWith(section);
+    }
   });
 
   it("F6 No-Jargon UX Gate: пользовательские тексты поиска не содержат технического жаргона", () => {

@@ -87,7 +87,7 @@ describe("GuidesV4Screen", () => {
     expect(html).toContain("Закрепить IP");
   });
 
-  it("включает таб оплаты с виртуальными картами, нюансами, правилами 96ч/72ч и чёрным списком", () => {
+  it("включает таб оплаты с виртуальными картами, нюансами, правилами 72ч/72ч и чёрным списком", () => {
     const payHtml = renderToStaticMarkup(
       createElement(GuidesV4Screen, { initialGuide: "02-safe-payment-cards" }),
     );

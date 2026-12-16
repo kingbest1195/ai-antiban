@@ -92,6 +92,8 @@ export function useV33ShellController({
 
   const deepLinks = useV33DeepLinks({
     onRouteKey,
+    onToast: showToast,
+    onProActivated: onSetupBundleChanged,
     onInvalidDeepLink,
   });
 

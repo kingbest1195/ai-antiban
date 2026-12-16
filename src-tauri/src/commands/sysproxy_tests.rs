@@ -327,6 +327,10 @@ fn diagnostic_bundle_serializes_routes_and_checks_without_secrets_or_ips() {
         applicable_count: 1,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
 
     let mut reports = HashMap::new();
@@ -628,4 +632,55 @@ async fn disable_protection_core_aligns_tz_coverage_auditor_and_finalize() {
     assert_eq!(cov_calls.load(Ordering::SeqCst), 2);
     assert_eq!(audit_calls.load(Ordering::SeqCst), 2);
     assert_eq!(fin_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn resolve_os_tz_target_cached_picks_up_resolver_cache_when_state_unset() {
+    let state = state::AppState::new_in_memory();
+    let auditor = auditor::Auditor::new().unwrap();
+    assert_eq!(
+        helpers::resolve_os_tz_target_cached(&state, &auditor, None).await,
+        None
+    );
+
+    let now = auditor::network::current_timestamp();
+    // RU direct telemetry must not become a target timezone.
+    auditor
+        .resolver
+        .set_cached(auditor::NetworkTelemetry {
+            ip: "77.88.55.1".into(),
+            country_code: "RU".into(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: Some("Europe/Moscow".into()),
+            resolved_at: now,
+        })
+        .await;
+    assert_eq!(
+        helpers::resolve_os_tz_target_cached(&state, &auditor, None).await,
+        None
+    );
+
+    // Safe exit telemetry in resolver cache is picked up without network probes.
+    auditor
+        .resolver
+        .set_cached(auditor::NetworkTelemetry {
+            ip: "185.212.102.40".into(),
+            country_code: "NL".into(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: Some("Europe/Amsterdam".into()),
+            resolved_at: now,
+        })
+        .await;
+    assert_eq!(
+        helpers::resolve_os_tz_target_cached(&state, &auditor, None)
+            .await
+            .as_deref(),
+        Some("Europe/Amsterdam")
+    );
 }

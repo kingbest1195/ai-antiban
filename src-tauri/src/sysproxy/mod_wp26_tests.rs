@@ -408,3 +408,49 @@ fn enable_with_error_leaves_sys_proxy_inactive_and_journal_empty() {
         j.entries()
     );
 }
+
+#[test]
+fn startup_with_v2box_defer_or_browser_pac_policy_suppresses_false_vpn_conflict() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    use browser_policies::FakePolicyStore;
+    let (st, fs, p) = fixture();
+    let _v2box = p.add_vpn_service("v2box", true);
+    p.set_temp_dns(true);
+    p.set_effective_pac(Some("http://127.0.0.1:2080/v2box.pac"), false);
+    let mut j = journal(&fs).with_policy_store(FakePolicyStore::new());
+
+    let rep = enable_with(&st, &mut j, &p, PAC).unwrap();
+    assert!(rep.os_pac_deferred);
+    assert!(
+        rep.vpn_conflict.is_none(),
+        "startup with v2box temp_dns defer must never emit false vpn_conflict: {:?}",
+        rep.vpn_conflict
+    );
+    assert!(st.third_party_vpn_conflict().is_none());
+
+    // Even when temp_dns is false and v2box owns effective_proxy, os_pac_deferred=false still
+    // avoids conflict whenever browser PAC policy is active or in hybrid mode.
+    let mut j2 = journal(&FakeFs::new()).with_policy_store(FakePolicyStore::new());
+    let st2 = SysState::new();
+    p.set_temp_dns(false);
+    let rep2 = enable_with(&st2, &mut j2, &p, PAC).unwrap();
+    assert!(!rep2.os_pac_deferred);
+    // FakePolicyStore without real Chromium profile files has pac_policy_active=false unless
+    // preferences/policies are present; verify direct apply_pac_with_options suppresses when active.
+    let diag = std::sync::Mutex::new(None);
+    let noted = std::sync::atomic::AtomicBool::new(false);
+    let rep_policy = super::macos::apply_pac_with_options(
+        &mut j2,
+        &p,
+        PAC,
+        None,
+        &diag,
+        &noted,
+        true,
+        &mut |_, _| {},
+    )
+    .unwrap();
+    assert!(rep_policy.vpn_conflict.is_none());
+}

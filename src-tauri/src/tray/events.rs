@@ -400,10 +400,12 @@ pub fn hide_tray_popover_cmd(app: &tauri::AppHandle) {
     });
 }
 
-/// Clamps requested `tray-popover` logical height to `[240.0, 480.0]`.
+pub(crate) const POPOVER_MAX_HEIGHT: f64 = 560.0;
+
+/// Clamps requested `tray-popover` logical height to `[240.0, 560.0]`.
 pub fn clamp_tray_popover_height(height: f64) -> f64 {
     if height.is_finite() {
-        height.clamp(240.0, 480.0)
+        height.clamp(240.0, POPOVER_MAX_HEIGHT)
     } else {
         super::time_badge::POPOVER_HEIGHT
     }
@@ -414,7 +416,7 @@ pub(crate) fn should_resize_tray_popover(visible: Result<bool, tauri::Error>) ->
     visible.unwrap_or(false)
 }
 
-/// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=480))`.
+/// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=560))`.
 pub fn resize_tray_popover_on_main(app: &tauri::AppHandle, height: f64) {
     let clamped = clamp_tray_popover_height(height);
     super::with_tray_on_main(app, move |handle| {

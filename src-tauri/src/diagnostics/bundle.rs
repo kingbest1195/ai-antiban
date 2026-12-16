@@ -84,6 +84,8 @@ pub struct DiagnosticBundle {
     pub recent_diagnostics: Vec<String>,
     #[serde(default)]
     pub unmapped_companion_domains: Vec<String>,
+    #[serde(default)]
+    pub third_party_vpn_conflict: Option<sysproxy::VpnConflictInfo>,
 }
 
 pub fn build_error_diagnostics_report(
@@ -113,6 +115,15 @@ pub fn build_error_diagnostics_report(
         gateway_port,
         sysproxy::get_chained_proxy().is_some()
     ));
+
+    if let Some(conflict) = sysproxy::third_party_vpn_conflict() {
+        out.push(format!(
+            "Third-party VPN conflict: {} (pac_enabled={:?}, url_matches={})",
+            sanitize_diagnostic_text(&conflict.vpn_name),
+            conflict.effective_pac_enabled,
+            conflict.effective_url_matches
+        ));
+    }
 
     if !os_lines.is_empty() {
         out.push("--- OS Network Snapshot ---".to_string());
@@ -325,6 +336,7 @@ pub fn build_sanitized_diagnostic_bundle(
                 .into_iter()
                 .map(|h| sanitize_diagnostic_text(&h))
                 .collect(),
+        third_party_vpn_conflict: sysproxy::third_party_vpn_conflict(),
     }
 }
 

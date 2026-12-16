@@ -1,3 +1,4 @@
+export * from "./api/agentHygiene";
 export * from "./api/antigravityShield";
 export * from "./api/audit";
 export * from "./api/autostart";
@@ -11,7 +12,9 @@ export * from "./api/guardBridge";
 export * from "./api/interception";
 export * from "./api/payment";
 export * from "./api/preflight";
+export * from "./api/pro";
 export * from "./api/profiles";
+export * from "./api/quotaCockpit";
 export * from "./api/routes";
 export * from "./api/setupBundle";
 export * from "./api/sos";

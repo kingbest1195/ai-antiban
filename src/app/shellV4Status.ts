@@ -119,9 +119,9 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
 
   if (activeReport?.checks && activeReport.checks.length > 0) {
     const built = buildChecks(activeReport, state);
-    checksTotal = built.total;
-    checksPassed = built.counts.ok;
-    attentionCount = Math.max(0, built.total - built.counts.ok);
+    checksTotal = built.effectiveTotal;
+    checksPassed = built.effectivePassed;
+    attentionCount = Math.max(0, built.effectiveTotal - built.effectivePassed);
   } else if (partialAudit) {
     const prog = progressOf(buildPendingChecks(partialAudit, state));
     checksDone = prog.done;

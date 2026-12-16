@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "../ui";
+import { Button, ErrorBoundary } from "../ui";
 import { isTauri } from "../utils/api/client";
 import { openExternal } from "../utils/opener";
 import { resolvePinnedIp } from "../shared/lib/format";
@@ -20,11 +20,7 @@ import type { ShellV4SectionId } from "../features/shell-v4";
 import { SosV4Screen } from "../features/sos";
 import { TourOverlay } from "../features/tour";
 import { AppShellDialogs } from "./AppShellDialogs";
-import {
-  buildShellQuickActions,
-  buildShellV4Status,
-  routePersonaFixTarget,
-} from "./shellV4Status";
+import { buildShellQuickActions, buildShellV4Status, routePersonaFixTarget } from "./shellV4Status";
 
 export { routePersonaFixTarget };
 import { useAppShellController } from "./useAppShellController";
@@ -235,7 +231,8 @@ export function AppShell() {
           </div>
         )}
 
-        {visitedPages.has("overview") && (
+        <ErrorBoundary resetKey={section} onGoOverview={() => selectSection("overview")}>
+          {visitedPages.has("overview") && (
           <div hidden={section !== "overview"}>
             <OverviewV4Screen
               {...overviewProps}
@@ -253,7 +250,7 @@ export function AppShell() {
 
         {visitedPages.has("apps") && (
           <div hidden={section !== "apps"}>
-            <ProgramsV4Screen overview={overviewProps} />
+            <ProgramsV4Screen overview={overviewProps} onRefreshState={refreshState} />
           </div>
         )}
 
@@ -489,6 +486,7 @@ export function AppShell() {
             />
           </div>
         )}
+        </ErrorBoundary>
       </ShellV4Layout>
 
       <ToastsOverlay toasts={toasts} onDismiss={dismissToast} onClearAll={clearAll} />

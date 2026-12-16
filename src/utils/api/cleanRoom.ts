@@ -95,7 +95,7 @@ export async function updateCleanProfileStep(
   return mockUpdateCleanProfileStep(profileId, step, completedChecklist);
 }
 
-/** Запустить 96-часовой прогрев профиля (синхронизирует profile.warmup_started_at и legacy warmup_started_at). */
+/** Запустить 72-часовой прогрев профиля (синхронизирует profile.warmup_started_at и legacy warmup_started_at). */
 export async function startCleanProfileWarmup(profileId: string): Promise<CleanRoomProfile> {
   if (isTauri()) {
     return await tauriInvoke<CleanRoomProfile>("start_clean_profile_warmup", { profileId });

@@ -14,6 +14,12 @@ import { humanizeErrorText } from "../../shared/errors";
 import { launchCleanBrowser } from "../../utils/api/cleanRoom";
 import { toggleClaudeTelemetry } from "../../utils/api/claudeTelemetry";
 import { toggleNetworkKillswitch } from "../../utils/api/interception";
+import {
+  QUOTA_MODE_EVENT,
+  QUOTA_MODE_STORAGE_KEY,
+  readQuotaDisplayMode,
+  type QuotaDisplayMode,
+} from "../../utils/api/quotaCockpit";
 import { getV33State } from "../../utils/api/supporter";
 import { syncOsTimezone, toggleSysproxy } from "../../utils/api/sysproxy";
 import {
@@ -38,6 +44,7 @@ export interface UseTrayPopoverOptions {
   onToggleSilence?: (next: boolean) => Promise<void> | void;
   onRunChecks?: () => Promise<void> | void;
   onOpenMain?: () => Promise<void> | void;
+  onOpenQuotaCockpit?: () => Promise<void> | void;
   onOpenTelegramGuard?: () => Promise<void> | void;
   onOpenCleanRoom?: () => Promise<void> | void;
   onLaunchSandbox?: (profileId: string) => Promise<void> | void;
@@ -56,6 +63,7 @@ export function useTrayPopoverController({
   onToggleSilence,
   onRunChecks,
   onOpenMain,
+  onOpenQuotaCockpit,
   onOpenTelegramGuard,
   onOpenCleanRoom,
   onLaunchSandbox,
@@ -75,6 +83,7 @@ export function useTrayPopoverController({
   const [sandboxLaunching, setSandboxLaunching] = useState(false);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [quotaMode, setQuotaMode] = useState<QuotaDisplayMode>(() => readQuotaDisplayMode());
   const [openSeq, setOpenSeq] = useState(0);
   const lastOpenAtRef = useRef<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -129,15 +138,28 @@ export function useTrayPopoverController({
     let cancelled = false;
     const unlistenFns: Array<() => void> = [];
     const onRefresh = () => {
-      if (!cancelled) void refresh();
+      if (!cancelled) {
+        setQuotaMode(readQuotaDisplayMode());
+        void refresh();
+      }
     };
     const onOpen = () => {
       if (cancelled) return;
       const now = Date.now();
       if (!shouldHandleTrayOpen(lastOpenAtRef.current, now)) return;
       lastOpenAtRef.current = now;
+      setQuotaMode(readQuotaDisplayMode());
       setOpenSeq((n) => n + 1);
       void refresh();
+    };
+    const onQuotaModeEvent = (ev: Event) => {
+      const next = (ev as CustomEvent<{ mode?: QuotaDisplayMode }>).detail?.mode;
+      if (!cancelled && (next === "used" || next === "remaining")) setQuotaMode(next);
+    };
+    const onQuotaStorage = (ev: StorageEvent) => {
+      if (!cancelled && ev.key === QUOTA_MODE_STORAGE_KEY && (ev.newValue === "used" || ev.newValue === "remaining")) {
+        setQuotaMode(ev.newValue);
+      }
     };
     const onVisibility = () => {
       if (typeof document === "undefined" || document.visibilityState === "visible") onOpen();
@@ -145,6 +167,8 @@ export function useTrayPopoverController({
 
     const tauriEnv = isTauri();
     window.addEventListener("focus", onRefresh);
+    window.addEventListener(QUOTA_MODE_EVENT, onQuotaModeEvent);
+    window.addEventListener("storage", onQuotaStorage);
     if (!tauriEnv && typeof document !== "undefined") {
       document.addEventListener("visibilitychange", onVisibility);
     }
@@ -172,6 +196,8 @@ export function useTrayPopoverController({
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onRefresh);
+      window.removeEventListener(QUOTA_MODE_EVENT, onQuotaModeEvent);
+      window.removeEventListener("storage", onQuotaStorage);
       if (!tauriEnv && typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
       }
@@ -191,8 +217,8 @@ export function useTrayPopoverController({
   const statusKind = !isOn ? "off" : isStopped ? "alert" : "ok";
 
   const statusMeta = useMemo(
-    () => resolveTrayStatusMeta(statusKind, state.synced_target_tz),
-    [statusKind, state.synced_target_tz],
+    () => resolveTrayStatusMeta(statusKind, state),
+    [statusKind, state],
   );
 
   const realClock = useMemo(() => {
@@ -272,6 +298,12 @@ export function useTrayPopoverController({
     await hideTrayPopover();
   };
 
+  const handleOpenQuotaCockpit = async () => {
+    if (onOpenQuotaCockpit) return await onOpenQuotaCockpit();
+    await showMainWindow("overview:quota");
+    await hideTrayPopover();
+  };
+
   const handleOpenTelegramGuard = async () => {
     if (onOpenTelegramGuard) return await onOpenTelegramGuard();
     await showMainWindow("telegram");
@@ -323,7 +355,13 @@ export function useTrayPopoverController({
 
   const resolvedChecksPassed = checksPassed ?? liveChecks?.passed ?? state.checks_passed ?? null;
   const resolvedChecksTotal = checksTotal ?? liveChecks?.total ?? state.checks_total ?? null;
-  const labels = resolveTrayDisplayLabels(state, statusKind, resolvedChecksPassed, resolvedChecksTotal);
+  const labels = resolveTrayDisplayLabels(
+    state,
+    statusKind,
+    resolvedChecksPassed,
+    resolvedChecksTotal,
+    quotaMode,
+  );
   const telegramMeta = resolveTelegramRadioMeta(telegramConnectedProp ?? guardConnected);
 
   return {
@@ -348,6 +386,7 @@ export function useTrayPopoverController({
     handleToggleSilence,
     handleRunChecks,
     handleOpenMain,
+    handleOpenQuotaCockpit,
     handleOpenTelegramGuard,
     handleOpenCleanRoom,
     handleQuitApp,

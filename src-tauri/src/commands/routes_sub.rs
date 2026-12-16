@@ -17,6 +17,7 @@ const SUB_MAX_BODY_BYTES: usize = 64 * 1024;
 pub struct SubscriptionMetadata {
     pub expires_at: Option<u64>,
     pub updated_route: Option<Route>,
+    pub pro_token: Option<String>,
 }
 
 /// Parses `expire=<unix_ts>` from a `subscription-userinfo` HTTP response header.
@@ -52,12 +53,19 @@ pub fn parse_subscription_response(
         return Ok(SubscriptionMetadata {
             expires_at: route.expires_at,
             updated_route: Some(route),
+            pro_token: routing::key::extract_pro_token_from_route_key(trimmed),
         });
     }
 
     if trimmed.starts_with('{') {
         let val: serde_json::Value = serde_json::from_str(trimmed)
             .map_err(|_| "Некорректный JSON в ответе подписки".to_string())?;
+        let json_pro_token = val
+            .get("pro_token")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         if val.get("entry").is_some() {
             let encoded = format!(
                 "{}{}",
@@ -71,18 +79,34 @@ pub fn parse_subscription_response(
             return Ok(SubscriptionMetadata {
                 expires_at: route.expires_at,
                 updated_route: Some(route),
+                pro_token: json_pro_token,
             });
+        }
+        let mut updated_route = None;
+        let mut key_pro_token = None;
+        if let Some(zkey) = val.get("zastava_key").and_then(|v| v.as_str())
+            && let Ok(mut route) = routing::parse_route_key(zkey, now)
+        {
+            if route.expires_at.is_none() {
+                route.expires_at = header_expire;
+            }
+            key_pro_token = routing::key::extract_pro_token_from_route_key(zkey);
+            updated_route = Some(route);
         }
         let body_expire = val
             .get("expires_at")
             .or_else(|| val.get("expire"))
             .and_then(|v| v.as_u64())
             .filter(|&ts| ts > 0);
-        let expires_at = body_expire.or(header_expire);
-        if expires_at.is_some() {
+        let expires_at = body_expire
+            .or_else(|| updated_route.as_ref().and_then(|r| r.expires_at))
+            .or(header_expire);
+        let pro_token = json_pro_token.or(key_pro_token);
+        if expires_at.is_some() || updated_route.is_some() || pro_token.is_some() {
             return Ok(SubscriptionMetadata {
                 expires_at,
-                updated_route: None,
+                updated_route,
+                pro_token,
             });
         }
     }
@@ -91,6 +115,7 @@ pub fn parse_subscription_response(
         return Ok(SubscriptionMetadata {
             expires_at: Some(ts),
             updated_route: None,
+            pro_token: None,
         });
     }
 
@@ -167,6 +192,9 @@ pub async fn refresh_route_subscription_inner(
     };
 
     let meta = fetch_subscription_metadata_from(http, &target_url, current_timestamp()).await?;
+    if let Some(ref pro_tok) = meta.pro_token {
+        crate::licensing::ingest_pro_token_into_state(state, pro_tok, "key_meta").await;
+    }
     state
         .apply_route_subscription_update(id, meta.updated_route, meta.expires_at)
         .await

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { providers as providerCopy } from "../../shared/copy/ru";
-import type { ProviderId } from "../../types";
+import type { ProviderId, VpnConflictInfo } from "../../types";
 import {
   disableClaudeAutostart,
   getAutostartStatus,
   getClaudeAutostartStatus,
+  getThirdPartyVpnConflict,
   openOsLoginItemsSettings,
   setGuardPauseMode,
   type ClaudeAutostartStatus,
@@ -26,7 +27,10 @@ import { OverviewHeroV4 } from "./OverviewHeroV4";
 import { OverviewFeedV4 } from "./OverviewFeedV4";
 import { OverviewAdviceCard, OverviewStarCard, OverviewWeekTeaser } from "./OverviewCardsV4";
 import { OverviewRouteBanners } from "./OverviewRouteBanners";
+import { QuotaCockpitV4Card } from "./QuotaCockpitV4Card";
+import type { QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
 import { buildOverviewAdviceItems } from "./overviewAdvice";
+import { buildOverviewHeroModel } from "./overviewHeroModel";
 import { resolvePinnedIp } from "../../shared/lib/format";
 
 export { buildOverviewAdviceItems };
@@ -44,6 +48,7 @@ export interface OverviewV4ScreenProps extends OverviewScreenProps {
   onRefreshRoutes?: () => Promise<unknown>;
   onRefreshState?: () => Promise<unknown>;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+  initialQuotaSnapshot?: QuotaCockpitSnapshot | null;
 }
 
 /**
@@ -85,6 +90,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const [unblocking, setUnblocking] = useState(false);
   const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(null);
   const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
+  const [polledVpnConflict, setPolledVpnConflict] = useState<VpnConflictInfo | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -98,10 +104,15 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         if (active) setZastavaAutostartEnabled(Boolean(next.active_in_os ?? next.enabled));
       })
       .catch(() => {});
+    getThirdPartyVpnConflict()
+      .then((next) => {
+        if (active) setPolledVpnConflict(next);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [props.routesSnapshot?.default_route_id, props.routesSnapshot?.routes.length]);
   const openWeekSheet = () => {
     if (onOpenWeekSheet) onOpenWeekSheet();
     else setWeekOpen(true);
@@ -109,6 +120,11 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const feedCardRef = useRef<HTMLElement | null>(null);
   const adviceCardRef = useRef<HTMLElement | null>(null);
 
+  const vpnConnected = Boolean(
+    (props.coverageSnapshot?.vpn_connected?.length ?? 0) > 0 ||
+      props.coverageSnapshot?.third_party_vpn_conflict ||
+      polledVpnConflict,
+  );
   const loading = (!activeReport && (!auditError || startupPending)) || (startupPending && !killswitchFrozen);
   const model = useOverviewModel({
     reports,
@@ -122,6 +138,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     startupPending,
     guardPauseStatus: props.guardPauseStatus,
     routeUnavailable: props.routeUnavailableBanner,
+    vpnConnected,
   });
 
   const pinnedIp = resolvePinnedIp(state);
@@ -178,6 +195,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     attnCount: adviceItems.length,
     showWeek: true,
     showStar,
+    showQuota: true,
     feedCardRef,
     adviceCardRef,
   });
@@ -220,14 +238,23 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
       props.guardPauseStatus?.paused ||
       (blockedProviders.length > 0 && activeReport?.overall_status !== "red" && trustScore >= 70),
   );
-  const heroRiskTone = isPausedHero ? "warn" : model.tone;
-  const heroRiskLabel = isPausedHero
-    ? "ИИ на паузе"
-    : model.tone === "ok"
-      ? "Риск блокировки: низкий"
-      : model.tone === "warn"
-        ? "Риск: есть замечания"
-        : "Высокий риск";
+  const heroPresentation = buildOverviewHeroModel({
+    model,
+    isPausedHero,
+    sysproxyActive,
+    state,
+    activeReport,
+    reports,
+    routesSnapshot: props.routesSnapshot,
+    coverageSnapshot: props.coverageSnapshot,
+    vpnConnected,
+    currentIp,
+    countryName,
+    hideIpMode,
+  });
+  const thirdPartyVpnConflict = heroPresentation.isSelectiveRouteActive
+    ? (props.coverageSnapshot?.third_party_vpn_conflict ?? polledVpnConflict)
+    : null;
 
   const handleTogglePin = () => {
     if (pinned) {
@@ -252,6 +279,8 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         blockedProviderNames={blockedProviderNames}
         unblocking={unblocking}
         onUnblockProviders={() => void handleUnblockProviders()}
+        thirdPartyVpnConflict={thirdPartyVpnConflict}
+        hasUpstreamProxy={Boolean(state?.upstream_proxy?.enabled)}
         guardPauseStatus={props.guardPauseStatus}
         pinned={pinned}
         canPinCurrentIp={canPinCurrentIp}
@@ -271,12 +300,15 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         startupPending={startupPending}
         stopped={killswitchFrozen}
         alert={Boolean(props.routeUnavailableBanner)}
+        vpnConnected={heroPresentation.vpnConnected}
         currentIp={currentIp}
         countryCode={countryCode}
         countryName={countryName}
         trustScore={trustScore}
-        riskLabel={heroRiskLabel}
-        riskTone={heroRiskTone}
+        riskLabel={heroPresentation.riskLabel}
+        riskTone={heroPresentation.riskTone}
+        dnsExemptNote={heroPresentation.dnsExemptNote}
+        selectiveRoute={heroPresentation.selectiveRoute}
         pinned={pinned}
         strictPin={strictPin}
         hideIpMode={hideIpMode}
@@ -309,6 +341,13 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
             cardRef={feedCardRef}
             onCopySuccess={(msg) => props.onToast?.(msg, undefined, "success")}
           />
+          {balance.quotaLeft && (
+            <QuotaCockpitV4Card
+              initialSnapshot={props.initialQuotaSnapshot}
+              onToast={props.onToast}
+              onOpenSettings={shellNavigate ? () => shellNavigate("settings") : undefined}
+            />
+          )}
           {balance.weekLeft && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
           {balance.starLeft && (
             <OverviewStarCard visible={showStar} isCrisis={isCrisis} onDismiss={onStarPromptDismiss} />
@@ -317,6 +356,13 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
 
         <div className="za-col">
           <OverviewAdviceCard items={adviceItems} riskTone={model.tone} cardRef={adviceCardRef} />
+          {balance.quotaRight && (
+            <QuotaCockpitV4Card
+              initialSnapshot={props.initialQuotaSnapshot}
+              onToast={props.onToast}
+              onOpenSettings={shellNavigate ? () => shellNavigate("settings") : undefined}
+            />
+          )}
           {balance.weekRight && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
           {balance.starRight && (
             <OverviewStarCard visible={showStar} isCrisis={isCrisis} onDismiss={onStarPromptDismiss} />

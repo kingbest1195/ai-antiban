@@ -115,6 +115,7 @@ const hookRuntime = vi.hoisted(() => {
 
 const supporterApiMocks = vi.hoisted(() => ({
   applyPresetDeepLink: vi.fn(),
+  activateProToken: vi.fn(),
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -139,6 +140,14 @@ vi.mock("../../utils/api/supporter", async (importOriginal) => {
   return {
     ...actual,
     applyPresetDeepLink: supporterApiMocks.applyPresetDeepLink,
+  };
+});
+
+vi.mock("../../utils/api/pro", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../utils/api/pro")>();
+  return {
+    ...actual,
+    activateProToken: supporterApiMocks.activateProToken,
   };
 });
 import alertWindowRaw from "../../features/alert/AlertWindow.tsx?raw";
@@ -235,6 +244,12 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
 
     expect(dispatchDeepLinkRoute(presetUrl, handlers).kind).toBe("preset");
     expect(onPresetLink).toHaveBeenCalledWith(presetUrl);
+    expect(onRouteKey).not.toHaveBeenCalled();
+
+    const onProTokenLink = vi.fn();
+    const proUrl = "zastava://pro/abc.def";
+    expect(dispatchDeepLinkRoute(proUrl, { ...handlers, onProTokenLink }).kind).toBe("pro_token");
+    expect(onProTokenLink).toHaveBeenCalledWith(proUrl);
     expect(onRouteKey).not.toHaveBeenCalled();
 
     expect(dispatchDeepLinkRoute(keyV2Url, handlers).kind).toBe("route_key");
@@ -442,6 +457,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
   afterEach(() => {
     hookRuntime.unmount();
     supporterApiMocks.applyPresetDeepLink.mockReset();
+    supporterApiMocks.activateProToken.mockReset();
   });
 
   it("useV33ShellController применяет пресет через applyPresetDeepLink, обновляет состояние и показывает тост только после успеха", async () => {
@@ -491,5 +507,53 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
     await new Promise((r) => setTimeout(r, 0));
     expect(ctrl.pendingPresetUrl).toBeNull();
     expect(ctrl.pendingPreset).toBeNull();
+  });
+
+  it("useV33ShellController обрабатывает zastava://pro/... через activateProToken с тостом и обновлением состояния", async () => {
+    const showToast = vi.fn();
+    const onRouteKey = vi.fn();
+    const onSetupBundleChanged = vi.fn(async () => {});
+    let ctrl!: ReturnType<typeof useV33ShellController>;
+    const render = () => {
+      hookRuntime.beginRender();
+      ctrl = useV33ShellController({ showToast, onRouteKey, onSetupBundleChanged });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flushEffects();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const proUrl = "zastava://pro/abc.def";
+    supporterApiMocks.activateProToken.mockResolvedValueOnce({
+      access: { kind: "pro_active", plan: "pro", expires_at: 1_800_000_000 },
+      is_pro_allowed: true,
+      plan: "pro",
+      expires_at: 1_800_000_000,
+      grace_hours: 72,
+      activated_via: "deep_link",
+    });
+
+    const route = ctrl.handleIncomingDeepLink(proUrl);
+    expect(route.kind).toBe("pro_token");
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onRouteKey).not.toHaveBeenCalled();
+    expect(supporterApiMocks.activateProToken).toHaveBeenCalledWith(proUrl);
+    expect(onSetupBundleChanged).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      "Zastava Pro активирован",
+      expect.stringContaining("Тариф pro"),
+      "success",
+    );
+
+    showToast.mockClear();
+    supporterApiMocks.activateProToken.mockRejectedValueOnce(new Error("invalid signature"));
+    ctrl.handleIncomingDeepLink("zastava://pro/bad.sig");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(showToast).toHaveBeenCalledWith(
+      "Не удалось активировать Pro",
+      expect.any(String),
+      "error",
+    );
   });
 });

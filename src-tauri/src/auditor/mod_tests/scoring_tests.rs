@@ -149,6 +149,10 @@ fn report_fixture() -> RiskReport {
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 
@@ -243,4 +247,31 @@ fn bug3_via_zastava_key_dns_scoring_respects_all_preconditions() {
         assert_eq!(verdict_warn.overall_status, OverallStatus::Yellow);
         assert_eq!(verdict_warn.trust_score, 70);
     }
+}
+
+#[test]
+fn exempt_dns_unknown_reports_12_of_12_effective_counts_while_preserving_legacy_counters() {
+    let dns_timeout = CheckResult::unknown("DNS_WHOAMI_TIMEOUT", "t", UnknownReason::Timeout);
+    let dns_geo_unavail =
+        CheckResult::unknown("DNS_RESOLVER_GEO_UNAVAILABLE", "g", UnknownReason::NoData);
+    let checks = all_checks(&[(6, dns_timeout), (10, dns_geo_unavail)]);
+    let verdict = score_checks(&checks, false);
+    assert_eq!(verdict.overall_status, OverallStatus::Green);
+    assert_eq!(verdict.trust_score, 100);
+    assert!(!verdict.incomplete);
+    assert_eq!(verdict.unknown_count, 2);
+    assert_eq!(verdict.applicable_count, 14);
+    assert!(verdict.dns_probe_exempt);
+    assert_eq!(verdict.dns_probe_exempt_count, 2);
+    assert_eq!(verdict.effective_passed_count, 12);
+    assert_eq!(verdict.effective_total_count, 12);
+
+    // Non-exempt DNS_WHOAMI_FAKE_IP must NOT be exempted.
+    let fake_ip = CheckResult::unknown("DNS_WHOAMI_FAKE_IP", "f", UnknownReason::NoData);
+    let non_exempt = score_checks(&all_checks(&[(6, fake_ip)]), false);
+    assert!(!non_exempt.dns_probe_exempt);
+    assert_eq!(non_exempt.dns_probe_exempt_count, 0);
+    assert_eq!(non_exempt.effective_passed_count, 13);
+    assert_eq!(non_exempt.effective_total_count, 14);
+    assert!(non_exempt.incomplete);
 }

@@ -11,7 +11,7 @@ use super::detector::{DetectorEnv, DetectorInput, run_clean_room_audit_with};
 use super::detector_env::parse_windows_running_ai_processes;
 use super::tz_guard::{evaluate_tz_guard, resolve_target_tz_for_spawn};
 use super::{CleanProfileId, CleanRoomFixAction, TraceSeverity};
-use crate::auditor::geo_matrix::{CheckResult, CheckStatus, ProviderId};
+use crate::auditor::geo_matrix::{CheckResult, ProviderId};
 use crate::auditor::network::NetworkTelemetry;
 use crate::auditor::{OverallStatus, RiskReport};
 use crate::state::{AppStateData, CleanProfileStatus, CleanRoomProfile, IpHistoryEntry};
@@ -53,16 +53,7 @@ impl DetectorEnv for FakeDetectorEnv {
 }
 
 fn ok_check(code: &str) -> CheckResult {
-    CheckResult {
-        status: CheckStatus::Ok,
-        code: code.to_string(),
-        message: "ok".to_string(),
-        guide_ref: None,
-        reason: None,
-        checked_at: None,
-        measured_via: None,
-        detail: None,
-    }
+    CheckResult::ok(code, "ok")
 }
 
 pub(super) fn sample_report(ip: &str, country: &str, tz: Option<&str>) -> RiskReport {
@@ -94,6 +85,10 @@ pub(super) fn sample_report(ip: &str, country: &str, tz: Option<&str>) -> RiskRe
         applicable_count: 1,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 1,
+        effective_total_count: 1,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 

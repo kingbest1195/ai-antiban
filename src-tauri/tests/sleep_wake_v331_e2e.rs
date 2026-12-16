@@ -73,6 +73,10 @@ fn green_nl_report(provider: ProviderId, ip: &str) -> RiskReport {
         applicable_count: 8,
         incomplete: false,
         gateway_latency_ms: Some(12),
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 

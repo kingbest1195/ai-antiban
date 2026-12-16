@@ -261,6 +261,10 @@ async fn guard_emits_throttled_tls_mitm_event_and_keeps_trusted_session_open() {
                 applicable_count: 14,
                 incomplete: false,
                 gateway_latency_ms: None,
+                effective_passed_count: 0,
+                effective_total_count: 0,
+                dns_probe_exempt_count: 0,
+                dns_probe_exempt: false,
             })
         })
     });

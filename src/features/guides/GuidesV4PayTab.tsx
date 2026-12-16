@@ -13,7 +13,7 @@ export interface GuidesV4PayTabProps {
   onNavigateToCleanRoom?: (step?: number) => void;
 }
 
-/** Вкладка «Чем оплатить» в DS v4: карты, блок выбора номера SMS, нюансы, правила 96ч/72ч и чёрный список. */
+/** Вкладка «Чем оплатить» в DS v4: карты, блок выбора номера SMS, нюансы, правила 72ч/72ч и чёрный список. */
 export function GuidesV4PayTab({
   focusSms = false,
   focusSmsKey,
@@ -144,7 +144,7 @@ export function GuidesV4PayTab({
           <span className="zs-row__body">
             <span className="zs-row__title zs-guides-v4__block">{t.rulesLabel}</span>
             <span className="zs-row__sub zs-guides-v4__block">
-              US Apple ID (OR / DE / MT), прогрев 96 ч и защита маршрута 72 ч
+              US Apple ID (OR / DE / MT), прогрев 72 ч и защита маршрута 72 ч
             </span>
           </span>
           <Icon

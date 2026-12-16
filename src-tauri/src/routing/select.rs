@@ -97,6 +97,46 @@ pub fn select_any_active_route(data: &AppStateData) -> RouteSelection {
     first_usable.map_or(RouteSelection::Direct, RouteSelection::Route)
 }
 
+/// Returns `true` when the user's default route is "Через текущий VPN" (`None` or `DIRECT_ROUTE_ID`).
+pub fn is_default_route_direct(data: &AppStateData) -> bool {
+    data.default_route_id
+        .as_deref()
+        .is_none_or(|id| id == DIRECT_ROUTE_ID)
+}
+
+fn tray_provider_short_name(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" => "Claude",
+        "openai" => "ChatGPT",
+        "gemini" => "Gemini",
+        "antigravity" => "Antigravity",
+        _ => "AI",
+    }
+}
+
+/// In hybrid mode (some enabled providers on a Zastava key and at least one on Direct/VPN),
+/// returns the short display names of key-routed providers. Empty when all enabled providers share
+/// one mode.
+pub fn hybrid_key_routed_providers(data: &AppStateData) -> Vec<String> {
+    let mut routed = Vec::new();
+    let mut direct_count = 0usize;
+    for provider in KNOWN_PROVIDERS {
+        if data.is_provider_disabled(provider) {
+            continue;
+        }
+        match select_route(data, provider) {
+            RouteSelection::Route(_) => routed.push(tray_provider_short_name(provider).to_string()),
+            RouteSelection::Direct => direct_count += 1,
+            RouteSelection::Missing(_) | RouteSelection::Invalid(_) => {}
+        }
+    }
+    if !routed.is_empty() && direct_count > 0 {
+        routed
+    } else {
+        Vec::new()
+    }
+}
+
 /// Fingerprint of the nodes (and credentials) of a route: a route re-imported under the same id
 /// with different nodes must not reuse the telemetry cached for the old ones.
 pub fn route_fingerprint(route: &Route) -> u64 {

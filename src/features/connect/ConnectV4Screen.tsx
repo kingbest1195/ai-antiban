@@ -142,6 +142,9 @@ export function ConnectV4Screen({
               onRemoveRoute={c.handleRemoveRoute}
               onLegacyToggle={c.handleLegacyToggle}
               onLegacyDisconnect={c.handleLegacyDisconnect}
+              onSwitchToUserVpn={() => void c.handleSwitchToUserVpn()}
+              switchingToUserVpn={c.switchingToUserVpn}
+              proActivation={c.proActivation}
               suppressPrimaryCta={false}
               focusKeySeq={focusKeySeq}
             />
@@ -179,6 +182,9 @@ export function ConnectV4Screen({
             onInputKeyChange={handleInputKeyChange}
             onAddScopeChange={c.setAddScope}
             onAddKey={c.handleAddKey}
+            onSwitchToUserVpn={() => void c.handleSwitchToUserVpn()}
+            switchingToUserVpn={c.switchingToUserVpn}
+            proActivation={c.proActivation}
             focusKeySeq={focusKeySeq}
           />
         </div>

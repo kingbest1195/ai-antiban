@@ -138,6 +138,17 @@ pub const X_OAUTH_DOMAINS: &[&str] = &["x.com", "twitter.com", "api.x.com", "api
 
 pub const PERPLEXITY_DOMAINS: &[&str] = &["perplexity.ai", "pplx.ai"];
 
+/// Creator AI domains (image/video/audio generation) enabled independently via `v43.creator_preset_enabled`.
+pub const CREATOR_PRESET_DOMAINS: &[&str] = &[
+    "midjourney.com",
+    "higgsfield.ai",
+    "suno.com",
+    "suno.ai",
+    "runwayml.com",
+    "app.runwayml.com",
+    "klingai.com",
+];
+
 /// Shared telemetry, feature-flag, and support-widget domains used across multiple AI providers.
 pub const SHARED_COMPANION_DOMAINS: &[&str] = &[
     "statsigapi.net",
@@ -300,6 +311,14 @@ pub fn is_x_oauth_host(raw_host: &str) -> bool {
 pub fn is_perplexity_host(raw_host: &str) -> bool {
     let host = normalize_host(raw_host);
     !host.is_empty() && PERPLEXITY_DOMAINS.iter().any(|d| matches_domain(&host, d))
+}
+
+pub fn is_creator_preset_host(raw_host: &str) -> bool {
+    let host = normalize_host(raw_host);
+    !host.is_empty()
+        && CREATOR_PRESET_DOMAINS
+            .iter()
+            .any(|d| matches_domain(&host, d))
 }
 
 pub fn is_shared_companion_host(raw_host: &str) -> bool {

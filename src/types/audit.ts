@@ -110,6 +110,14 @@ export interface RiskReport {
   applicable_count?: number;
   /** unknown_count > 0: часть защиты не проверена, отчёт не «чистый». */
   incomplete?: boolean;
+  /** Пройденные проверки без учёта освобождённых DNS-проб (например, 12 из 12). */
+  effective_passed_count?: number;
+  /** Применимые проверки за вычетом освобождённых DNS-проб (например, 12 при 2 DNS_WHOAMI_*). */
+  effective_total_count?: number;
+  /** Число временно освобождённых DNS-проб (индексы 6 / 10). */
+  dns_probe_exempt_count?: number;
+  /** true, если хотя бы одна DNS-проба освобождена и не снижает готовность. */
+  dns_probe_exempt?: boolean;
   /** Задержка шлюза/активного ключа (мс) из лёгкого probe-замера. */
   gateway_latency_ms?: number | null;
 }

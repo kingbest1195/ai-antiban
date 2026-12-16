@@ -1,0 +1,43 @@
+/* Реаниматор Antigravity (F3) — только токены DS v4. */
+
+.za-reanimator__head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.za-reanimator__banner {
+  margin-top: var(--space-3);
+}
+
+.za-reanimator__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.za-reanimator__cta {
+  max-width: 100%;
+}
+
+.za-reanimator__guarantee {
+  margin-top: var(--space-2);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-3);
+}
+
+.za-reanimator__meta {
+  margin-top: var(--space-2);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.za-win--compact .za-reanimator__cta {
+  width: 100%;
+  justify-content: center;
+}

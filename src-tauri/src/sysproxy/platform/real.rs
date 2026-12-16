@@ -353,6 +353,20 @@ impl Platform for RealPlatform {
         }
     }
 
+    fn active_physical_devices(&self) -> Option<std::collections::HashSet<String>> {
+        #[cfg(target_os = "macos")]
+        {
+            if dry_run_gate("ifaddrs:active_physical").is_err() {
+                return None;
+            }
+            super::tunnel_iface::macos_active_physical_devices()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
     fn get_user_env(&self, key: &str) -> PResult<Option<String>> {
         dry_run_gate("user_env:get")?;
         if cfg!(target_os = "macos") {
@@ -470,13 +484,6 @@ impl Platform for RealPlatform {
     }
 
     fn exclude_from_backup(&self, path: &Path) -> PResult<()> {
-        if !cfg!(target_os = "macos") {
-            return Ok(());
-        }
-        if !write_gate("tmutil:addexclusion")? {
-            return Ok(());
-        }
-        let p = path.to_string_lossy();
-        run_ok("tmutil", &["addexclusion", &p], "exclude_from_backup")
+        super::tmutil::exclude_from_backup_async(path)
     }
 }

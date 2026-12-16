@@ -10,7 +10,14 @@ import type {
 } from "../../types";
 import { checksWord, resolvePinnedIp } from "../../shared/lib/format";
 import { getOsPacDeferredState } from "../../shared/hooks/useProtectionToggles";
-import { classify, countChecks, failedChecks, isYellowOnlyUnknown, pickWorstReport } from "../checks/checksModel";
+import {
+  classify,
+  countChecks,
+  failedChecks,
+  isYellowOnlyUnknown,
+  pickWorstReport,
+  resolveEffectiveCheckCounts,
+} from "../checks/checksModel";
 import { overview as copy } from "../../shared/copy/ru";
 import type { HeroTone, TabItem } from "../../ui";
 
@@ -34,12 +41,17 @@ export interface OverviewModel {
   checksTotal: number;
   /** Сколько проверок не удалось выполнить (не «применимо» и не «пройдено»). */
   checksUnknown: number;
+  /** true, если DNS-проба временно недоступна без ущерба для готовности (12 из 12). */
+  dnsProbeExempt: boolean;
+  /** true, если в проверках есть реальные замечания/утечки (warn/crit), а не только недоступная DNS-проба. */
+  hasRealIssues: boolean;
   checksLabel: string;
   /** Имя провайдера для бейджа (isp или org); без жаргона вроде ASN. */
   providerName: string | null;
   pinState: PinState;
   banner: BannerKind | null;
   services: ServiceModel[];
+  vpnConnected: boolean;
 }
 
 const PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini", "antigravity"];
@@ -93,6 +105,8 @@ interface Input {
   auditError?: string | null;
   /** Провайдеры, чей последний аудит завершился ошибкой (сброс зелёного статуса до перепроверки). */
   staleOnError?: Partial<Record<ProviderId, string>>;
+  /** Подключён ли сторонний/системный VPN поверх устройства. */
+  vpnConnected?: boolean;
 }
 
 /** Вывод показателей «Обзора» из сырых данных: вердикт, бейджи, баннер и статусы сервисов. Тут нет побочных эффектов. */
@@ -111,6 +125,7 @@ export function useOverviewModel({
   osPacDeferred,
   auditError = null,
   staleOnError,
+  vpnConnected = false,
 }: Input): OverviewModel {
   const effectiveOsPacDeferred = osPacDeferred ?? getOsPacDeferredState();
   return useMemo(() => {
@@ -189,8 +204,13 @@ export function useOverviewModel({
 
     const checks = checksOf(effectiveActiveReport);
     const counts = countChecks(checks);
+    const effective = resolveEffectiveCheckCounts(effectiveActiveReport, checks, counts);
+    const hasRealIssues = Boolean(
+      anyYellow || ipv6Leak || tzMismatch || dnsblBad || counts.warn > 0 || counts.crit > 0,
+    );
     const incomplete =
-      Boolean(effectiveActiveReport?.incomplete) || nonDnsUnknownCount(effectiveActiveReport, checks) > 0;
+      (Boolean(effectiveActiveReport?.incomplete) && !effective.dnsProbeExempt) ||
+      nonDnsUnknownCount(effectiveActiveReport, checks) > 0;
     const anyStaleError =
       !refreshing &&
       (Boolean(auditError) || enabledProviderIds.some((id) => Boolean(staleOnError?.[id])));
@@ -221,7 +241,11 @@ export function useOverviewModel({
       verdict = copy.verdict.checking;
       tone = "warn";
     } else if (!sysproxyActive) {
-      verdict = effectiveOsPacDeferred ? "Прокси ОС ещё активен" : copy.verdict.off;
+      verdict = effectiveOsPacDeferred
+        ? "Прокси ОС ещё активен"
+        : vpnConnected
+          ? "Защита выключена · трафик идёт через ваш VPN"
+          : copy.verdict.off;
       tone = "warn";
     } else if (anyYellow || ipv6Leak || tzMismatch) {
       verdict = copy.verdict.attention;
@@ -245,8 +269,9 @@ export function useOverviewModel({
     else if (anyStaleError || incomplete) banner = "incomplete";
     else if (updateInfo?.update_available) banner = "update";
 
-    const checksPassed = counts.ok;
-    const checksTotal = Math.max(counts.applicable, effectiveActiveReport?.applicable_count ?? 0);
+    const checksPassed = effective.effectivePassed;
+    const checksTotal = effective.effectiveTotal;
+    const checksUnknown = effective.nonExemptUnknown;
 
     const pinned = resolvePinnedIp(state, effectiveActiveReport?.provider);
     const pinState: PinState = pinned ? (pinned === currentIp ? "pinned" : "changed") : "none";
@@ -289,15 +314,18 @@ export function useOverviewModel({
       isPaused: guardPaused,
       checksPassed,
       checksTotal,
-      checksUnknown: counts.unknown,
+      checksUnknown,
+      dnsProbeExempt: effective.dnsProbeExempt,
+      hasRealIssues,
       checksLabel:
-        counts.unknown > 0
-          ? copy.facts.checksPartial(checksPassed, checksTotal, counts.unknown)
+        checksUnknown > 0
+          ? copy.facts.checksPartial(checksPassed, checksTotal, checksUnknown)
           : copy.facts.checks(checksPassed, checksTotal, checksWord(checksTotal)),
       providerName,
       pinState,
       banner,
       services,
+      vpnConnected,
     };
   }, [
     reports,
@@ -312,6 +340,7 @@ export function useOverviewModel({
     guardPauseStatus,
     routeUnavailable,
     effectiveOsPacDeferred,
+    vpnConnected,
   ]);
 }
 

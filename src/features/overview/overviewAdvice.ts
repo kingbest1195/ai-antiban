@@ -6,7 +6,7 @@ import { failedChecks, pickWorstReport } from "../checks/checksModel";
 import type { OverviewAdviceItem } from "./OverviewCardsV4";
 
 export interface BuildOverviewAdviceInput {
-  osTzStatus: Pick<OsTzSyncStatus, "synced" | "already_matches_target"> | null | undefined;
+  osTzStatus: Pick<OsTzSyncStatus, "synced" | "already_matches_target" | "target_tz"> | null | undefined;
   state: AppStateData | null;
   activeReport: RiskReport | null;
   reports?: Partial<Record<ProviderId, RiskReport>>;
@@ -47,7 +47,15 @@ export function buildOverviewAdviceItems({
 }: BuildOverviewAdviceInput): OverviewAdviceItem[] {
   const items: OverviewAdviceItem[] = [];
 
-  if (osTzStatus && !osTzStatus.synced && !osTzStatus.already_matches_target) {
+  const hasKnownTargetTz = Boolean(osTzStatus?.target_tz?.trim());
+  const startupTzUnknown = startupPending && !activeReport?.telemetry?.timezone?.trim();
+  if (
+    osTzStatus &&
+    !osTzStatus.synced &&
+    !osTzStatus.already_matches_target &&
+    hasKnownTargetTz &&
+    !startupTzUnknown
+  ) {
     items.push({
       id: "tz",
       icon: "alert",

@@ -118,7 +118,12 @@ export function useAppShellController() {
     currentIp: gw.currentIp,
     hideIpMode,
   });
-  const tz = useTimezoneSync({ activeReport: gw.activeReport, runFullAudit, showToast });
+  const tz = useTimezoneSync({
+    activeReport: gw.activeReport,
+    runFullAudit,
+    showToast,
+    startupPending: gw.startupPending,
+  });
   const updater = useUpdater({
     showToast,
     setAutoUpdateEnabled: gw.setAutoUpdateEnabled,
@@ -212,7 +217,16 @@ export function useAppShellController() {
     navigateSection: (next) => {
       if (next === "cleanroom") openCleanRoom();
       else if (next === "telegram") setTelegramModalSeq((n) => n + 1);
-      else if (isValidV4Section(next)) selectSection(next);
+      else if (next === "overview:quota") {
+        selectSection("overview");
+        if (typeof window !== "undefined") {
+          window.setTimeout(() => {
+            document
+              .querySelector('[data-testid="quota-cockpit-card"]')
+              ?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 80);
+        }
+      } else if (isValidV4Section(next)) selectSection(next);
     },
     runFullAudit,
     refreshState,

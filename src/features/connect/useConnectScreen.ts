@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { humanizeErrorText } from "../../shared/errors";
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
 import {
+  activateProToken,
   bindProviderRoute,
   bindRouteToClaudeProfile,
   clearUpstreamProxy,
@@ -14,12 +15,15 @@ import {
   testRoute,
   toggleUpstreamProxy,
   upsertRoute,
+  type ProActivationResult,
 } from "../../utils/api";
 import { connect as copy } from "../../shared/copy/ru";
 import { formatIp } from "../../shared/lib/format";
 import type { ShowToast } from "../../shared/hooks";
 import { isSetupBundleInput, normalizeSetupBundleInput } from "../../utils/api/setupBundle";
 import { requestSetupBundlePreview } from "../supporter/useV33DeepLinks";
+import { classifyConnectInput } from "./keyInputDetection";
+import { switchZastavaToUserVpnMode } from "./switchToUserVpn";
 import type { AddKeyScope } from "./RouteListSection";
 import {
   disableRouteAndSwitchBindingsToDirect,
@@ -62,6 +66,8 @@ export function useConnectScreen({
   const [pendingDisable, setPendingDisable] = useState<PendingDisableRoute | null>(null);
   const [confirmProfileReset, setConfirmProfileReset] = useState<PendingDisableRoute | null>(null);
   const [disablingAction, setDisablingAction] = useState<boolean>(false);
+  const [proActivation, setProActivation] = useState<ProActivationResult | null>(null);
+  const [switchingToUserVpn, setSwitchingToUserVpn] = useState<boolean>(false);
   const quarantine = useQuarantineGuard({ profileId: state?.clean_room?.active_profile_id ?? null });
 
   const snapshot = propSnapshot ?? localSnapshot;
@@ -105,11 +111,16 @@ export function useConnectScreen({
 
   const handleAddKey = async () => {
     const key = inputKey.trim();
-    if (!key) {
+    const kind = classifyConnectInput(key);
+    if (kind === "empty") {
       setError(copy.key.empty);
       return;
     }
-    if (isSetupBundleInput(key)) {
+    if (kind === "full_vpn_sub") {
+      setError(null);
+      return;
+    }
+    if (kind === "setup_bundle" || isSetupBundleInput(key)) {
       setError(null);
       requestSetupBundlePreview(normalizeSetupBundleInput(key));
       return;
@@ -117,6 +128,18 @@ export function useConnectScreen({
     setError(null);
     setConnecting(true);
     try {
+      if (kind === "pro_token") {
+        const res = await activateProToken(key);
+        setProActivation(res);
+        setInputKey("");
+        await onRefreshState();
+        onToast(
+          "Zastava Pro активирован",
+          `Тариф ${res.plan} активен до ${new Date(res.expires_at * 1000).toLocaleDateString("ru-RU")}.`,
+          "success",
+        );
+        return;
+      }
       const applyToAll = addScope === "all";
       await upsertRoute(key, null, applyToAll);
       await refresh(applyToAll ? "all" : "none");
@@ -132,9 +155,38 @@ export function useConnectScreen({
         ? copy.key.invalidKeyFormat
         : raw;
       setError(msg);
-      onToast(copy.key.toast.connectError, msg, "error");
+      onToast(
+        kind === "pro_token" ? "Не удалось активировать Pro" : copy.key.toast.connectError,
+        msg,
+        "error",
+      );
     } finally {
       setConnecting(false);
+    }
+  };
+
+  const handleSwitchToUserVpn = async () => {
+    if (switchingToUserVpn) return;
+    setSwitchingToUserVpn(true);
+    setError(null);
+    try {
+      await switchZastavaToUserVpnMode({
+        routesSnapshot: snapshot,
+        hasUpstreamProxy: Boolean(upstream),
+        onRefreshRoutes,
+        onRefreshState,
+        onAuditRefresh: () => onAuditRefresh?.(),
+      });
+      setInputKey("");
+      onToast(
+        "Режим «Через ваш VPN» включён",
+        "Включите Happ или другой системный VPN — Застава проверит утечки и DNS поверх него.",
+        "success",
+      );
+    } catch (err: unknown) {
+      onToast("Не удалось переключить режим", humanizeErrorText(err), "error");
+    } finally {
+      setSwitchingToUserVpn(false);
     }
   };
 
@@ -399,8 +451,11 @@ export function useConnectScreen({
     confirmProfileReset,
     setConfirmProfileReset,
     disablingAction,
+    proActivation,
+    switchingToUserVpn,
     quarantine,
     handleAddKey,
+    handleSwitchToUserVpn,
     handleToggleRoute,
     handleChooseStopAndBlock,
     handleChooseDirect,

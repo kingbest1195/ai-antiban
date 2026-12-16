@@ -25,6 +25,8 @@ pub(crate) struct EnableReport {
     /// macOS `networksetup` PAC writes were skipped because temporary VPN DNS overrides are
     /// present (or DNS state could not be verified); browser policies and CLI protection still ran.
     pub os_pac_deferred: bool,
+    /// Detected third-party VPN conflict on macOS (`effective proxy differs while vpn active`).
+    pub vpn_conflict: Option<super::VpnConflictInfo>,
 }
 
 /// Outcome of a journal-backed operation against the real OS.
@@ -201,51 +203,9 @@ fn recover_in_mode(
     }
 }
 
-/// The app lock of this process (held until it exits; the OS drops it with the process).
-static APP_LOCK: Mutex<Option<fs::FsLock>> = Mutex::new(None);
-
-/// Takes the lock that marks "a Zastava is running on this data directory" and keeps it for the
-/// life of the process. Unlike the journal lock (held for one operation) it is long-lived, so a
-/// `--cleanup` started while the app runs can tell and leaves the app's PAC alone. A second call
-/// in the same process does nothing. `Locked` when another process holds it.
-pub(crate) fn hold_app_lock(
-    fs: &dyn fs::Fs,
-    data_dir: &std::path::Path,
-) -> Result<(), journal::JournalError> {
-    let mut slot = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.is_some() {
-        return Ok(());
-    }
-    *slot = Some(take_app_lock(fs, data_dir)?);
-    Ok(())
-}
-
-pub(super) fn take_app_lock(
-    fs: &dyn fs::Fs,
-    data_dir: &std::path::Path,
-) -> Result<fs::FsLock, journal::JournalError> {
-    fs.create_private_dir_all(&journal::ownership_dir(data_dir))
-        .map_err(|e| journal::JournalError::Io("create_dir", e.kind()))?;
-    fs.try_lock(&journal::app_lock_path(data_dir))
-        .map_err(|e| match e {
-            fs::LockError::Held => journal::JournalError::Locked,
-            fs::LockError::Io(k) => journal::JournalError::Io("app_lock", k),
-        })
-}
-
-/// What `--cleanup` may do on `data_dir`: `Ok(Some(lock))` - no app is running, go on (the lock
-/// keeps an app from starting in the middle of it); `Ok(None)` - a running app holds the app lock
-/// and restores its own settings, so nothing is touched.
-pub(crate) fn cleanup_cli_gate(
-    fs: &dyn fs::Fs,
-    data_dir: &std::path::Path,
-) -> Result<Option<fs::FsLock>, journal::JournalError> {
-    match take_app_lock(fs, data_dir) {
-        Ok(lock) => Ok(Some(lock)),
-        Err(journal::JournalError::Locked) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
+pub(crate) use super::app_lock::{cleanup_cli_gate, hold_app_lock};
+#[cfg(test)]
+pub(super) use super::app_lock::take_app_lock;
 
 /// `--cleanup`: journal recovery, CLI/IDE file cleanup, orphaned Clean Room sandbox termination,
 /// and `os_tz_baseline.json` restoration. Exit codes: 0 ok (or running app without `--wait`),
@@ -287,7 +247,7 @@ pub fn enable_sysproxy_privileged(pac_url: &str) -> Result<SysproxyStatus, Strin
 fn enable_sysproxy_inner(pac_url: &str, privileged: bool) -> Result<SysproxyStatus, String> {
     register_clean_exit_guard();
 
-    let (configured, vpn_untouched, os_pac_deferred) =
+    let (configured, vpn_untouched, os_pac_deferred, vpn_conflict) =
         match with_journal("enable_sysproxy", |j, p| {
             enable_with_mode(state(), j, p, pac_url, privileged)
         }) {
@@ -295,13 +255,18 @@ fn enable_sysproxy_inner(pac_url: &str, privileged: bool) -> Result<SysproxyStat
                 // Dry-run: nothing was written, the flags still follow the call.
                 mark_active(state(), pac_url);
                 super::admin_auth::reset_admin_auth_emitted();
-                (Vec::new(), Vec::new(), false)
+                (Vec::new(), Vec::new(), false, None)
             }
             Run::Failed(e) => return Err(journal_failure_text(&e)),
             Run::Done(r) => {
                 let r = r?;
                 super::admin_auth::reset_admin_auth_emitted();
-                (r.configured, r.skipped_vpn, r.os_pac_deferred)
+                (
+                    r.configured,
+                    r.skipped_vpn,
+                    r.os_pac_deferred,
+                    r.vpn_conflict,
+                )
             }
         };
 
@@ -311,6 +276,7 @@ fn enable_sysproxy_inner(pac_url: &str, privileged: bool) -> Result<SysproxyStat
         services_configured: configured,
         vpn_untouched,
         os_pac_deferred,
+        third_party_vpn_conflict: vpn_conflict,
     })
 }
 
@@ -339,19 +305,43 @@ fn enable_with_mode(
     pac_url: &str,
     privileged: bool,
 ) -> Result<EnableReport, String> {
-    let report = if privileged {
-        if cfg!(target_os = "macos") {
-            HEAL.reset();
-            macos::enable_pac_privileged(j, p, pac_url)?
-        } else {
-            enable_system_proxy(j, p, pac_url, false)?
-        }
-    } else {
-        enable_system_proxy(j, p, pac_url, false)?
-    };
+    let had_policies = j.entries().iter().any(|e| {
+        matches!(
+            e.resource,
+            journal::Resource::BrowserPolicy { .. } | journal::Resource::BrowserPacPref { .. }
+        )
+    });
+    // Apply browser PAC policies BEFORE enable_system_proxy so macOS apply_pac sees the live
+    // `browser_pac_policy_active` flag on the very first startup pass.
     let policy_rep = browser_policies::apply_browser_policies_with_pac(j, p, Some(pac_url));
-    st.set_os_pac_deferred(report.os_pac_deferred);
     st.set_browser_pac_policy_active(policy_rep.pac_policy_active);
+    let sys_res = if privileged && cfg!(target_os = "macos") {
+        HEAL.reset();
+        macos::enable_pac_privileged(j, p, pac_url)
+    } else {
+        enable_system_proxy(j, p, pac_url, false)
+    };
+    let mut report = match sys_res {
+        Ok(r) => r,
+        Err(err) => {
+            if !had_policies {
+                let _ = j.restore_where(p, |r| {
+                    matches!(
+                        r,
+                        journal::Resource::BrowserPolicy { .. }
+                            | journal::Resource::BrowserPacPref { .. }
+                    )
+                });
+                st.set_browser_pac_policy_active(false);
+            }
+            return Err(err);
+        }
+    };
+    if report.os_pac_deferred || policy_rep.pac_policy_active {
+        report.vpn_conflict = None;
+    }
+    st.set_os_pac_deferred(report.os_pac_deferred);
+    st.set_third_party_vpn_conflict(report.vpn_conflict.clone());
     mark_active(st, pac_url);
     Ok(report)
 }
@@ -369,7 +359,13 @@ pub fn reapply_browser_policies(pac_url: Option<&str>) -> Result<PolicyApplyRepo
     }) {
         Run::Blocked => Ok(PolicyApplyReport::default()),
         Run::Failed(e) => Err(journal_failure_text(&e)),
-        Run::Done(rep) => Ok(rep),
+        Run::Done(rep) => {
+            state().set_browser_pac_policy_active(rep.pac_policy_active);
+            if rep.pac_policy_active {
+                state().set_third_party_vpn_conflict(None);
+            }
+            Ok(rep)
+        }
     }
 }
 
@@ -386,10 +382,14 @@ pub(super) fn refresh_with(
     let Some(pac) = st.last_pac_url() else {
         return Ok(EnableReport::default());
     };
-    let report = enable_system_proxy(j, p, &pac, true)?;
     let policy_rep = browser_policies::apply_browser_policies_with_pac(j, p, Some(&pac));
-    st.set_os_pac_deferred(report.os_pac_deferred);
     st.set_browser_pac_policy_active(policy_rep.pac_policy_active);
+    let mut report = enable_system_proxy(j, p, &pac, true)?;
+    if report.os_pac_deferred || policy_rep.pac_policy_active {
+        report.vpn_conflict = None;
+    }
+    st.set_os_pac_deferred(report.os_pac_deferred);
+    st.set_third_party_vpn_conflict(report.vpn_conflict.clone());
     Ok(report)
 }
 
@@ -404,6 +404,7 @@ pub(crate) fn restore_pass(
     st.set_sys_proxy_active(false);
     st.set_os_pac_deferred(false);
     st.set_browser_pac_policy_active(false);
+    st.set_third_party_vpn_conflict(None);
     restore(j, p)
 }
 
@@ -451,6 +452,16 @@ pub fn is_os_pac_deferred() -> bool {
 /// Returns whether Chromium managed PAC policies are active for the current session.
 pub fn is_browser_pac_policy_active() -> bool {
     state().browser_pac_policy_active()
+}
+
+/// Returns any currently active macOS third-party VPN conflict (`effective proxy differs while vpn active`).
+pub fn third_party_vpn_conflict() -> Option<super::VpnConflictInfo> {
+    state().third_party_vpn_conflict()
+}
+
+/// Clears any recorded third-party VPN conflict (e.g., when switching to "Через ваш VPN").
+pub fn clear_third_party_vpn_conflict() {
+    state().set_third_party_vpn_conflict(None);
 }
 
 /// Re-applies the PAC configuration when a new network service appeared (e.g. a VPN client

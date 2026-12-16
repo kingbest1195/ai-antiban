@@ -27,23 +27,29 @@ pub async fn get_custom_ai_domains_cmd(
 #[tauri::command]
 pub async fn add_custom_ai_domain_cmd(
     domain: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, state::AppState>,
 ) -> Result<Vec<String>, String> {
-    state
+    let updated = state
         .add_custom_ai_domain(domain)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    apply_oauth_pac_toggle(&app).await;
+    Ok(updated)
 }
 
 #[tauri::command]
 pub async fn remove_custom_ai_domain_cmd(
     domain: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, state::AppState>,
 ) -> Result<Vec<String>, String> {
-    state
+    let updated = state
         .remove_custom_ai_domain(&domain)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    apply_oauth_pac_toggle(&app).await;
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -101,6 +107,27 @@ pub async fn set_proxy_perplexity(
 ) -> Result<bool, String> {
     state
         .set_proxy_perplexity(enabled)
+        .await
+        .map_err(|e| e.to_string())?;
+    apply_oauth_pac_toggle(&app).await;
+    Ok(enabled)
+}
+
+#[tauri::command]
+pub async fn get_creator_preset_enabled(
+    state: tauri::State<'_, state::AppState>,
+) -> Result<bool, String> {
+    Ok(state.is_creator_preset_enabled().await)
+}
+
+#[tauri::command]
+pub async fn set_creator_preset_enabled(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, state::AppState>,
+) -> Result<bool, String> {
+    state
+        .set_creator_preset_enabled(enabled)
         .await
         .map_err(|e| e.to_string())?;
     apply_oauth_pac_toggle(&app).await;

@@ -67,7 +67,13 @@ pub async fn get_coverage_snapshot(
     proxy_manager: tauri::State<'_, ProxyManager>,
     state: tauri::State<'_, AppState>,
 ) -> Result<CoverageSnapshot, String> {
-    build_snapshot(&proxy_manager, state.get_cli_mode().await, false).await
+    let data = state.get_data().await;
+    let mut snap = build_snapshot(&proxy_manager, data.cli_mode, false).await?;
+    if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
+        sysproxy::clear_third_party_vpn_conflict();
+        snap.third_party_vpn_conflict = None;
+    }
+    Ok(snap)
 }
 
 /// Forced re-check: reads the OS and the files again right now (no waiting for the cache), then
@@ -77,7 +83,13 @@ pub async fn recheck_coverage(
     proxy_manager: tauri::State<'_, ProxyManager>,
     state: tauri::State<'_, AppState>,
 ) -> Result<CoverageSnapshot, String> {
-    build_snapshot(&proxy_manager, state.get_cli_mode().await, true).await
+    let data = state.get_data().await;
+    let mut snap = build_snapshot(&proxy_manager, data.cli_mode, true).await?;
+    if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
+        sysproxy::clear_third_party_vpn_conflict();
+        snap.third_party_vpn_conflict = None;
+    }
+    Ok(snap)
 }
 
 /// Force-applies managed browser policies (QUIC off, DoH off, and Chromium `ProxyMode`/`ProxyPacUrl`

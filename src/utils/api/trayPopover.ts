@@ -1,4 +1,8 @@
+import type { VpnConflictInfo } from "../../types";
+import { countryName } from "../../shared/lib/country";
 import { isTauri, tauriInvoke, tauriListen } from "./client";
+import { currentMockVpnScenario } from "./mocks/coverage";
+import { mockFlags, mockRoutesSnapshot, mockState } from "./mocks/state";
 
 export interface TrayPopoverState {
   protection_active: boolean;
@@ -12,6 +16,7 @@ export interface TrayPopoverState {
   synced_target_tz: string | null;
   current_os_tz?: string | null;
   tz_matches_exit?: boolean;
+  tz_exit_pending?: boolean;
   real_time: string | null;
   hour: number | null;
   keep_system_tz_on_exit: boolean;
@@ -28,6 +33,17 @@ export interface TrayPopoverState {
   clean_room_route_label?: string | null;
   clean_room_profile_status?: string | null;
   clean_room_sandbox_running?: boolean;
+  ai_exit_label?: string | null;
+  ai_exit_country?: string | null;
+  ai_exit_tz?: string | null;
+  direct_exit_label?: string | null;
+  direct_exit_tz?: string | null;
+  is_selective_ai_route?: boolean;
+  third_party_vpn_conflict?: VpnConflictInfo | null;
+  quota_summary?: string | null;
+  vpn_connected?: boolean;
+  default_route_is_direct?: boolean;
+  key_routed_providers?: string[];
 }
 
 export function formatTzCity(iana?: string | null): string {
@@ -64,6 +80,7 @@ const mockTrayState: TrayPopoverState = {
   synced_target_tz: null,
   current_os_tz: null,
   tz_matches_exit: false,
+  tz_exit_pending: false,
   real_time: null,
   hour: null,
   keep_system_tz_on_exit: false,
@@ -80,6 +97,17 @@ const mockTrayState: TrayPopoverState = {
   clean_room_route_label: null,
   clean_room_profile_status: null,
   clean_room_sandbox_running: false,
+  ai_exit_label: null,
+  ai_exit_country: null,
+  ai_exit_tz: null,
+  direct_exit_label: null,
+  direct_exit_tz: null,
+  is_selective_ai_route: false,
+  third_party_vpn_conflict: null,
+  quota_summary: "Codex: ост. 84% · Claude: активен · AG: готов",
+  vpn_connected: false,
+  default_route_is_direct: true,
+  key_routed_providers: [],
 };
 
 export async function toggleTrayPopover(): Promise<boolean> {
@@ -108,7 +136,63 @@ export async function getTrayPopoverState(): Promise<TrayPopoverState> {
   if (isTauri()) {
     return await tauriInvoke<TrayPopoverState>("get_tray_popover_state");
   }
-  return { ...mockTrayState };
+  const defaultId = mockRoutesSnapshot.default_route_id;
+  const defaultRouteIsDirect = (!defaultId || defaultId === "__direct__") && !mockState.upstream_proxy?.enabled;
+  const providerLabels: Record<string, string> = {
+    anthropic: "Claude",
+    openai: "ChatGPT",
+    gemini: "Gemini",
+    antigravity: "Antigravity",
+  };
+  const effectiveEntries = Object.entries(mockRoutesSnapshot.effective ?? {});
+  const routedProviders: string[] = [];
+  let directCount = 0;
+  for (const [prov, rid] of effectiveEntries) {
+    if (rid && rid !== "__direct__" && mockRoutesSnapshot.routes.some((r) => r.id === rid && r.enabled)) {
+      routedProviders.push(providerLabels[prov] ?? prov);
+    } else {
+      directCount += 1;
+    }
+  }
+  const keyRoutedProviders = routedProviders.length > 0 && directCount > 0 ? routedProviders : [];
+  const activeRouteId = Object.values(mockRoutesSnapshot.effective ?? {}).find(
+    (id) => Boolean(id) && id !== "__direct__",
+  );
+  const activeRoute = activeRouteId
+    ? mockRoutesSnapshot.routes.find((r) => r.id === activeRouteId && r.enabled) ?? null
+    : null;
+  const isSelective = Boolean(activeRoute || mockState.upstream_proxy?.enabled);
+  const aiCountry = activeRoute?.country ?? (mockState.upstream_proxy?.enabled ? "NL" : null);
+  const aiLabel = aiCountry
+    ? (aiCountry.toUpperCase() === "US" ? "США" : countryName(aiCountry))
+    : activeRoute?.label ?? (mockState.upstream_proxy?.enabled ? "Ключ Заставы" : "Через ваш VPN");
+  const conflictName =
+    mockFlags.thirdPartyVpnConflict ||
+    (currentMockVpnScenario() === "overrides" ? "V2BOX Pro" : null);
+  const vpnConnected = currentMockVpnScenario() !== "none" || Boolean(conflictName);
+  return {
+    ...mockTrayState,
+    protection_active: mockFlags.sysproxyActive,
+    manual_killswitch: mockFlags.killswitchStatus,
+    is_selective_ai_route: isSelective,
+    ai_exit_country: aiCountry,
+    ai_exit_label: isSelective ? aiLabel : "Через ваш VPN",
+    direct_exit_label: vpnConnected ? "Через ваш VPN" : isSelective ? formatTzCity(mockFlags.osTzCurrent) : null,
+    direct_exit_tz: isSelective ? mockFlags.osTzCurrent : null,
+    vpn_connected: vpnConnected,
+    default_route_is_direct: defaultRouteIsDirect,
+    key_routed_providers: keyRoutedProviders,
+    third_party_vpn_conflict: isSelective && conflictName
+      ? {
+          vpn_name: conflictName,
+          vpn_names: [conflictName],
+          summary: `Сторонний VPN «${conflictName}» перехватывает системный маршрут.`,
+          effective_pac_enabled: false,
+          effective_url_matches: false,
+          browser_pac_policy_active: false,
+        }
+      : null,
+  };
 }
 
 export async function showMainWindow(section?: string): Promise<void> {

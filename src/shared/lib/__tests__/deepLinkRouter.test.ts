@@ -200,4 +200,33 @@ describe("deepLinkRouter", () => {
       payload: "eyJ2IjoxfQ",
     });
   });
+
+  it("routes valid zastava://pro/<payload>.<sig> and import?pro=... links to pro_token and rejects malformed ones", () => {
+    expect(classifyDeepLink("zastava://pro/abc.def")).toEqual({
+      kind: "pro_token",
+      rawUrl: "zastava://pro/abc.def",
+      token: "abc.def",
+    });
+
+    expect(classifyDeepLink("zastava://import?pro=AbCdEf_1.ZyXwVu_2/")).toEqual({
+      kind: "pro_token",
+      rawUrl: "zastava://pro/AbCdEf_1.ZyXwVu_2",
+      token: "AbCdEf_1.ZyXwVu_2",
+    });
+
+    const malformed = [
+      "zastava://pro",
+      "zastava://pro/",
+      "zastava://PRO/nodot",
+      "zastava://pro/.onlysig",
+      "zastava://pro/onlypayload.",
+      "zastava://pro/a.b.c",
+      "zastava://pro/abc.def?extra=1",
+      "zastava://pro/abc.def#frag",
+      "zastava://pro/abc+.def=",
+    ];
+    for (const url of malformed) {
+      expect(classifyDeepLink(url).kind, url).toBe("invalid");
+    }
+  });
 });

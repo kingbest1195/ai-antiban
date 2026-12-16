@@ -6,18 +6,33 @@ import { formatIp } from "../../shared/lib/format";
 import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
 import { useOffConfirm } from "./useOffConfirm";
 
+export interface OverviewHeroSelectiveRoute {
+  mode?: "user_vpn" | "hybrid" | "full_key";
+  countryLabel?: string;
+  ip?: string;
+  routeLabel?: string | null;
+  primaryTargetLabel?: string;
+  primaryExitLabel?: string;
+  note?: string | null;
+  secondaryTargetLabel?: string;
+  secondaryExitLabel?: string;
+}
+
 export interface OverviewHeroV4Props {
   protectionOn: boolean;
   startupPending?: boolean;
   toggling?: boolean;
   stopped: boolean;
   alert: boolean;
+  vpnConnected?: boolean;
   currentIp: string;
   countryCode?: string | null;
   countryName?: string | null;
   trustScore: number;
   riskLabel?: string;
-  riskTone?: "ok" | "warn" | "danger";
+  riskTone?: "ok" | "warn" | "danger" | "neutral" | "info";
+  dnsExemptNote?: string | null;
+  selectiveRoute?: OverviewHeroSelectiveRoute | null;
   pinned: boolean;
   strictPin: boolean;
   hideIpMode: boolean;
@@ -54,12 +69,15 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
     toggling = false,
     stopped,
     alert,
+    vpnConnected = false,
     currentIp,
     countryCode,
     countryName,
     trustScore,
     riskLabel = "Риск блокировки: низкий",
     riskTone = "ok",
+    dnsExemptNote = null,
+    selectiveRoute = null,
     pinned,
     strictPin,
     hideIpMode,
@@ -111,7 +129,9 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
           : "Вы защищены";
 
   const heroMetaCountry = !protectionOn
-    ? "Запросы к ИИ идут напрямую"
+    ? vpnConnected
+      ? "Защита выключена · трафик идёт через ваш VPN"
+      : "Запросы к ИИ идут напрямую"
     : stopped
       ? "Запросы ждут"
       : countryLabel;
@@ -172,9 +192,52 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
                 {pinBadge.label}
               </Badge>
             )}
-            <Badge tone={riskTone} icon={riskTone === "ok" ? undefined : "alert"}>
+            <Badge
+              tone={riskTone}
+              icon={riskTone === "ok" ? undefined : riskTone === "neutral" || riskTone === "info" ? "shield" : "alert"}
+            >
               {riskLabel}
             </Badge>
+            {dnsExemptNote && (
+              <span className="za-hero__note" data-testid="hero-dns-exempt-note">
+                {dnsExemptNote}
+              </span>
+            )}
+            {selectiveRoute && (
+              <div className="za-hero__split" data-testid="hero-selective-split">
+                <div className="za-hero__split-row">
+                  <span className="za-hero__split-k">
+                    {selectiveRoute.primaryTargetLabel || "ИИ-трафик"}
+                  </span>
+                  <span aria-hidden="true"> → </span>
+                  {selectiveRoute.primaryExitLabel ? (
+                    <strong className="za-hero__split-direct">{selectiveRoute.primaryExitLabel}</strong>
+                  ) : (
+                    <>
+                      <strong className="za-hero__split-v">
+                        {selectiveRoute.countryLabel}
+                        {selectiveRoute.ip ? ` · ${selectiveRoute.ip}` : ""}
+                      </strong>
+                      <span className="za-hero__split-meta">
+                        {" "}({selectiveRoute.routeLabel || "ключ Заставы"})
+                      </span>
+                    </>
+                  )}
+                </div>
+                {selectiveRoute.note && (
+                  <div className="za-hero__split-row">
+                    <span className="za-hero__split-meta">{selectiveRoute.note}</span>
+                  </div>
+                )}
+                {selectiveRoute.secondaryTargetLabel && selectiveRoute.secondaryExitLabel && (
+                  <div className="za-hero__split-row">
+                    <span className="za-hero__split-k">{selectiveRoute.secondaryTargetLabel}</span>
+                    <span aria-hidden="true"> → </span>
+                    <strong className="za-hero__split-direct">{selectiveRoute.secondaryExitLabel}</strong>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -184,7 +247,9 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
               Включить защиту
             </Button>
             <span className="zs-row__sub" style={{ alignSelf: "center" }}>
-              Обычные сайты работают как прежде
+              {vpnConnected
+                ? "Включите Заставу, чтобы страховать ИИ-приложения поверх вашего VPN"
+                : "Обычные сайты работают как прежде"}
             </span>
           </div>
         )}

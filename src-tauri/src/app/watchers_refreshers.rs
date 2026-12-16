@@ -173,3 +173,34 @@ pub(super) fn spawn_provider_matrix_refresher(app: &tauri::App, risk_auditor: &a
         }
     });
 }
+
+/// Non-blocking macOS Time Machine exclusion for `app_data_dir` and `ownership`, synced with
+/// `state.v43.tmutil_excluded` so subsequent launches skip spawning `tmutil`.
+pub(super) fn spawn_tmutil_exclusion_sync(app: &tauri::App, app_state: &state::AppState) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let Ok(data_dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let state = app_state.clone();
+    tauri::async_runtime::spawn(async move {
+        if state.is_tmutil_excluded().await {
+            crate::sysproxy::platform::mark_tmutil_excluded(&data_dir);
+            return;
+        }
+        let dir_for_task = data_dir.clone();
+        let excluded_ok = tokio::task::spawn_blocking(move || {
+            let root_ok = crate::sysproxy::platform::run_tmutil_exclusion_blocking(&dir_for_task);
+            let own_ok = crate::sysproxy::platform::run_tmutil_exclusion_blocking(
+                &dir_for_task.join("ownership"),
+            );
+            root_ok && own_ok
+        })
+        .await
+        .unwrap_or(false);
+        if excluded_ok {
+            let _ = state.set_tmutil_excluded(true).await;
+        }
+    });
+}

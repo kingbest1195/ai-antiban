@@ -74,6 +74,13 @@ impl ProxyServer {
         }
 
         let ua_for_dna = user_agent.clone();
+        if !is_canary && super::http_handler::is_creator_or_custom_host(&host, &st_snapshot) {
+            return self
+                .handle_creator_or_custom_connect(
+                    client, &host, port, provider_opt, &st_snapshot, peer_port, ua_for_dna,
+                )
+                .await;
+        }
         let provider = match provider_opt {
             Some(p) => {
                 // Only a tunnel to an enabled AI host is an AI request (the canary is Zastava's
@@ -165,10 +172,7 @@ impl ProxyServer {
             // Fixed exit IP: local network / VPN changes do not concern this provider.
             // Only the manual kill-switch ("СТОП СЕТИ") stops it.
             if self.guard.is_manual_killswitch() {
-                self.state
-                    .stats()
-                    .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
-                self.ai_dna.record_intercepted_leak(&host);
+                self.record_connect_block(&host, provider.as_str(), "??");
                 if is_canary {
                     return send_canary_intercepted(client).await;
                 }
@@ -195,13 +199,7 @@ impl ProxyServer {
                 Gate::Open => {}
                 Gate::Pending => {
                     if is_canary {
-                        self.state.stats().record_intercepted(
-                            &host,
-                            provider.as_str(),
-                            "BLOCKED",
-                            "??",
-                        );
-                        self.ai_dna.record_intercepted_leak(&host);
+                        self.record_connect_block(&host, provider.as_str(), "??");
                         return send_canary_intercepted(client).await;
                     }
                     let Some(decision) = self
@@ -211,13 +209,7 @@ impl ProxyServer {
                         return Ok(());
                     };
                     if decision != Gate::Open {
-                        self.state.stats().record_intercepted(
-                            &host,
-                            provider.as_str(),
-                            "BLOCKED",
-                            "??",
-                        );
-                        self.ai_dna.record_intercepted_leak(&host);
+                        self.record_connect_block(&host, provider.as_str(), "??");
                         return send_forbidden(
                             client,
                             "Network change blocked by Zastava Risk Auditor: connection was not confirmed.",
@@ -227,26 +219,14 @@ impl ProxyServer {
                 }
                 Gate::Blocked => {
                     if is_canary {
-                        self.state.stats().record_intercepted(
-                            &host,
-                            provider.as_str(),
-                            "BLOCKED",
-                            "??",
-                        );
-                        self.ai_dna.record_intercepted_leak(&host);
+                        self.record_connect_block(&host, provider.as_str(), "??");
                         return send_canary_intercepted(client).await;
                     }
                     if !self
                         .try_silent_recovery_on_startup(provider, &selection, route.is_some())
                         .await
                     {
-                        self.state.stats().record_intercepted(
-                            &host,
-                            provider.as_str(),
-                            "BLOCKED",
-                            "??",
-                        );
-                        self.ai_dna.record_intercepted_leak(&host);
+                        self.record_connect_block(&host, provider.as_str(), "??");
                         return send_forbidden(
                         client,
                         "Network change blocked by Zastava Risk Auditor: switch back to the trusted IP or confirm the new network.",
@@ -260,20 +240,14 @@ impl ProxyServer {
         // Step 1: Check if provider is blocked
         if self.state.is_provider_blocked(provider.as_str()).await {
             if is_canary {
-                self.state
-                    .stats()
-                    .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
-                self.ai_dna.record_intercepted_leak(&host);
+                self.record_connect_block(&host, provider.as_str(), "??");
                 return send_canary_intercepted(client).await;
             }
             if !self
                 .try_silent_recovery_on_startup(provider, &selection, route.is_some())
                 .await
             {
-                self.state
-                    .stats()
-                    .record_intercepted(&host, provider.as_str(), "BLOCKED", "??");
-                self.ai_dna.record_intercepted_leak(&host);
+                self.record_connect_block(&host, provider.as_str(), "??");
                 return send_forbidden(
                     client,
                     "Requests to this provider are blocked until network change.",

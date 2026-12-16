@@ -1,9 +1,26 @@
 use super::fs;
 use super::parsing::{is_gateway_host_port, parse_gateway_port_from_pac_url};
 use super::shell_rc;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+
+/// Third-party VPN conflict detected when a connected VPN owns macOS `scutil --proxy`
+/// (`effective proxy differs while vpn active`) and overrides Zastava's PAC routing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VpnConflictInfo {
+    pub vpn_name: String,
+    #[serde(default)]
+    pub vpn_names: Vec<String>,
+    pub summary: String,
+    #[serde(default)]
+    pub effective_pac_enabled: Option<bool>,
+    #[serde(default)]
+    pub effective_url_matches: bool,
+    #[serde(default)]
+    pub browser_pac_policy_active: bool,
+}
 
 /// Runtime state of the protection: what this process switched on. The durable facts (what was
 /// changed and what was there before) are in the ownership journal, not here.
@@ -14,6 +31,7 @@ pub(crate) struct SysState {
     browser_pac_policy_active: AtomicBool,
     last_pac_url: Mutex<Option<String>>,
     chained_proxy: Mutex<Option<String>>,
+    third_party_vpn_conflict: Mutex<Option<VpnConflictInfo>>,
     /// Proxy address (`http://127.0.0.1:<port>`, port) written into the CLI / IDE files, `None`
     /// while the CLI / IDE protection is off.
     cli_proxy: Mutex<Option<(String, u16)>>,
@@ -33,6 +51,7 @@ impl SysState {
             browser_pac_policy_active: AtomicBool::new(false),
             last_pac_url: Mutex::new(None),
             chained_proxy: Mutex::new(None),
+            third_party_vpn_conflict: Mutex::new(None),
             cli_proxy: Mutex::new(None),
             cli_tz: Mutex::new(None),
             cli_mode: AtomicU8::new(0),
@@ -143,6 +162,19 @@ impl SysState {
         }
     }
 
+    pub(crate) fn third_party_vpn_conflict(&self) -> Option<VpnConflictInfo> {
+        self.third_party_vpn_conflict
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+    }
+
+    pub(crate) fn set_third_party_vpn_conflict(&self, conflict: Option<VpnConflictInfo>) {
+        if let Ok(mut g) = self.third_party_vpn_conflict.lock() {
+            *g = conflict;
+        }
+    }
+
     /// Everything off: protection switched off, nothing remembered. The CLI mode is a setting,
     /// not a runtime fact, and stays.
     pub(crate) fn reset(&self) {
@@ -154,6 +186,7 @@ impl SysState {
         self.set_cli_tz(None);
         self.set_last_pac_url(None);
         self.set_chained_proxy(None);
+        self.set_third_party_vpn_conflict(None);
     }
 }
 

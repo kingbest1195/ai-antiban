@@ -70,7 +70,7 @@ vi.mock("react", () => ({
   useMemo: hookState.useMemo,
 }));
 
-import { balanceOverviewColumns, useOverviewColumnBalance } from "./overviewColumnBalance";
+import { balanceOverviewColumns, measureIntrinsicCardHeight, useOverviewColumnBalance } from "./overviewColumnBalance";
 
 describe("overviewColumnBalance", () => {
   const originalResizeObserver = globalThis.ResizeObserver;
@@ -264,5 +264,39 @@ describe("overviewColumnBalance", () => {
       left: 333,
       right: 400,
     });
+  });
+
+  it("measureIntrinsicCardHeight игнорирует растяжение .za-fill и auto-отступ .za-feed__foot", () => {
+    const originalGetComputedStyle = globalThis.getComputedStyle;
+    const makeChild = (h: number, isFoot = false) => ({
+      classList: { contains: (cls: string) => isFoot && cls === "za-feed__foot" },
+      getBoundingClientRect: () => ({ height: h }),
+      _style: { display: "flex", marginTop: isFoot ? "180px" : "12px", marginBottom: "0px" },
+    });
+    const head = { ...makeChild(24), _style: { display: "flex", marginTop: "0px", marginBottom: "8px" } };
+    const feed = { ...makeChild(198), _style: { display: "flex", marginTop: "12px", marginBottom: "0px" } };
+    const foot = makeChild(38, true);
+
+    const stretchedCard = {
+      classList: { contains: (cls: string) => cls === "za-fill" },
+      getBoundingClientRect: () => ({ height: 680 }),
+      children: [head, feed, foot],
+      _style: {
+        paddingTop: "16px",
+        paddingBottom: "16px",
+        borderTopWidth: "0px",
+        borderBottomWidth: "0px",
+        rowGap: "0px",
+        gap: "0px",
+      },
+    } as unknown as HTMLElement;
+
+    globalThis.getComputedStyle = ((el: { _style?: Record<string, string> }) => el._style ?? {}) as unknown as typeof getComputedStyle;
+    try {
+      // 16+16 + 24+8 + 198+12 + 38 (foot marginTop 180px игнорируется) = 312, а не 680
+      expect(measureIntrinsicCardHeight(stretchedCard)).toBe(312);
+    } finally {
+      globalThis.getComputedStyle = originalGetComputedStyle;
+    }
   });
 });

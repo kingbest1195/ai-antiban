@@ -66,6 +66,7 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
     let mut preset: Option<String> = None;
     let mut supporter: Option<String> = None;
     let mut setup: Option<String> = None;
+    let mut pro: Option<String> = None;
 
     for pair in query.split('&') {
         let Some((raw_k, raw_v)) = pair.split_once('=') else {
@@ -85,6 +86,7 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
             "preset" if preset.is_none() => preset = Some(val),
             "supporter" if supporter.is_none() => supporter = Some(val),
             "setup" if setup.is_none() => setup = Some(val),
+            "pro" if pro.is_none() => pro = Some(val),
             _ => {}
         }
     }
@@ -106,6 +108,9 @@ fn unwrap_import_query(scheme: &str, query: &str, depth: u8) -> Option<String> {
     }
     if let Some(val) = setup {
         return normalize_inner(&format!("{scheme}setup/{val}"), depth + 1);
+    }
+    if let Some(val) = pro {
+        return normalize_inner(&format!("{scheme}pro/{val}"), depth + 1);
     }
     None
 }

@@ -71,6 +71,9 @@ pub async fn add_route(
     let _runtime_lock = super::claude::lock_profile_runtime().await;
     let raw_key = route.raw_key.clone();
     let id = state.upsert_route(route).await.map_err(|e| e.to_string())?;
+    if let Some(pro_tok) = routing::key::extract_pro_token_from_route_key(&key) {
+        crate::licensing::ingest_pro_token_into_state(&state, &pro_tok, "key_v2").await;
+    }
     auditor.resolver.invalidate_route(&id).await;
     match auditor::profile_switcher::sync_profiles_for_route_update(&id, Some(&raw_key)) {
         Ok(Some(active_key)) => {
@@ -149,13 +152,43 @@ pub async fn remove_route(
         routing::RouteSelection::Route(_)
     );
     guard.sync_provider_route_change(crate::state::PROVIDER_ANTHROPIC, anthropic_routed);
+    let data = state.get_data().await;
+    sync_route_change_runtime(&data, Some(&app)).await;
     Ok(snapshot(&state).await)
+}
+
+async fn sync_route_change_runtime(
+    data: &crate::state::AppStateData,
+    app: Option<&tauri::AppHandle>,
+) {
+    use tauri::{Emitter, Manager};
+    if crate::commands::tray_window::should_suppress_vpn_conflict(data) {
+        crate::sysproxy::clear_third_party_vpn_conflict();
+    }
+    if let Some(app_handle) = app {
+        if let Some(pm) = app_handle.try_state::<proxy::ProxyManager>() {
+            pm.coverage.invalidate_facts();
+        }
+        if crate::sysproxy::is_sysproxy_active() {
+            let _ = tokio::task::spawn_blocking(|| {
+                let _ = crate::sysproxy::refresh_if_services_changed();
+                crate::sysproxy::reconcile_browser_pac_prefs(None);
+            })
+            .await;
+            if crate::commands::tray_window::should_suppress_vpn_conflict(data) {
+                crate::sysproxy::clear_third_party_vpn_conflict();
+            }
+        }
+        let _ = app_handle.emit("tray://state-changed", ());
+        let _ = app_handle.emit("sysproxy://changed", ());
+    }
 }
 
 #[tauri::command]
 pub async fn set_route_enabled(
     id: String,
     enabled: bool,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
 ) -> Result<RoutesSnapshot, String> {
     if !state
@@ -165,6 +198,8 @@ pub async fn set_route_enabled(
     {
         return Err(format!("Маршрут не найден: {id}"));
     }
+    let data = state.get_data().await;
+    sync_route_change_runtime(&data, Some(&app)).await;
     Ok(snapshot(&state).await)
 }
 
@@ -172,6 +207,7 @@ pub async fn set_route_enabled(
 pub async fn bind_provider_route(
     provider: String,
     route_id: Option<String>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
 ) -> Result<RoutesSnapshot, String> {
@@ -186,12 +222,15 @@ pub async fn bind_provider_route(
         routing::RouteSelection::Route(_)
     );
     guard.sync_provider_route_change(provider, is_routed);
+    let data = state.get_data().await;
+    sync_route_change_runtime(&data, Some(&app)).await;
     Ok(snapshot(&state).await)
 }
 
 #[tauri::command]
 pub async fn set_default_route(
     route_id: Option<String>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
 ) -> Result<RoutesSnapshot, String> {
@@ -207,6 +246,8 @@ pub async fn set_default_route(
         );
         guard.sync_provider_route_change(provider, is_routed);
     }
+    let data = state.get_data().await;
+    sync_route_change_runtime(&data, Some(&app)).await;
     Ok(snapshot(&state).await)
 }
 

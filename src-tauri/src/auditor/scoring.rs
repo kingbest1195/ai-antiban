@@ -15,6 +15,20 @@ pub struct Verdict {
     pub unknown_count: u8,
     pub applicable_count: u8,
     pub incomplete: bool,
+    pub effective_passed_count: u8,
+    pub effective_total_count: u8,
+    pub dns_probe_exempt_count: u8,
+    pub dns_probe_exempt: bool,
+}
+
+/// Synchronized readiness counts excluding not-applicable and exempt DNS unknown checks
+/// (e.g. 12 of 12 when indices 6 and 10 fail transiently with `DNS_WHOAMI_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EffectiveCheckCounts {
+    pub passed: u8,
+    pub effective_total: u8,
+    pub dns_probe_exempt_count: u8,
+    pub dns_probe_exempt: bool,
 }
 
 /// `(unknown_count, applicable_count)`: not-applicable checks are in neither.
@@ -25,10 +39,34 @@ pub fn count_checks(checks: &[CheckResult]) -> (u8, u8) {
     (unknown.min(255) as u8, applicable.min(255) as u8)
 }
 
+/// Computes effective `(passed, effective_total)` excluding not-applicable checks and exempt DNS
+/// resolver `Unknown` probes so transient whoami/geo outages do not show `12/14` on a 100% Green report.
+pub fn effective_check_counts(checks: &[CheckResult]) -> EffectiveCheckCounts {
+    let (_, applicable_count) = count_checks(checks);
+    let passed = checks
+        .iter()
+        .filter(|c| c.status == CheckStatus::Ok)
+        .count()
+        .min(255) as u8;
+    let exempt = checks
+        .iter()
+        .enumerate()
+        .filter(|(idx, c)| is_exempt_dns_unknown(*idx, c))
+        .count()
+        .min(usize::from(applicable_count)) as u8;
+    let effective_total = applicable_count.saturating_sub(exempt);
+    EffectiveCheckCounts {
+        passed,
+        effective_total,
+        dns_probe_exempt_count: exempt,
+        dns_probe_exempt: exempt > 0,
+    }
+}
+
 /// Failed/timed-out/disagreeing DNS resolver probes (indices 6 and 10) must not cap the trust
 /// score at 94 or flip the report into `incomplete`/yellow when every other check is clean.
 /// `DNS_WHOAMI_FAKE_IP` (active local TUN DNS stub) is intentionally NOT exempted here.
-fn is_exempt_dns_unknown(index: usize, check: &CheckResult) -> bool {
+pub fn is_exempt_dns_unknown(index: usize, check: &CheckResult) -> bool {
     if !matches!(index, 6 | 10) || !check.is_unknown() || check.is_not_applicable() {
         return false;
     }
@@ -115,11 +153,17 @@ pub fn score_checks(checks: &[CheckResult], is_pinned: bool) -> Verdict {
         OverallStatus::Green
     };
 
+    let effective = effective_check_counts(checks);
+
     Verdict {
         overall_status,
         trust_score: score as u8,
         unknown_count,
         applicable_count,
         incomplete: scoring_unknown_count > 0,
+        effective_passed_count: effective.passed,
+        effective_total_count: effective.effective_total,
+        dns_probe_exempt_count: effective.dns_probe_exempt_count,
+        dns_probe_exempt: effective.dns_probe_exempt,
     }
 }

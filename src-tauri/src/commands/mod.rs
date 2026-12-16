@@ -1,5 +1,6 @@
 //! Tauri command handlers, grouped by domain. Registered in `app::run()` via `generate_handler!`.
 
+pub mod agent_hygiene;
 pub mod ai_dna;
 pub mod antigravity_shield;
 pub mod audit;
@@ -17,6 +18,8 @@ pub mod guard_bridge;
 pub mod interception;
 pub mod payment;
 pub mod preflight;
+pub mod pro;
+pub mod quota_cockpit;
 pub mod restart_ai_app;
 pub mod restart_app;
 pub mod routes;

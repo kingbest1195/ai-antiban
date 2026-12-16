@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { CSSProperties, RefObject } from "react";
 import type { GatewayStatsSnapshot, RecentGatewayEvent } from "../../types";
 import { Button, cx } from "../../ui";
 import { writeClipboard } from "../../shared/lib/clipboard";
@@ -22,7 +22,7 @@ export interface OverviewFeedV4Props {
 }
 
 function eventKey(ev: RecentGatewayEvent): string {
-  return `${ev.timestamp}-${ev.host}-${ev.action}`;
+  return `${ev.timestamp}-${ev.host}-${ev.action}-${ev.provider}`;
 }
 
 /**
@@ -128,6 +128,7 @@ export function OverviewFeedV4({
   ];
 
   const newEvClass = animSeq > 0 ? (animSeq % 2 ? "za-ev--b" : "za-ev--new") : "";
+  const seenKeys = new Map<string, number>();
 
   return (
     <section ref={cardRef} className="zs-card za-fill" aria-label="Лента шлюза" data-tour="overview-feed">
@@ -154,38 +155,50 @@ export function OverviewFeedV4({
         ))}
       </div>
 
-      <ul className="za-feed" aria-live="polite">
-        {visibleFeed.map((ev, idx) => {
-          const { category, statusLabel } = classifyGatewayEvent(ev);
-          const displayHost = maskIpsInText(ev.host, hideIpMode);
-          const dotClass =
-            category === "protected"
-              ? "za-ev__dot--ok"
-              : category === "manualAllow"
-                ? "za-ev__dot--warn"
-                : category === "failure"
-                  ? "za-ev__dot--danger"
-                  : "";
-          return (
-            <li
-              key={`${eventKey(ev)}-${idx}`}
-              className={cx("za-ev", idx === 0 && newEvClass)}
-            >
-              <span className={cx("za-ev__dot", dotClass)} aria-hidden="true" />
-              <span className="za-ev__host">{displayHost}</span>
-              <span className="za-ev__meta">
-                {statusLabel} · {formatClock(ev.timestamp)}
-              </span>
-            </li>
-          );
-        })}
+      <ul
+        className="za-feed"
+        aria-live="polite"
+        style={{ "--za-feed-rows": feedRows } as CSSProperties}
+      >
+        {visibleFeed.length === 0 ? (
+          <li className="za-feed__empty">
+            <p className="za-lead" style={{ padding: "12px 0" }}>
+              Событий по этому фильтру пока нет.
+            </p>
+          </li>
+        ) : (
+          visibleFeed.map((ev, idx) => {
+            const { category, statusLabel } = classifyGatewayEvent(ev);
+            const displayHost = maskIpsInText(ev.host, hideIpMode);
+            const baseKey = eventKey(ev);
+            const occ = seenKeys.get(baseKey) ?? 0;
+            seenKeys.set(baseKey, occ + 1);
+            const stableKey = occ === 0 ? baseKey : `${baseKey}#${occ}`;
+            const dotClass =
+              category === "protected"
+                ? "za-ev__dot--ok"
+                : category === "manualAllow"
+                  ? "za-ev__dot--warn"
+                  : category === "failure"
+                    ? "za-ev__dot--danger"
+                    : "";
+            return (
+              <li
+                key={stableKey}
+                className={cx("za-ev", idx === 0 && newEvClass)}
+              >
+                <span className={cx("za-ev__dot", dotClass)} aria-hidden="true" />
+                <span className="za-ev__host" title={displayHost}>
+                  {displayHost}
+                </span>
+                <span className="za-ev__meta">
+                  {statusLabel} · {formatClock(ev.timestamp)}
+                </span>
+              </li>
+            );
+          })
+        )}
       </ul>
-
-      {visibleFeed.length === 0 && (
-        <p className="za-lead" style={{ padding: "12px 0" }}>
-          Событий по этому фильтру пока нет.
-        </p>
-      )}
 
       <div className="za-feed__foot">
         <Button

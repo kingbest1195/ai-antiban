@@ -16,6 +16,20 @@ const AI_CLI_IDS = new Set(["claude-code", "gemini-cli", "codex-cli", "opencode"
 /** Ключ шага для приложений (например, Codex Desktop MSIX), которым нужен системный TUN VPN. */
 export const CODEX_MSIX_SYSTEM_VPN_STEP = "codex_msix_system_vpn";
 
+/** Нативные десктопные клиенты, которые могут использовать UDP/QUIC в обход системного PAC. */
+export const UDP_QUIC_NATIVE_CLIENT_IDS = new Set(["chatgpt-desktop", "codex-desktop", "antigravity"]);
+
+export const UDP_QUIC_NATIVE_CLIENT_HINT =
+  "Может идти через UDP/QUIC в обход системного PAC — до выхода v5.0.0 надёжнее режим «Через ваш VPN / Happ».";
+
+/** Возвращает true для нативных десктопных клиентов с риском обхода системного PAC через UDP/QUIC. */
+export function isUdpQuicBypassClient(
+  app: Pick<AppCoverageItem, "id">,
+  view: CoverageView,
+): boolean {
+  return UDP_QUIC_NATIVE_CLIENT_IDS.has(app.id) && view !== "confirmed";
+}
+
 /** Приложение не покрывается системным PAC и требует системного TUN VPN (рекомендация, не поломка защиты). */
 export function isSystemVpnAdvisoryApp(app: Pick<AppCoverageItem, "status" | "manual_steps">): boolean {
   return app.status === "off" && (app.manual_steps as readonly string[]).includes(CODEX_MSIX_SYSTEM_VPN_STEP);

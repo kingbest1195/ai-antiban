@@ -137,6 +137,9 @@ pub async fn create_claude_profile_cmd(
     if let Some(ref k) = bind_upstream_key {
         let route = routing::parse_route_key(k, crate::auditor::network::current_timestamp())?;
         state.upsert_route(route).await.map_err(|e| e.to_string())?;
+        if let Some(pro_tok) = routing::key::extract_pro_token_from_route_key(k) {
+            crate::licensing::ingest_pro_token_into_state(&state, &pro_tok, "key_v2").await;
+        }
     }
     let resp = auditor::profile_switcher::create_claude_profile(
         &name,
@@ -242,6 +245,9 @@ pub async fn bind_upstream_to_claude_profile_cmd(
     if let Some(ref k) = upstream_key {
         let route = routing::parse_route_key(k, crate::auditor::network::current_timestamp())?;
         state.upsert_route(route).await.map_err(|e| e.to_string())?;
+        if let Some(pro_tok) = routing::key::extract_pro_token_from_route_key(k) {
+            crate::licensing::ingest_pro_token_into_state(&state, &pro_tok, "key_v2").await;
+        }
     }
     let resp = auditor::profile_switcher::update_profile_bound_upstream(
         &profile_id,

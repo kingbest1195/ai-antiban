@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { OsTzSyncStatus, RiskReport } from "../../types";
 import {
   getOsTimezoneSyncStatus,
@@ -163,15 +163,17 @@ interface Options {
   activeReport: RiskReport | null;
   runFullAudit: (force?: boolean, silentError?: boolean) => Promise<void>;
   showToast: ShowToast;
+  startupPending?: boolean;
 }
 
 /** Синхронизация часового пояса ИИ-инструментов и системного пояса ОС с IP. */
-export function useTimezoneSync({ activeReport, runFullAudit, showToast }: Options) {
+export function useTimezoneSync({ activeReport, runFullAudit, showToast, startupPending = false }: Options) {
   const [syncingTz, setSyncingTz] = useState<boolean>(false);
   const [tzSyncedNotice, setTzSyncedNotice] = useState<boolean>(false);
 
   const targetTz = activeReport?.telemetry?.timezone;
   const osTz = useOsTimezoneSync(targetTz);
+  const prevStartupPendingRef = useRef(startupPending);
 
   useEffect(() => {
     registeredContext = { targetTz, runFullAudit, showToast };
@@ -182,6 +184,14 @@ export function useTimezoneSync({ activeReport, runFullAudit, showToast }: Optio
       registeredContext = {};
     };
   }, [targetTz, runFullAudit, showToast]);
+
+  useEffect(() => {
+    const wasPending = prevStartupPendingRef.current;
+    prevStartupPendingRef.current = startupPending;
+    if (wasPending && !startupPending) {
+      void refreshSharedOsTzStatus(targetTz);
+    }
+  }, [startupPending, targetTz]);
 
   const handleSyncTz = useCallback(
     async (tzOverride?: string) => {

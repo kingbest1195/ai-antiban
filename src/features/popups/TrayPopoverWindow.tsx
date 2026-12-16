@@ -22,6 +22,7 @@ export interface TrayPopoverWindowProps {
   onToggleSilence?: (next: boolean) => Promise<void> | void;
   onRunChecks?: () => Promise<void> | void;
   onOpenMain?: () => Promise<void> | void;
+  onOpenQuotaCockpit?: () => Promise<void> | void;
   onOpenTelegramGuard?: () => Promise<void> | void;
   onOpenCleanRoom?: () => Promise<void> | void;
   onLaunchSandbox?: (profileId: string) => Promise<void> | void;
@@ -85,7 +86,17 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
           </div>
         )}
 
-        {!c.state.tz_synced && !c.tzMatched && (
+        {!c.state.tz_synced && c.tzPending && (
+          <div className="zp-row" data-testid="tray-tz-pending">
+            <Icon name="info" size={16} />
+            <div className="zp-row__b">
+              <p className="zp-row__t">Часовой пояс</p>
+              <p className="zp-row__s">Определяем пояс выхода…</p>
+            </div>
+          </div>
+        )}
+
+        {!c.state.tz_synced && !c.tzMatched && !c.tzPending && (
           <div className="zp-row" data-testid="tray-tz-unsynced">
             <Icon name="info" size={16} />
             <div className="zp-row__b">
@@ -158,6 +169,22 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
           </div>
           <Icon name="chev" size={14} />
         </button>
+
+        {c.quotaSummaryText && (
+          <button
+            type="button"
+            className="zp-row zp-row--action"
+            data-testid="tray-quota-summary"
+            onClick={() => void c.handleOpenQuotaCockpit()}
+          >
+            <Icon name="pulse" size={16} />
+            <div className="zp-row__b">
+              <p className="zp-row__t">Квоты ИИ</p>
+              <p className="zp-row__s">{c.quotaSummaryText}</p>
+            </div>
+            <Icon name="chev" size={14} />
+          </button>
+        )}
       </div>
 
       <div className="zp-tray__foot">

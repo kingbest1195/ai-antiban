@@ -576,3 +576,67 @@ fn f8_pac_hardening_normalizes_domains_preserves_custom_and_emits_wildcards() {
     assert!(!pac_no_google.contains("*-aiplatform.googleapis.com"));
     assert!(!pac_no_google.contains("*cloudcode-pa*.googleapis.com"));
 }
+
+#[test]
+fn creator_preset_pac_routes_all_creator_domains_and_subdomains_without_touching_perplexity_or_custom()
+ {
+    use crate::auditor::geo_matrix::{CREATOR_PRESET_DOMAINS, is_creator_preset_host};
+    use crate::proxy::pac_options::PacFilterOptions;
+
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let custom = vec!["my-studio.internal.example".to_string()];
+
+    // Off by default: creator domains go DIRECT, custom domain stays proxied, Perplexity stays off.
+    let domains_off = get_all_ai_domains_filtered_with_pac_options(
+        &matrix,
+        &custom,
+        &HashSet::new(),
+        PacFilterOptions::default(),
+    );
+    let pac_off = generate_pac_script(&domains_off, "127.0.0.1:8899", None);
+    for host in CREATOR_PRESET_DOMAINS {
+        assert!(is_creator_preset_host(host), "{host}");
+        assert!(!DEFAULT_AI_DOMAINS.contains(host), "{host}");
+        assert_eq!(eval_pac_find_proxy(&pac_off, host), "DIRECT", "{host}");
+    }
+    assert_eq!(
+        eval_pac_find_proxy(&pac_off, "my-studio.internal.example"),
+        "PROXY 127.0.0.1:8899"
+    );
+    assert_eq!(eval_pac_find_proxy(&pac_off, "perplexity.ai"), "DIRECT");
+
+    // On: all creator domains and their subdomains route via proxy; Perplexity stays independent.
+    let domains_on = get_all_ai_domains_filtered_with_pac_options(
+        &matrix,
+        &custom,
+        &HashSet::new(),
+        PacFilterOptions {
+            creator_preset_enabled: true,
+            ..Default::default()
+        },
+    );
+    let pac_on = generate_pac_script(&domains_on, "127.0.0.1:8899", None);
+    for host in [
+        "midjourney.com",
+        "cdn.midjourney.com",
+        "higgsfield.ai",
+        "api.higgsfield.ai",
+        "suno.com",
+        "studio-api.suno.ai",
+        "suno.ai",
+        "runwayml.com",
+        "app.runwayml.com",
+        "api.runwayml.com",
+        "klingai.com",
+        "app.klingai.com",
+        "my-studio.internal.example",
+    ] {
+        assert_eq!(
+            eval_pac_find_proxy(&pac_on, host),
+            "PROXY 127.0.0.1:8899",
+            "expected proxy for {host}"
+        );
+    }
+    assert_eq!(eval_pac_find_proxy(&pac_on, "perplexity.ai"), "DIRECT");
+    assert_eq!(eval_pac_find_proxy(&pac_on, "pplx.ai"), "DIRECT");
+}

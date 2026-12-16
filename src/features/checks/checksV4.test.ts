@@ -124,4 +124,22 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     expect(EX_TEXTS.silence.text).toContain("Добавлю 8 параметров");
     expect(EX_TEXTS.silence.text).not.toContain("6 строк");
   });
+
+  it("Wave 4C: getSurvivalSummary() кормит GuardBridge/диагностику и не дублирует trustScore в PreFlightHeroCard", async () => {
+    const { getSurvivalSummary } = await import("../../utils/api/preflight");
+    const summary = await getSurvivalSummary();
+    expect(typeof summary.last_xray_score).toBe("number");
+    expect(typeof summary.zero_leak_streak_days).toBe("number");
+
+    const okHtml = renderToStaticMarkup(
+      createElement(PreFlightHeroCard, {
+        initialReport: {
+          target: "claude", checked_at: 1, duration_ms: 100, green_light: true, auto_fix_applied: false, can_rollback: false,
+          steps: [{ step: 1, id: "connection_exit", title: "Подключение", status: "ok", summary: "Ок", auto_fixed: false }],
+        },
+      }),
+    );
+    expect(okHtml).not.toContain(`${summary.zero_leak_streak_days} дн.`);
+    expect(okHtml).not.toContain("Доверие к адресу");
+  });
 });

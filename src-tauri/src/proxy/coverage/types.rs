@@ -125,6 +125,9 @@ pub struct CoverageSnapshot {
     /// Display names of installed Chromium browsers where PAC is confirmed active.
     #[serde(default)]
     pub browsers_pac_active: Vec<String>,
+    /// Active macOS third-party VPN conflict overriding `scutil --proxy`.
+    #[serde(default)]
+    pub third_party_vpn_conflict: Option<crate::sysproxy::VpnConflictInfo>,
 }
 
 /// What kind of connection reached the gateway.

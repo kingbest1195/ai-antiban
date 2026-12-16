@@ -73,13 +73,14 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-win--compact .za-counter b { font-size: 17px; line-height: 22px; }
 
 .za-feed { display: flex; flex-direction: column; margin-top: 12px; }
+.za-win:not(.za-win--compact) .za-feed { min-height: calc(var(--za-feed-rows, 6) * 33px); }
 .za-ev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .za-ev:first-child { border-top: 0; }
 .za-ev__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
 .za-ev__dot--ok { background: var(--brand); }
 .za-ev__dot--danger { background: var(--danger); }
 .za-ev__dot--warn { background: var(--warn); }
-.za-ev__host { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.za-ev__host { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .za-ev__meta { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
 .za-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
 .za-feed__foot { margin-top: auto; padding-top: 10px; display: flex; gap: 8px; }

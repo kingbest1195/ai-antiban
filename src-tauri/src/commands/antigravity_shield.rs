@@ -7,9 +7,13 @@ use tauri::Manager;
 
 use super::AppContext;
 use super::error_fmt::{cmd_err, cmd_task_err};
+use crate::auditor::antigravity_cleaner::{
+    AntigravityReanimateResult, reanimate_antigravity_with_backup_root,
+};
 use crate::auditor::antigravity_shield::{
-    AntigravityBillingDiagnosis, AntigravityShieldReport, apply_antigravity_full_preset,
-    diagnose_google_400, evaluate_antigravity_shield,
+    AntigravityBillingDiagnosis, AntigravityReanimatorReport, AntigravityShieldReport,
+    apply_antigravity_full_preset, diagnose_google_400, evaluate_antigravity_reanimator,
+    evaluate_antigravity_shield,
 };
 use crate::auditor::claude_exporter::get_home_dir;
 use crate::bunker::project_discover::{
@@ -38,7 +42,32 @@ pub async fn get_antigravity_shield_status(
     auditor: tauri::State<'_, auditor::Auditor>,
 ) -> Result<AntigravityShieldReport, String> {
     let data_dir = resolve_data_dir(&app)?;
-    Ok(evaluate_antigravity_shield(&auditor, &state, &data_dir).await)
+    let (mut report, reanimator) = tokio::join!(
+        evaluate_antigravity_shield(&auditor, &state, &data_dir),
+        evaluate_antigravity_reanimator(&auditor, &state),
+    );
+    report.reanimator = Some(reanimator);
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn get_antigravity_reanimator_status(
+    state: tauri::State<'_, AppContext>,
+    auditor: tauri::State<'_, auditor::Auditor>,
+) -> Result<AntigravityReanimatorReport, String> {
+    Ok(evaluate_antigravity_reanimator(&auditor, &state).await)
+}
+
+#[tauri::command]
+pub async fn reanimate_antigravity(
+    app: tauri::AppHandle,
+) -> Result<AntigravityReanimateResult, String> {
+    let backup_root = app.path().app_data_dir().ok().map(|d| d.join("backups"));
+    tokio::task::spawn_blocking(move || {
+        reanimate_antigravity_with_backup_root(backup_root.as_deref())
+    })
+    .await
+    .map_err(|e| cmd_task_err("Reanimate Antigravity", e))
 }
 
 #[tauri::command]

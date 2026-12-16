@@ -32,6 +32,7 @@ pub use ide_scanners::proxy_value_targets_gateway;
 use ide_scanners::{AntigravityKind, antigravity_kind, jetbrains_fact, listing_has_antigravity};
 #[cfg(target_os = "macos")]
 pub(crate) use pac_verify::detect_macos_vpn_state;
+pub(crate) use pac_verify::is_vpn_connected;
 pub use process_lookup::{
     lookup_process_name_by_port, lookup_process_name_by_port_sync, lookup_process_with,
     parse_lsof_owner, parse_netstat_pid, parse_ss_owner, parse_tasklist_name,
@@ -266,6 +267,7 @@ impl CoverageTracker {
             browser_pac_policy_active: facts.browser_pac_policy_active,
             browsers_needing_restart: facts.browsers_needing_restart.clone(),
             browsers_pac_active: facts.browsers_pac_active.clone(),
+            third_party_vpn_conflict: crate::sysproxy::third_party_vpn_conflict(),
         }
     }
 

@@ -146,5 +146,9 @@ pub(super) async fn build_simulated_risk_report(
         applicable_count,
         incomplete: unknown_count > 0,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }

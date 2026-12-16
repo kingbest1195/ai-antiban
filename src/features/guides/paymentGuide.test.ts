@@ -43,7 +43,7 @@ describe("PaymentGuide inside GuidesScreen", () => {
     expect(undefHtml).not.toContain(subscription.card.gateway("NL"));
   });
 
-  it("показывает защиту от серых карт и посредников, 96ч/72ч инварианты и не обещает 100% гарантии", () => {
+  it("показывает защиту от серых карт и посредников, 72ч/72ч инварианты и не обещает 100% гарантии", () => {
     const html = renderToStaticMarkup(
       createElement(GuidesScreen, {
         initialGuide: "02-safe-payment-cards",
@@ -61,8 +61,8 @@ describe("PaymentGuide inside GuidesScreen", () => {
     expect(html).toContain("+7");
     expect(html).toContain("не Казахстан");
     expect(html).toContain("Не покупайте готовые US Apple ID и аккаунты ИИ на маркетплейсах");
-    expect(html).toMatch(/96\s*(?:ч|час)/);
     expect(html).toMatch(/72\s*(?:ч|час)/);
+    expect(html).not.toMatch(/96\s*(?:ч|час)/);
     expect(html).not.toContain("равен нулю");
     expect(html).not.toContain("на 100%");
     expect(html).not.toContain("любая виртуальная карта подходит");
@@ -227,7 +227,7 @@ describe("PaymentGuide inside GuidesScreen", () => {
               kyc_risk_tier: "medium",
               estimated_fees: "По тарифу сервиса карт",
               provider_ids: ["wanttopay"],
-              checklist: ["Прогрев 96 часов."],
+              checklist: ["Прогрев 72 часа."],
             },
           ],
           blocked_red_flags: [

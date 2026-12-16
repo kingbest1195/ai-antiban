@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const DIAG_DEDUP_TTL: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone)]
-pub(super) struct MacosDiagState {
+pub(in crate::sysproxy) struct MacosDiagState {
     key: String,
     recorded_at: Instant,
 }
@@ -99,7 +99,7 @@ pub(super) fn apply_pac_with(
 }
 
 #[allow(dead_code, clippy::too_many_arguments)]
-pub(super) fn apply_pac_with_options(
+pub(in crate::sysproxy) fn apply_pac_with_options(
     j: &mut Journal,
     p: &dyn Platform,
     pac_url: &str,
@@ -324,12 +324,17 @@ pub(super) fn apply_pac_with_summary(
         && let Ok(eff) = p.effective_proxy()
         && (eff.pac_enabled != Some(true) || eff.pac_url.as_deref() != Some(pac_url))
     {
-        if browser_pac_policy_active {
+        if browser_pac_policy_active || report.os_pac_deferred {
             if !vpn_browser_pac_noted.swap(true, Ordering::SeqCst) {
+                let reason = if browser_pac_policy_active {
+                    "browser PAC policies active"
+                } else {
+                    "os_pac_deferred active"
+                };
                 record(
                     "sysproxy:macos",
                     &format!(
-                        "vpn active ({}) owns primary effective proxy; browser PAC policies active",
+                        "vpn active ({}) owns primary effective proxy; {reason}",
                         report.skipped_vpn.join(","),
                     ),
                 );
@@ -346,6 +351,17 @@ pub(super) fn apply_pac_with_summary(
             }
         } else {
             let url_matches = eff.pac_url.as_deref() == Some(pac_url);
+            let vpn_name = report.skipped_vpn.join(", ");
+            report.vpn_conflict = Some(super::super::VpnConflictInfo {
+                vpn_name: vpn_name.clone(),
+                vpn_names: report.skipped_vpn.clone(),
+                summary: format!(
+                    "Сторонний VPN ({vpn_name}) перехватывает системный прокси macOS. Для стабильной работы селективных ключей Zastava отключите сторонний VPN или переведите маршрут в «Через ваш VPN»."
+                ),
+                effective_pac_enabled: eff.pac_enabled,
+                effective_url_matches: url_matches,
+                browser_pac_policy_active,
+            });
             let key = format!(
                 "vpn_eff_diff:{}:pac={:?}:url={url_matches}:fails={}",
                 report.skipped_vpn.join(","),

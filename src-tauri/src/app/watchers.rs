@@ -456,6 +456,7 @@ pub(super) fn spawn_background_watchers(
     spawn_bunker_scheduler(app, app_state);
     refreshers::spawn_route_subscription_refresher(app, risk_auditor, app_state);
     refreshers::spawn_provider_matrix_refresher(app, risk_auditor);
+    refreshers::spawn_tmutil_exclusion_sync(app, app_state);
 }
 
 #[path = "watchers_flags.rs"]

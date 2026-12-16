@@ -39,6 +39,7 @@ const SUBDIR: &str = "ownership";
 const JOURNAL_FILE: &str = "journal.json";
 const LOCK_FILE: &str = "journal.lock";
 const APP_LOCK_FILE: &str = "app.lock";
+const BACKUP_EXCLUDED_MARK: &str = "tmutil_excluded";
 
 /// The directory the journal and its locks live in.
 pub fn ownership_dir(data_dir: &Path) -> PathBuf {
@@ -134,13 +135,15 @@ impl Journal {
                 parsed
             }
         };
+        let backup_excluded = marks.iter().any(|m| m == BACKUP_EXCLUDED_MARK)
+            || fs.exists(&root.join(crate::sysproxy::platform::TMUTIL_MARKER_FILE));
         Ok(Journal {
             fs,
             policy_store: Arc::new(RealPolicyStore),
             root,
             entries,
             marks,
-            backup_excluded: false,
+            backup_excluded,
             _lock: lock,
         })
     }
@@ -180,7 +183,11 @@ impl Journal {
     pub(super) fn persist(&mut self, platform: &dyn Platform) -> Result<(), JournalError> {
         if !self.backup_excluded {
             self.backup_excluded = true;
-            let _ = platform.exclude_from_backup(&self.root);
+            if platform.exclude_from_backup(&self.root).is_ok()
+                && !self.marks.iter().any(|m| m == BACKUP_EXCLUDED_MARK)
+            {
+                self.marks.push(BACKUP_EXCLUDED_MARK.to_string());
+            }
         }
         let data = FileData {
             schema_version: SCHEMA_VERSION,

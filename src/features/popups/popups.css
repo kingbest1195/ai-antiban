@@ -27,9 +27,32 @@
   position: relative;
   width: 340px;
   max-width: 340px;
+  max-height: 548px;
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--pop-border);
+}
+
+.zp-win--tray .zp-tray__head {
+  padding: 10px 12px 8px;
+}
+
+.zp-win--tray .zp-time {
+  margin: 0 10px 4px;
+  padding: 8px 12px;
+}
+
+.zp-win--tray .zp-time__big {
+  font-size: 26px;
+  line-height: 30px;
+}
+
+.zp-win--tray .zp-rows {
+  padding: 0 12px;
+}
+
+.zp-win--tray .zp-tray__foot {
+  padding: 7px 12px;
 }
 
 .zp-win--center {
@@ -52,7 +75,23 @@
 }
 
 .zp-win--tray .zp-row {
-  padding: 8px 0;
+  padding: 5px 0;
+  gap: 8px;
+}
+
+.zp-win--tray .zp-row .zs-btn--sm {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.zp-win--tray .zp-row__t {
+  font-size: 13px;
+  line-height: 17px;
+}
+
+.zp-win--tray .zp-row__s {
+  font-size: 12px;
+  line-height: 15px;
 }
 
 .zp-row--action {
@@ -82,10 +121,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 14px 10px;
+  padding: 5px 12px 6px;
   border-top: 1px solid var(--line);
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .zp-tray__hint {
@@ -98,8 +137,8 @@
   padding: 0;
   background: none;
   font: inherit;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   color: var(--danger-text);
   white-space: nowrap;
@@ -325,101 +364,4 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
-}
-
-/* WelcomeSheet: памятка по 4 цветам трея и блок действий */
-.za-welcome__head {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.za-welcome__scenarios {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.za-welcome__scn-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.za-welcome__scn-title,
-.za-welcome__scn-sub {
-  display: block;
-}
-
-.za-welcome__tray {
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--bg-2);
-}
-
-.za-welcome__tray-title {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: var(--ink-2);
-  margin-bottom: var(--space-2);
-}
-
-.za-welcome__tray-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-3);
-}
-
-.za-welcome__tray-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-2);
-}
-
-.za-welcome__tray-item b {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.za-welcome__dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 4px;
-  border-radius: var(--radius-pill);
-  flex: none;
-}
-
-.za-welcome__dot--ok {
-  background: var(--brand);
-}
-
-.za-welcome__dot--warn {
-  background: var(--warn);
-}
-
-.za-welcome__dot--danger {
-  background: var(--danger);
-}
-
-.za-welcome__dot--off {
-  background: var(--ink-3);
-}
-
-.za-welcome__actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-2);
-}
-
-.za-welcome__actions > .zs-btn--quiet {
-  align-self: center;
-}
-
-.za-win--compact .za-welcome__tray-grid {
-  grid-template-columns: minmax(0, 1fr);
 }

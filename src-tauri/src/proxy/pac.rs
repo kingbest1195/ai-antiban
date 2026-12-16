@@ -218,6 +218,7 @@ pub fn get_all_ai_domains_filtered_with_oauth_options(
             proxy_github_oauth,
             proxy_x_oauth,
             proxy_perplexity: false,
+            creator_preset_enabled: false,
         },
     )
 }

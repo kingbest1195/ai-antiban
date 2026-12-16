@@ -35,9 +35,8 @@ use helpers::{
     looks_like_html, parse_exit_probe_body, probe_url_inner,
     split_url_timeout_budget as alloc_url_budget, via_host_for_url,
 };
-pub(super) use helpers::{
-    build_chained_probe_client, format_reqwest_error as format_probe_reqwest_error,
-};
+pub(crate) use helpers::build_chained_probe_client;
+pub(super) use helpers::format_reqwest_error as format_probe_reqwest_error;
 #[cfg(test)]
 pub(super) use helpers::{
     default_exit_probe_url, format_error_chain, split_timeout_budget, split_url_timeout_budget,

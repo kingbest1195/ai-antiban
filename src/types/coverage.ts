@@ -15,7 +15,8 @@ export type ManualStepKey =
   | "reopen_terminal"
   | "jetbrains_proxy_settings"
   | "launch_with_env"
-  | "enable_system_proxy";
+  | "enable_system_proxy"
+  | "codex_msix_system_vpn";
 
 export interface AppCoverageItem {
   id: string;
@@ -52,6 +53,15 @@ export interface CliSettings {
   synced_ai_timezone: string | null;
 }
 
+export interface VpnConflictInfo {
+  vpn_name: string;
+  vpn_names: string[];
+  summary: string;
+  effective_pac_enabled?: boolean | null;
+  effective_url_matches: boolean;
+  browser_pac_policy_active: boolean;
+}
+
 export interface CoverageSnapshot {
   sysproxy_enabled: boolean;
   cli_protection_enabled: boolean;
@@ -73,6 +83,8 @@ export interface CoverageSnapshot {
   browsers_pac_active?: string[];
   /** Названия запущенных браузеров без PAC, которым нужен перезапуск. */
   browsers_needing_restart?: string[];
+  /** Активный конфликт стороннего VPN, перехватывающего `scutil --proxy`. */
+  third_party_vpn_conflict?: VpnConflictInfo | null;
 }
 
 export interface RelaunchBrowsersResult {

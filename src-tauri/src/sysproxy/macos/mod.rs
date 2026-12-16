@@ -154,6 +154,8 @@ mod privileged;
 
 use apply::apply_pac;
 #[cfg(test)]
+pub(super) use apply::apply_pac_with_options;
+#[cfg(test)]
 #[allow(unused_imports)]
 use privileged::{
     applescript_string_literal, build_osascript_arg, build_privileged_networksetup_script,

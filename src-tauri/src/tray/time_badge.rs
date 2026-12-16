@@ -7,7 +7,7 @@ use chrono::{FixedOffset, Timelike, Utc};
 use std::sync::Mutex;
 
 pub(crate) const POPOVER_WIDTH: f64 = 352.0;
-pub(crate) const POPOVER_HEIGHT: f64 = 440.0;
+pub(crate) const POPOVER_HEIGHT: f64 = 496.0;
 const POPOVER_MARGIN_X: f64 = 8.0;
 const POPOVER_CORNER_X: f64 = 12.0;
 const POPOVER_GAP_Y: f64 = 6.0;

@@ -35,6 +35,10 @@ fn fake_report(status: auditor::OverallStatus) -> auditor::RiskReport {
         applicable_count: 13,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 

@@ -6,6 +6,7 @@ import { V4_TARIFFS_COPY, type V4SectionKey } from "../../shared/copy/ru/v4Shell
 import { openExternal } from "../../utils/opener";
 import { requestConnectKeyFocus } from "../supporter/useV33DeepLinks";
 import "./popups.css";
+import "./welcome.css";
 
 export interface WelcomeScenario {
   id: string;
@@ -29,7 +30,7 @@ const WELCOME_SCENARIOS: WelcomeScenario[] = [
     section: "cleanroom",
     icon: "globe",
     title: "Создать новый аккаунт без следов и банов",
-    text: "Отдельная чистая комната браузера, проверка карты и 96-часовой прогрев",
+    text: "Отдельная чистая комната браузера, проверка карты и 72-часовой прогрев",
   },
   {
     id: "connect-key",
@@ -131,44 +132,46 @@ export function WelcomeSheet({
         </div>
       </div>
 
-      <div className="za-welcome__scenarios">
-        {WELCOME_SCENARIOS.map((scn) => (
-          <button
-            key={scn.id}
-            type="button"
-            className="za-scn"
-            disabled={saving}
-            onClick={() => {
-              if (scn.externalUrl) {
-                void openExternal(scn.externalUrl);
-              }
-              void finish({ section: scn.section, focusSetupCode: scn.id === "setup-code" });
-            }}
-          >
-            <span className="zs-row__icon">
-              <Icon name={scn.icon} size={18} />
-            </span>
-            <span className="za-welcome__scn-body">
-              <span className="zs-row__title za-welcome__scn-title">{scn.title}</span>
-              <span className="zs-row__sub za-welcome__scn-sub">{scn.text}</span>
-            </span>
-            <Icon name="chev" size={16} />
-          </button>
-        ))}
-      </div>
-
-      <div className="za-welcome__tray" aria-label="4 цвета значка в трее">
-        <p className="za-welcome__tray-title">4 цвета значка в трее</p>
-        <ul className="za-welcome__tray-grid">
-          {TRAY_COLOR_LEGEND.map((item) => (
-            <li key={item.tone} className="za-welcome__tray-item">
-              <span className={`za-welcome__dot za-welcome__dot--${item.tone}`} aria-hidden="true" />
-              <span>
-                <b>{item.color}</b> — {item.label}
+      <div className="za-welcome__scroll">
+        <div className="za-welcome__scenarios">
+          {WELCOME_SCENARIOS.map((scn) => (
+            <button
+              key={scn.id}
+              type="button"
+              className="za-scn"
+              disabled={saving}
+              onClick={() => {
+                if (scn.externalUrl) {
+                  void openExternal(scn.externalUrl);
+                }
+                void finish({ section: scn.section, focusSetupCode: scn.id === "setup-code" });
+              }}
+            >
+              <span className="zs-row__icon">
+                <Icon name={scn.icon} size={18} />
               </span>
-            </li>
+              <span className="za-welcome__scn-body">
+                <span className="zs-row__title za-welcome__scn-title">{scn.title}</span>
+                <span className="zs-row__sub za-welcome__scn-sub">{scn.text}</span>
+              </span>
+              <Icon name="chev" size={16} />
+            </button>
           ))}
-        </ul>
+        </div>
+
+        <div className="za-welcome__tray" aria-label="4 цвета значка в трее">
+          <p className="za-welcome__tray-title">4 цвета значка в трее</p>
+          <ul className="za-welcome__tray-grid">
+            {TRAY_COLOR_LEGEND.map((item) => (
+              <li key={item.tone} className="za-welcome__tray-item">
+                <span className={`za-welcome__dot za-welcome__dot--${item.tone}`} aria-hidden="true" />
+                <span>
+                  <b>{item.color}</b> — {item.label}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
 
       <div className="za-welcome__actions">

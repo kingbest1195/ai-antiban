@@ -1,7 +1,8 @@
 //! Optional PAC domain routing flags and domain normalization helpers.
 
 use crate::auditor::geo_matrix::{
-    GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, PERPLEXITY_DOMAINS, X_OAUTH_DOMAINS,
+    CREATOR_PRESET_DOMAINS, GITHUB_OAUTH_DOMAINS, PAYMENT_AND_KYC_DOMAINS, PERPLEXITY_DOMAINS,
+    X_OAUTH_DOMAINS,
 };
 use crate::auditor::rules::ProviderMatrix;
 
@@ -11,6 +12,7 @@ pub struct PacFilterOptions {
     pub proxy_github_oauth: bool,
     pub proxy_x_oauth: bool,
     pub proxy_perplexity: bool,
+    pub creator_preset_enabled: bool,
 }
 
 pub(super) fn normalize_matrix_domain(raw: &str) -> String {
@@ -78,5 +80,17 @@ pub(super) fn append_optional_pac_domains(domains: &mut Vec<String>, opts: PacFi
     }
     if opts.proxy_perplexity {
         append_unique_domains(domains, PERPLEXITY_DOMAINS.iter().copied());
+    }
+    if opts.creator_preset_enabled {
+        for raw in CREATOR_PRESET_DOMAINS {
+            let d = normalize_matrix_domain(raw);
+            if !d.is_empty()
+                && !domains
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&d))
+            {
+                domains.push(d);
+            }
+        }
     }
 }

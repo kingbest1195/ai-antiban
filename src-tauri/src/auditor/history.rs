@@ -489,6 +489,10 @@ pub fn apply_pinned_travel_grace(report: &mut crate::auditor::RiskReport, is_pin
         report.unknown_count = verdict.unknown_count;
         report.applicable_count = verdict.applicable_count;
         report.incomplete = verdict.incomplete;
+        report.effective_passed_count = verdict.effective_passed_count;
+        report.effective_total_count = verdict.effective_total_count;
+        report.dns_probe_exempt_count = verdict.dns_probe_exempt_count;
+        report.dns_probe_exempt = verdict.dns_probe_exempt;
     }
     true
 }

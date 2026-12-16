@@ -49,6 +49,10 @@ fn verify_unblock_decision_respects_killswitch_geo_and_critical_checks() {
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
 
     let base_state = state::AppStateData::default();
@@ -293,6 +297,10 @@ fn finalize_audit_report_applies_pinned_travel_grace_to_critical_and_warning() {
             applicable_count: 3,
             incomplete: false,
             gateway_latency_ms: None,
+            effective_passed_count: 14,
+            effective_total_count: 14,
+            dns_probe_exempt_count: 0,
+            dns_probe_exempt: false,
         }
     };
 

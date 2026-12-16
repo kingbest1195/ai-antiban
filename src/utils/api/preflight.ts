@@ -37,6 +37,11 @@ export interface PreflightRollbackResult {
 
 export type AddressPurity = "residential" | "hosting" | "datacenter_risk" | "unknown";
 
+/**
+ * Сводка выживаемости и Zero-Leak стрика (`get_survival_summary`).
+ * Контракт: `last_xray_score` и `zero_leak_streak_days` питают `GuardBridge` heartbeat
+ * и внутреннюю диагностику, и НЕ дублируют `trustScore` в `OverviewHeroV4` / `PreFlightHeroCard`.
+ */
 export interface SurvivalSummary {
   protection_score: number;
   zero_leak_streak_days: number;
@@ -153,7 +158,10 @@ export async function getPreflightRollbackAvailable(): Promise<boolean> {
   return mockRollbackAvailable;
 }
 
-/** Получить сводку уровня защиты и Zero-Leak стрика (`F1`). */
+/**
+ * Получить сводку уровня защиты и Zero-Leak стрика (`F1`).
+ * Кормит `GuardBridge` heartbeat и внутреннюю диагностику; не дублирует `trustScore` в `OverviewHeroV4` / `PreFlightHeroCard`.
+ */
 export async function getSurvivalSummary(): Promise<SurvivalSummary> {
   if (isTauri()) {
     return await tauriInvoke<SurvivalSummary>("get_survival_summary");

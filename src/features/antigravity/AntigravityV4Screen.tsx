@@ -10,6 +10,7 @@ import {
 } from "../../utils/api/antigravityShield";
 import type {
   AntigravityBillingDiagnosis,
+  AntigravityReanimatorReport,
   AntigravityShieldReport,
   AntigravityVectorReport,
 } from "../../utils/api/antigravityShield";
@@ -19,11 +20,13 @@ import { cleanAntigravityAuthCache } from "../../utils/api/sos";
 import { syncOsTimezone } from "../../utils/api/sysproxy";
 import type { ExplainTargetProps } from "../mascot";
 import { useShellV4Explain } from "../shell-v4";
+import { AntigravityReanimatorCard } from "./AntigravityReanimatorCard";
 import { TeleportProjectCard } from "./TeleportProjectCard";
 
 export interface AntigravityV4ScreenProps {
   onToast?: ShowToast;
   initialReport?: AntigravityShieldReport | null;
+  initialReanimatorReport?: AntigravityReanimatorReport | null;
   coverageSnapshot?: CoverageSnapshot | null;
   onNavigateToPrograms?: () => void;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
@@ -44,6 +47,7 @@ function stepClass(status: AntigravityVectorReport["status"]): string {
 export function AntigravityV4Screen({
   onToast,
   initialReport = null,
+  initialReanimatorReport = null,
   coverageSnapshot,
   onNavigateToPrograms,
   getExplainProps,
@@ -199,9 +203,9 @@ export function AntigravityV4Screen({
     report?.antigravityFullActive && report.overallOk && !report.routeId,
   );
   const netClean =
-    report?.vectors.find((v) => v.id === "google_billing_400")?.status === "ok";
+    (report?.vectors ?? []).find((v) => v.id === "google_billing_400")?.status === "ok";
   const effectiveCoverage = coverageSnapshot !== undefined ? coverageSnapshot : fetchedCoverage;
-  const antigravityApp = effectiveCoverage?.apps.find((a) => a.id === "antigravity");
+  const antigravityApp = (effectiveCoverage?.apps ?? []).find((a) => a.id === "antigravity");
   const showAgentCoverageWarn = Boolean(
     antigravityApp &&
       antigravityApp.status !== "not_installed" &&
@@ -242,7 +246,7 @@ export function AntigravityV4Screen({
         ) : report ? (
           <>
             <ul className="za-steps" style={{ marginTop: 10 }}>
-              {report.vectors.map((v, idx) => (
+              {(report.vectors ?? []).map((v, idx) => (
                 <li key={v.id} className={stepClass(v.status)}>
                   <span className="za-step__mark">
                     {v.status === "ok" ? (
@@ -360,9 +364,9 @@ export function AntigravityV4Screen({
                 className="zs-bunker__block"
               >
                 <p>{diagnosis.explanation}</p>
-                {diagnosis.recommendedSteps.length > 0 && (
+                {(diagnosis.recommendedSteps ?? []).length > 0 && (
                   <p style={{ marginTop: 6 }}>
-                    {diagnosis.recommendedSteps.join(" ")}{" "}
+                    {(diagnosis.recommendedSteps ?? []).join(" ")}{" "}
                     <Link href="https://payments.google.com">payments.google.com</Link>
                   </p>
                 )}
@@ -378,6 +382,11 @@ export function AntigravityV4Screen({
           </>
         ) : null}
       </Card>
+
+      <AntigravityReanimatorCard
+        initialReanimatorReport={initialReanimatorReport ?? report?.reanimator ?? null}
+        onToast={onToast}
+      />
 
       <TeleportProjectCard onToast={onToast} getExplainProps={resolvedExplainProps} />
     </div>

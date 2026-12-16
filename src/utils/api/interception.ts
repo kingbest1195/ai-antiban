@@ -182,6 +182,21 @@ export async function setProxyPerplexity(enabled: boolean): Promise<boolean> {
   return enabled;
 }
 
+export async function getCreatorPresetEnabled(): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("get_creator_preset_enabled");
+  }
+  return Boolean(mockFlags.creatorPresetEnabled);
+}
+
+export async function setCreatorPresetEnabled(enabled: boolean): Promise<boolean> {
+  if (isTauri()) {
+    return await tauriInvoke<boolean>("set_creator_preset_enabled", { enabled });
+  }
+  mockFlags.creatorPresetEnabled = enabled;
+  return enabled;
+}
+
 export async function toggleNetworkKillswitch(freeze?: boolean): Promise<boolean> {
   if (isTauri()) {
     return await tauriInvoke<boolean>("toggle_network_killswitch_cmd", {

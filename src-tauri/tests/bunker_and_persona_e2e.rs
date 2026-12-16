@@ -298,6 +298,10 @@ fn e2e_persona_risk_index_and_tray_gray_state_transitions() {
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
 
     // Unpinned Hosting (+15) + sysproxy off (+15) = 30 (medium)

@@ -135,6 +135,27 @@ pub fn is_virtual_tunnel_device(device: &str) -> bool {
         .any(|prefix| d.starts_with(prefix))
 }
 
+/// Returns `true` for macOS virtual/non-routable bridge/peer-to-peer devices and hardware ports
+/// (`bridge0`, `Thunderbolt Bridge`, `Bluetooth PAN`, `awdl*`, `llw*`, `ap*`, `vmnet*`, etc.)
+/// that should never be configured by `networksetup`.
+pub fn is_virtual_or_non_routable_service(svc: &ServiceId) -> bool {
+    let dev = svc.device.trim().to_ascii_lowercase();
+    if is_virtual_tunnel_device(&dev)
+        || [
+            "bridge", "awdl", "llw", "ap", "feth", "vmnet", "gif", "stf", "anpi", "lo",
+        ]
+        .iter()
+        .any(|prefix| dev.starts_with(prefix))
+    {
+        return true;
+    }
+    let port = svc.hardware_port.trim().to_ascii_lowercase();
+    matches!(
+        port.as_str(),
+        "thunderbolt bridge" | "bluetooth pan" | "bluetooth dun" | "firewire"
+    )
+}
+
 /// Decides what a service is. A VPN is a service listed by `scutil --nc list` (matched by name),
 /// a service without a device in `networksetup -listnetworkserviceorder`, or a virtual tunnel
 /// device (`utun*`, `tun*`, `tap*`, `ppp*`, `ipsec*`). When the connection list could not be read

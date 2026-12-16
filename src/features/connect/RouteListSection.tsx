@@ -18,12 +18,24 @@ import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { formatRouteEntryFallback, resolveRouteCountry, resolveRouteExitIp } from "../../shared/lib/routeDisplay";
-import { formatRemainingTimeRu, isGiftRoute } from "../../shared/lib/zastavaKey";
+import { formatRemainingTimeRu, isGiftRoute, isVpnRoute } from "../../shared/lib/zastavaKey";
+import type { ProActivationResult } from "../../utils/api";
 import { isSetupBundleInput } from "../../utils/api/setupBundle";
 import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
+import { classifyConnectInput } from "./keyInputDetection";
+import { KeyInputSmartHint } from "./KeyInputSmartHint";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
 export type AddKeyScope = "all" | "save_only";
+
+function formatRouteScopeBadge(route: RouteView): string | null {
+  if (route.is_default) return "Для всех ИИ";
+  if (route.bound_providers.length > 0) {
+    const n = route.bound_providers.length;
+    return n === 1 ? "Для 1 сервиса" : `Для ${n} сервисов`;
+  }
+  return null;
+}
 
 const ADD_SCOPE_OPTIONS: SegmentedOption<AddKeyScope>[] = [
   { value: "all", label: copy.key.scopeOptions.all },
@@ -38,6 +50,9 @@ interface AddKeyFormProps {
   error: string | null;
   connecting: boolean;
   onAddKey: () => void;
+  onSwitchToUserVpn?: () => void;
+  switchingToUserVpn?: boolean;
+  proActivation?: ProActivationResult | null;
   suppressPrimaryCta?: boolean;
   focusKeySeq?: number;
 }
@@ -50,12 +65,16 @@ function AddKeyForm({
   error,
   connecting,
   onAddKey,
+  onSwitchToUserVpn,
+  switchingToUserVpn = false,
+  proActivation = null,
   suppressPrimaryCta = false,
   focusKeySeq,
 }: AddKeyFormProps) {
   const keyExplain = useExplainProps("key");
   const inputRef = useRef<HTMLInputElement>(null);
-  const isSetupCode = isSetupBundleInput(inputKey);
+  const inputKind = classifyConnectInput(inputKey);
+  const isSetupCode = inputKind === "setup_bundle" || isSetupBundleInput(inputKey);
   useEffect(() => {
     if (!focusKeySeq || typeof window === "undefined") return;
     const id = window.requestAnimationFrame(() => {
@@ -89,7 +108,7 @@ function AddKeyForm({
       <Field
         ref={inputRef}
         label={copy.key.fieldLabel}
-        placeholder="ZSTV-XXXX-XXXX, zastava://… или host:port:user:pass"
+        placeholder="ZSTV-XXXX-XXXX, ZSTV-PRO-…, zastava://… или host:port:user:pass"
         value={inputKey}
         onChange={(e) => onInputKeyChange(e.target.value)}
         onKeyDown={(e) => {
@@ -100,10 +119,24 @@ function AddKeyForm({
         help={copy.key.caption}
         error={error ?? undefined}
         action={
-          <Button onClick={onAddKey} disabled={connecting} {...keyExplain}>
-            {isSetupCode ? "Проверить код" : connecting ? copy.key.connecting : copy.key.connect}
+          <Button onClick={onAddKey} disabled={connecting || inputKind === "full_vpn_sub"} {...keyExplain}>
+            {isSetupCode
+              ? "Проверить код"
+              : inputKind === "pro_token"
+                ? connecting
+                  ? "Активируем…"
+                  : "Активировать Pro"
+                : connecting
+                  ? copy.key.connecting
+                  : copy.key.connect}
           </Button>
         }
+      />
+      <KeyInputSmartHint
+        inputKind={inputKind}
+        proActivation={proActivation}
+        switchingToUserVpn={switchingToUserVpn}
+        onSwitchToUserVpn={onSwitchToUserVpn}
       />
       <Button variant={suppressPrimaryCta ? "secondary" : "primary"} block onClick={() => openZastavaBot()}>
         {copy.key.get}
@@ -136,6 +169,9 @@ interface RouteListSectionProps {
   onRemoveRoute: (routeId: string) => void;
   onLegacyToggle: () => void;
   onLegacyDisconnect: () => void;
+  onSwitchToUserVpn?: () => void;
+  switchingToUserVpn?: boolean;
+  proActivation?: ProActivationResult | null;
   suppressPrimaryCta?: boolean;
   focusKeySeq?: number;
 }
@@ -164,6 +200,9 @@ export function RouteListSection({
   onRemoveRoute,
   onLegacyToggle,
   onLegacyDisconnect,
+  onSwitchToUserVpn,
+  switchingToUserVpn = false,
+  proActivation = null,
   suppressPrimaryCta = false,
   focusKeySeq,
 }: RouteListSectionProps) {
@@ -245,6 +284,10 @@ export function RouteListSection({
                         )}
                         {quotaLabel && <Badge tone="neutral">{quotaLabel}</Badge>}
                         <Badge tone={statusTone}>{statusText}</Badge>
+                        {r.enabled && r.status === "active" && !isVpnRoute(r.id) && (() => {
+                          const scopeLabel = formatRouteScopeBadge(r);
+                          return scopeLabel ? <Badge tone="info">{scopeLabel}</Badge> : null;
+                        })()}
                         {isGraceExtended && r.status === "active" && (
                           <Badge tone="info">{copy.key.graceExtendedBadge}</Badge>
                         )}
@@ -343,6 +386,9 @@ export function RouteListSection({
               error={error}
               connecting={connecting}
               onAddKey={onAddKey}
+              onSwitchToUserVpn={onSwitchToUserVpn}
+              switchingToUserVpn={switchingToUserVpn}
+              proActivation={proActivation}
               suppressPrimaryCta={suppressPrimaryCta}
               focusKeySeq={focusKeySeq}
             />
@@ -354,7 +400,12 @@ export function RouteListSection({
             <Row
               icon="key"
               tone={isLegacyActive ? "ok" : "neutral"}
-              title={upstream.label || copy.key.defaultLabel}
+              title={
+                <span className="inline-flex items-center gap-2 flex-wrap">
+                  <span>{upstream.label || copy.key.defaultLabel}</span>
+                  {isLegacyActive && <Badge tone="info">Для всех ИИ</Badge>}
+                </span>
+              }
               sub={isLegacyActive ? copy.key.switchOn : copy.key.switchOff}
               trail={
                 <Switch
@@ -392,6 +443,9 @@ export function RouteListSection({
           error={error}
           connecting={connecting}
           onAddKey={onAddKey}
+          onSwitchToUserVpn={onSwitchToUserVpn}
+          switchingToUserVpn={switchingToUserVpn}
+          proActivation={proActivation}
           suppressPrimaryCta={suppressPrimaryCta}
           focusKeySeq={focusKeySeq}
         />

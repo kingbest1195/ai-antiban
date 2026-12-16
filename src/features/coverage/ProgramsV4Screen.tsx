@@ -20,6 +20,7 @@ import { ProgramsCustomRulesCard } from "./ProgramsCustomRulesCard";
 export interface ProgramsV4ScreenProps {
   overview: OverviewScreenProps;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+  onRefreshState?: () => Promise<unknown> | void;
 }
 
 const CLI_MODE_OPTIONS: SegmentedOption<CliMode>[] = [
@@ -34,7 +35,7 @@ const CLI_MODE_OPTIONS: SegmentedOption<CliMode>[] = [
  * - Режим терминала (`ai_only` / `global_terminal`)
  * - Свои сайты (`custom_ai_domains`), OAuth GitHub/X и тумблер `proxy_perplexity` (B1-4)
  */
-export function ProgramsV4Screen({ overview, getExplainProps }: ProgramsV4ScreenProps) {
+export function ProgramsV4Screen({ overview, getExplainProps, onRefreshState }: ProgramsV4ScreenProps) {
   const [forceAllowTarget, setForceAllowTarget] = useState<ProviderId | null>(null);
   const [persistForceException, setPersistForceException] = useState(false);
   const [verifyingAllow, setVerifyingAllow] = useState<ProviderId | null>(null);
@@ -242,9 +243,17 @@ export function ProgramsV4Screen({ overview, getExplainProps }: ProgramsV4Screen
 
       <ProgramsCustomRulesCard
         initialDomains={overview.state?.custom_ai_domains}
+        initialCreatorPreset={overview.state?.v43?.creator_preset_enabled}
         initialGithubOauth={overview.state?.proxy_github_oauth}
         initialXOauth={overview.state?.proxy_x_oauth}
         initialPerplexity={overview.state?.proxy_perplexity}
+        routesSnapshot={overview.routesSnapshot}
+        sysproxyActive={overview.sysproxyActive}
+        vpnConnected={Boolean(
+          (overview.coverageSnapshot?.vpn_connected ?? []).some((n) => n.trim() !== ""),
+        )}
+        disabledProviders={overview.state?.disabled_providers}
+        onRefreshState={onRefreshState}
         onToast={overview.onToast}
       />
 

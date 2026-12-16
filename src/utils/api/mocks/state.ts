@@ -82,6 +82,8 @@ export const mockFlags = {
   coworkTaskInstalled: false,
   pendingDeepLink: null as string | null,
   onboardingDone: false,
+  creatorPresetEnabled: false,
+  thirdPartyVpnConflict: null as string | null,
 };
 
 export const mockRoutesSnapshot: RoutesSnapshot = {

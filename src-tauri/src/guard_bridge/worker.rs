@@ -27,6 +27,7 @@ use super::{
 };
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+const QUOTA_ALERT_INTERVAL: Duration = Duration::from_secs(300);
 const POLL_RETRY_MIN: Duration = Duration::from_secs(2);
 const POLL_RETRY_MAX: Duration = Duration::from_secs(30);
 
@@ -373,6 +374,9 @@ impl GuardBridgeRuntime {
         let mut hb = tokio::time::interval(HEARTBEAT_INTERVAL);
         hb.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         hb.tick().await;
+        let mut quota_tick = tokio::time::interval(QUOTA_ALERT_INTERVAL);
+        quota_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        quota_tick.tick().await;
         loop {
             let port = self.gateway_port.load(Ordering::SeqCst);
             tokio::select! {
@@ -407,6 +411,10 @@ impl GuardBridgeRuntime {
                 }
                 _ = sleep_until_opt(next_retry) => {
                     if !self.flush_critical_queue(stop_rx, &mut critical_queue, &mut next_retry).await { break; }
+                }
+                _ = quota_tick.tick() => {
+                    super::quota_alerts::check_periodic_quota_alerts(&self.state, &self.guard, port).await;
+                    super::hygiene_alerts::check_periodic_hygiene_alerts(&self.state, &self.guard, port).await;
                 }
                 _ = hb.tick() => {
                     let _ = send_heartbeat_with_uptime(&self.state, &self.guard, port, Some(self.uptime_seconds())).await;

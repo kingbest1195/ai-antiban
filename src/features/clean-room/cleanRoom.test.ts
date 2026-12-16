@@ -352,16 +352,16 @@ describe("LaunchpadSteps — Шаги 2, 3 и 4", () => {
 
   it("warmupProgress корректно работает и с Unix-секундами, и с миллисекундами", () => {
     const nowMs = 1_760_345_600_000;
-    const startedSec = Math.floor(nowMs / 1000) - 96 * 3600;
-    const startedMs = nowMs - 48 * 3600 * 1000;
+    const startedSec = Math.floor(nowMs / 1000) - 72 * 3600;
+    const startedMs = nowMs - 36 * 3600 * 1000;
 
     expect(warmupProgress(startedSec, nowMs)).toMatchObject({
-      elapsedHours: 96,
+      elapsedHours: 72,
       percent: 100,
       done: true,
     });
     expect(warmupProgress(startedMs, nowMs)).toMatchObject({
-      elapsedHours: 48,
+      elapsedHours: 36,
       percent: 50,
       done: false,
     });

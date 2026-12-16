@@ -235,6 +235,8 @@
 .za-chip button:hover { background: var(--bg-3); color: var(--ink); }
 .za-chip .zs-ic { width: 12px; height: 12px; }
 .za-addrow { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.za-win--compact .za-addrow { flex-wrap: wrap; }
+.za-win--compact .za-addrow > input { flex: 1 1 200px; min-width: 0; }
 
 .za-check { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .za-check:first-child { border-top: 0; }

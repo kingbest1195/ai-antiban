@@ -175,7 +175,7 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
     }
   });
 
-  it("согласует формулировки под 96 ч прогрева и 72 ч пост-платёжного карантина в guides, subscription и cleanRoom", () => {
+  it("согласует формулировки под 72 ч прогрева и 72 ч пост-платёжного карантина в guides, subscription и cleanRoom", () => {
     const guidesPaymentText = serializeStrings(guides.payment);
     const subText = serializeStrings(subscription);
     const crText = serializeStrings(cleanRoom);
@@ -185,8 +185,9 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
       ["subscription", subText],
       ["cleanRoom", crText],
     ] as const) {
-      expect(text, `${name} должен упоминать 96 часов прогрева`).toMatch(/96\s*(?:ч|час)/);
+      expect(text, `${name} должен упоминать 72 часа прогрева`).toMatch(/72\s*(?:ч|час)/);
       expect(text, `${name} должен упоминать 72 часа карантина`).toMatch(/72\s*(?:ч|час)/);
+      expect(text, `${name} не должен содержать устаревшее 96ч`).not.toMatch(/96\s*(?:ч|час)/);
       expect(text, `${name} не должен содержать устаревшее «3–5 дней»`).not.toContain("3–5 дней");
       expect(text, `${name} не должен содержать устаревшее «3–4 дня»`).not.toContain("3–4 дня");
       expect(text, `${name} не должен обещать универсальность виртуальных карт`).not.toContain("любая виртуальная карта подходит");

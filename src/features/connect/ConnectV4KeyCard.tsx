@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { connect as copy } from "../../shared/copy/ru";
-import { Badge, Button, Collapse, Icon, Segmented } from "../../ui";
+import { Button, Collapse, Icon, Segmented } from "../../ui";
 import type { SegmentedOption } from "../../ui";
+import type { ProActivationResult } from "../../utils/api";
 import { isSetupBundleInput, normalizeSetupBundleInput } from "../../utils/api/setupBundle";
 import { CONNECT_KEY_FOCUS_EVENT, requestSetupBundlePreview } from "../supporter/useV33DeepLinks";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
+import { classifyConnectInput } from "./keyInputDetection";
+import { KeyInputSmartHint } from "./KeyInputSmartHint";
 import type { AddKeyScope } from "./RouteListSection";
 
 const ADD_SCOPE_OPTIONS: SegmentedOption<AddKeyScope>[] = [
@@ -21,10 +24,13 @@ export interface ConnectV4KeyCardProps {
   onAddScopeChange: (scope: AddKeyScope) => void;
   onAddKey: () => void;
   onSetupBundleCode?: (codeOrLink: string) => void;
+  onSwitchToUserVpn?: () => void;
+  switchingToUserVpn?: boolean;
+  proActivation?: ProActivationResult | null;
   focusKeySeq?: number;
 }
 
-/** Складная карточка DS v4 «Уже есть ключ или код настройки» (ZSTV-XXXX-XXXX, zastava://, socks5://). */
+/** Складная карточка DS v4 «Уже есть ключ или код настройки» (ZSTV-XXXX-XXXX, ZSTV-PRO-, zastava://, socks5://). */
 export function ConnectV4KeyCard({
   inputKey,
   addScope,
@@ -34,12 +40,16 @@ export function ConnectV4KeyCard({
   onAddScopeChange,
   onAddKey,
   onSetupBundleCode,
+  onSwitchToUserVpn,
+  switchingToUserVpn = false,
+  proActivation = null,
   focusKeySeq,
 }: ConnectV4KeyCardProps) {
-  const [open, setOpen] = useState<boolean>(Boolean(error));
+  const [open, setOpen] = useState<boolean>(Boolean(error || proActivation));
   const inputRef = useRef<HTMLInputElement>(null);
   const lastAutoSetupRef = useRef<string | null>(null);
-  const isSetupCode = isSetupBundleInput(inputKey);
+  const inputKind = classifyConnectInput(inputKey);
+  const isSetupCode = inputKind === "setup_bundle" || isSetupBundleInput(inputKey);
   const keyExplain = useExplainProps(isSetupCode ? "setupCode" : "key");
 
   const openAndFocus = () => {
@@ -98,7 +108,7 @@ export function ConnectV4KeyCard({
         </span>
         <div className="zs-row__body">
           <p className="zs-row__title">Уже есть ключ или код настройки</p>
-          <p className="zs-row__sub">ZSTV-XXXX-XXXX, zastava://, socks5://, host:port:user:pass</p>
+          <p className="zs-row__sub">ZSTV-XXXX-XXXX, ZSTV-PRO-XXXX-XXXX, zastava://, socks5://</p>
         </div>
         <Button
           size="sm"
@@ -135,7 +145,7 @@ export function ConnectV4KeyCard({
               ref={inputRef}
               className="zs-input"
               id="za-key"
-              placeholder="ZSTV-XXXX-XXXX, zastava://… или host:port:user:pass"
+              placeholder="ZSTV-XXXX-XXXX, ZSTV-PRO-…, zastava://… или host:port:user:pass"
               value={inputKey}
               onChange={(e) => onInputKeyChange(e.target.value)}
               onKeyDown={(e) => {
@@ -144,19 +154,29 @@ export function ConnectV4KeyCard({
               autoComplete="off"
               spellCheck={false}
             />
-            <Button onClick={handleSubmit} disabled={connecting} {...keyExplain}>
-              {isSetupCode ? "Проверить код" : connecting ? copy.key.connecting : copy.key.connect}
+            <Button
+              onClick={handleSubmit}
+              disabled={connecting || inputKind === "full_vpn_sub"}
+              {...keyExplain}
+            >
+              {isSetupCode
+                ? "Проверить код"
+                : inputKind === "pro_token"
+                  ? connecting
+                    ? "Активируем…"
+                    : "Активировать Pro"
+                  : connecting
+                    ? copy.key.connecting
+                    : copy.key.connect}
             </Button>
           </div>
 
-          {isSetupCode && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Badge tone="info">Код настройки</Badge>
-              <span className="zs-t-caption text-ink-2">
-                Откроем список изменений перед применением — без паролей и доступа к компьютеру
-              </span>
-            </div>
-          )}
+          <KeyInputSmartHint
+            inputKind={inputKind}
+            proActivation={proActivation}
+            switchingToUserVpn={switchingToUserVpn}
+            onSwitchToUserVpn={onSwitchToUserVpn}
+          />
 
           {error && (
             <p className="zs-t-caption" style={{ color: "var(--danger-text)", margin: 0 }}>

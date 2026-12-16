@@ -9,6 +9,61 @@ use serde::{Deserialize, Serialize};
 
 const MAX_DISCOVERED_PROJECTS: usize = 8;
 const SKIP_DIRS: &[&str] = &["node_modules", ".git", "target", "dist", "build"];
+const MACOS_TCC_PROTECTED_SUBDIRS: &[&str] = &["documents", "desktop", "downloads"];
+const AUTO_PROJECT_ROOTS: &[&str] = &[
+    "Projects",
+    "projects",
+    "Code",
+    "code",
+    "Developer",
+    "dev",
+    "workspace",
+    "local-projects",
+    "work",
+    "src",
+    "repos",
+];
+
+fn normalize_lexical_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            _ => out.push(comp),
+        }
+    }
+    out
+}
+
+/// Returns `true` when `candidate` points to `~/Documents`, `~/Desktop`, `~/Downloads`
+/// or any path inside them. Performs purely lexical inspection of `candidate` (only
+/// canonicalizes `home_dir` itself) so calling it never triggers a macOS TCC prompt.
+pub fn is_macos_tcc_protected_dir(home_dir: &Path, candidate: &Path) -> bool {
+    let norm_candidate = normalize_lexical_path(candidate);
+    let norm_home = normalize_lexical_path(home_dir);
+    let canon_home = fs::canonicalize(home_dir)
+        .map(|p| normalize_lexical_path(&p))
+        .ok();
+
+    for base in std::iter::once(&norm_home).chain(canon_home.iter()) {
+        if let Ok(rel) = norm_candidate.strip_prefix(base)
+            && let Some(first) = rel.components().next()
+            && let Some(name) = first.as_os_str().to_str()
+            && MACOS_TCC_PROTECTED_SUBDIRS
+                .iter()
+                .any(|tcc| name.eq_ignore_ascii_case(tcc))
+        {
+            return true;
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,41 +171,53 @@ fn collect_claude_json_paths(home_dir: &Path) -> Vec<PathBuf> {
 
 /// Discovers up to 8 real local AI projects containing `CLAUDE.md`, `AGENTS.md`, or
 /// `.gemini/GEMINI.md` from `~/.claude.json` and common workspace folders (depth <= 2).
+/// Never auto-scans macOS TCC-protected folders (`~/Documents`, `~/Desktop`, `~/Downloads`).
 pub fn discover_teleport_projects_in(
     home_dir: &Path,
     extra_roots: &[PathBuf],
 ) -> Vec<DiscoveredProject> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    let norm_extras: Vec<PathBuf> = extra_roots
+        .iter()
+        .map(|r| normalize_lexical_path(r))
+        .collect();
 
     for p in collect_claude_json_paths(home_dir) {
         if out.len() >= MAX_DISCOVERED_PROJECTS {
             break;
         }
+        if cfg!(target_os = "macos") && is_macos_tcc_protected_dir(home_dir, &p) {
+            let norm_p = normalize_lexical_path(&p);
+            let explicitly_allowed = norm_extras.iter().any(|r| norm_p.starts_with(r));
+            if !explicitly_allowed {
+                continue;
+            }
+        }
         try_push_project(&p, &mut seen, &mut out);
     }
 
-    let mut roots: Vec<PathBuf> = [
-        "projects",
-        "Projects",
-        "local-projects",
-        "Desktop",
-        "Documents",
-        "code",
-        "dev",
-    ]
-    .into_iter()
-    .map(|sub| home_dir.join(sub))
-    .collect();
+    let mut roots: Vec<PathBuf> = AUTO_PROJECT_ROOTS
+        .iter()
+        .map(|sub| home_dir.join(sub))
+        .collect();
 
     #[cfg(target_os = "windows")]
     roots.push(PathBuf::from(r"C:\projects"));
 
     roots.extend(extra_roots.iter().cloned());
 
+    let mut scanned_roots = HashSet::new();
     for root in roots {
         if out.len() >= MAX_DISCOVERED_PROJECTS {
             break;
+        }
+        if !root.is_dir() {
+            continue;
+        }
+        let root_key = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        if !scanned_roots.insert(root_key) {
+            continue;
         }
         scan_dir_bounded(&root, 0, &mut seen, &mut out);
     }
@@ -277,55 +344,5 @@ pub fn pick_project_folder() -> Result<Option<String>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn discovers_claude_json_and_bounded_dirs_skipping_ignored_and_capping_at_8() {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path();
-
-        let claude_proj = home.join("custom-claude-app");
-        fs::create_dir_all(&claude_proj).unwrap();
-        fs::write(claude_proj.join("CLAUDE.md"), "# rules").unwrap();
-        let claude_json = serde_json::json!({
-            "projects": {
-                claude_proj.to_string_lossy().to_string(): { "allowedTools": [] }
-            }
-        });
-        fs::write(home.join(".claude.json"), claude_json.to_string()).unwrap();
-
-        let projects_root = home.join("projects");
-        for i in 0..10 {
-            let dir = projects_root.join(format!("app-{i:02}"));
-            fs::create_dir_all(dir.join(".gemini")).unwrap();
-            if i % 2 == 0 {
-                fs::write(dir.join("AGENTS.md"), "# agents").unwrap();
-            } else {
-                fs::write(dir.join(".gemini").join("GEMINI.md"), "# gemini").unwrap();
-            }
-        }
-        // Ignored dirs must be skipped
-        let nm = projects_root.join("node_modules").join("pkg");
-        fs::create_dir_all(&nm).unwrap();
-        fs::write(nm.join("CLAUDE.md"), "# ignore").unwrap();
-        let tgt = projects_root.join("target").join("debug");
-        fs::create_dir_all(&tgt).unwrap();
-        fs::write(tgt.join("CLAUDE.md"), "# ignore").unwrap();
-
-        // Depth > 2 must be skipped
-        let deep = projects_root.join("nested").join("lvl2").join("too-deep");
-        fs::create_dir_all(&deep).unwrap();
-        fs::write(deep.join("CLAUDE.md"), "# deep").unwrap();
-
-        let found = discover_teleport_projects(home);
-        assert_eq!(found.len(), 8);
-        assert_eq!(found[0].name, "custom-claude-app");
-        assert!(found[0].has_claude_md);
-        assert!(
-            !found
-                .iter()
-                .any(|p| p.name == "pkg" || p.name == "debug" || p.name == "too-deep")
-        );
-    }
-}
+#[path = "project_discover_tests.rs"]
+mod tests;

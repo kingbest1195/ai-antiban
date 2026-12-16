@@ -1,3 +1,4 @@
+pub mod agent_hygiene;
 pub mod antigravity_cleaner;
 pub mod antigravity_shield;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub mod persona_risk;
 pub mod preflight;
 pub mod probes;
 pub mod profile_switcher;
+pub mod quota_cockpit;
 pub mod rules;
 pub mod run_check;
 mod scoring;
@@ -71,7 +73,10 @@ use probes::{stun, whoami};
 pub use rules::RuleSet;
 #[cfg(test)]
 use scoring::CORE_CHECKS;
-pub use scoring::{Verdict, count_checks, score_checks};
+pub use scoring::{
+    EffectiveCheckCounts, Verdict, count_checks, effective_check_counts, is_exempt_dns_unknown,
+    score_checks,
+};
 pub use seams::AuditEnv;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +121,18 @@ pub struct RiskReport {
     /// `unknown_count > 0`: part of the protection was not verified, the report is not a clean bill.
     #[serde(default)]
     pub incomplete: bool,
+    /// Passed (`Ok`) checks count for synchronized readiness display (`12 of 12` when DNS probes are exempt).
+    #[serde(default)]
+    pub effective_passed_count: u8,
+    /// Applicable checks excluding exempt DNS unknown probes (`12` when 2 DNS probes are exempt).
+    #[serde(default)]
+    pub effective_total_count: u8,
+    /// Count of exempt transient DNS resolver unknown checks (indices 6 / 10).
+    #[serde(default)]
+    pub dns_probe_exempt_count: u8,
+    /// `true` when at least one DNS probe was exempted so it does not penalize readiness.
+    #[serde(default)]
+    pub dns_probe_exempt: bool,
     /// Clean round-trip latency (ms) measured on the exit/key check (without 4s OS probe timeouts).
     #[serde(default)]
     pub gateway_latency_ms: Option<u64>,

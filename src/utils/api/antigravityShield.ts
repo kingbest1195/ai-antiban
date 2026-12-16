@@ -15,6 +15,35 @@ export interface AntigravityVectorReport {
   actionHint?: string | null;
 }
 
+export interface AntigravityReanimatorReport {
+  checkedAt: number;
+  overallOk: boolean;
+  pacOnlyWarning: boolean;
+  failedPreconditionDetected: boolean;
+  ipv6LeakDetected: boolean;
+  cleanRoomCountryJump: boolean;
+  exitIp?: string | null;
+  exitCountry?: string | null;
+  detectedLocks: string[];
+  detectedRegionCaches: string[];
+  conflictingTools: string[];
+  vectors: AntigravityVectorReport[];
+}
+
+export interface AntigravityReanimateResult {
+  success: boolean;
+  message: string;
+  terminatedCount: number;
+  terminatedProcesses: string[];
+  cleanedLocks: string[];
+  cleanedCaches: string[];
+  filesRemoved: number;
+  bytesFreed: number;
+  lockedTargets: string[];
+  backupPath?: string | null;
+  preservedSections: string[];
+}
+
 export interface AntigravityShieldReport {
   checkedAt: number;
   overallOk: boolean;
@@ -28,6 +57,7 @@ export interface AntigravityShieldReport {
   ruBanksDirect: boolean;
   vectors: AntigravityVectorReport[];
   billing400Hint: string;
+  reanimator?: AntigravityReanimatorReport | null;
 }
 
 export interface AntigravityBillingDiagnosis {
@@ -201,4 +231,50 @@ export async function pickProjectFolder(): Promise<string | null> {
     return await tauriInvoke<string | null>("pick_project_folder_cmd");
   }
   return null;
+}
+
+/** 4-векторная диагностика реаниматора Antigravity (`F3`). */
+export async function getAntigravityReanimatorStatus(): Promise<AntigravityReanimatorReport> {
+  if (isTauri()) {
+    return await tauriInvoke<AntigravityReanimatorReport>("get_antigravity_reanimator_status");
+  }
+  return {
+    checkedAt: Math.floor(Date.now() / 1000),
+    overallOk: true,
+    pacOnlyWarning: false,
+    failedPreconditionDetected: false,
+    ipv6LeakDetected: false,
+    cleanRoomCountryJump: false,
+    exitIp: "198.51.100.10",
+    exitCountry: "US",
+    detectedLocks: [],
+    detectedRegionCaches: [],
+    conflictingTools: [],
+    vectors: [
+      { id: "ipv6_leak", title: "Проверка IPv6 для сервисов Google", status: "ok", summary: "IPv6 не мешает — запросы Google не пойдут мимо вашего VPN." },
+      { id: "locks_and_region_cache", title: "Старый кэш страны и зависшие файлы", status: "ok", summary: "Зависших файлов и старого кэша страны не найдено." },
+      { id: "cloudcode_health", title: "Доступность серверов Antigravity", status: "ok", summary: "Серверы Antigravity доступны без ограничений по стране." },
+      { id: "google_account_ban_risk", title: "Стабильность страны для Google-аккаунта", status: "ok", summary: "Резкой смены страны и конфликтующих программ не обнаружено." },
+    ],
+  };
+}
+
+/** 1-клик реанимация Antigravity: закрывает зависшие процессы, чистит старые файлы сессии и кэш региона с резервной копией (F3). */
+export async function reanimateAntigravity(): Promise<AntigravityReanimateResult> {
+  if (isTauri()) {
+    return await tauriInvoke<AntigravityReanimateResult>("reanimate_antigravity");
+  }
+  return {
+    success: true,
+    message: "Antigravity очищен: старые файлы сессии и кэш региона перенесены в резервную копию, проекты и правила сохранены.",
+    terminatedCount: 0,
+    terminatedProcesses: [],
+    cleanedLocks: [],
+    cleanedCaches: [],
+    filesRemoved: 0,
+    bytesFreed: 0,
+    lockedTargets: [],
+    backupPath: "~/.zastava/backups/antigravity",
+    preservedSections: ["User/settings.json", "User/globalStorage/state.vscdb", "extensions", "projects/", "GEMINI.md", "mcp.json"],
+  };
 }

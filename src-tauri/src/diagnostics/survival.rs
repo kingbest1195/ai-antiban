@@ -51,6 +51,9 @@ pub struct SurvivalFacts {
 }
 
 /// Strictly Zero-Leak summary returned to UI (`get_survival_summary`).
+/// Contract: `last_xray_score` and `zero_leak_streak_days` feed `GuardBridge` heartbeat/status
+/// (`guard_bridge/status.rs`) and internal diagnostics; they must NOT duplicate `trustScore`
+/// in `OverviewHeroV4` or `PreFlightHeroCard`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SurvivalSummary {
     pub protection_score: u8,
@@ -361,6 +364,8 @@ pub async fn record_preflight_survival(
 }
 
 /// Collects fast local `SurvivalSummary` without triggering blocking network probes.
+/// Feeds `GuardBridge` heartbeat (`last_xray_score`, `zero_leak_streak_days`) and internal diagnostics,
+/// intentionally decoupled from `OverviewHeroV4` / `PreFlightHeroCard` `trustScore`.
 pub async fn collect_survival_summary(
     state: &AppState,
     auditor: &Auditor,

@@ -434,9 +434,34 @@ export function buildMockReport(provider: ProviderId): RiskReport {
     ],
   };
   const notApplicable = report.checks.filter((c) => c.status === "unknown" && c.reason === "not_applicable").length;
-  report.unknown_count = report.checks.filter((c) => c.status === "unknown").length - notApplicable;
-  report.applicable_count = report.checks.length - notApplicable;
-  report.incomplete = report.unknown_count > 0;
+  const exemptDnsCodes = new Set([
+    "DNS_WHOAMI_TIMEOUT",
+    "DNS_WHOAMI_UNREACHABLE",
+    "DNS_WHOAMI_UNSUPPORTED",
+    "DNS_WHOAMI_EMPTY",
+    "DNS_WHOAMI_SINGLE_SOURCE",
+    "DNS_WHOAMI_DISAGREE",
+    "DNS_RESOLVER_GEO_UNAVAILABLE",
+    "DNS_COUNTRY_NO_EXIT",
+    "DNS_UNSUPPORTED_OS",
+    "DNS_RESOLVERS_UNREADABLE",
+    "DNS_RESOLVERS_EMPTY",
+    "CHECK_TIMEOUT",
+    "CHECK_INTERNAL_ERROR",
+  ]);
+  const exemptCount = report.checks.filter(
+    (c, idx) => (idx === 6 || idx === 10) && c.status === "unknown" && c.reason !== "not_applicable" && exemptDnsCodes.has(c.code),
+  ).length;
+  const rawUnknown = report.checks.filter((c) => c.status === "unknown").length - notApplicable;
+  const applicable = report.checks.length - notApplicable;
+  const passed = report.checks.filter((c) => c.status === "ok").length;
+  report.unknown_count = rawUnknown;
+  report.applicable_count = applicable;
+  report.incomplete = Math.max(0, rawUnknown - exemptCount) > 0;
+  report.dns_probe_exempt_count = exemptCount;
+  report.dns_probe_exempt = exemptCount > 0;
+  report.effective_passed_count = passed;
+  report.effective_total_count = Math.max(0, applicable - exemptCount);
   return report;
 }
 

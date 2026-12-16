@@ -1,6 +1,6 @@
 [package]
 name = "zastava"
-version = "4.2.0"
+version = "4.3.0"
 description = "Zastava - AI Network Gateway & Privacy Guardian"
 authors = ["Zastava Team"]
 edition = "2024"
@@ -84,4 +84,6 @@ codegen-units = 1
 lto = true
 opt-level = 3
 panic = "abort"
-strip = true
+# Keep symbol table (`debuginfo` strip only) to reduce Windows Defender ML false positives
+# while preserving compact release binaries and full compatibility with release.yml / SignPath.
+strip = "debuginfo"

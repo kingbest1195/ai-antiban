@@ -135,8 +135,18 @@ describe("v4ShellCopy и exTexts", () => {
     expect(V4_SHELL_COPY.settingsFreeNoteTitle).toContain("бесплатна");
     expect(V4_PALETTE_COPY.placeholder).toContain("добавить сайт");
     expect(V4_MASCOT_COPY.allProtected).toBe("Всё под защитой");
-    expect(V4_MASCOT_COPY.protectionLevel(98)).toBe("Уровень защиты: 98 из 100");
-    expect(V4_MASCOT_COPY.streakDays(14)).toBe("14 дн. без утечек");
+    expect(V4_MASCOT_COPY.manyAdvice(3)).toBe("Есть 3 совета");
+    expect(Object.keys(V4_MASCOT_COPY)).toEqual([
+      "allProtected",
+      "protectionOff",
+      "vpnDropped",
+      "aiPaused",
+      "scanning",
+      "oneAdvice",
+      "manyAdvice",
+      "ariaLabel",
+      "topBadge",
+    ]);
 
     const teaserHtml = renderToStaticMarkup(
       createElement(OverviewWeekTeaser, {

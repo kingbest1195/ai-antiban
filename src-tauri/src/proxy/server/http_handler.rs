@@ -40,6 +40,7 @@ impl ProxyServer {
                 proxy_github_oauth: st.proxy_github_oauth,
                 proxy_x_oauth: st.proxy_x_oauth,
                 proxy_perplexity: st.v4.proxy_perplexity,
+                creator_preset_enabled: st.v43.creator_preset_enabled,
             },
         );
 
@@ -477,6 +478,6 @@ impl ProxyServer {
 }
 
 pub(super) use super::connect_routing::{
-    active_payment_route_selection, is_shared_or_custom_host, resolve_ai_host_provider,
-    resolve_connect_provider,
+    active_payment_route_selection, is_creator_or_custom_host, is_shared_or_custom_host,
+    resolve_ai_host_provider, resolve_connect_provider,
 };

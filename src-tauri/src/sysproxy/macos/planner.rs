@@ -2,6 +2,7 @@ use super::super::journal::{Journal, Resource};
 use super::super::parsing::{format_proxy_url, is_local_proxy_reachable};
 use super::super::platform::{
     ChainState, Platform, PlatformError, ProxyEndpoint, ServiceId, ServiceKind, classify_services,
+    is_virtual_or_non_routable_service,
 };
 use super::super::{
     is_gateway_target, os_effects_enabled, parse_gateway_port_from_pac_url, set_chained_proxy,
@@ -257,6 +258,30 @@ pub(super) fn plan_physical_pac(
     let (mut services, vpn_untouched, unclassified) = split_services_by_kind(p, &enabled);
     note_untouched_vpn(&vpn_untouched);
     let had_physical = !services.is_empty();
+    let active_devices = p.active_physical_devices();
+    let mut skipped_inactive: Vec<String> = Vec::new();
+    services.retain(|s| {
+        if is_virtual_or_non_routable_service(s) {
+            skipped_inactive.push(format!("{}(virtual)", s.name));
+            return false;
+        }
+        if let Some(ref devs) = active_devices
+            && !devs.contains(&s.device)
+        {
+            skipped_inactive.push(format!("{}({})", s.name, s.device));
+            return false;
+        }
+        true
+    });
+    if !skipped_inactive.is_empty() {
+        crate::diagnostics::record(
+            "sysproxy:macos",
+            &format!(
+                "skipped inactive/virtual services: {}",
+                skipped_inactive.join(", ")
+            ),
+        );
+    }
     let mut suspended_services: Vec<String> = Vec::new();
     if let Some((guard, now)) = heal {
         let mut fingerprint: Vec<String> = services
@@ -282,6 +307,18 @@ pub(super) fn plan_physical_pac(
                 "{MSG_ALL_HEAL_SUSPENDED_PREFIX} внешнее приложение постоянно переписывает настройки ({}).",
                 suspended_services.join(", ")
             ));
+        }
+        if had_physical && !skipped_inactive.is_empty() {
+            return Ok(PlannedPac {
+                plans: Vec::new(),
+                vpn_untouched,
+                suspended_services: Vec::new(),
+                unreadable: 0,
+                chain_admin_auth: false,
+                os_pac_deferred: true,
+                os_pac_defer_reason: Some("no_active_physical_link".to_string()),
+                upstream_proxy: None,
+            });
         }
         crate::diagnostics::record(
             "sysproxy:macos",

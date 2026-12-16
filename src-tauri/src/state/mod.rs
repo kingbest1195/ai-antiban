@@ -13,6 +13,7 @@ mod schema_v3;
 pub mod schema_v33;
 pub mod schema_v4;
 pub mod schema_v42;
+pub mod schema_v43;
 mod settings;
 mod stats;
 
@@ -44,6 +45,11 @@ pub use schema::{
 pub use schema_v4::{ClaudeTelemetryProfile, ClaudeTelemetryState, V4State};
 pub use schema_v33::{ActivePresetState, SupporterState, V33State};
 pub use schema_v42::{CleanRoomV42Settings, GuardBridgeState, SurvivalStats, V42State};
+pub use schema_v43::{
+    AgentConfigPin, ClaudeJsonlCacheEntry, ClaudeJsonlUsageSummary, LastQuotaAlertsState,
+    OptInProviderKeyRef, ProEntitlementState, ProEntitlementStatus, ProviderQuotaSnapshot,
+    QuotaApiKeysState, QuotaCockpitCacheState, V43State,
+};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
 };

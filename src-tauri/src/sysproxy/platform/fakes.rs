@@ -41,6 +41,7 @@ struct State {
     inet: BTreeMap<String, RegValue>,
     temp_dns: bool,
     active_kernel_tunnel: bool,
+    active_devices: Option<std::collections::HashSet<String>>,
     vpn: Vec<VpnConnection>,
     service_kinds: BTreeMap<String, ServiceKind>,
     effective: Option<EffectiveProxy>,
@@ -150,6 +151,11 @@ impl FakePlatform {
 
     pub fn set_active_kernel_tunnel(&self, on: bool) {
         self.st.lock().unwrap().active_kernel_tunnel = on;
+    }
+
+    pub fn set_active_physical_devices(&self, devices: &[&str]) {
+        self.st.lock().unwrap().active_devices =
+            Some(devices.iter().map(|d| (*d).to_string()).collect());
     }
 
     /// Overrides [`Platform::service_kind`] for `svc` (test helper).
@@ -438,6 +444,10 @@ impl Platform for FakePlatform {
             false,
         );
         self.st.lock().unwrap().active_kernel_tunnel
+    }
+
+    fn active_physical_devices(&self) -> Option<std::collections::HashSet<String>> {
+        self.st.lock().unwrap().active_devices.clone()
     }
 
     fn get_user_env(&self, key: &str) -> PResult<Option<String>> {

@@ -36,7 +36,7 @@ export function Banner({ tone = "neutral", icon, title, children, action, role =
       <Icon name={icon ?? DEFAULT_ICON[tone]} />
       <div className="zs-banner__body">
         <p className="zs-banner__title">{title}</p>
-        {children && <p className="zs-banner__text">{children}</p>}
+        {children && <div className="zs-banner__text">{children}</div>}
         {action && <div className="zs-banner__action">{action}</div>}
       </div>
     </div>

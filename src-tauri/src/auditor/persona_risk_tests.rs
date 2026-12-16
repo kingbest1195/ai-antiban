@@ -32,6 +32,10 @@ fn clean_report(ip: &str, ip_type: IpType, asn_code: &str, pinned_code: &str) ->
         applicable_count: 14,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     }
 }
 

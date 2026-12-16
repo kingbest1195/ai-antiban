@@ -110,7 +110,7 @@ export const sosCopy = {
   },
   gemini403: {
     title: "Мастер смены региона Antigravity (гео-лок)",
-    subtitle: "Пошаговое снятие региональной блокировки без сторонних патчеров и подмены файлов",
+    subtitle: "Пошаговое снятие региональной блокировки без сторонних патчеров; при ошибках среды (Neon / FAILED_PRECONDITION) используйте Реаниматор в разделе «Antigravity»",
     countryUrl: "https://policies.google.com/country-association-form",
     countryLinkText: "policies.google.com/country-association-form",
     termsUrl: "https://policies.google.com/terms",

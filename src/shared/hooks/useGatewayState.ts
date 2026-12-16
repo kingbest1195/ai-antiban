@@ -1,53 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { humanizeErrorText } from "../errors";
 import type {
-  AppStateData,
-  CoverageSnapshot,
-  GuardPauseStatus,
-  PartialAudit,
-  ProviderId,
-  RiskReport,
-  RoutesSnapshot,
-  StartupSnapshot,
+  AppStateData, CoverageSnapshot, GuardPauseStatus, PartialAudit,
+  ProviderId, RiskReport, RoutesSnapshot, StartupSnapshot,
 } from "../../types";
 import {
-  auditConnection,
-  fetchAppState,
-  getCoverageSnapshot,
-  getGuardPauseStatus,
-  getRoutesSnapshot,
-  getStartupState,
-  getSysproxyStatus,
-  onAuditProgress,
-  onAuditRefreshed,
-  onGuardPauseStatusChanged,
-  onStartupChanged,
+  auditConnection, fetchAppState, getCoverageSnapshot, getGuardPauseStatus,
+  getRoutesSnapshot, getStartupState, getSysproxyStatus, onAuditProgress,
+  onAuditRefreshed, onGuardPauseStatusChanged, onStartupChanged,
 } from "../../utils/api";
 import { toast as t } from "../copy/ru";
 import {
-  CHECK_SLOTS,
-  FOCUS_REFRESH_MS,
-  STALE_REPORT_MS,
-  applyBatchStaleOnError,
-  applyProgress,
-  clearBatchPartials,
-  clearProviderPartial,
-  dataAge,
-  emptyPartial,
-  fetchMissingProviderReports,
-  invalidateStaleReports,
-  isValidGatewayLatency,
-  mergeBatchReports,
-  mergeFreshProviderUpdates,
-  mergeProviderReport,
-  needsStartupSelfHeal,
-  pickActiveReport,
-  resetInvalidatedPartials,
-  runConcurrentFullAudit,
-  shouldInvalidateOnPauseStatus,
-  shouldSuppressSelfHeal,
+  CHECK_SLOTS, FOCUS_REFRESH_MS, STALE_REPORT_MS, applyBatchStaleOnError,
+  applyProgress, clearBatchPartials, clearProviderPartial, dataAge, emptyPartial,
+  fetchMissingProviderReports, invalidateStaleReports, isValidGatewayLatency,
+  mergeBatchReports, mergeFreshProviderUpdates, mergeProviderReport,
+  needsStartupSelfHeal, pickActiveReport, resetInvalidatedPartials,
+  runConcurrentFullAudit, shouldInvalidateOnPauseStatus, shouldSuppressSelfHeal,
 } from "./gatewayReports";
 import type { ShowToast } from "./useToasts";
+import { refreshSharedOsTzStatus } from "./useTimezoneSync";
 import { useWakeResilience } from "./useWakeResilience";
 import { pickWorstReport } from "../../features/checks/checksModel";
 
@@ -360,13 +332,24 @@ export function useGatewayState({ showToast, dismissByPrefix, refreshGatewayStat
     };
   }, []);
 
+  const targetTzRef = useRef<string | undefined>(undefined);
+  const guardSuppressedRef = useRef(false);
+  guardSuppressedRef.current = shouldSuppressSelfHeal(guardPauseStatus);
+  const runFullAuditRef = useRef(runFullAudit);
+  runFullAuditRef.current = runFullAudit;
+  const wasStartupPendingRef = useRef(startupPending);
+
   // Запуск закончился: защита уже включена (или нет), перечитываем то, что до этого описывало «ещё не включено».
   useEffect(() => {
+    const wasStartupPending = wasStartupPendingRef.current;
+    wasStartupPendingRef.current = startupPending;
     if (startupPending) return;
-    getSysproxyStatus()
-      .then(setSysproxyActive)
-      .catch(() => {});
+    getSysproxyStatus().then(setSysproxyActive).catch(() => {});
     refreshCoverage();
+    if (wasStartupPending) {
+      void refreshSharedOsTzStatus(targetTzRef.current);
+      if (inFlight.current === 0 && !guardSuppressedRef.current) void runFullAuditRef.current(false, true);
+    }
   }, [startupPending, refreshCoverage]);
 
   // Стартовый аудит.
@@ -379,8 +362,6 @@ export function useGatewayState({ showToast, dismissByPrefix, refreshGatewayStat
   /** Худший из трёх отчётов: его показывает «Проверки» без выбранного сервиса, по нему считается бейдж вкладки. */
   const checksReport = useMemo(() => pickWorstReport(reports, state?.disabled_providers)?.report ?? null, [reports, state?.disabled_providers]);
 
-  const guardSuppressedRef = useRef(false);
-  guardSuppressedRef.current = shouldSuppressSelfHeal(guardPauseStatus);
   const selfHealPlan = useMemo(() => needsStartupSelfHeal(activeReport, reports, state?.disabled_providers), [activeReport, reports, state?.disabled_providers]);
   const missingProvidersRef = useRef<ProviderId[]>([]);
   missingProvidersRef.current = selfHealPlan.missingProviders;
@@ -423,7 +404,6 @@ export function useGatewayState({ showToast, dismissByPrefix, refreshGatewayStat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selfHealPlan.needed, selfHealPlan.missingIpOrProvider, missingProvidersKey, guardPauseStatus?.gate, guardPauseStatus?.paused]);
 
-  const targetTzRef = useRef<string | undefined>(undefined);
   targetTzRef.current = activeReport?.telemetry?.timezone;
 
   // Устойчивость к сну/пробуждению (system://wake, сброс залипшего inFlight, пауза при hidden).

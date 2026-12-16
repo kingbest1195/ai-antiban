@@ -31,6 +31,15 @@ struct GuardPairResponse {
     device_token: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct SetupBundleHttpResponse {
+    payload_json: String,
+    signature_b64: String,
+    key_id: String,
+    #[serde(default)]
+    pro_token: Option<String>,
+}
+
 /// Resolves the `zastava-bot` API base URL (supports override/env for tests and custom deployments).
 pub fn resolve_setup_bundle_api_base(override_base: Option<&str>) -> String {
     if let Some(base) = override_base.map(str::trim).filter(|s| !s.is_empty()) {
@@ -69,7 +78,7 @@ fn map_bundle_http_status(status: reqwest::StatusCode) -> String {
 async fn send_get_envelope_once(
     client: &reqwest::Client,
     url: &str,
-) -> Result<Result<SignedSetupBundleEnvelope, String>, reqwest::Error> {
+) -> Result<Result<(SignedSetupBundleEnvelope, Option<String>), String>, reqwest::Error> {
     let resp = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json")
@@ -83,16 +92,28 @@ async fn send_get_envelope_once(
     if bytes.len() > BUNDLE_MAX_RESPONSE_BYTES {
         return Ok(Err("Ответ сервера превышает допустимый размер.".to_string()));
     }
-    let env = serde_json::from_slice::<SignedSetupBundleEnvelope>(&bytes)
+    let parsed = serde_json::from_slice::<SetupBundleHttpResponse>(&bytes)
+        .map(|raw| {
+            let env = SignedSetupBundleEnvelope {
+                payload_json: raw.payload_json,
+                signature_b64: raw.signature_b64,
+                key_id: raw.key_id,
+            };
+            let pro_token = raw
+                .pro_token
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            (env, pro_token)
+        })
         .map_err(|_| "Сервер вернул некорректный формат ответа.".to_string());
-    Ok(env)
+    Ok(parsed)
 }
 
 async fn fetch_envelope_with_fallback(
     url: &str,
     route: Option<&Route>,
     gateway_port: u16,
-) -> Result<SignedSetupBundleEnvelope, String> {
+) -> Result<(SignedSetupBundleEnvelope, Option<String>), String> {
     let direct = reqwest::Client::builder()
         .timeout(BUNDLE_HTTP_TIMEOUT)
         .user_agent(NEUTRAL_USER_AGENT)
@@ -206,7 +227,8 @@ where
     let api_base = resolve_setup_bundle_api_base(api_base_override);
     let (code, fetch_url, _) = build_urls(code_or_link, &api_base)?;
     let active_route = active_route_from_state(state).await;
-    let env = fetch_envelope_with_fallback(&fetch_url, active_route.as_ref(), gateway_port).await?;
+    let (env, _) =
+        fetch_envelope_with_fallback(&fetch_url, active_route.as_ref(), gateway_port).await?;
     let now = current_timestamp();
     let bundle = verify_and_parse_setup_bundle_with_lookup(&env, now, pubkey_lookup)
         .map_err(|e| e.to_string())?;
@@ -232,7 +254,8 @@ where
     let api_base = resolve_setup_bundle_api_base(api_base_override);
     let (code, fetch_url, confirm_url) = build_urls(code_or_link, &api_base)?;
     let active_route = active_route_from_state(state).await;
-    let env = fetch_envelope_with_fallback(&fetch_url, active_route.as_ref(), gateway_port).await?;
+    let (env, bundle_pro_token) =
+        fetch_envelope_with_fallback(&fetch_url, active_route.as_ref(), gateway_port).await?;
     let now = current_timestamp();
     let bundle = verify_and_parse_setup_bundle_with_lookup(&env, now, pubkey_lookup)
         .map_err(|e| e.to_string())?;
@@ -243,8 +266,17 @@ where
         _ => None,
     };
     let prev = state.get_data().await;
-    let (next, added_routes, created_clean_room, guard_paired) =
+    let (mut next, added_routes, created_clean_room, guard_paired) =
         merge_setup_bundle_into_state(&prev, &bundle, &api_base, pair_guard, guard_token, now)?;
+    if let Some(ref pro_tok) = bundle_pro_token {
+        crate::licensing::apply_pro_token_to_data_with_lookup(
+            &mut next,
+            pro_tok,
+            "setup_bundle",
+            now,
+            crate::licensing::resolve_pro_pubkey,
+        );
+    }
     let rollback_dir = data_dir.cloned().or_else(|| state.storage_dir());
     let can_rollback = if let Some(ref dir) = rollback_dir {
         save_setup_bundle_rollback(dir, &code, &bundle.bundle_id, &prev, now)?;

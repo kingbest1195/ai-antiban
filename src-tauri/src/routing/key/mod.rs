@@ -83,6 +83,8 @@ struct KeyV2 {
     issued_at: Option<u64>,
     #[serde(default)]
     sub_url: Option<String>,
+    #[serde(default)]
+    pro_token: Option<String>,
     entry: Vec<EntryV2>,
 }
 
@@ -262,4 +264,32 @@ pub fn parse_route_key(input: &str, now: u64) -> Result<Route, String> {
         // Typed by the user: the user's own local proxy is allowed.
         parse_proxy_url(trimmed, trimmed, now, true)
     }
+}
+
+/// Extracts an optional `pro_token` field from a `zastava://` KeyV2 JSON payload (if present and non-empty).
+pub fn extract_pro_token_from_route_key(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_KEY_LEN {
+        return None;
+    }
+    if !trimmed
+        .get(..ZASTAVA_SCHEME.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(ZASTAVA_SCHEME))
+    {
+        return None;
+    }
+    let rest = &trimmed[ZASTAVA_SCHEME.len()..];
+    let bytes = decode_base64_flexible(rest).ok()?;
+    let decoded = std::str::from_utf8(&bytes).ok()?.trim();
+    if !decoded.starts_with('{') {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(decoded).ok()?;
+    if value.get("v").and_then(|v| v.as_u64()) != Some(SUPPORTED_KEY_VERSION) {
+        return None;
+    }
+    let key: KeyV2 = serde_json::from_value(value).ok()?;
+    key.pro_token
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }

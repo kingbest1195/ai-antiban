@@ -223,6 +223,10 @@ fn apply_pinned_travel_grace_turns_pinned_travel_red_green_without_hiding_real_r
         applicable_count: 4,
         incomplete: false,
         gateway_latency_ms: None,
+        effective_passed_count: 14,
+        effective_total_count: 14,
+        dns_probe_exempt_count: 0,
+        dns_probe_exempt: false,
     };
 
     // Unpinned stays Red.
