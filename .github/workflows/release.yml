@@ -91,6 +91,7 @@ jobs:
           case "$VERSION" in
             *-*) body="$(printf '> **Пробная сборка (prerelease).** Для проверки перед релизом, не для массового обновления: автообновление её не предлагает.\n\n%s' "$body")" ;;
           esac
+          body="$(printf '%s\n\nFree code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n[Code Signing Policy](https://github.com/kingbest1195/ai-antiban/blob/main/CODE_SIGNING_POLICY.md) · [Privacy Policy](https://github.com/kingbest1195/ai-antiban/blob/main/PRIVACY.md)' "$body")"
           {
             echo 'body<<RELEASE_NOTES_EOF'
             echo "$body"
