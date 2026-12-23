@@ -491,12 +491,14 @@ async fn e2e_wintun_uac_granted_compiles_tun_and_records_dns_journal() {
     let journal = Arc::new(WindowsDnsJournal::with_ops(rt_dir.clone(), dns_ops.clone()));
     let elevation = Arc::new(MockElevation::new(false, true));
     let launcher = Arc::new(StubLauncher::default());
+    let pid_path = rt_dir.join("tunnel-helper.pid");
 
     let backend = WinTunBackend::new(mihomo, wintun, rt_dir.clone())
         .with_expected_hashes(m_sha, w_sha)
         .with_dns_journal(journal.clone())
         .with_elevation_adapter(elevation.clone())
-        .with_process_launcher(launcher.clone());
+        .with_process_launcher(launcher.clone())
+        .with_pid_liveness_check(Arc::new(move |_| pid_path.exists()));
 
     assert_eq!(
         backend
