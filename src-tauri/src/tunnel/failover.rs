@@ -132,7 +132,7 @@ pub fn build_failover_chain_with_exits(
         .map(ToString::to_string);
 
     let mut eligible: Vec<(usize, FailoverTier, String)> = Vec::with_capacity(nodes.len());
-    for (idx, (node, unique_name)) in nodes.iter().zip(names.into_iter()).enumerate() {
+    for (idx, (node, unique_name)) in nodes.iter().zip(names).enumerate() {
         if strict_pinning_enabled
             && let Some(ref target_pin) = pin_norm
             && let Some(node_exit) = node_declared_exit_ip(node, &unique_name, explicit_exit_ips)

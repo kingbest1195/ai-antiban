@@ -5,20 +5,21 @@
 //! `session_token` stored in a `0600` file `ne-control.secret` next to `ne-control.sock`.
 //! All requests/responses use `#[serde(tag = "type", rename_all = "snake_case")]`.
 
+#[cfg(unix)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::backend::{TunnelError, TunnelFuture};
+#[cfg(unix)]
+use super::macos_ne_ipc_wire::MAX_IPC_LINE_BYTES;
 pub use super::macos_ne_ipc_wire::{
     DEFAULT_NE_HOST_TIMEOUT, DEFAULT_NE_IPC_TIMEOUT, MacOsNeController, NE_CONTROL_SECRET_FILE,
     NE_CONTROL_SOCK_FILE, NE_HOST_BINARY_NAME, NeControlRequest, NeControlResponse, NeStartParams,
     default_ne_control_dir, default_ne_socket_path, ensure_ne_session_token,
     ne_secret_path_for_socket, resolve_ne_host_path,
 };
-use super::macos_ne_ipc_wire::{
-    MAX_IPC_LINE_BYTES, generate_ne_session_token, unavailable_response,
-};
+use super::macos_ne_ipc_wire::{generate_ne_session_token, unavailable_response};
 
 /// Production [`MacOsNeController`] over a local Unix domain socket (`0600`) with a 3s timeout.
 #[derive(Debug, Clone)]

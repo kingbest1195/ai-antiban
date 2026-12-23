@@ -159,7 +159,7 @@ fn merge_subscription_nodes(
     }
     let mut seen: HashSet<(String, String, u16)> = HashSet::new();
     let mut merged = Vec::with_capacity(sub_nodes.len() + base_nodes.len());
-    for node in sub_nodes.into_iter().chain(base_nodes.into_iter()) {
+    for node in sub_nodes.into_iter().chain(base_nodes) {
         let key = (
             format!("{:?}", node.protocol),
             node.server.to_ascii_lowercase(),

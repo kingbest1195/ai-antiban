@@ -12,6 +12,7 @@ use super::backend::{TunnelError, TunnelFuture};
 
 pub const DEFAULT_NE_IPC_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_NE_HOST_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(unix)]
 pub(super) const MAX_IPC_LINE_BYTES: usize = 64 * 1024;
 pub const NE_CONTROL_SOCK_FILE: &str = "ne-control.sock";
 pub const NE_CONTROL_SECRET_FILE: &str = "ne-control.secret";

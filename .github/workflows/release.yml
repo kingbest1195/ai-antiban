@@ -390,21 +390,17 @@ jobs:
           }
 
           $resCfg = Join-Path $env:RUNNER_TEMP "tauri-windows-resources.json"
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const dir = process.argv[1];
-            const cfg = {
-              bundle: {
-                resources: {
-                  [path.join(dir, "mihomo.exe")]: "mihomo.exe",
-                  [path.join(dir, "wintun.dll")]: "wintun.dll",
-                  [path.join(dir, "THIRD_PARTY_LICENSES", "mihomo-GPLv3.txt")]: "THIRD_PARTY_LICENSES/mihomo-GPLv3.txt",
-                },
-              },
-            };
-            fs.writeFileSync(process.argv[2], JSON.stringify(cfg, null, 2) + "\n");
-          ' $tunnelDir $resCfg
+          $resources = [ordered]@{}
+          $resources[(Join-Path $tunnelDir "mihomo.exe")] = "mihomo.exe"
+          $resources[(Join-Path $tunnelDir "wintun.dll")] = "wintun.dll"
+          $resources[(Join-Path $tunnelDir "THIRD_PARTY_LICENSES\mihomo-GPLv3.txt")] = "THIRD_PARTY_LICENSES/mihomo-GPLv3.txt"
+          $cfg = [ordered]@{
+            bundle = [ordered]@{
+              resources = $resources
+            }
+          }
+          $json = ($cfg | ConvertTo-Json -Depth 5) + "`n"
+          [System.IO.File]::WriteAllText($resCfg, $json, [System.Text.UTF8Encoding]::new($false))
 
       # Мульти-провайдерная Authenticode-подпись Windows (SignPath / Azure Artifact Signing / SSL.com eSigner):
       # сначала собираем и подписываем `zastava.exe`, затем пакуем NSIS/MSI с `--no-binary-patching`, чтобы не сбить подпись exe.
