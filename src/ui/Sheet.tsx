@@ -52,6 +52,9 @@ export function Sheet({
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("zastava:modal-open"));
+    }
     const previous = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
     return () => {

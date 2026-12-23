@@ -364,6 +364,7 @@ fn windows_vpn_conflict_classifier_handles_markers_tunnel_type_and_noise() {
         "OpenVPN Data Channel",
         "AmneziaVPN",
         "Happ TUN",
+        "Hiddify Next",
         "sing-box TUN",
         "Clash Meta",
         "xray-tun",

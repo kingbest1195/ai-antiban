@@ -36,6 +36,33 @@ function PinIpButton() {
   );
 }
 
+function VpsClientLinksNote({ onNavigateToConnect }: { onNavigateToConnect?: () => void }) {
+  return (
+    <div className="guides-alt zs-guides-v4__actions">
+      <p className="guides-alt__text">
+        <Rich text={copy.vps.clientHint} />
+      </p>
+      <div className="zs-guides-v4__actions zs-guides-v4__actions--row">
+        {onNavigateToConnect && (
+          <Button size="sm" variant="secondary" onClick={onNavigateToConnect}>
+            Открыть «Подключение»
+          </Button>
+        )}
+        {copy.vps.clientLinks.map((link) => (
+          <Button
+            key={link.url}
+            size="sm"
+            variant="secondary"
+            onClick={() => openExternal(link.url)}
+          >
+            {link.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Карточка «Свой VPN» в DS v4 с полными командами, загрузкой Amnezia и закреплением IP. */
 export function GuidesV4MethodCard({
   method,
@@ -48,7 +75,7 @@ export function GuidesV4MethodCard({
     <Card>
       <div className="zs-card__head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h3 className="zs-card__title">Свой VPN</h3>
+          <h3 className="zs-card__title">Свой сервер (VPS)</h3>
           <Badge tone="ok">Бесплатно</Badge>
         </div>
         {method === "vless_one_cmd" && <Badge tone="neutral">{copy.vps.vless.os}</Badge>}
@@ -68,8 +95,8 @@ export function GuidesV4MethodCard({
       <p className="za-lead zs-guides-v4__lead">{activeMethod.lead}</p>
 
       {method === "amnezia" && <AmneziaV4Steps onMethodChange={onMethodChange} />}
-      {method === "vless_one_cmd" && <VlessV4Steps />}
-      {method === "cascade" && <CascadeV4Steps />}
+      {method === "vless_one_cmd" && <VlessV4Steps onNavigateToConnect={onNavigateToConnect} />}
+      {method === "cascade" && <CascadeV4Steps onNavigateToConnect={onNavigateToConnect} />}
       {(method === "nocode" || method === "terminal") && (
         <>
           <ol className="za-numlist">
@@ -164,7 +191,7 @@ function AmneziaV4Steps({ onMethodChange }: { onMethodChange: (method: GuideMeth
   );
 }
 
-function VlessV4Steps() {
+function VlessV4Steps({ onNavigateToConnect }: { onNavigateToConnect?: () => void }) {
   const { currentIp, hideIpMode } = useGuide();
   const displayIp = formatIp(currentIp, hideIpMode);
   const t = copy.vps.vless;
@@ -203,6 +230,7 @@ function VlessV4Steps() {
               <Rich text={t.step3Text(displayIp)} />
             </p>
             <PinIpButton />
+            <VpsClientLinksNote onNavigateToConnect={onNavigateToConnect} />
           </div>
         </li>
       </ol>
@@ -210,7 +238,7 @@ function VlessV4Steps() {
   );
 }
 
-function CascadeV4Steps() {
+function CascadeV4Steps({ onNavigateToConnect }: { onNavigateToConnect?: () => void }) {
   const { currentIp, hideIpMode } = useGuide();
   const displayIp = formatIp(currentIp, hideIpMode);
   const t = copy.vps.cascade;
@@ -261,6 +289,7 @@ function CascadeV4Steps() {
               <p className="guides-lead">
                 <Rich text={t.way1.s23} />
               </p>
+              <VpsClientLinksNote onNavigateToConnect={onNavigateToConnect} />
             </div>
           )}
           {way === 2 && (

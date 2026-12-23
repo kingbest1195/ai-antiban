@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VIRTUAL_CARD_PROVIDERS } from "../guides/providers";
 import { alertDialog, subscription as copy } from "../../shared/copy/ru";
 import { countryName } from "../../shared/lib/country";
 import type {
@@ -282,7 +283,13 @@ describe("Оплата подписки — Progressive Disclosure, UX и инв
     expect(appStoreHtml).toContain("Казахстан");
     expect(appStoreHtml).toContain("Другая страна");
     expect(appStoreHtml).toContain("Адрес в США без налога");
-    expect(appStoreHtml).toContain("Т-Банк, СберБанк, Kupikod");
+    expect(appStoreHtml).toContain(copy.appStore.guideButton);
+    for (const iap of VIRTUAL_CARD_PROVIDERS.filter((p) => p.tier === "tier1_iap")) {
+      const shortName = iap.name.replace(/\s*\([^)]*\)\s*/g, "").trim();
+      expect(copy.appStore.guideButton).toContain(shortName);
+    }
+    expect(copy.readiness.services.chatgpt).toBe("ChatGPT Go / Plus / Pro");
+    expect(copy.readiness.services.cursor).toBe("Cursor Premium / Super / Ultra");
     expect(appStoreHtml).not.toContain(copy.card.title);
     expect(appStoreHtml).not.toContain(copy.readiness.title);
     expect(appStoreHtml).not.toContain(copy.passport.title);

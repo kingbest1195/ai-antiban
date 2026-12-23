@@ -76,6 +76,42 @@ pub fn normalize_telegram_handle(raw: Option<&str>) -> Result<Option<String>, St
     Ok(Some(format!("@{without_at}")))
 }
 
+/// Formats a sanitized `windows_vpn_advisory` diagnostic line for inclusion in `DiagnosticBundle`.
+pub fn format_sanitized_windows_vpn_advisory(
+    advisory: &crate::proxy::coverage::WindowsVpnAdvisory,
+) -> String {
+    let adapters: Vec<String> = advisory
+        .adapters
+        .iter()
+        .map(|a| diagnostics::sanitize_diagnostic_text(a.trim()))
+        .filter(|a| !a.is_empty())
+        .collect();
+    let summary = advisory
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(diagnostics::sanitize_diagnostic_text)
+        .unwrap_or_else(|| "none".to_string());
+    format!(
+        "windows_vpn_advisory: adapters=[{}], outline_service_running={}, wininet_heal_suspended={}, summary={}",
+        adapters.join(", "),
+        advisory.outline_service_running,
+        advisory.wininet_heal_suspended,
+        summary
+    )
+}
+
+/// Appends sanitized `windows_vpn_advisory` (if present) into diagnostic entries for bug reports.
+pub fn append_sanitized_windows_vpn_advisory(
+    diag_entries: &mut Vec<String>,
+    advisory: Option<&crate::proxy::coverage::WindowsVpnAdvisory>,
+) {
+    if let Some(adv) = advisory {
+        diag_entries.push(format_sanitized_windows_vpn_advisory(adv));
+    }
+}
+
 /// Collects a sanitized `DiagnosticBundle` without blocking on live network audits.
 pub async fn collect_diagnostic_bundle(
     state: &state::AppState,
@@ -84,17 +120,20 @@ pub async fn collect_diagnostic_bundle(
     let data = state.get_data().await;
     let stats = state.get_gateway_stats().await;
     let sysproxy_enabled = sysproxy::is_sysproxy_active();
-    let (cli_protection_enabled, os_lines) = tokio::task::spawn_blocking(|| {
-        (
-            sysproxy::is_cli_protection_enabled(),
-            sysproxy::platform::collect_os_diagnostic_snapshot(),
-        )
-    })
-    .await
-    .map_err(|e| format!("Не удалось собрать системную диагностику: {e}"))?;
+    let (cli_protection_enabled, os_lines, windows_vpn_advisory) =
+        tokio::task::spawn_blocking(|| {
+            (
+                sysproxy::is_cli_protection_enabled(),
+                sysproxy::platform::collect_os_diagnostic_snapshot(),
+                crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
+            )
+        })
+        .await
+        .map_err(|e| format!("Не удалось собрать системную диагностику: {e}"))?;
 
     let os_version = diagnostics::extract_os_version_from_snapshot(&os_lines);
-    let diag_entries = diagnostics::dump();
+    let mut diag_entries = diagnostics::dump();
+    append_sanitized_windows_vpn_advisory(&mut diag_entries, windows_vpn_advisory.as_ref());
     Ok(diagnostics::build_sanitized_diagnostic_bundle(
         &data,
         &stats,

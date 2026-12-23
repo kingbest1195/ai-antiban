@@ -4,12 +4,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { CleanRoomAuditReport, CleanRoomProfile, RouteView } from "../../types";
-import { createCleanProfile, listCleanProfiles, selectCleanProfile } from "../../utils/api/cleanRoom";
+import { createCleanProfile, launchCleanBrowser, listCleanProfiles, selectCleanProfile } from "../../utils/api/cleanRoom";
 import { ConnectV4Screen } from "../connect/ConnectV4Screen";
 import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
 import { CleanRoomV4ProfileItem } from "./CleanRoomV4ProfileItem";
 import { CleanRoomV4SandboxCard } from "./CleanRoomV4SandboxCard";
 import { CleanRoomV4Screen } from "./CleanRoomV4Screen";
+import { CleanRoomWorkView } from "./CleanRoomWorkView";
 import { PreFlightAuditCard } from "./PreFlightAuditCard";
 import { buildRadarLayers } from "./auditRadarModel";
 import {
@@ -256,7 +257,7 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(html).not.toContain("1 390 ₽");
     expect(html).not.toContain("Настройка под ключ · 1 490 ₽");
     expect(html).toContain("Для команды (3–5 чел.)");
-    expect(html).toContain("Свой VPN");
+    expect(html).toContain("Свой сервер (VPS)");
     expect(html).toContain("Бесплатно");
     expect(html).not.toContain("Concierge Team");
     expect(html).not.toContain('data-explain="proxy"');
@@ -291,8 +292,8 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
 
     expect(html).not.toContain("Сейчас:");
     expect(html).not.toContain("Маршруты настроены ниже");
-    expect(html).toContain("Маршруты по сервисам");
-    expect(html).toContain("Через текущий VPN");
+    expect(html).toContain("Разные серверы для разных ИИ");
+    expect(html).toContain("Через ваш VPN");
   });
 
   it("buildRadarLayers: personal_browsers_present -> ok; real browser critical/warn -> critical/warn; ip_seen_in_history tip clarifies severity", () => {
@@ -420,8 +421,8 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     await expect(selectCleanProfile("missing-profile-id")).rejects.toThrow(/не найден/i);
   });
 
-  it("рендерит переключатель режимов «Новый аккаунт (4 шага) | Оплата и прогрев» без обрезающего контейнера 320px", () => {
-    const html = renderToStaticMarkup(
+  it("рендерит переключатель 3 режимов, по умолчанию «Постоянная работа» при наличии комнат и «Новый аккаунт (4 шага)» без комнат", async () => {
+    const emptyHtml = renderToStaticMarkup(
       createElement(CleanRoomV4Screen, {
         initialAudit: null,
         initialBrowsers: [],
@@ -430,13 +431,79 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
       }),
     );
 
-    expect(html).toContain("cr-header");
-    expect(html).toContain("cr-header__lead");
-    expect(html).toContain("cr-header__tabs");
-    expect(html).toContain("cr-mode-seg");
-    expect(html).toContain("Новый аккаунт (4 шага)");
-    expect(html).toContain("Оплата и прогрев");
-    expect(html).not.toContain("320px");
+    expect(emptyHtml).toContain("cr-header");
+    expect(emptyHtml).toContain("cr-header__lead");
+    expect(emptyHtml).toContain("cr-header__tabs");
+    expect(emptyHtml).toContain("cr-mode-seg");
+    expect(emptyHtml).toContain("Постоянная работа");
+    expect(emptyHtml).toContain("Новый аккаунт (4 шага)");
+    expect(emptyHtml).toContain("Оплата и прогрев");
+    expect(emptyHtml).toContain('data-tour="clean-room-audit"');
+
+    const workHtml = renderToStaticMarkup(
+      createElement(CleanRoomV4Screen, {
+        initialAudit: {
+          checked_at: 1_700_000_000,
+          exit_ip: "198.51.100.10",
+          exit_country: "US",
+          exit_timezone: "America/New_York",
+          ip_is_tainted: false,
+          os_tz_matches_exit: true,
+          requires_os_sync: false,
+          findings: [],
+          critical_count: 0,
+          warning_count: 0,
+          ready_to_launch: true,
+        },
+        initialBrowsers: [],
+        routesSnapshot: { routes: ROUTES, default_route_id: "route-us-1", provider_routes: {}, effective: {}, dangling: [], profile_route_error: null },
+        state: { clean_room: { profiles: PROFILES, active_profile_id: "cr-main", tainted_ips: {} } } as never,
+      }),
+    );
+    expect(workHtml).toContain("Комнаты на каждый день");
+    expect(workHtml).toContain("Готова к работе");
+    expect(workHtml).toContain("Открывать вкладку проверки перед стартом");
+    expect(workHtml).toContain("Открыть браузер");
+    expect(workHtml).toContain('data-tour="clean-room-audit"');
+    expect(workHtml).toContain('data-tour="clean-room-sandbox"');
+    expect(workHtml).not.toContain('data-tour="clean-room-steps"');
+
+    const workViewHtml = renderToStaticMarkup(
+      createElement(CleanRoomWorkView, {
+        profiles: PROFILES,
+        activeProfile: PROFILES[0],
+        routes: ROUTES,
+        auditReport: {
+          checked_at: 1_700_000_000,
+          exit_ip: "198.51.100.10",
+          exit_country: "US",
+          exit_timezone: "America/New_York",
+          ip_is_tainted: false,
+          os_tz_matches_exit: true,
+          requires_os_sync: false,
+          findings: [],
+          critical_count: 0,
+          warning_count: 0,
+          ready_to_launch: true,
+        },
+        externalAuditMode: true,
+        hideIpMode: false,
+        manualKillswitch: false,
+        onSelectProfile: vi.fn(),
+        onAuditUpdated: vi.fn(),
+        onProfilesChanged: vi.fn(),
+        onGoLaunchpad: vi.fn(),
+      }),
+    );
+    expect(workViewHtml).toContain("Claude");
+    expect(workViewHtml).toContain("ChatGPT");
+    expect(workViewHtml).toContain("Gemini");
+    expect(workViewHtml).toContain("AI Studio");
+
+    const created = await createCleanProfile({ label: "Daily", provider: "anthropic", browser_engine: "chrome" });
+    const preflightLaunch = await launchCleanBrowser(created.id, "https://claude.ai", true);
+    expect(preflightLaunch.target_url).toContain("/zastava-preflight");
+    expect(preflightLaunch.target_url).toContain("target=https%3A%2F%2Fclaude.ai");
 
     const cleanRoomCss = readFileSync(new URL("./cleanRoom.css", import.meta.url), "utf8");
     const zaComponentsCss = readFileSync(new URL("../../styles/za-components.css", import.meta.url), "utf8");
@@ -496,5 +563,102 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     );
     expect(html).toContain("Подмена часового пояса в браузере (CDP)");
     expect(html).toContain("Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)");
+  });
+
+  it("CleanRoomWorkView (#3): показывает 1-клик «Включить маршрут» для выключенного маршрута и не смешивает красный статус с зелёным «Совпадает»", () => {
+    const disabledRoute: RouteView = {
+      ...ROUTES[0],
+      enabled: false,
+      status: "disabled",
+    };
+    const blockedAudit: CleanRoomAuditReport = {
+      checked_at: 1_700_000_000,
+      exit_ip: "198.51.100.10",
+      exit_country: "US",
+      exit_timezone: "America/New_York",
+      ip_is_tainted: false,
+      os_tz_matches_exit: true,
+      requires_os_sync: false,
+      findings: [],
+      critical_count: 1,
+      warning_count: 0,
+      ready_to_launch: false,
+      route_reachable: false,
+      route_error: "Маршрут выключен",
+    };
+
+    const disabledHtml = renderToStaticMarkup(
+      createElement(CleanRoomV4Screen, {
+        state: {
+          pinned_ip: "198.51.100.10",
+          strict_pinning_enabled: true,
+          ip_history: {},
+          session_allowed_providers: [],
+          blocked_providers: [],
+          dismissed_hints: [],
+          clean_room: { profiles: PROFILES, active_profile_id: "cr-main", tainted_ips: {} },
+        },
+        routesSnapshot: {
+          routes: [disabledRoute],
+          default_route_id: "r-us",
+          provider_routes: {},
+          effective: {},
+          dangling: [],
+        },
+        initialTab: "work",
+        initialAudit: blockedAudit,
+      }),
+    );
+
+    expect(disabledHtml).toContain("Привязанный маршрут «US Proxy 1» сейчас выключен");
+    expect(disabledHtml).toContain("Включить маршрут");
+    expect(disabledHtml).not.toContain("устраните критические замечания в проверке среды выше");
+    expect(disabledHtml).not.toContain("Совпадает");
+    expect(disabledHtml).not.toContain("Авто в песочнице");
+
+    const criticalFindingAudit: CleanRoomAuditReport = {
+      ...blockedAudit,
+      route_reachable: true,
+      route_error: null,
+      findings: [
+        {
+          id: "claude_cookies",
+          category: "desktop_traces",
+          title: "Найдены следы старой сессии Claude",
+          detail: "Очистите локальный кэш перед запуском нового аккаунта.",
+          severity: "critical",
+          path_hint: null,
+          fix_action: { kind: "clean_app_cache", provider: "anthropic" },
+        },
+      ],
+    };
+
+    const findingHtml = renderToStaticMarkup(
+      createElement(CleanRoomV4Screen, {
+        state: {
+          pinned_ip: "198.51.100.10",
+          strict_pinning_enabled: true,
+          ip_history: {},
+          session_allowed_providers: [],
+          blocked_providers: [],
+          dismissed_hints: [],
+          clean_room: { profiles: PROFILES, active_profile_id: "cr-main", tainted_ips: {} },
+        },
+        routesSnapshot: {
+          routes: ROUTES,
+          default_route_id: "r-us",
+          provider_routes: {},
+          effective: {},
+          dangling: [],
+        },
+        initialTab: "work",
+        initialAudit: criticalFindingAudit,
+      }),
+    );
+
+    expect(findingHtml).toContain("Найдены следы старой сессии Claude");
+    expect(findingHtml).toContain("Очистите локальный кэш перед запуском нового аккаунта.");
+    expect(findingHtml).not.toContain("устраните критические замечания в проверке среды выше");
+    expect(findingHtml).not.toContain("Совпадает");
   });
 });

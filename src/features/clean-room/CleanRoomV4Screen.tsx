@@ -11,6 +11,7 @@ import { Warmup } from "../subscription/Warmup";
 import "../subscription/subscription.css";
 import { CleanRoomCollisionBanner } from "./CleanRoomCollisionBanner";
 import { CleanRoomV4SandboxCard } from "./CleanRoomV4SandboxCard";
+import { CleanRoomWorkView } from "./CleanRoomWorkView";
 import { resolveFindingCollision } from "./cleanRoomCollision";
 import { LaunchpadPaymentStep } from "./LaunchpadPaymentStep";
 import { LaunchpadSteps } from "./LaunchpadSteps";
@@ -51,7 +52,7 @@ export function CleanRoomV4Screen({
   onNavigateToGuide,
   onNavigateToConnect,
   onStateUpdated,
-  initialTab = "launchpad",
+  initialTab,
   initialStep,
   navKey,
   manualKillswitch: manualKillswitchProp,
@@ -60,7 +61,18 @@ export function CleanRoomV4Screen({
   initialAudit,
   initialBrowsers,
 }: CleanRoomV4ScreenProps) {
-  const [tab, setTab] = useState<CleanRoomTab>(initialTab);
+  const resolveDefaultTab = (profilesCount: number): CleanRoomTab => {
+    if (initialTab === "payment" || initialTab === "work") return initialTab;
+    if (initialTab === "launchpad") {
+      if (navKey === 0 && initialStep === undefined && profilesCount > 0) return "work";
+      return "launchpad";
+    }
+    return profilesCount > 0 ? "work" : "launchpad";
+  };
+  const [tab, setTab] = useState<CleanRoomTab>(() =>
+    resolveDefaultTab(state?.clean_room?.profiles.length ?? 0),
+  );
+  const [userPickedTab, setUserPickedTab] = useState<boolean>(false);
   const [cleanState, setCleanState] = useState<CleanRoomState>(() => state?.clean_room ?? EMPTY_CLEAN_ROOM);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(() => state?.clean_room?.active_profile_id ?? state?.clean_room?.profiles[0]?.id ?? null);
   const [routesSnap, setRoutesSnap] = useState<RoutesSnapshot | null>(externalRoutes ?? null);
@@ -76,8 +88,26 @@ export function CleanRoomV4Screen({
   }, [onStateUpdated]);
 
   useEffect(() => {
-    setTab(initialTab);
+    if (navKey && navKey > 0) {
+      setUserPickedTab(false);
+    }
+    if (initialTab !== undefined) {
+      setTab(resolveDefaultTab(cleanState.profiles.length));
+    }
   }, [initialTab, navKey]);
+
+  useEffect(() => {
+    if (!userPickedTab && (initialTab === undefined || (navKey === 0 && initialStep === undefined))) {
+      if (cleanState.profiles.length > 0 && tab === "launchpad") {
+        setTab("work");
+      }
+    }
+  }, [cleanState.profiles.length, userPickedTab, initialTab, navKey, initialStep, tab]);
+
+  const handleTabChange = (next: CleanRoomTab) => {
+    setUserPickedTab(true);
+    setTab(next);
+  };
 
   useEffect(() => {
     if (state?.clean_room) {
@@ -229,8 +259,9 @@ export function CleanRoomV4Screen({
             className="cr-mode-seg"
             aria-label={copy.tabsLabel}
             value={tab}
-            onChange={setTab}
+            onChange={handleTabChange}
             options={[
+              { value: "work", label: copy.tabs.work },
               { value: "launchpad", label: copy.tabs.launchpad },
               { value: "payment", label: copy.tabs.payment },
             ]}
@@ -238,7 +269,46 @@ export function CleanRoomV4Screen({
         </div>
       </div>
 
-      {tab === "launchpad" ? (
+      {tab === "work" ? (
+        <div className="cr-stack">
+          {collisionInfo && (
+            <CleanRoomCollisionBanner
+              mode="audit"
+              conflictProfileLabel={collisionInfo.conflictProfileLabel}
+              exitIpLabel={auditReport?.exit_ip ? formatIp(auditReport.exit_ip, hideIpMode) : null}
+              isUnusedDuplicate={collisionInfo.isUnusedDuplicate}
+              busy={collisionBusy}
+              onOpenConflictRoom={() => void handleSelectProfile(collisionInfo.conflictProfileId)}
+              onChooseOtherRoute={() => onNavigateToConnect?.()}
+              onDeleteUnusedDuplicate={
+                collisionInfo.isUnusedDuplicate
+                  ? () =>
+                      void handleDeleteUnusedDuplicate(
+                        collisionInfo.conflictProfileId,
+                        collisionInfo.conflictProfileLabel,
+                      )
+                  : undefined
+              }
+            />
+          )}
+          <CleanRoomWorkView
+            profiles={cleanState.profiles}
+            activeProfile={activeProfile}
+            routes={routesSnap?.routes ?? []}
+            auditReport={auditReport}
+            externalAuditMode={initialAudit !== undefined}
+            hideIpMode={hideIpMode}
+            manualKillswitch={manualKillswitch}
+            onSelectProfile={(profileId) => void handleSelectProfile(profileId)}
+            onAuditUpdated={setAuditReport}
+            onRoutesUpdated={setRoutesSnap}
+            onProfilesChanged={() => refreshCleanProfiles()}
+            onGoLaunchpad={() => handleTabChange("launchpad")}
+            onNavigateToConnect={onNavigateToConnect}
+            toast={toast}
+          />
+        </div>
+      ) : tab === "launchpad" ? (
         <div className="cr-stack">
           {collisionInfo && (
             <CleanRoomCollisionBanner

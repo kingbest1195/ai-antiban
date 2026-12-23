@@ -1,15 +1,20 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
-import { Banner, Button, HintCard } from "../../ui";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { getTunnelStatus } from "../../utils/api";
+import { Badge, Banner, Button } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
-import { useExplainProps } from "../shell-v4/ShellV4Layout";
+import { useExplainProps, useShellV4Explain } from "../shell-v4/ShellV4Layout";
+import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
-import { ConnectV4KeyCard } from "./ConnectV4KeyCard";
+import { CoreTunnelCard } from "../tunnel";
 import { ConnectV4Showcase } from "./ConnectV4Showcase";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { RouteDisableModals } from "./RouteDisableModals";
 import { RouteListSection } from "./RouteListSection";
 import { useConnectScreen } from "./useConnectScreen";
+import "./connectV4.css";
 
 export interface ConnectV4ScreenProps {
   state: AppStateData | null;
@@ -26,7 +31,7 @@ export interface ConnectV4ScreenProps {
   focusKeySeq?: number;
 }
 
-/** Экран DS v4 «Подключение»: витрина «Ваш VPN / ключ / прокси», список маршрутов и привязки сервисов. */
+/** Экран DS v4 «Подключение»: единое умное окно подключения, развилка «Ваш VPN», маршруты и витрина. */
 export function ConnectV4Screen({
   state,
   routesSnapshot: propSnapshot,
@@ -38,7 +43,6 @@ export function ConnectV4Screen({
   onAuditRefresh,
   onOpenGuide,
   onToast,
-  onDismissHint,
   focusKeySeq,
 }: ConnectV4ScreenProps) {
   const c = useConnectScreen({
@@ -51,31 +55,64 @@ export function ConnectV4Screen({
     onToast,
   });
 
+  const [tunnelStatus, setTunnelStatus] = useState<TunnelStatusDto | null>(null);
+  const smartInputRef = useRef<HTMLInputElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
   const dropExplain = useExplainProps("drop");
+  const shellExplain = useShellV4Explain();
+
+  const focusSmartInput = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (!smartInputRef.current) {
+      const replaceBtn = containerRef.current?.querySelector<HTMLButtonElement>(
+        '[data-testid="core-tunnel-replace-btn"]',
+      );
+      replaceBtn?.click();
+    }
+    window.requestAnimationFrame(() => {
+      const inputEl = smartInputRef.current;
+      if (inputEl) {
+        inputEl.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        inputEl.focus();
+      } else {
+        containerRef.current
+          ?.querySelector('[data-testid="core-tunnel-card"]')
+          ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!focusKeySeq) return;
+    focusSmartInput();
+  }, [focusKeySeq, focusSmartInput]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onFocusReq = () => focusSmartInput();
+    window.addEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+    return () => window.removeEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
+  }, [focusSmartInput]);
+
+  const handleSwitchToUserVpn = async () => {
+    await c.handleSwitchToUserVpn();
+    const nextTunnel = await getTunnelStatus().catch(() => null);
+    if (nextTunnel) setTunnelStatus(nextTunnel);
+  };
 
   const hasRoutes = c.routes.length > 0;
   const isLegacyConfigured = Boolean(c.upstream);
+  const hasActiveRoute = c.routes.some((r) => r.enabled) || Boolean(c.upstream?.enabled);
+  const isTunnelActive =
+    tunnelStatus?.state === "running" || tunnelStatus?.state === "starting";
+  const isUsingExternalVpn = !isTunnelActive && !hasActiveRoute;
   const hasDangling = Boolean(c.snapshot?.dangling && c.snapshot.dangling.length > 0);
   const hasProfileError = Boolean(c.snapshot?.profile_route_error);
 
-  const handleInputKeyChange = (val: string) => {
-    c.setInputKey(val);
-    if (c.error) c.setError(null);
-  };
-
   return (
-    <div className="za-page">
+    <div ref={containerRef} className="za-page">
       <QuarantineBanner status={c.quarantine.quarantineStatus} />
-
-      <HintCard
-        hintId="connect_intro"
-        body="Подключите ключ Заставы или свой сервер (VPS) — отдельные маршруты для каждого ИИ."
-        dismissedHints={c.localDismissed}
-        onDismiss={(id) => {
-          c.setLocalDismissed((p) => (p.includes(id) ? p : [...p, id]));
-          void onDismissHint?.(id);
-        }}
-      />
 
       {hasDangling && (
         <Banner
@@ -115,40 +152,82 @@ export function ConnectV4Screen({
         </Banner>
       )}
 
+      <div data-tour="connect-key">
+        <CoreTunnelCard
+          onToast={onToast}
+          onStateSync={onRefreshState}
+          onStatusChange={setTunnelStatus}
+          getExplainProps={shellExplain?.getExplainProps}
+          onSubmitRouteOrPro={c.handleSubmitRouteOrPro}
+          onSwitchToUserVpn={handleSwitchToUserVpn}
+          isUsingExternalVpn={isUsingExternalVpn}
+          smartInputRef={smartInputRef}
+        />
+      </div>
+
+      <section className="zs-card zc-vpn-strip" data-testid="connect-vpn-fork-strip">
+        <div className="zc-vpn-strip__info">
+          <div className="zc-vpn-strip__head">
+            <span className="zc-vpn-strip__title">
+              {isUsingExternalVpn
+                ? "Работаете через свой VPN?"
+                : "Работаете через свой VPN (Happ / Amnezia / Outline)?"}
+            </span>
+            {isUsingExternalVpn && (
+              <Badge tone="info" icon="shield" data-testid="connect-external-vpn-badge">
+                Сейчас: поверх вашего VPN
+              </Badge>
+            )}
+          </div>
+          <p className="zc-vpn-strip__sub">
+            {isUsingExternalVpn
+              ? "Застава страхует ваш Happ / Amnezia / Outline от обрывов и смены IP."
+              : "Можно в любой момент вернуться в режим работы поверх вашего VPN."}
+          </p>
+        </div>
+        {!isUsingExternalVpn && (
+          <div className="zc-vpn-strip__action">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={c.switchingToUserVpn}
+              onClick={() => void handleSwitchToUserVpn()}
+              data-testid="connect-switch-user-vpn-btn"
+            >
+              {c.switchingToUserVpn ? "Переключаем…" : "Переключиться на ваш VPN"}
+            </Button>
+          </div>
+        )}
+      </section>
+
+      {c.proActivation && c.proActivation.is_pro_allowed && (
+        <Banner tone="ok" icon="check" title="Zastava Pro активирован">
+          Тариф: {c.proActivation.plan} · действует до{" "}
+          {new Date(c.proActivation.expires_at * 1000).toLocaleDateString("ru-RU")}.
+        </Banner>
+      )}
+
       {(hasRoutes || isLegacyConfigured) && (
         <>
-          <div data-tour="connect-key">
-            <RouteListSection
-              routes={c.routes}
-              upstream={c.upstream}
-              currentIp={currentIp}
-              currentCountry={currentCountry}
-              hideIpMode={hideIpMode}
-              addScope={c.addScope}
-              setAddScope={c.setAddScope}
-              inputKey={c.inputKey}
-              onInputKeyChange={handleInputKeyChange}
-              error={c.error}
-              connecting={c.connecting}
-              testingId={c.testingId}
-              refreshingId={c.refreshingId}
-              togglingId={c.togglingId}
-              deletingId={c.deletingId}
-              onAddKey={c.handleAddKey}
-              onToggleRoute={c.handleToggleRoute}
-              onTestRoute={c.handleTestRoute}
-              onRefreshSubscription={c.handleRefreshSubscription}
-              onSetDefaultRoute={c.handleSetDefaultRoute}
-              onRemoveRoute={c.handleRemoveRoute}
-              onLegacyToggle={c.handleLegacyToggle}
-              onLegacyDisconnect={c.handleLegacyDisconnect}
-              onSwitchToUserVpn={() => void c.handleSwitchToUserVpn()}
-              switchingToUserVpn={c.switchingToUserVpn}
-              proActivation={c.proActivation}
-              suppressPrimaryCta={false}
-              focusKeySeq={focusKeySeq}
-            />
-          </div>
+          <RouteListSection
+            routes={c.routes}
+            upstream={c.upstream}
+            currentIp={currentIp}
+            currentCountry={currentCountry}
+            hideIpMode={hideIpMode}
+            testingId={c.testingId}
+            refreshingId={c.refreshingId}
+            togglingId={c.togglingId}
+            deletingId={c.deletingId}
+            onFocusAddInput={focusSmartInput}
+            onToggleRoute={c.handleToggleRoute}
+            onTestRoute={c.handleTestRoute}
+            onRefreshSubscription={c.handleRefreshSubscription}
+            onSetDefaultRoute={c.handleSetDefaultRoute}
+            onRemoveRoute={c.handleRemoveRoute}
+            onLegacyToggle={c.handleLegacyToggle}
+            onLegacyDisconnect={c.handleLegacyDisconnect}
+          />
 
           {hasRoutes && (
             <ProviderRoutesSection
@@ -171,24 +250,6 @@ export function ConnectV4Screen({
           onOpenGuide={onOpenGuide}
         />
       </div>
-
-      {!hasRoutes && !isLegacyConfigured && (
-        <div data-tour="connect-key">
-          <ConnectV4KeyCard
-            inputKey={c.inputKey}
-            addScope={c.addScope}
-            error={c.error}
-            connecting={c.connecting}
-            onInputKeyChange={handleInputKeyChange}
-            onAddScopeChange={c.setAddScope}
-            onAddKey={c.handleAddKey}
-            onSwitchToUserVpn={() => void c.handleSwitchToUserVpn()}
-            switchingToUserVpn={c.switchingToUserVpn}
-            proActivation={c.proActivation}
-            focusKeySeq={focusKeySeq}
-          />
-        </div>
-      )}
 
       <RouteDisableModals
         pendingDisable={c.pendingDisable}

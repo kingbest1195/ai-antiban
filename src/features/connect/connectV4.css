@@ -1,0 +1,138 @@
+/* Стили экрана «Подключение» DS v4 — строго токены из src/styles/tokens.css */
+
+.zc-vpn-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+}
+
+.zc-vpn-strip__info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.zc-vpn-strip__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.zc-vpn-strip__title {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.zc-vpn-strip__sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.zc-vpn-strip__action {
+  flex: 0 0 auto;
+}
+
+.za-win--compact .zc-vpn-strip__action {
+  width: 100%;
+}
+
+.za-win--compact .zc-vpn-strip__action .zs-btn {
+  width: 100%;
+}
+
+.zc-provider-routes__title {
+  flex: 0 0 auto;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.zc-provider-routes__body {
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.zc-provider-routes__chev {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.22s var(--ease);
+}
+
+.zc-provider-routes__chev--open {
+  transform: rotate(90deg);
+}
+
+.zc-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.zc-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.zc-flag--more {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+.zc-showcase .za-plans {
+  align-items: stretch;
+}
+
+.zc-showcase .za-plan {
+  height: 100%;
+}
+
+.zc-showcase .za-offers {
+  align-items: stretch;
+}
+
+.zc-showcase .za-offer {
+  height: 100%;
+}
+
+@media (max-width: 759px) {
+  .zc-showcase .za-offers,
+  .zc-showcase .za-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 440px) {
+  .zc-vpn-strip__action {
+    width: 100%;
+  }
+
+  .zc-vpn-strip__action .zs-btn {
+    width: 100%;
+  }
+}

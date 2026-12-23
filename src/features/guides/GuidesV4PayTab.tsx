@@ -91,9 +91,39 @@ export function GuidesV4PayTab({
                 </details>
               )}
               <span className="za-prov__spacer" />
-              {p.url ? (
+              {p.extraLinks && p.extraLinks.length > 0 ? (
+                <div className="zs-guides-v4__actions--row">
+                  {p.url ? (
+                    <Button
+                      size="sm"
+                      variant={idx === 0 ? "primary" : "secondary"}
+                      onClick={() => openExternal(p.url!)}
+                    >
+                      {p.ctaLabel ?? "Перейти на сайт"}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={idx === 0 ? "primary" : "secondary"}
+                      onClick={() => setOpenCardSteps((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
+                    >
+                      {stepsOpen ? "Скрыть инструкцию" : "Инструкция"}
+                    </Button>
+                  )}
+                  {p.extraLinks.map((link) => (
+                    <Button
+                      key={link.url}
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openExternal(link.url)}
+                    >
+                      {link.label}
+                    </Button>
+                  ))}
+                </div>
+              ) : p.url ? (
                 <Button variant={idx === 0 ? "primary" : "secondary"} onClick={() => openExternal(p.url!)}>
-                  Перейти на сайт
+                  {p.ctaLabel ?? "Перейти на сайт"}
                 </Button>
               ) : (
                 <Button

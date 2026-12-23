@@ -101,6 +101,7 @@ export async function allowProviderSession(
   if (!mockState.session_allowed_providers.includes(provider)) {
     mockState.session_allowed_providers.push(provider);
   }
+  mockFlags.activeOverrideCleared = false;
   mockState.blocked_providers = mockState.blocked_providers.filter((p) => p !== provider);
   if (!persistException) {
     return;
@@ -172,6 +173,9 @@ export async function removeTrustedException(
   mockState.session_allowed_providers = mockState.session_allowed_providers.filter(
     (p) => p.toLowerCase() !== key,
   );
+  if (key === "anthropic") {
+    mockFlags.activeOverrideCleared = true;
+  }
   return snapshotMockState();
 }
 
@@ -190,9 +194,13 @@ export async function clearTrustedExceptions(provider?: string): Promise<AppStat
     mockState.session_allowed_providers = mockState.session_allowed_providers.filter(
       (p) => p.toLowerCase() !== clean,
     );
+    if (clean === "anthropic") {
+      mockFlags.activeOverrideCleared = true;
+    }
   } else {
     mockState.trusted_exceptions = {};
     mockState.session_allowed_providers = [];
+    mockFlags.activeOverrideCleared = true;
   }
   return snapshotMockState();
 }

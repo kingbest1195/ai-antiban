@@ -147,6 +147,23 @@ pub(crate) fn check_app_installed_in(id: &str, ctx: &FileCtx) -> bool {
             .iter()
             .any(|r| ex(&r.join(folder).join("User")))
     };
+    let program_files = |sub: &[&str]| {
+        cfg!(target_os = "windows")
+            && ["ProgramFiles", "ProgramW6432"]
+                .iter()
+                .filter_map(|v| env_dir(v))
+                .any(|base| {
+                    let mut p = base;
+                    for s in sub {
+                        p = p.join(s);
+                    }
+                    ex(&p)
+                })
+    };
+    let has_mac_app = |bundle: &str| {
+        ex(&Path::new("/Applications").join(bundle))
+            || ex(&ctx.home.join("Applications").join(bundle))
+    };
 
     match id {
         "browsers" | "curl" => true,
@@ -164,7 +181,11 @@ pub(crate) fn check_app_installed_in(id: &str, ctx: &FileCtx) -> bool {
                 || windows_local(&["Programs", "ChatGPT"])
                 || has_msix_package(ctx, "OpenAI.ChatGPT-Desktop_")
         }
-        "codex-desktop" => has_msix_package(ctx, "OpenAI.Codex_"),
+        "codex-desktop" => {
+            ex(Path::new("/Applications/Codex.app"))
+                || ex(&ctx.home.join("Applications").join("Codex.app"))
+                || has_msix_package(ctx, "OpenAI.Codex_")
+        }
         "antigravity" => antigravity_kind(ctx).is_some(),
         "cursor" => has_ide_folder("Cursor") || ex(Path::new("/Applications/Cursor.app")),
         "vscode" => {
@@ -201,6 +222,35 @@ pub(crate) fn check_app_installed_in(id: &str, ctx: &FileCtx) -> bool {
                 || ex(Path::new("/usr/local/bin/python3"))
                 || ex(Path::new("/opt/homebrew/bin/python3"))
                 || windows_local(&["Programs", "Python"])
+        }
+        "terminal" => {
+            ex(Path::new("/System/Applications/Utilities/Terminal.app"))
+                || ex(Path::new("/Applications/Utilities/Terminal.app"))
+                || has_mac_app("Terminal.app")
+        }
+        "iterm2" => has_mac_app("iTerm.app") || has_mac_app("iTerm2.app"),
+        "warp" => has_mac_app("Warp.app"),
+        "ghostty" => has_mac_app("Ghostty.app") || ex(Path::new("/opt/homebrew/bin/ghostty")),
+        "alacritty" => {
+            has_mac_app("Alacritty.app")
+                || windows_local(&["Programs", "Alacritty"])
+                || program_files(&["Alacritty"])
+                || ex(&ctx.home.join("scoop").join("apps").join("alacritty"))
+        }
+        "kitty" => {
+            has_mac_app("kitty.app")
+                || ex(Path::new("/opt/homebrew/bin/kitty"))
+                || ex(Path::new("/usr/local/bin/kitty"))
+        }
+        "wezterm" => {
+            has_mac_app("WezTerm.app")
+                || windows_local(&["Programs", "WezTerm"])
+                || program_files(&["WezTerm"])
+                || ex(&ctx.home.join("scoop").join("apps").join("wezterm"))
+        }
+        "windows-terminal" => {
+            has_msix_package(ctx, "Microsoft.WindowsTerminal_")
+                || windows_local(&["Microsoft", "WindowsApps", "wt.exe"])
         }
         _ => false,
     }

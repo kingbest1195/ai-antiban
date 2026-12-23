@@ -269,9 +269,13 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
         `data-tour="${step.targetId}"`,
       );
       const combined = `${step.title} ${step.text}`;
-      for (const banned of ["Launchpad", "PayShield", "KYC", "BIN", "Stripe", "home", "services", "backup", "хвост"]) {
+      for (const banned of ["Launchpad", "PayShield", "KYC", "BIN", "Stripe", "home", "services", "backup", "хвост", "PAC", "WinTun", "Sidecar", "ВПН"]) {
         expect(combined).not.toMatch(new RegExp(banned, "i"));
       }
+    }
+    const allTourText = TOUR_STEPS.map((s) => `${s.title} ${s.text}`).join(" ");
+    for (const term of ["Покрыть только ИИ", "Покрыть весь интернет", "Только один сервер", "Ваш VPN", "VPN Заставы"]) {
+      expect(allTourText).toContain(term);
     }
   });
 
@@ -302,7 +306,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     expect(tour.totalSteps).toBe(TOUR_STEPS.length);
     expect(tour.currentStep?.section).toBe("overview");
 
-    // 2. Проходим 3 шага Обзора -> автопереход на "apps"
+    // 2. Проходим 3 шага Обзора -> автопереход на "connect"
     tour.nextStep();
     await Promise.resolve();
     expect(tour.stepIndex).toBe(1);
@@ -311,8 +315,8 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     expect(tour.stepIndex).toBe(2);
     tour.nextStep();
     await Promise.resolve();
-    expect(tour.currentStep?.section).toBe("apps");
-    expect(onSelectSection).toHaveBeenCalledWith("apps");
+    expect(tour.currentStep?.section).toBe("connect");
+    expect(onSelectSection).toHaveBeenCalledWith("connect");
     expect(readSeenTourSections()).toContain("overview");
 
     // 3. Возврат назад возвращает на "overview"
@@ -499,11 +503,12 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     const welcomeHtml = renderToStaticMarkup(
       createElement(WelcomeSheet, { open: true, onClose, onSelectSection, onStartTour }),
     );
-    expect(welcomeHtml).toContain("Зелёный");
-    expect(welcomeHtml).toContain("Жёлтый");
-    expect(welcomeHtml).toContain("Красный");
-    expect(welcomeHtml).toContain("Серый");
-    expect(welcomeHtml).toContain("Короткий тур по интерфейсу");
+    expect(welcomeHtml).toContain("У меня есть ключ или подписка");
+    expect(welcomeHtml).toContain("Я работаю через свой VPN");
+    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
+    expect(welcomeHtml).toContain("Пройти короткий тур по Заставе");
+    expect(welcomeHtml).toContain("Закрыть, разберусь сам");
+    expect(welcomeHtml).not.toContain("4 990");
 
     let welcomeTree!: ReactElement;
     hookRuntime.reset(() => {
@@ -513,7 +518,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     welcomeTree = WelcomeSheet({ open: true, onClose, onSelectSection, onStartTour }) as ReactElement;
     const tourBtn = collectElements(
       welcomeTree,
-      (el) => JSON.stringify(el.props.children ?? "").includes("Короткий тур по интерфейсу"),
+      (el) => JSON.stringify(el.props.children ?? "").includes("Пройти короткий тур по Заставе"),
     ).find((el) => typeof el.props.onClick === "function");
     expect(tourBtn).toBeTruthy();
     await (tourBtn!.props.onClick as () => Promise<void>)();
@@ -521,6 +526,39 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     expect(onSelectSection).toHaveBeenCalledWith("overview");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onStartTour).toHaveBeenCalledTimes(1);
+
+    // 2-й путь в WelcomeSheet («Я работаю через свой VPN») включает режим поверх VPN и ведёт на overview
+    const onUseOwnVpn = vi.fn();
+    onSelectSection.mockClear();
+    onClose.mockClear();
+    let ownVpnTree!: ReactElement;
+    hookRuntime.reset(() => {
+      hookRuntime.beginRender();
+      ownVpnTree = WelcomeSheet({
+        open: true,
+        onClose,
+        onSelectSection,
+        onUseOwnVpn,
+      }) as ReactElement;
+    });
+    hookRuntime.beginRender();
+    ownVpnTree = WelcomeSheet({
+      open: true,
+      onClose,
+      onSelectSection,
+      onUseOwnVpn,
+    }) as ReactElement;
+    const ownVpnBtn = collectElements(
+      ownVpnTree,
+      (el) => JSON.stringify(el.props.children ?? "").includes("Я работаю через свой VPN"),
+    ).find((el) => typeof el.props.onClick === "function");
+    expect(ownVpnBtn).toBeTruthy();
+    await (ownVpnBtn!.props.onClick as () => Promise<void>)();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onUseOwnVpn).toHaveBeenCalledTimes(1);
+    expect(onSelectSection).toHaveBeenCalledWith("overview");
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     // SystemGuardSection: кнопка «Пройти тур по разделам»
     const onSettingsStartTour = vi.fn();
@@ -554,7 +592,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
 
     hookRuntime.unmount();
 
-    // CommandPalette (⌘K): команда «Пройти тур по интерфейсу»
+    // CommandPalette (⌘K): команда «Запустить интерактивный тур»
     const onPaletteStartTour = vi.fn();
     const paletteItems = buildCommandPaletteItems({
       onNavigate: vi.fn(),
@@ -562,7 +600,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     });
     const matched = filterPaletteItems(paletteItems, "тур");
     const tourCmd = matched.find((i) => i.id === "quick:tour");
-    expect(tourCmd?.label).toBe("Пройти тур по интерфейсу");
+    expect(tourCmd?.label).toBe("Запустить интерактивный тур");
     tourCmd?.onSelect();
     expect(onPaletteStartTour).toHaveBeenCalledTimes(1);
 
@@ -574,6 +612,6 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
         onStartTour: onPaletteStartTour,
       }),
     );
-    expect(palHtml).toContain("Пройти тур по интерфейсу");
+    expect(palHtml).toContain("Запустить интерактивный тур");
   });
 });

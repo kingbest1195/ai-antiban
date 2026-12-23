@@ -70,6 +70,9 @@ async fn proxy_pac_is_counted_apart_and_gateway_addr_is_the_real_one() {
         cli_protection_enabled: false,
         chained_proxy: None,
         jetbrains_xml_confirmed: false,
+        direct_mode: false,
+        split_tunnel_mode: false,
+        recent_regular_probe_offline: false,
     };
     let snap = server.coverage.snapshot(&env, true);
     let curl = snap.apps.iter().find(|a| a.id == "curl").unwrap();
@@ -208,6 +211,9 @@ async fn browser_extension_connect_and_ws_tunnel_for_ai_apis_succeeds() {
         cli_protection_enabled: false,
         chained_proxy: None,
         jetbrains_xml_confirmed: false,
+        direct_mode: false,
+        split_tunnel_mode: false,
+        recent_regular_probe_offline: false,
     };
     let snap = server.coverage.snapshot(&env, true);
     let browsers = snap.apps.iter().find(|a| a.id == "browsers").unwrap();

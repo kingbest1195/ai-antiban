@@ -68,6 +68,11 @@ describe("ErrorCatalog & humanizeAppError (§8.2)", () => {
     [{ code: "blocked_by_manual_killswitch", message: "raw" }, "ALLOW_BLOCKED_BY_MANUAL_KILLSWITCH"],
     [{ code: "alert_stale", message: "raw" }, "ALLOW_ALERT_STALE"],
     [{ code: "audit_pending", message: "raw" }, "ALLOW_AUDIT_PENDING"],
+    ["DISABLE_ADMIN_AUTH: macOS требует пароль администратора для снятия прокси", "SYSPROXY_DISABLE_ADMIN_AUTH"],
+    [
+      "Часть системных настроек сейчас восстановить нельзя (например, активный VPN держит временные настройки DNS, или журнал занят).",
+      "SYSPROXY_PARTIAL_RESTORE",
+    ],
     ["completely unexpected failure 999", "UNKNOWN_ERROR"],
   ])("нормализует %o в %s без сырого текста в title/description", (raw, expectedCode) => {
     const res = humanizeAppError(raw);

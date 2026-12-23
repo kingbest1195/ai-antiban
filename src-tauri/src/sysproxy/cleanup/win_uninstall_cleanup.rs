@@ -52,6 +52,7 @@ pub(crate) fn run_post_journal_uninstall_cleanup(
     run_post_journal_uninstall_cleanup_with(
         data_dir,
         |dir| {
+            crate::tunnel::cleanup_tunnel_on_uninstall(dir);
             let count = crate::clean_room::sandbox_proc::terminate_orphaned_sandboxes_in(dir);
             crate::clean_room::win_tz_sandbox::recover_sandbox_tz_on_start(dir);
             count

@@ -138,6 +138,13 @@ describe("F5: Умный офлайн-поиск по намерению (search
       { query: "телеграмм", expectedIds: ["quick:telegram-guard", "nav:settings"] },
       { query: "claude ban", expectedIds: ["quick:sos-ban", "nav:sos"] },
       { query: "dgy", expectedIds: ["quick:rf-direct", "nav:connect", "quick:crash-test"] },
+
+      // Интерактивный тур и его синонимы
+      { query: "тур", expectedIds: ["quick:tour"] },
+      { query: "обучение", expectedIds: ["quick:tour"] },
+      { query: "гид", expectedIds: ["quick:tour"] },
+      { query: "как пользоваться", expectedIds: ["quick:tour"] },
+      { query: "помощь", expectedIds: ["quick:tour", "nav:sos"] },
     ];
 
     expect(cases.length).toBeGreaterThanOrEqual(25);

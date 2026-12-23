@@ -29,6 +29,9 @@ export function Modal({ open, onClose, title, children, footer, closeOnBackdrop 
   // Фокус внутрь при открытии и возврат на прежний элемент при закрытии; блокировка прокрутки страницы.
   useEffect(() => {
     if (!open) return;
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("zastava:modal-open"));
+    }
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";

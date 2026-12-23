@@ -26,6 +26,12 @@ describe("GuidesV4SmsCard navigation CTA", () => {
     expect(html).toContain("российский номер РФ");
     expect(html).toContain("+7");
     expect(html).toContain("не Казахстан");
+    expect(html).toContain("Cellfie Грузия +995");
+    expect(html).toContain("0–1 ₾");
+    expect(html).toContain("Правило 90 дней");
+    expect(html).toContain("9eSIM");
+    expect(html).toContain("Открыть cellfie.ge ↗");
+    expect(html).toContain("9eSIM ↗");
     expect(html).not.toContain("светофор");
     expect(html).not.toContain("HLR");
     expect(html).not.toContain("Non-VoIP");

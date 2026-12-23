@@ -2,10 +2,12 @@
 
 mod browsers;
 mod device_registry;
+mod keychain;
 mod profiles_store;
 mod route_sync;
 mod safe_logout;
 mod session;
+mod session_helpers;
 
 #[cfg(test)]
 use std::fs;
@@ -20,8 +22,9 @@ pub use device_registry::{
 };
 pub use profiles_store::{
     create_claude_profile_in, delete_claude_profile_in, delete_claude_profile_in_with_home,
-    list_claude_profiles_in, switch_claude_profile_in, switch_claude_profile_in_with_home,
-    update_profile_bound_ip_in, update_profile_bound_upstream_in,
+    list_claude_profiles_in, switch_claude_profile_in, switch_claude_profile_in_with_dirs,
+    switch_claude_profile_in_with_home, update_profile_bound_ip_in,
+    update_profile_bound_upstream_in,
 };
 pub use route_sync::{
     active_profile_binding_state_in, mark_profiles_route_removed_in,
@@ -118,10 +121,16 @@ pub fn create_claude_profile(
 }
 
 pub fn switch_claude_profile(target_id: &str) -> Result<ProfileSwitchResult, String> {
+    let _ = safe_logout::close_claude_processes();
     let storage_dir = default_profiles_storage_dir();
-    let claude_dir = default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude"));
+    let mut claude_dirs =
+        resolve_ai_app_data_dirs(crate::auditor::geo_matrix::ProviderId::Anthropic);
+    if claude_dirs.is_empty() {
+        claude_dirs
+            .push(default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude")));
+    }
     let home_dir = get_user_home_dir();
-    switch_claude_profile_in_with_home(&storage_dir, &claude_dir, home_dir.as_deref(), target_id)
+    switch_claude_profile_in_with_dirs(&storage_dir, &claude_dirs, home_dir.as_deref(), target_id)
 }
 
 pub fn delete_claude_profile(profile_id: &str) -> Result<ClaudeProfileListResponse, String> {
@@ -171,5 +180,5 @@ pub fn active_profile_binding_state() -> Result<Option<ActiveProfileBindingState
 }
 
 #[cfg(test)]
-#[path = "../profile_switcher_tests.rs"]
+#[path = "../profile_switcher_tests/mod.rs"]
 mod tests;

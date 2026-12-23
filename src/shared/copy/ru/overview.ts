@@ -37,7 +37,7 @@ export const overview = {
       `${passed} из ${total} · ${unknown} не удалось проверить`,
     pinned: "IP закреплён",
     pinChanged: "IP сменился",
-    key: "ВПН Заставы",
+    key: "VPN Заставы",
   },
   guard: {
     title: "Защита",
@@ -185,8 +185,8 @@ export const overview = {
       action: "Что нового",
     },
     expiringKey: {
-      titleSoon: "Срок ВПН Заставы заканчивается",
-      titleExpired: "Срок ВПН Заставы истёк",
+      titleSoon: "Срок VPN Заставы заканчивается",
+      titleExpired: "Срок VPN Заставы истёк",
       trialTitleSoon: "Пробный ключ заканчивается",
       trialTitleExpired: "Пробный ключ истёк",
       text: (label: string, remaining: string) =>

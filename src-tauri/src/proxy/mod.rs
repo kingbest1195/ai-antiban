@@ -16,7 +16,7 @@ use crate::auditor::Auditor;
 use crate::state::AppState;
 pub use allow_error::{AllowError, AllowErrorCode};
 pub use coverage::{
-    AppCoverageItem, CoverageSnapshot, CoverageTracker, classify_process_name,
+    AppCoverageItem, CoverageSnapshot, CoverageTracker, WindowsVpnAdvisory, classify_process_name,
     lookup_process_name_by_port,
 };
 pub use guard::{

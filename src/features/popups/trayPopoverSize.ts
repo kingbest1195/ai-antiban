@@ -26,6 +26,16 @@ export function computeTrayPopoverWindowHeight(contentHeight: number): number {
   );
 }
 
+/** Измеряет полную естественную высоту карточки поповера с учётом прокручиваемой области `.zp-rows`. */
+export function measureTrayPopoverNaturalHeight(el: HTMLElement): number {
+  const rect = el.getBoundingClientRect();
+  if (!rect || rect.height <= 0) return 0;
+  const rows = el.querySelector<HTMLElement>(".zp-rows");
+  if (!rows) return rect.height;
+  const hiddenOverflow = Math.max(0, rows.scrollHeight - rows.clientHeight);
+  return rect.height + hiddenOverflow;
+}
+
 /** Синхронизирует высоту нативного окна `tray-popover` с реальной высотой карточки через ResizeObserver. */
 export function useTrayPopoverAutoSize(
   sectionRef: RefObject<HTMLElement | null>,
@@ -40,29 +50,40 @@ export function useTrayPopoverAutoSize(
     if (!el) return;
 
     const syncHeight = () => {
-      const rect = el.getBoundingClientRect();
-      if (!rect || rect.height <= 0) return;
-      const nextHeight = computeTrayPopoverWindowHeight(rect.height);
+      const naturalHeight = measureTrayPopoverNaturalHeight(el);
+      if (naturalHeight <= 0) return;
+      const nextHeight = computeTrayPopoverWindowHeight(naturalHeight);
       if (lastSentHeightRef.current === nextHeight) return;
       lastSentHeightRef.current = nextHeight;
       void resizeTrayPopover(nextHeight);
     };
 
     syncHeight();
-    if (typeof ResizeObserver === "undefined") return;
     let rafId: number | null = null;
-    const observer = new ResizeObserver(() => {
+    const scheduleSync = () => {
       if (typeof requestAnimationFrame === "undefined") {
         syncHeight();
         return;
       }
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(syncHeight);
-    });
-    observer.observe(el);
+    };
+
+    const rows = el.querySelector<HTMLElement>(".zp-rows");
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleSync) : null;
+    resizeObserver?.observe(el);
+    if (rows) resizeObserver?.observe(rows);
+
+    const mutationObserver =
+      rows && typeof MutationObserver !== "undefined" ? new MutationObserver(scheduleSync) : null;
+    if (rows) {
+      mutationObserver?.observe(rows, { childList: true, subtree: true });
+    }
 
     return () => {
-      observer.disconnect();
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       if (rafId !== null && typeof cancelAnimationFrame !== "undefined") {
         cancelAnimationFrame(rafId);
       }

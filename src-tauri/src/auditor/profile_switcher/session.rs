@@ -1,212 +1,62 @@
 //! Claude Desktop & Claude Code CLI session snapshot, restore, and cache/auth cleanup.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::device_registry::{
-    copy_dir_recursive, init_fresh_device_registry, is_real_dir, is_regular_file, is_symlink,
+    create_private_file, init_fresh_device_registry, is_real_dir, is_regular_file, is_symlink,
     read_json_bom_safe, remove_entry_safe, restrict_to_owner, write_json_atomic,
 };
+use super::keychain::{KeychainBackend, OsKeychainBackend};
+use super::session_helpers::{
+    DESKTOP_CACHE_DIRS, DESKTOP_SESSION_DIRS, DESKTOP_SESSION_FILES, XDG_CLAUDE_AUTH_FILES,
+    clear_snapshot_dir, merge_cli_oauth_into_claude_json, read_cli_oauth_slice,
+    restore_desktop_dir, snapshot_desktop_dir,
+};
 
-const DESKTOP_SESSION_FILES: &[&str] = &[
-    "Cookies",
-    "Cookies-journal",
-    "Preferences",
-    "Local State",
-    "TransportSecurity",
-    "ant-device-registry.json",
-    "ccd-ids.json",
-    "dispatch-footprint-census.json",
-    "DIPS",
-    "DIPS-wal",
-    "DIPS-shm",
-    "SharedStorage",
-    "SharedStorage-wal",
-];
-const DESKTOP_SESSION_DIRS: &[&str] = &["Network", "Local Storage"];
-const DESKTOP_CACHE_DIRS: &[&str] = &[
-    "Cache",
-    "Code Cache",
-    "GPUCache",
-    "DawnCache",
-    "DawnGraphiteCache",
-    "DawnWebGPUCache",
-    "Service Worker",
-    "Session Storage",
-    "IndexedDB",
-    "Network Action Predictor",
-    "WebStorage",
-    "blob_storage",
-];
+pub(super) use super::session_helpers::{
+    claude_cli_credentials_path, clean_cli_telemetry_artifacts, clean_prefixed_entries,
+    clean_xdg_claude_auth, xdg_claude_dir,
+};
+pub(crate) use super::session_helpers::{
+    clean_claude_parent_user_data_ids_with, strip_cli_oauth_from_claude_json,
+};
+
 const SNAPSHOT_CLI_CREDS: &str = "cli_credentials.json";
 const SNAPSHOT_CLI_OAUTH: &str = "cli_oauth.json";
-
-pub(super) fn claude_cli_credentials_path(home_dir: &Path) -> PathBuf {
-    home_dir.join(".claude").join(".credentials.json")
-}
-
-fn claude_cli_config_path(home_dir: &Path) -> PathBuf {
-    home_dir.join(".claude.json")
-}
-
-fn has_desktop_auth_artifacts(claude_dir: &Path) -> bool {
-    is_regular_file(&claude_dir.join("Cookies"))
-        || is_regular_file(&claude_dir.join("Network").join("Cookies"))
-        || is_regular_file(&claude_dir.join("Local State"))
-        || is_regular_file(&claude_dir.join("Preferences"))
-        || is_regular_file(&claude_dir.join("dispatch-footprint-census.json"))
-        || is_real_dir(&claude_dir.join("Local Storage"))
-}
-
-fn read_cli_oauth_slice(home_dir: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let path = claude_cli_config_path(home_dir);
-    if !is_regular_file(&path) {
-        return None;
-    }
-    let content = read_json_bom_safe(&path).ok()?;
-    let val: serde_json::Value = serde_json::from_str(&content).ok()?;
-    let obj = val.as_object()?;
-    let mut slice = serde_json::Map::new();
-    for key in ["oauthAccount", "userID"] {
-        if let Some(v) = obj.get(key)
-            && !v.is_null()
-        {
-            slice.insert(key.to_string(), v.clone());
-        }
-    }
-    (!slice.is_empty()).then_some(slice)
-}
-
-pub(crate) struct ParentIdsCleanOutcome {
-    pub removed_names: Vec<String>,
-    pub bytes_freed: u64,
-    pub locked_names: Vec<String>,
-}
-
-pub(crate) fn is_claude_user_data_ids_file_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with(".user-data-ids.") && lower.contains("claude")
-}
-
-/// Removes ONLY regular files matching `.user-data-ids.*claude*` (case-insensitive) in
-/// `claude_dir.parent()`, never following symlinks and never touching other Electron apps.
-pub(crate) fn clean_claude_parent_user_data_ids_with(
-    claude_dir: &Path,
-    remove_file_fn: &dyn Fn(&Path) -> std::io::Result<()>,
-) -> ParentIdsCleanOutcome {
-    let mut out = ParentIdsCleanOutcome {
-        removed_names: Vec::new(),
-        bytes_freed: 0,
-        locked_names: Vec::new(),
-    };
-    let Some(parent) = claude_dir.parent() else {
-        return out;
-    };
-    if !is_real_dir(parent) {
-        return out;
-    }
-    let Ok(entries) = fs::read_dir(parent) else {
-        return out;
-    };
-    let mut candidates: Vec<(String, PathBuf)> = entries
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_string();
-            is_claude_user_data_ids_file_name(&name).then(|| (name, e.path()))
-        })
-        .collect();
-    candidates.sort_by(|a, b| a.0.cmp(&b.0));
-
-    for (name, path) in candidates {
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !meta.file_type().is_file() {
-            continue;
-        }
-        let size = meta.len();
-        if remove_file_fn(&path).is_ok() {
-            out.removed_names.push(name);
-            out.bytes_freed += size;
-        } else {
-            out.locked_names.push(name);
-        }
-    }
-    out
-}
-
-pub(crate) fn strip_cli_oauth_from_claude_json(home_dir: &Path) -> Result<bool, String> {
-    let path = claude_cli_config_path(home_dir);
-    if !is_regular_file(&path) {
-        return Ok(false);
-    }
-    let content = read_json_bom_safe(&path)?;
-    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&content) else {
-        return Ok(false);
-    };
-    let Some(obj) = val.as_object_mut() else {
-        return Ok(false);
-    };
-    let removed_oauth = obj.remove("oauthAccount").is_some();
-    let removed_uid = obj.remove("userID").is_some();
-    let removed_machine_upper = obj.remove("machineID").is_some();
-    let removed_machine_camel = obj.remove("machineId").is_some();
-    if removed_oauth || removed_uid || removed_machine_upper || removed_machine_camel {
-        let updated = serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?;
-        write_json_atomic(&path, &updated)?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-fn merge_cli_oauth_into_claude_json(
-    home_dir: &Path,
-    oauth_slice: &serde_json::Map<String, serde_json::Value>,
-) -> Result<(), String> {
-    let path = claude_cli_config_path(home_dir);
-    let mut obj = if is_regular_file(&path) {
-        let content = read_json_bom_safe(&path)?;
-        serde_json::from_str::<serde_json::Value>(&content)
-            .ok()
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default()
-    } else {
-        serde_json::Map::new()
-    };
-    for (k, v) in oauth_slice {
-        obj.insert(k.clone(), v.clone());
-    }
-    let updated =
-        serde_json::to_string_pretty(&serde_json::Value::Object(obj)).map_err(|e| e.to_string())?;
-    write_json_atomic(&path, &updated)
-}
+const SNAPSHOT_KEYCHAIN_BIN: &str = "cli_keychain.bin";
+const SNAPSHOT_XDG_DIR: &str = "xdg_claude";
 
 /// Removes active Claude Desktop session/device artifacts, parent `.user-data-ids.*claude*`
 /// files, and (when `home_dir` is provided) Claude Code CLI credentials (`.claude/.credentials.json`,
-/// `oauthAccount`/`userID`/`machineID` in `.claude.json`) while strictly preserving
-/// `claude_desktop_config.json`, `.claude/settings.json`, `mcpServers`, and `projects`.
-pub fn clean_claude_auth_artifacts(
-    claude_dir: &Path,
+/// `oauthAccount`/`userID`/`machineID` in `.claude.json`, `~/.config/claude` auth, Keychain) while
+/// strictly preserving `claude_desktop_config.json`, `.claude/settings.json`, `mcpServers`, and `projects`.
+pub(super) fn clean_claude_auth_artifacts_with_keychain(
+    claude_dirs: &[PathBuf],
     home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
 ) -> Result<usize, String> {
     let mut removed = 0;
-    if is_real_dir(claude_dir) {
-        for name in DESKTOP_SESSION_FILES {
-            let f = claude_dir.join(name);
-            if remove_entry_safe(&f) {
-                removed += 1;
+    for claude_dir in claude_dirs {
+        if is_real_dir(claude_dir) {
+            for name in DESKTOP_SESSION_FILES {
+                if remove_entry_safe(&claude_dir.join(name)) {
+                    removed += 1;
+                }
             }
-        }
-        for dir in DESKTOP_SESSION_DIRS.iter().chain(DESKTOP_CACHE_DIRS.iter()) {
-            let d = claude_dir.join(dir);
-            if remove_entry_safe(&d) {
-                removed += 1;
+            for dir in DESKTOP_SESSION_DIRS.iter().chain(DESKTOP_CACHE_DIRS.iter()) {
+                if remove_entry_safe(&claude_dir.join(dir)) {
+                    removed += 1;
+                }
             }
+            removed +=
+                clean_prefixed_entries(&claude_dir.join("Network"), &["Reporting and Nel"]).len();
         }
+        let parent_outcome =
+            clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
+        removed += parent_outcome.removed_names.len();
     }
-    let parent_outcome =
-        clean_claude_parent_user_data_ids_with(claude_dir, &|p| fs::remove_file(p));
-    removed += parent_outcome.removed_names.len();
     if let Some(home) = home_dir {
         let creds = claude_cli_credentials_path(home);
         if (is_regular_file(&creds) || is_symlink(&creds)) && fs::remove_file(&creds).is_ok() {
@@ -215,57 +65,73 @@ pub fn clean_claude_auth_artifacts(
         if strip_cli_oauth_from_claude_json(home)? {
             removed += 1;
         }
+        removed += clean_xdg_claude_auth(home).len();
+        removed += clean_cli_telemetry_artifacts(home).len();
+    }
+    if keychain.delete().unwrap_or(false) {
+        removed += 1;
     }
     Ok(removed)
 }
 
-fn clear_snapshot_dir(snapshot_dir: &Path) {
-    if is_real_dir(snapshot_dir) {
-        let _ = fs::remove_dir_all(snapshot_dir);
-    }
-}
-
-pub(super) fn snapshot_claude_session_with_home(
+pub fn clean_claude_auth_artifacts(
     claude_dir: &Path,
     home_dir: Option<&Path>,
+) -> Result<usize, String> {
+    clean_claude_auth_artifacts_with_keychain(
+        &[claude_dir.to_path_buf()],
+        home_dir,
+        &OsKeychainBackend,
+    )
+}
+
+pub(super) fn snapshot_claude_session_with_home_and_keychain(
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
     snapshot_dir: &Path,
 ) -> Result<(bool, bool), String> {
-    let desktop_exists = is_real_dir(claude_dir);
+    let desktop_exists = claude_dirs.iter().any(|d| is_real_dir(d));
     let cli_creds_exists =
         home_dir.is_some_and(|h| is_regular_file(&claude_cli_credentials_path(h)));
     let cli_oauth = home_dir.and_then(read_cli_oauth_slice);
+    let xdg_has_auth = home_dir.is_some_and(|h| {
+        let xdg = xdg_claude_dir(h);
+        is_real_dir(&xdg)
+            && XDG_CLAUDE_AUTH_FILES
+                .iter()
+                .any(|n| is_regular_file(&xdg.join(n)))
+    });
+    let keychain_data = keychain.read().filter(|b| !b.is_empty());
 
-    if !desktop_exists && !cli_creds_exists && cli_oauth.is_none() {
+    if !desktop_exists
+        && !cli_creds_exists
+        && cli_oauth.is_none()
+        && !xdg_has_auth
+        && keychain_data.is_none()
+    {
         return Ok((false, false));
     }
 
     clear_snapshot_dir(snapshot_dir);
     fs::create_dir_all(snapshot_dir).map_err(|e| e.to_string())?;
     let mut copied_any = false;
-    let mut has_real_auth = cli_creds_exists || cli_oauth.is_some();
+    let mut has_real_auth = cli_creds_exists
+        || xdg_has_auth
+        || keychain_data.is_some()
+        || cli_oauth
+            .as_ref()
+            .is_some_and(|m| m.contains_key("oauthAccount") || m.contains_key("userID"));
 
-    if desktop_exists {
-        if has_desktop_auth_artifacts(claude_dir) {
-            has_real_auth = true;
-        }
-        for name in DESKTOP_SESSION_FILES {
-            let src = claude_dir.join(name);
-            let dst = snapshot_dir.join(name);
-            if is_regular_file(&src) && fs::copy(&src, &dst).is_ok() {
-                restrict_to_owner(&dst);
-                copied_any = true;
-            }
-        }
-        for name in DESKTOP_SESSION_DIRS {
-            let src = claude_dir.join(name);
-            let dst = snapshot_dir.join(name);
-            if is_real_dir(&src)
-                && let Ok(cnt) = copy_dir_recursive(&src, &dst)
-                && cnt > 0
-            {
-                copied_any = true;
-            }
-        }
+    for (idx, claude_dir) in claude_dirs.iter().enumerate() {
+        let target = if idx == 0 {
+            snapshot_dir.to_path_buf()
+        } else {
+            snapshot_dir.join(format!("alt_{idx}"))
+        };
+        let (copied, auth) = snapshot_desktop_dir(claude_dir, &target);
+        copied_any |= copied;
+        has_real_auth |= auth;
     }
 
     if let Some(home) = home_dir {
@@ -283,61 +149,81 @@ pub(super) fn snapshot_claude_session_with_home(
             write_json_atomic(&snapshot_dir.join(SNAPSHOT_CLI_OAUTH), &json)?;
             copied_any = true;
         }
+        if xdg_has_auth {
+            let xdg_src = xdg_claude_dir(home);
+            let xdg_dst = snapshot_dir.join(SNAPSHOT_XDG_DIR);
+            fs::create_dir_all(&xdg_dst).map_err(|e| e.to_string())?;
+            for name in XDG_CLAUDE_AUTH_FILES {
+                let src = xdg_src.join(name);
+                let dst = xdg_dst.join(name);
+                if is_regular_file(&src) && fs::copy(&src, &dst).is_ok() {
+                    restrict_to_owner(&dst);
+                    copied_any = true;
+                }
+            }
+        }
+    }
+
+    if let Some(bytes) = keychain_data {
+        let kc_path = snapshot_dir.join(SNAPSHOT_KEYCHAIN_BIN);
+        let mut f = create_private_file(&kc_path).map_err(|e| e.to_string())?;
+        f.write_all(&bytes).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+        restrict_to_owner(&kc_path);
+        copied_any = true;
     }
 
     Ok((copied_any, has_real_auth))
 }
 
-pub(super) fn clean_claude_caches(claude_dir: &Path) -> Result<usize, String> {
-    if !is_real_dir(claude_dir) {
-        return Ok(0);
-    }
+pub(super) fn clean_claude_caches_with_dirs(
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+) -> Result<usize, String> {
     let mut cleaned_count = 0;
-    for name in DESKTOP_CACHE_DIRS {
-        let target = claude_dir.join(name);
-        if remove_entry_safe(&target) {
-            cleaned_count += 1;
+    for claude_dir in claude_dirs {
+        if !is_real_dir(claude_dir) {
+            continue;
         }
+        for name in DESKTOP_CACHE_DIRS {
+            if remove_entry_safe(&claude_dir.join(name)) {
+                cleaned_count += 1;
+            }
+        }
+        cleaned_count +=
+            clean_prefixed_entries(&claude_dir.join("Network"), &["Reporting and Nel"]).len();
+    }
+    if let Some(home) = home_dir {
+        cleaned_count += clean_cli_telemetry_artifacts(home).len();
+        cleaned_count +=
+            clean_prefixed_entries(&xdg_claude_dir(home), &["statsig", "telemetry"]).len();
     }
     Ok(cleaned_count)
 }
 
-pub(super) fn restore_claude_session_with_home(
+pub(super) fn restore_claude_session_with_home_and_keychain(
     snapshot_dir: &Path,
-    claude_dir: &Path,
+    claude_dirs: &[PathBuf],
     home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
     isolated_device_id: &str,
 ) -> Result<usize, String> {
-    // Always purge previous account artifacts first so unoverwritten files never leak across profiles.
-    clean_claude_auth_artifacts(claude_dir, home_dir)?;
+    // Always purge previous account artifacts & keychain first so nothing leaks across profiles.
+    clean_claude_auth_artifacts_with_keychain(claude_dirs, home_dir, keychain)?;
     if !is_real_dir(snapshot_dir) {
-        init_fresh_device_registry(claude_dir, isolated_device_id)?;
+        for claude_dir in claude_dirs {
+            init_fresh_device_registry(claude_dir, isolated_device_id)?;
+        }
         return Ok(0);
     }
-    fs::create_dir_all(claude_dir).map_err(|e| e.to_string())?;
     let mut restored = 0;
-
-    for name in DESKTOP_SESSION_FILES {
-        let src = snapshot_dir.join(name);
-        let dst = claude_dir.join(name);
-        if is_regular_file(&src) && fs::copy(&src, &dst).is_ok() {
-            restrict_to_owner(&dst);
-            restored += 1;
-        }
-    }
-
-    for name in DESKTOP_SESSION_DIRS {
-        let src = snapshot_dir.join(name);
-        let dst = claude_dir.join(name);
-        if is_real_dir(&src)
-            && let Ok(cnt) = copy_dir_recursive(&src, &dst)
-        {
-            restored += cnt;
-        }
-    }
-
-    if !is_regular_file(&claude_dir.join("ant-device-registry.json")) {
-        init_fresh_device_registry(claude_dir, isolated_device_id)?;
+    for (idx, claude_dir) in claude_dirs.iter().enumerate() {
+        let src = if idx == 0 {
+            snapshot_dir.to_path_buf()
+        } else {
+            snapshot_dir.join(format!("alt_{idx}"))
+        };
+        restored += restore_desktop_dir(&src, claude_dir, isolated_device_id)?;
     }
 
     if let Some(home) = home_dir {
@@ -360,6 +246,28 @@ pub(super) fn restore_claude_session_with_home(
             merge_cli_oauth_into_claude_json(home, &map)?;
             restored += 1;
         }
+        let xdg_snap = snapshot_dir.join(SNAPSHOT_XDG_DIR);
+        if is_real_dir(&xdg_snap) {
+            let xdg_dst = xdg_claude_dir(home);
+            fs::create_dir_all(&xdg_dst).map_err(|e| e.to_string())?;
+            for name in XDG_CLAUDE_AUTH_FILES {
+                let src = xdg_snap.join(name);
+                let dst = xdg_dst.join(name);
+                if is_regular_file(&src) && fs::copy(&src, &dst).is_ok() {
+                    restrict_to_owner(&dst);
+                    restored += 1;
+                }
+            }
+        }
+    }
+
+    let kc_snap = snapshot_dir.join(SNAPSHOT_KEYCHAIN_BIN);
+    if is_regular_file(&kc_snap)
+        && let Ok(bytes) = fs::read(&kc_snap)
+        && !bytes.is_empty()
+    {
+        keychain.write(&bytes)?;
+        restored += 1;
     }
 
     Ok(restored)

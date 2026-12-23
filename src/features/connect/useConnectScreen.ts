@@ -7,11 +7,13 @@ import {
   bindRouteToClaudeProfile,
   clearUpstreamProxy,
   getRoutesSnapshot,
+  getTunnelStatus,
   listClaudeProfiles,
   refreshRouteSubscription,
   removeRoute,
   setDefaultRoute,
   setRouteEnabled,
+  stopTunnel,
   testRoute,
   toggleUpstreamProxy,
   upsertRoute,
@@ -33,6 +35,20 @@ import {
   type PendingDisableRoute,
 } from "./routeDisableModel";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
+
+const SMART_TARGET_MAP: Record<string, "all" | "save_only" | ProviderId> = {
+  save_only: "save_only",
+  claude: "anthropic",
+  anthropic: "anthropic",
+  chatgpt: "openai",
+  openai: "openai",
+  gemini: "gemini",
+  antigravity: "antigravity",
+};
+
+function normalizeSmartTarget(target: string): "all" | "save_only" | ProviderId {
+  return SMART_TARGET_MAP[target] ?? "all";
+}
 
 export interface UseConnectScreenOptions {
   state: AppStateData | null;
@@ -71,15 +87,13 @@ export function useConnectScreen({
   const quarantine = useQuarantineGuard({ profileId: state?.clean_room?.active_profile_id ?? null });
 
   const snapshot = propSnapshot ?? localSnapshot;
+  const upstream = state?.upstream_proxy ?? null;
+  const routes = snapshot?.routes ?? [];
 
   const refresh = async (auditScope: ProviderId | ProviderId[] | "all" | "none" = "all") => {
     try {
-      if (onRefreshRoutes) {
-        await onRefreshRoutes();
-      } else {
-        const snap = await getRoutesSnapshot();
-        setLocalSnapshot(snap);
-      }
+      if (onRefreshRoutes) await onRefreshRoutes();
+      else setLocalSnapshot(await getRoutesSnapshot());
     } catch {
       // Игнорируем ошибки при обновлении снимка
     }
@@ -88,9 +102,7 @@ export function useConnectScreen({
     if (auditScope === "all") {
       await onAuditRefresh();
     } else if (Array.isArray(auditScope)) {
-      for (const providerId of Array.from(new Set(auditScope))) {
-        await onAuditRefresh(providerId);
-      }
+      for (const providerId of Array.from(new Set(auditScope))) await onAuditRefresh(providerId);
     } else {
       await onAuditRefresh(auditScope);
     }
@@ -101,29 +113,27 @@ export function useConnectScreen({
   }, [state?.dismissed_hints]);
 
   useEffect(() => {
-    if (!propSnapshot) {
-      getRoutesSnapshot().then(setLocalSnapshot).catch(() => null);
-    }
+    if (!propSnapshot) getRoutesSnapshot().then(setLocalSnapshot).catch(() => null);
   }, [propSnapshot]);
 
-  const upstream = state?.upstream_proxy ?? null;
-  const routes = snapshot?.routes ?? [];
-
-  const handleAddKey = async () => {
-    const key = inputKey.trim();
+  const handleSubmitRouteOrPro = async (
+    raw: string,
+    target = "all",
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const key = raw.trim();
     const kind = classifyConnectInput(key);
     if (kind === "empty") {
       setError(copy.key.empty);
-      return;
+      return { ok: false, error: copy.key.empty };
     }
     if (kind === "full_vpn_sub") {
       setError(null);
-      return;
+      return { ok: false };
     }
     if (kind === "setup_bundle" || isSetupBundleInput(key)) {
       setError(null);
       requestSetupBundlePreview(normalizeSetupBundleInput(key));
-      return;
+      return { ok: true };
     }
     setError(null);
     setConnecting(true);
@@ -138,31 +148,39 @@ export function useConnectScreen({
           `Тариф ${res.plan} активен до ${new Date(res.expires_at * 1000).toLocaleDateString("ru-RU")}.`,
           "success",
         );
-        return;
+        return { ok: true };
       }
-      const applyToAll = addScope === "all";
-      await upsertRoute(key, null, applyToAll);
-      await refresh(applyToAll ? "all" : "none");
+      const normalizedTarget = normalizeSmartTarget(target);
+      const applyToAll = normalizedTarget === "all";
+      const created = await upsertRoute(key, null, applyToAll);
+      if (normalizedTarget !== "all" && normalizedTarget !== "save_only" && created?.id) {
+        await bindProviderRoute(normalizedTarget, created.id);
+      }
+      await refresh(applyToAll ? "all" : normalizedTarget === "save_only" ? "none" : [normalizedTarget]);
       setInputKey("");
-      onToast(
-        copy.key.toast.connected,
-        applyToAll ? copy.key.toast.connectedText : copy.key.toast.savedOnlyText,
-        "success",
-      );
+      const toastBody =
+        normalizedTarget === "all"
+          ? copy.key.toast.connectedText
+          : normalizedTarget === "save_only"
+            ? copy.key.toast.savedOnlyText
+            : copy.routes.toast.boundSuccessText(copy.routes.services[normalizedTarget]);
+      onToast(copy.key.toast.connected, toastBody, "success");
+      return { ok: true };
     } catch (err: unknown) {
-      const raw = err instanceof Error ? err.message : String(err);
-      const msg = /invalid proxy url|invalid port|relative url|parse error|empty host/i.test(raw)
+      const rawErr = err instanceof Error ? err.message : String(err);
+      const msg = /invalid proxy url|invalid port|relative url|parse error|empty host/i.test(rawErr)
         ? copy.key.invalidKeyFormat
-        : raw;
+        : rawErr;
       setError(msg);
-      onToast(
-        kind === "pro_token" ? "Не удалось активировать Pro" : copy.key.toast.connectError,
-        msg,
-        "error",
-      );
+      onToast(kind === "pro_token" ? "Не удалось активировать Pro" : copy.key.toast.connectError, msg, "error");
+      return { ok: false, error: msg };
     } finally {
       setConnecting(false);
     }
+  };
+
+  const handleAddKey = async () => {
+    await handleSubmitRouteOrPro(inputKey, addScope === "all" ? "all" : "save_only");
   };
 
   const handleSwitchToUserVpn = async () => {
@@ -170,6 +188,10 @@ export function useConnectScreen({
     setSwitchingToUserVpn(true);
     setError(null);
     try {
+      const tunnelState = await getTunnelStatus().catch(() => null);
+      if (tunnelState && (tunnelState.state === "running" || tunnelState.state === "starting")) {
+        await stopTunnel().catch(() => {});
+      }
       await switchZastavaToUserVpnMode({
         routesSnapshot: snapshot,
         hasUpstreamProxy: Boolean(upstream),
@@ -190,20 +212,12 @@ export function useConnectScreen({
     }
   };
 
-  const performToggleRoute = async (
-    routeId: string,
-    enabled: boolean,
-    affected: "all" | ProviderId[],
-  ) => {
+  const performToggleRoute = async (routeId: string, enabled: boolean, affected: "all" | ProviderId[]) => {
     setTogglingId(routeId);
     try {
       await setRouteEnabled(routeId, enabled);
       await refresh(affected);
-      onToast(
-        enabled ? copy.key.toast.on : copy.key.toast.off,
-        enabled ? copy.key.toast.onText : copy.key.toast.offText,
-        "info",
-      );
+      onToast(enabled ? copy.key.toast.on : copy.key.toast.off, enabled ? copy.key.toast.onText : copy.key.toast.offText, "info");
     } catch (err: unknown) {
       onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
     } finally {
@@ -212,7 +226,7 @@ export function useConnectScreen({
   };
 
   const handleToggleRoute = async (routeId: string, enabled: boolean) => {
-    const execute = async () => {
+    quarantine.guardRouteSwitch(async () => {
       if (!enabled) {
         const usage = inspectRouteUsageForDisable(routeId, snapshot, routes);
         if (usage.inUse) {
@@ -222,16 +236,14 @@ export function useConnectScreen({
         }
       }
       await performToggleRoute(routeId, enabled, getAffectedProvidersForRoute(routeId, snapshot));
-    };
-    quarantine.guardRouteSwitch(execute);
+    });
   };
 
   const handleChooseStopAndBlock = async () => {
     if (!pendingDisable) return;
-    const target = pendingDisable;
     setDisablingAction(true);
     try {
-      await performToggleRoute(target.routeId, false, target.usage.affected);
+      await performToggleRoute(pendingDisable.routeId, false, pendingDisable.usage.affected);
       setPendingDisable(null);
     } finally {
       setDisablingAction(false);
@@ -319,9 +331,7 @@ export function useConnectScreen({
       const affected = routes.length <= 1 ? "all" : getAffectedProvidersForRoute(routeId, snapshot);
       try {
         await removeRoute(routeId);
-        if (routes.length <= 1) {
-          await clearUpstreamProxy().catch(() => {});
-        }
+        if (routes.length <= 1) await clearUpstreamProxy().catch(() => {});
         await refresh(affected);
         onToast(copy.key.toast.disconnected, copy.key.toast.disconnectedText, "info");
       } catch (err: unknown) {
@@ -348,11 +358,7 @@ export function useConnectScreen({
       try {
         await bindProviderRoute(provider, target);
         await refresh(provider);
-        onToast(
-          copy.routes.toast.boundSuccess,
-          copy.routes.toast.boundSuccessText(copy.routes.services[provider]),
-          "success",
-        );
+        onToast(copy.routes.toast.boundSuccess, copy.routes.toast.boundSuccessText(copy.routes.services[provider]), "success");
       } catch (err: unknown) {
         onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
       }
@@ -362,9 +368,7 @@ export function useConnectScreen({
   const handleResetActiveProfileRoute = async () => {
     try {
       const list = await listClaudeProfiles();
-      if (list.active_profile_id) {
-        await bindRouteToClaudeProfile(list.active_profile_id, null);
-      }
+      if (list.active_profile_id) await bindRouteToClaudeProfile(list.active_profile_id, null);
       await refresh(["anthropic"]);
       onToast(copy.routes.toast.resetSuccess, copy.routes.toast.resetSuccessText, "info");
     } catch (err: unknown) {
@@ -383,9 +387,7 @@ export function useConnectScreen({
           clearedDefault = true;
         } else if (item.kind === "profile") {
           const list = await listClaudeProfiles();
-          if (list.active_profile_id) {
-            await bindRouteToClaudeProfile(list.active_profile_id, null);
-          }
+          if (list.active_profile_id) await bindRouteToClaudeProfile(list.active_profile_id, null);
           affectedProviders.push("anthropic");
         } else if (item.provider) {
           await bindProviderRoute(item.provider as ProviderId, "direct");
@@ -406,11 +408,7 @@ export function useConnectScreen({
         const next = !upstream.enabled;
         await toggleUpstreamProxy(next);
         await refresh();
-        onToast(
-          next ? copy.key.toast.on : copy.key.toast.off,
-          next ? copy.key.toast.onText : copy.key.toast.offText,
-          "info",
-        );
+        onToast(next ? copy.key.toast.on : copy.key.toast.off, next ? copy.key.toast.onText : copy.key.toast.offText, "info");
       } catch (err: unknown) {
         onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
       }
@@ -430,44 +428,16 @@ export function useConnectScreen({
   };
 
   return {
-    snapshot,
-    upstream,
-    routes,
-    localDismissed,
-    setLocalDismissed,
-    inputKey,
-    setInputKey,
-    addScope,
-    setAddScope,
-    error,
-    setError,
-    connecting,
-    testingId,
-    refreshingId,
-    togglingId,
-    deletingId,
-    pendingDisable,
-    setPendingDisable,
-    confirmProfileReset,
-    setConfirmProfileReset,
-    disablingAction,
-    proActivation,
-    switchingToUserVpn,
-    quarantine,
-    handleAddKey,
-    handleSwitchToUserVpn,
-    handleToggleRoute,
-    handleChooseStopAndBlock,
-    handleChooseDirect,
-    handleConfirmProfileReset,
-    handleTestRoute,
-    handleRefreshSubscription,
-    handleRemoveRoute,
-    handleSetDefaultRoute,
-    handleBindProvider,
-    handleResetActiveProfileRoute,
-    handleResetAllDangling,
-    handleLegacyToggle,
-    handleLegacyDisconnect,
+    snapshot, upstream, routes, localDismissed, setLocalDismissed,
+    inputKey, setInputKey, addScope, setAddScope, error, setError,
+    connecting, testingId, refreshingId, togglingId, deletingId,
+    pendingDisable, setPendingDisable, confirmProfileReset, setConfirmProfileReset,
+    disablingAction, proActivation, switchingToUserVpn, quarantine,
+    handleSubmitRouteOrPro, handleAddKey, handleSwitchToUserVpn,
+    handleToggleRoute, handleChooseStopAndBlock, handleChooseDirect,
+    handleConfirmProfileReset, handleTestRoute, handleRefreshSubscription,
+    handleRemoveRoute, handleSetDefaultRoute, handleBindProvider,
+    handleResetActiveProfileRoute, handleResetAllDangling,
+    handleLegacyToggle, handleLegacyDisconnect,
   };
 }

@@ -153,28 +153,36 @@ export function SupportSheet({
   return (
     <Sheet open={open} onClose={onClose} title="Застава всегда бесплатна">
       <p className="za-lead">
-        Вся защита открыта без подписок — Застава бесплатна и денег за неё не берут. Донаты идут на сертификат разработчика Apple — 10 000 ₽ в год, — чтобы Mac не пугал надписью «неизвестный разработчик».
+        Вся защита открыта без подписок — Застава бесплатна и денег за неё не берут. Цель #1 (сертификат Apple) уже собрана, сейчас открыта Цель #2 — подпись Windows (15 000 ₽).
       </p>
 
       <div style={{ marginTop: "14px" }}>
         <Card>
+          {(displayedGoal1?.goal1_completed ?? true) && (
+            <p className="zs-t-caption" style={{ color: "var(--brand-text)", margin: "0 0 6px" }}>
+              ✓ Цель #1 (Apple Developer) собрана
+            </p>
+          )}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <span className="zs-row__title">Цель #1: сертификат Apple</span>
+            <span className="zs-row__title">Цель #2 · Подпись Windows</span>
             <Badge tone={isGuardian ? "warn" : "info"}>
-              {isGuardian ? "Страж Заставы" : displayedGoal1 ? `${Math.round(displayedGoal1.percent)}%` : "10 000 ₽"}
+              {isGuardian ? "Страж Заставы" : displayedGoal1 ? `${Math.round(displayedGoal1.percent)}%` : "15 000 ₽"}
             </Badge>
           </div>
           {displayedGoal1 ? (
             <div style={{ marginTop: "8px" }}>
               <p className="zs-row__sub">
-                Собрано {Math.round(displayedGoal1.raised_rub).toLocaleString("ru-RU")} ₽ из{" "}
+                {Math.round(displayedGoal1.raised_rub).toLocaleString("ru-RU")} ₽ из{" "}
                 {Math.round(displayedGoal1.target_rub).toLocaleString("ru-RU")} ₽
+                {(displayedGoal1.carryover_rub ?? 0) > 0
+                  ? ` · +${Math.round(displayedGoal1.carryover_rub!).toLocaleString("ru-RU")} ₽ перенос из Цели #1`
+                  : ""}
                 {displayedGoal1.guardians_count > 0 ? ` · Стражей: ${Math.round(displayedGoal1.guardians_count)}` : ""}
               </p>
               <div
                 className="zp-prog"
                 role="progressbar"
-                aria-label="Прогресс Цели #1"
+                aria-label="Прогресс Цели #2"
                 aria-valuenow={Math.min(100, Math.max(0, Math.round(displayedGoal1.percent)))}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -216,6 +224,7 @@ export function SupportSheet({
           </p>
           <Segmented<GuardianCloak>
             aria-label="Облик плаща Стража"
+            className="zp-sup-cloak-seg"
             options={[...GUARDIAN_CLOAK_OPTIONS]}
             value={cloak}
             onChange={setCloak}

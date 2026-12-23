@@ -15,6 +15,7 @@ import {
 } from "./routeDisableModel";
 import { useConnectScreen } from "./useConnectScreen";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
+import { CoreTunnelCard } from "../tunnel";
 
 export { getAffectedProvidersForRoute, resolveProviderExitCountry };
 
@@ -103,6 +104,8 @@ export function ConnectScreen({
           {c.snapshot?.profile_route_error || copy.routes.profileErrorText}
         </Banner>
       )}
+
+      <CoreTunnelCard onToast={onToast} onStateSync={onRefreshState} />
 
       {layout === "sales" && !hasRoutes && !isLegacyConfigured ? (
         <ConnectSalesCards

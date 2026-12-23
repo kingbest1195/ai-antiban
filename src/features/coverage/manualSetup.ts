@@ -125,12 +125,12 @@ export function buildManualSetup(
   } else if (hasRaw(CODEX_MSIX_SYSTEM_VPN_STEP)) {
     steps.push(
       {
-        title: "Включите системный VPN (TUN)",
-        text: "Codex Desktop (MSIX) на Windows использует встроенный сетевой движок, который игнорирует системный PAC Заставы. Чтобы весь его трафик шёл через защиту, используйте системный VPN в режиме TUN.",
+        title: "Включите ваш VPN в общем режиме",
+        text: "Codex Desktop (MSIX) на Windows использует встроенный сетевой движок, который игнорирует защищённый маршрут Заставы. Чтобы весь его трафик шёл через защиту, включите в вашем VPN режим для всей системы.",
       },
       {
         title: "Либо используйте Codex CLI или IDE под защитой Заставы",
-        text: "Без системного TUN VPN запускайте задачи через Codex CLI (в режиме «Глобальный перехват терминала» или с HTTPS_PROXY) либо через VS Code или Cursor.",
+        text: "Без общего системного VPN запускайте задачи через Codex CLI (в режиме «Глобальный перехват терминала» или с HTTPS_PROXY) либо через VS Code или Cursor.",
       },
     );
     hints.push("Как только через шлюз Заставы пройдёт запрос от Codex Desktop, статус обновится на «Подтверждено».");
@@ -175,7 +175,7 @@ export function buildManualSetup(
 
   if (steps.length > 0) {
     hints.unshift(copy.hints.effect);
-    if (app.category === "cli") {
+    if (app.category === "cli" || app.category === "terminal") {
       hints.push(copy.mode[snapshot.cli_mode]);
       if (!has("reopen_terminal")) hints.push(copy.hints.reopenTerminal);
     }
@@ -197,8 +197,8 @@ function setupWarning(app: AppCoverageItem, hasSteps: boolean): ManualSetup["war
   if (isAntigravity(app) && app.bypass_suspected) return copy.antigravity.bypass;
   if ((app.manual_steps as readonly string[]).includes(CODEX_MSIX_SYSTEM_VPN_STEP)) {
     return {
-      title: "Codex Desktop (MSIX) не использует системный PAC",
-      text: "Встроенный движок Codex Desktop игнорирует системный PAC. Включите системный VPN (TUN) или используйте Codex CLI, VS Code или Cursor под защитой Заставы.",
+      title: "Codex Desktop (MSIX) не использует системный маршрут",
+      text: "Встроенный движок Codex Desktop игнорирует защищённый маршрут. Включите общий режим в вашем VPN или используйте Codex CLI, VS Code или Cursor под защитой Заставы.",
     };
   }
   return null;

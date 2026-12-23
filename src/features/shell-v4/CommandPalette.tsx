@@ -28,6 +28,7 @@ export interface BuildCommandPaletteItemsOptions {
   onNavigate: (section: ShellV4SectionId) => void;
   quickActions?: readonly ShellV4QuickAction[];
   onRecheck?: () => void;
+  onOpenBugReport?: () => void;
   onOpenSupport?: () => void;
   onCheckUpdates?: () => void;
   onStartTour?: () => void;
@@ -96,6 +97,7 @@ export function buildCommandPaletteItems({
   onNavigate,
   quickActions = [],
   onRecheck,
+  onOpenBugReport,
   onOpenSupport,
   onCheckUpdates,
   onStartTour,
@@ -202,7 +204,7 @@ export function buildCommandPaletteItems({
       id: "quick:tour",
       label: V4_PALETTE_COPY.quickActions.tour.title,
       where: V4_PALETTE_COPY.quickActions.tour.where,
-      keywords: "тур обучение знакомство подсказки интерфейс гид обзор",
+      keywords: "тур обучение знакомство подсказки интерфейс гид обзор как пользоваться помощь",
       icon: "help",
       onSelect: () => {
         if (onStartTour) {
@@ -211,6 +213,16 @@ export function buildCommandPaletteItems({
           onNavigate("overview");
           resetAllTours();
         }
+      },
+    },
+    {
+      id: "quick:bug-report",
+      label: V4_PALETTE_COPY.quickActions.bugReport.title,
+      where: V4_PALETTE_COPY.quickActions.bugReport.where,
+      keywords: "баг ошибка проблема сломалось диагностика отчёт поддержка bug report",
+      icon: "bug",
+      onSelect: () => {
+        onOpenBugReport?.();
       },
     },
     ...(onOpenSupport
@@ -269,6 +281,7 @@ export interface CommandPaletteProps {
   onNavigate: (section: ShellV4SectionId) => void;
   quickActions?: readonly ShellV4QuickAction[];
   onRecheck?: () => void;
+  onOpenBugReport?: () => void;
   onOpenSupport?: () => void;
   onCheckUpdates?: () => void;
   onStartTour?: () => void;
@@ -286,6 +299,7 @@ export function CommandPalette({
   onNavigate,
   quickActions,
   onRecheck,
+  onOpenBugReport,
   onOpenSupport,
   onCheckUpdates,
   onStartTour,
@@ -300,6 +314,7 @@ export function CommandPalette({
         onNavigate,
         quickActions,
         onRecheck,
+        onOpenBugReport,
         onOpenSupport,
         onCheckUpdates,
         onStartTour,
@@ -312,6 +327,7 @@ export function CommandPalette({
       onNavigate,
       quickActions,
       onRecheck,
+      onOpenBugReport,
       onOpenSupport,
       onCheckUpdates,
       onStartTour,

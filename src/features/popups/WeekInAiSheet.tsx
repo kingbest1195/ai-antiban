@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Segmented, Sheet, Skeleton, Switch, cx } from "../../ui";
 import { WatchdogMascot } from "../mascot";
-import { buildAiRhythmViewModel, buildVpnBetrayalsViewModel } from "../ai-dna/aiDnaModel";
+import {
+  WEEKDAY_LABELS,
+  buildAiRhythmViewModel,
+  buildVpnBetrayalsViewModel,
+  formatAiHours,
+  formatLongestSession,
+  formatRequestsCount,
+  pluralRu,
+} from "../ai-dna/aiDnaModel";
 import {
   copyShareCardImage,
   copyShareSummaryText,
@@ -19,6 +27,7 @@ import type { ShowToast } from "../../shared/hooks";
 import "./popups.css";
 
 type WindowChoice = "7" | "30";
+type ChartMode = "hours" | "weekdays";
 const PERIOD_OPTIONS = [
   { value: "7" as WindowChoice, label: "7 дней" },
   { value: "30" as WindowChoice, label: "30 дней" },
@@ -26,6 +35,10 @@ const PERIOD_OPTIONS = [
 const FORMAT_OPTIONS = [
   { value: "4:5" as ShareCardFormat, label: "4:5 (Threads / TG)" },
   { value: "16:9" as ShareCardFormat, label: "16:9 (X / Desktop)" },
+];
+const CHART_MODE_OPTIONS = [
+  { value: "hours" as ChartMode, label: "По часам (0–23)" },
+  { value: "weekdays" as ChartMode, label: "По дням (Пн–Вс)" },
 ];
 
 export interface WeekInAiSheetProps {
@@ -52,6 +65,10 @@ export function WeekInAiSheet({
     initialSummary && initialSummary.window_days >= 20 ? "30" : "7",
   );
   const [format, setFormat] = useState<ShareCardFormat>(initialFormat);
+  const [chartMode, setChartMode] = useState<ChartMode>("hours");
+  const [selectedHour, setSelectedHour] = useState<number | null>(null);
+  const [selectedWeekday, setSelectedWeekday] = useState<number | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<string | null>(null);
   const [summary, setSummary] = useState<AiRhythmSummary | null>(initialSummary ?? null);
   const [hideVpn, setHideVpn] = useState<boolean>(initialHideVpn);
   const [guardianState, setGuardianState] = useState<boolean>(Boolean(isGuardianProp));
@@ -105,7 +122,29 @@ export function WeekInAiSheet({
   const isGuardian = isGuardianProp ?? guardianState;
   const rhythmModel = summary ? buildAiRhythmViewModel(summary, hideVpn) : null;
   const betrayalsModel = summary ? buildVpnBetrayalsViewModel(summary, hideVpn) : null;
-  const maxHits = rhythmModel ? Math.max(1, ...rhythmModel.hourlyActivity) : 1;
+  const chartValues = rhythmModel
+    ? chartMode === "hours"
+      ? rhythmModel.hourlyActivity
+      : rhythmModel.weekdayActivity
+    : [];
+  const maxHits = Math.max(1, ...chartValues);
+  const activeHourIdx = selectedHour ?? rhythmModel?.peakHour ?? null;
+  const activeWeekdayIdx = selectedWeekday ?? rhythmModel?.peakWeekday ?? null;
+  const activeBarIdx = chartMode === "hours" ? activeHourIdx : activeWeekdayIdx;
+  const activeBarHits = activeBarIdx !== null ? (chartValues[activeBarIdx] ?? 0) : null;
+  const activeBarPeak =
+    activeBarIdx !== null &&
+    activeBarHits !== null &&
+    activeBarHits > 0 &&
+    activeBarIdx === (chartMode === "hours" ? rhythmModel?.peakHour : rhythmModel?.peakWeekday);
+  const activeBarLabel =
+    activeBarIdx === null || activeBarHits === null
+      ? null
+      : chartMode === "hours"
+        ? `${String(activeBarIdx).padStart(2, "0")}:00 — ${formatRequestsCount(activeBarHits)}${activeBarPeak ? " · пик дня" : ""}`
+        : `${WEEKDAY_LABELS[activeBarIdx] ?? ""} — ${formatRequestsCount(activeBarHits)}${activeBarPeak ? " · пик недели" : ""}`;
+  const activeProduct =
+    rhythmModel?.products.find((p) => p.product === selectedProduct) ?? rhythmModel?.products[0] ?? null;
   const dims = getShareCardDimensions(format);
 
   const runExportPng = async (payload: ShareCardPayload, filename: string) => {
@@ -175,20 +214,53 @@ export function WeekInAiSheet({
     <div className="za-share__tools" aria-label="Баланс инструментов">
       <p className="za-share__k">Баланс инструментов</p>
       {rhythmModel.products.length > 0 ? (
-        rhythmModel.products.map((item, idx) => (
-          <div key={item.product} className="za-share__tool-row">
-            <span className="za-share__tool-name">{item.name}</span>
-            <div className="za-share__tool-track">
-              <div
-                className={cx("za-share__tool-fill", idx === 0 && "za-share__tool-fill--top")}
-                style={{ width: `${Math.max(4, item.sharePct)}%` }}
-              />
+        <>
+          {rhythmModel.products.map((item, idx) => {
+            const isSelected = activeProduct?.product === item.product;
+            return (
+              <button
+                key={item.product}
+                type="button"
+                className="za-share__tool-row za-share__tool-btn"
+                aria-pressed={isSelected}
+                data-testid={`week-tool-${item.product}`}
+                onClick={() => setSelectedProduct(item.product)}
+              >
+                <span className="za-share__tool-name">{item.name}</span>
+                <div className="za-share__tool-track">
+                  <div
+                    className={cx("za-share__tool-fill", idx === 0 && "za-share__tool-fill--top")}
+                    style={{ width: `${Math.max(4, item.sharePct)}%` }}
+                  />
+                </div>
+                <span className={cx("za-share__tool-pct zs-mono", idx === 0 && "za-share__tool-pct--top")}>
+                  {item.sharePct}%
+                </span>
+              </button>
+            );
+          })}
+          {activeProduct && (
+            <div className="za-share__tool-detail" data-testid="week-tool-detail">
+              <span className="za-share__tool-detail-title">
+                {activeProduct.name} · {formatRequestsCount(activeProduct.hits)} ({activeProduct.sharePct}%)
+              </span>
+              <div className="za-share__tool-stats">
+                <span className="za-chipx">Время в ИИ: {formatAiHours(rhythmModel.estimatedAiHours)}</span>
+                <span className="za-chipx">Сессия: {formatLongestSession(rhythmModel.longestSessionMins)}</span>
+                {!hideVpn && (
+                  <>
+                    <span className="za-chipx">
+                      Отражено сбоев: {rhythmModel.windowInterceptedLeaks}
+                    </span>
+                    <span className="za-chipx">
+                      Без сбоев: {rhythmModel.leakFreeStreakDays} {pluralRu(rhythmModel.leakFreeStreakDays, "день", "дня", "дней")}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
-            <span className={cx("za-share__tool-pct zs-mono", idx === 0 && "za-share__tool-pct--top")}>
-              {item.sharePct}%
-            </span>
-          </div>
-        ))
+          )}
+        </>
       ) : (
         <p className="za-share__hint">Статистика по инструментам появится после первой сессии</p>
       )}
@@ -197,22 +269,65 @@ export function WeekInAiSheet({
 
   const rhythmBlock = rhythmModel && (
     <div className="za-share__rhythm">
-      <p className="za-share__k">
-        Ритм по часам
-        {rhythmModel.peakHour !== null ? ` · пик ${String(rhythmModel.peakHour).padStart(2, "0")}:00` : ""}
-      </p>
-      <div className="za-bars" aria-hidden="true">
-        {rhythmModel.hourlyActivity.map((hits, hour) => (
-          <i
-            key={hour}
-            className={cx(hour === rhythmModel.peakHour && hits > 0 && "on")}
-            style={{ height: `${Math.max(10, Math.round((hits / maxHits) * 100))}%` }}
-          />
-        ))}
+      <div className="za-share__rhythm-head">
+        <p className="za-share__k">
+          {chartMode === "hours" ? "Ритм по часам" : "Ритм по дням недели"}
+          {chartMode === "hours" && rhythmModel.peakHour !== null
+            ? ` · пик ${String(rhythmModel.peakHour).padStart(2, "0")}:00`
+            : chartMode === "weekdays" && rhythmModel.peakWeekday !== null
+              ? ` · пик ${WEEKDAY_LABELS[rhythmModel.peakWeekday]}`
+              : ""}
+        </p>
+        <Segmented
+          aria-label="Режим графика активности"
+          options={CHART_MODE_OPTIONS}
+          value={chartMode}
+          onChange={setChartMode}
+        />
       </div>
-      <div className="za-bars__axis">
-        <span>00</span><span>06</span><span>12</span><span>18</span><span>23</span>
+      {activeBarLabel && (
+        <p className="za-bars__callout zs-mono" data-testid="week-chart-callout">
+          {activeBarLabel}
+        </p>
+      )}
+      <div className="za-bars" role="group" aria-label={chartMode === "hours" ? "Активность по часам 0–23" : "Активность по дням недели Пн–Вс"}>
+        {chartValues.map((hits, idx) => {
+          const isPeak = hits > 0 && idx === (chartMode === "hours" ? rhythmModel.peakHour : rhythmModel.peakWeekday);
+          const isSelected = idx === activeBarIdx;
+          const barTitle = chartMode === "hours"
+            ? `${String(idx).padStart(2, "0")}:00 — ${formatRequestsCount(hits)}`
+            : `${WEEKDAY_LABELS[idx]} — ${formatRequestsCount(hits)}`;
+          return (
+            <button
+              key={idx}
+              type="button"
+              className="za-bars__btn"
+              data-testid={chartMode === "hours" ? `week-bar-hour-${idx}` : `week-bar-day-${idx}`}
+              aria-label={barTitle}
+              aria-pressed={isSelected}
+              onClick={() => (chartMode === "hours" ? setSelectedHour(idx) : setSelectedWeekday(idx))}
+              onMouseEnter={() => (chartMode === "hours" ? setSelectedHour(idx) : setSelectedWeekday(idx))}
+              onFocus={() => (chartMode === "hours" ? setSelectedHour(idx) : setSelectedWeekday(idx))}
+            >
+              <span
+                className={cx("za-bars__bar", isPeak && "on")}
+                style={{ height: `${Math.max(10, Math.round((hits / maxHits) * 100))}%` }}
+              />
+            </button>
+          );
+        })}
       </div>
+      {chartMode === "hours" ? (
+        <div className="za-bars__axis">
+          <span>00</span><span>06</span><span>12</span><span>18</span><span>23</span>
+        </div>
+      ) : (
+        <div className="za-bars__axis za-bars__axis--week">
+          {WEEKDAY_LABELS.map((day) => (
+            <span key={day}>{day}</span>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -228,8 +343,8 @@ export function WeekInAiSheet({
           <Segmented aria-label="Формат карточки" options={FORMAT_OPTIONS} value={format} onChange={setFormat} />
         </div>
         <label className="za-week-controls__privacy">
-          <span>Скрыть упоминания VPN/защиты</span>
-          <Switch checked={hideVpn} aria-label="Скрыть упоминания VPN/защиты" onChange={handleToggleHideVpn} />
+          <span>Скрыть страну/VPN</span>
+          <Switch checked={hideVpn} aria-label="Скрыть страну/VPN" onChange={handleToggleHideVpn} />
         </label>
       </div>
 
@@ -290,7 +405,7 @@ export function WeekInAiSheet({
               disabled={exporting}
               onClick={() => void runExportPng(rhythmPayload, `zastava-ai-rhythm-${rhythmModel.windowDays}d-${format === "16:9" ? "16x9" : "4x5"}.png`)}
             >
-              Скачать PNG ({format})
+              Сохранить PNG ({format})
             </Button>
             <Button
               icon="copy"
@@ -305,7 +420,7 @@ export function WeekInAiSheet({
               disabled={exporting}
               onClick={() => void runCopyText(rhythmPayload)}
             >
-              Подпись-вопрос
+              Скопировать итоги текстом
             </Button>
           </div>
         </div>

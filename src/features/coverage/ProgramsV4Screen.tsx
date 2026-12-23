@@ -24,7 +24,7 @@ export interface ProgramsV4ScreenProps {
 }
 
 const CLI_MODE_OPTIONS: SegmentedOption<CliMode>[] = [
-  { value: "ai_only", label: "Только ИИ и редакторы" },
+  { value: "ai_only", label: "Только ИИ и редакторы", explainKey: "cliProtection" },
   { value: "global_terminal", label: "Весь терминал", explainKey: "term" },
 ];
 
@@ -192,6 +192,7 @@ export function ProgramsV4Screen({ overview, getExplainProps, onRefreshState }: 
                     onAllow={requestAllow}
                     blockedByUser={Boolean(overview.state?.blocked_providers?.includes(service.id))}
                     verifying={verifyingAllow === service.id}
+                    getExplainProps={resolvedExplainProps}
                   />
                 ))}
               </Rows>
@@ -214,6 +215,7 @@ export function ProgramsV4Screen({ overview, getExplainProps, onRefreshState }: 
           protection={overview.protection}
           onToast={overview.onToast}
           onSnapshotChange={overview.onCoverageSnapshot}
+          getExplainProps={resolvedExplainProps}
           onOpenTerminalSection={() =>
             document.getElementById("programs-terminal-section")?.scrollIntoView({
               behavior: "smooth",

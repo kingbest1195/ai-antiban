@@ -59,11 +59,11 @@ export function AccountsRiskSummaryCard({
             <RiskRing
               score={report.score}
               tone={ringToneForLevel(report.level)}
-              aria-label={`Риск блокировки: ${report.score} из 100`}
+              aria-label={copy.accounts.riskAriaLabel(report.score)}
             />
             <div className="zs-accounts-risk__hero-body">
               <div className="zs-accounts-risk__hero-head">
-                <p className="zs-overline">Риск проверки личности и блокировки</p>
+                <p className="zs-overline">{copy.accounts.riskOverline}</p>
               </div>
               <h2 className="za-hero__title">{t.levels[report.level]}</h2>
               <p className="za-lead">{t.levelHints[report.level]}</p>

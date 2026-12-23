@@ -112,6 +112,11 @@ pub fn run() {
             crate::core::shutdown::register_tunnel_abort_hook(move || {
                 guard_for_shutdown.abort_all_tunnels_on_shutdown();
             });
+            crate::commands::tunnel::register_runtime_hooks(
+                app.handle().clone(),
+                app_state.clone(),
+                guard_for_watcher.clone(),
+            );
             let app_for_sandbox_exit = app.handle().clone();
             crate::core::shutdown::register_sandbox_exit_hook(move || {
                 terminate_sandboxes_once(&app_for_sandbox_exit);
@@ -143,6 +148,16 @@ pub fn run() {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
+
+            let app_for_tunnel = app.handle().clone();
+            let state_for_tunnel = app_state.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::commands::tunnel::init_tunnel_runtime_lazy(
+                    &app_for_tunnel,
+                    &state_for_tunnel,
+                )
+                .await;
+            });
 
             let matrix_data_dir = data_dir.clone();
             let matrix_rules = risk_auditor.rules.clone();
@@ -392,6 +407,11 @@ fn enable_default_protection(app: &tauri::AppHandle, app_state: &state::AppState
             }
             let cli_report =
                 sysproxy::enable_cli_and_ide_protection_with(pac_url, mode, tz.as_deref());
+            if let Some(proxy_mgr) = app.try_state::<proxy::ProxyManager>() {
+                proxy_mgr
+                    .coverage
+                    .sync_cli_protection_enabled(cli_report.enabled);
+            }
             if cli_report.enabled {
                 println!(
                     "Застава: защита CLI/IDE включена ({})",

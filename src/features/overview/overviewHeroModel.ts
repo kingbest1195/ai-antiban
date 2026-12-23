@@ -90,8 +90,8 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
   } else if (model.tone === "ok") {
     if (model.dnsProbeExempt) {
       riskTone = "neutral";
-      riskLabel = "Защита активна · DNS-проверка недоступна";
-      dnsExemptNote = "DNS-проба ограничена сетью, утечек нет";
+      riskLabel = "Защита активна · часть проверок DNS недоступна";
+      dnsExemptNote = "Проверка DNS ограничена сетью, утечек нет";
     } else {
       riskTone = "ok";
       riskLabel = "Риск блокировки: низкий";
@@ -99,9 +99,9 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
   } else if (model.tone === "warn") {
     if (!model.hasRealIssues && sysproxyActive) {
       riskTone = "neutral";
-      riskLabel = "Защита активна · DNS-проверка недоступна";
+      riskLabel = "Защита активна · часть проверок DNS недоступна";
       if (model.dnsProbeExempt) {
-        dnsExemptNote = "DNS-проба ограничена сетью, утечек нет";
+        dnsExemptNote = "Проверка DNS ограничена сетью, утечек нет";
       }
     } else {
       riskTone = "warn";
@@ -181,9 +181,9 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
       primaryTargetLabel: keyRoutedProviders.join(", "),
       countryLabel: resolvedCountry,
       ip: rawIp ? formatIp(rawIp, hideIpMode) : "",
-      routeLabel: "ключ Заставы",
+      routeLabel: "VPN Заставы",
       secondaryTargetLabel: "Остальной интернет и другие ИИ",
-      secondaryExitLabel: vpnConnected ? "Через ваш VPN" : "Напрямую",
+      secondaryExitLabel: vpnConnected ? "Ваш VPN" : "Напрямую",
     };
   } else if (isFullKey) {
     const keyRoute = activeDefaultRoute ?? primaryActiveRoute ?? routedEntries[0]?.route ?? null;
@@ -201,15 +201,15 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
       primaryTargetLabel: "ИИ-трафик",
       countryLabel: resolvedCountry,
       ip: rawIp ? formatIp(rawIp, hideIpMode) : "",
-      routeLabel: "ключ Заставы",
+      routeLabel: "VPN Заставы",
       secondaryTargetLabel: "РФ-сайты и остальные программы",
-      secondaryExitLabel: vpnConnected ? "Через ваш VPN" : "Напрямую",
+      secondaryExitLabel: vpnConnected ? "Ваш VPN" : "Напрямую",
     };
   } else {
     selectiveRoute = {
       mode: "user_vpn",
       primaryTargetLabel: "Весь трафик",
-      primaryExitLabel: "Через ваш VPN",
+      primaryExitLabel: "Ваш VPN",
       note: "Застава страхует ИИ-приложения поверх вашего VPN",
     };
   }

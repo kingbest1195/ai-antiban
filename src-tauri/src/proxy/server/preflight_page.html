@@ -1,0 +1,50 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Застава — Проверка чистой комнаты</title><style>
+:root{--bg:#0b0d12;--card:#121620;--line:#1e2536;--ink:#eef2f8;--muted:#9aa6bd;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
+.wrap{width:100%;max-width:640px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.title{margin:0;font-size:18px;font-weight:650}.sub{margin:2px 0 0;color:var(--muted);font-size:13px}
+.pill{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(59,130,246,.14);color:#93c5fd;border:1px solid rgba(59,130,246,.3);white-space:nowrap}
+.rows{display:flex;flex-direction:column;gap:8px;margin:14px 0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.02);border:1px solid var(--line)}
+.r-k{font-weight:600;font-size:13px}.r-v{color:var(--muted);font-size:12px;margin-top:2px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}.ok{background:rgba(34,197,94,.14);color:var(--ok)}.warn{background:rgba(245,158,11,.14);color:var(--warn)}.bad{background:rgba(239,68,68,.14);color:var(--bad)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#181e2c;color:var(--ink);font:600 13px/1 inherit;text-decoration:none;cursor:pointer}
+.btn:hover{border-color:#33415c}.btn-p{background:var(--ok);border-color:var(--ok);color:#06120b}.btn-p.disabled{opacity:.45;pointer-events:none}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.q{font-size:12px;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--muted);text-decoration:none}.q:hover{color:var(--ink);border-color:#33415c}
+</style></head><body><main class="wrap">
+<div class="head"><div><h1 class="title">Проверка чистой комнаты перед стартом</h1><p class="sub" id="sub">Проверяем прокси, IP, время, язык и WebRTC…</p></div><span class="pill" id="prof">Комната</span></div>
+<div class="rows">
+  <div class="row"><div><div class="r-k">Прокси и IP комнаты</div><div class="r-v" id="ip-v">Проверка…</div></div><span class="st warn" id="ip-s">Проверка</span></div>
+  <div class="row"><div><div class="r-k">Часовой пояс и время</div><div class="r-v" id="tz-v">Проверка…</div></div><span class="st warn" id="tz-s">Проверка</span></div>
+  <div class="row"><div><div class="r-k">Язык браузера</div><div class="r-v" id="ln-v">Проверка…</div></div><span class="st warn" id="ln-s">Проверка</span></div>
+  <div class="row"><div><div class="r-k">WebRTC-утечка</div><div class="r-v" id="rtc-v">Проверка…</div></div><span class="st warn" id="rtc-s">Проверка</span></div>
+</div>
+<div class="acts"><button class="btn" id="retry" type="button">Проверить ещё раз</button><a class="btn btn-p" id="open-btn" href="https://claude.ai">Всё чисто — открыть сервис</a></div>
+<div class="quick"><a class="q" href="https://claude.ai">claude.ai</a><a class="q" href="https://chatgpt.com">chatgpt.com</a><a class="q" href="https://gemini.google.com">gemini.google.com</a><a class="q" href="https://aistudio.google.com">aistudio.google.com</a></div>
+</main><script id="zastava-cfg" type="application/json">__ZASTAVA_CFG__</script><script>
+const cfg=JSON.parse(document.getElementById("zastava-cfg").textContent||"{}");const $=id=>document.getElementById(id);
+const setRow=(p,cls,st,val)=>{$(p+"-s").className="st "+cls;$(p+"-s").textContent=st;$(p+"-v").textContent=val;};
+function checkRtc(exitIp){return new Promise(res=>{const RT=window.RTCPeerConnection||window.webkitRTCPeerConnection;if(!RT){res({ok:true,msg:"RTCPeerConnection отключён"});return;}let done=false;const bad=new Set();let mdns=false;const pc=new RT({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});const fin=()=>{if(done)return;done=true;try{pc.close();}catch{}if(bad.size>0)res({ok:false,msg:"Утечка IP: "+[...bad].join(", ")});else res({ok:true,msg:mdns?"Защищено (mDNS)":"Утечек не обнаружено"});};pc.onicecandidate=e=>{if(!e||!e.candidate){fin();return;}const c=e.candidate.candidate||"";if(c.includes(".local"))mdns=true;const m=c.match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/);if(m&&m[1]!=="0.0.0.0"&&m[1]!==exitIp)bad.add(m[1]);};pc.createDataChannel("z");pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>fin());setTimeout(fin,1200);});}
+async function run(){
+  const qs=new URLSearchParams();if(cfg.profile)qs.set("profile",cfg.profile);if(cfg.target)qs.set("target",cfg.target);
+  try{
+    const r=await fetch("/zastava-preflight/probe.json?"+qs.toString(),{cache:"no-store"});const d=await r.json();
+    $("prof").textContent=d.profile_name||"Изолированная комната";
+    $("open-btn").href=(d.target_url&&d.target_url.startsWith("https://"))?d.target_url:"https://claude.ai";
+    const ipTxt=(d.ip||"IP не определён")+(d.country_name?" · "+d.country_name:d.country_code?" · "+d.country_code:"")+" · "+(d.route_label||"");
+    if(d.killswitch_active)setRow("ip","bad","Остановлено","Защита остановила сеть ИИ · "+ipTxt);
+    else if(d.ok)setRow("ip","ok","Чисто",ipTxt);else setRow("ip","warn","Внимание",ipTxt);
+    const brTz=Intl.DateTimeFormat().resolvedOptions().timeZone||"";const off=-new Date().getTimezoneOffset()/60;const offS="UTC"+(off>=0?"+":"")+off;
+    const tzOk=!d.expected_timezone||brTz===d.expected_timezone;
+    setRow("tz",tzOk?"ok":"warn",tzOk?"Совпадает":"Не совпадает",brTz+" ("+offS+") vs "+(d.expected_timezone||"—"));
+    const lang=navigator.language||"";const exp=d.expected_lang||"en-US";
+    const langOk=lang.toLowerCase().split("-")[0]===exp.toLowerCase().split("-")[0];
+    setRow("ln",langOk?"ok":"warn",langOk?"Совпадает":"Отличается",lang+" vs "+exp);
+    const rtc=await checkRtc(d.ip||"");setRow("rtc",rtc.ok?"ok":"warn",rtc.ok?"Чисто":"Утечка",rtc.msg);
+    const allOk=d.ok&&!d.killswitch_active&&rtc.ok;
+    $("sub").textContent=allOk?"Среда проверена — можно безопасно открывать сервис.":"Есть предупреждения — проверьте параметры перед входом.";
+    $("open-btn").classList.toggle("disabled",Boolean(d.killswitch_active));
+  }catch(e){setRow("ip","bad","Ошибка","Не удалось опросить локальный прокси Заставы");}
+}
+$("retry").onclick=run;run();
+</script></body></html>

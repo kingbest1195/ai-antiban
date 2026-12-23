@@ -217,8 +217,14 @@ pub fn scan_antigravity_quota_in(home_dir: &Path, now_secs: u64) -> AntigravityQ
     if let Some(ref log_path) = cli_log_path
         && let Some(lines) = read_tail_utf8_lines(log_path, TAIL_READ_BYTES)
     {
-        let fallback_ts = fs::metadata(log_path).map(|m| file_mtime_secs(&m)).ok();
+        // Never fall back to file mtime: appending unrelated non-429 lines must not extend a
+        // prior 429 / FAILED_PRECONDITION window.
+        let mut last_seen_line_ts: Option<u64> = None;
         for line in &lines {
+            let line_ts = parse_log_line_timestamp(line, now_secs);
+            if let Some(t) = line_ts {
+                last_seen_line_ts = Some(last_seen_line_ts.map_or(t, |prev| prev.max(t)));
+            }
             if let Some(m) = extract_quoted_value(line, "model=\"")
                 .or_else(|| extract_token_after(line, "Resolving model "))
             {
@@ -228,17 +234,15 @@ pub fn scan_antigravity_quota_in(home_dir: &Path, now_secs: u64) -> AntigravityQ
                 auth_method = Some(am);
             }
             let lower = line.to_ascii_lowercase();
-            if line_has_http_429(&lower) {
-                let ts = parse_log_line_timestamp(line, now_secs).or(fallback_ts);
-                if let Some(t) = ts {
-                    last_429_at = Some(last_429_at.map_or(t, |prev| prev.max(t)));
-                }
+            if line_has_http_429(&lower)
+                && let Some(t) = line_ts.or(last_seen_line_ts)
+            {
+                last_429_at = Some(last_429_at.map_or(t, |prev| prev.max(t)));
             }
-            if lower.contains("failed_precondition") {
-                let ts = parse_log_line_timestamp(line, now_secs).or(fallback_ts);
-                if let Some(t) = ts {
-                    last_fp_at = Some(last_fp_at.map_or(t, |prev| prev.max(t)));
-                }
+            if lower.contains("failed_precondition")
+                && let Some(t) = line_ts.or(last_seen_line_ts)
+            {
+                last_fp_at = Some(last_fp_at.map_or(t, |prev| prev.max(t)));
             }
         }
     }

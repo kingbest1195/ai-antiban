@@ -151,8 +151,8 @@
 }
 
 .za-win--compact .za-hero {
-  flex-wrap: nowrap;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-3);
   padding: var(--space-4);
 }
@@ -163,14 +163,71 @@
   height: 48px;
 }
 
-.za-win--compact .za-hero__switch span,
-.za-win--compact .za-hero__side .zs-btn span:not(.zi) {
-  display: none;
+.za-win--compact .za-hero__side {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.za-win--compact .za-hero__confirm {
+  flex: 1 0 100%;
 }
 
 .za-win--compact .za-hero__title {
   font-size: 18px;
   line-height: 24px;
+}
+
+.za-win--compact .za-hero__meta {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.za-win--compact .za-hero__ip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.za-win--compact .za-hero__ip > span:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.za-win--compact .za-hero__ip > .zs-mono {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.za-win--compact .za-hero__ip > .za-iconbtn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+}
+
+.za-win--compact .za-hero__ip > .zs-menu {
+  flex: 0 0 auto;
+}
+
+.za-win--compact .za-hero__ip > .zs-menu .zs-btn--icon {
+  width: 28px;
+  height: 28px;
 }
 
 .za-win--compact .za-hero__facts .zs-badge {
@@ -243,6 +300,7 @@
 
 .za-mascot:hover .za-bubble,
 .za-mascot:focus-visible .za-bubble,
+.za-mascot-btn:focus-visible .za-bubble,
 .za-bubble--show {
   opacity: 1 !important;
   transform: translate(0, -50%) scale(1) !important;
@@ -280,10 +338,10 @@
 }
 
 .za-say--compact {
-  left: 56px;
-  top: 44px;
-  width: min(250px, calc(100vw - 88px));
-  max-width: min(250px, calc(100vw - 88px));
+  left: 72px;
+  top: 62px;
+  width: min(240px, calc(100vw - 88px));
+  max-width: min(240px, calc(100vw - 88px));
 }
 
 .za-say__title {

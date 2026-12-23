@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -268,16 +270,19 @@ describe("SupportSheet F4 + F6", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const cachedGoal = {
-      goal_id: "goal1_apple_dev",
-      target_rub: 10000,
+      goal_id: "goal2_win_signing",
+      target_rub: 15000,
       raised_rub: 6400,
+      carryover_rub: 1400,
       guardians_count: 11,
-      percent: 64,
-      updated_at_utc: "2026-12-10T10:00:00Z",
+      percent: 43,
+      goal1_completed: true,
+      updated_at_utc: "2026-12-21T10:00:00Z",
     };
     const now = Date.now();
     writeGoal1Cache(cachedGoal, now - 60_000);
     expect(readGoal1Cache(now)?.fresh).toBe(true);
+    expect(GOAL1_CACHE_KEY).toBe("zastava.goal2_cache_v1");
 
     // 1. При закрытом окне запросов нет (строго ленивый при открытии).
     let tree: ReactNode = null;
@@ -296,7 +301,7 @@ describe("SupportSheet F4 + F6", () => {
     await tick();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // 2. Открытие со свежим кешем мгновенно показывает 6 400 ₽ без сетевого fetch.
+    // 2. Открытие со свежим кешем мгновенно показывает 6 400 ₽ и перенос без сетевого fetch.
     currentProps = { ...currentProps, open: true };
     render();
     hookRuntime.flushEffects();
@@ -304,7 +309,8 @@ describe("SupportSheet F4 + F6", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.fetchGoalProgressViaBackend).not.toHaveBeenCalled();
     expect(textOf(tree)).toContain("6");
-    expect(textOf(tree)).toContain("10");
+    expect(textOf(tree)).toContain("15");
+    expect(textOf(tree)).toContain("перенос из Цели #1");
 
     // 3. При просроченном TTL (> 5 мин) выполняется fetch и кеш обновляется.
     hookRuntime.unmount();
@@ -312,12 +318,14 @@ describe("SupportSheet F4 + F6", () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        goal_id: "goal1_apple_dev",
-        target_rub: 10000,
+        goal_id: "goal2_win_signing",
+        target_rub: 15000,
         raised_rub: 7500,
+        carryover_rub: 1400,
         guardians_count: 14,
-        percent: 75,
-        updated_at_utc: "2026-12-10T12:00:00Z",
+        percent: 50,
+        goal1_completed: true,
+        updated_at_utc: "2026-12-21T12:00:00Z",
       }),
     });
 
@@ -327,32 +335,39 @@ describe("SupportSheet F4 + F6", () => {
     await tick();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(textOf(tree)).toContain("75%");
+    expect(fetchMock).toHaveBeenCalledWith("https://zastava.site/status/goal2.json", expect.any(Object));
+    expect(textOf(tree)).toContain("50%");
     expect(readGoal1Cache()?.data.raised_rub).toBe(7500);
   });
 
   it("F4: при ошибке прямого fetch переходит на fetchGoalProgressViaBackend(), а при провале обоих тихо оставляет последний кеш", async () => {
     const staleCached = {
-      goal_id: "goal1_apple_dev",
-      target_rub: 10000,
+      goal_id: "goal2_win_signing",
+      target_rub: 15000,
       raised_rub: 5200,
+      carryover_rub: 0,
       guardians_count: 8,
-      percent: 52,
-      updated_at_utc: "2026-12-10T09:00:00Z",
+      percent: 35,
+      goal1_completed: true,
+      updated_at_utc: "2026-12-21T09:00:00Z",
     };
     writeGoal1Cache(staleCached, Date.now() - GOAL1_CACHE_TTL_MS - 5_000);
 
     const fetchMock = vi.fn().mockRejectedValue(new Error("DPI reset"));
     vi.stubGlobal("fetch", fetchMock);
     mocks.fetchGoalProgressViaBackend.mockResolvedValueOnce({
-      goal_id: "goal1_apple_dev",
-      target_rub: 10000,
-      raised_rub: 7100,
+      goal_id: "goal2_win_signing",
+      target_rub: 15000,
+      raised_rub: 7500,
+      carryover_rub: 500,
       supporters: 20,
       guardians_count: 12,
-      percent: 71,
-      updated_at: 1796900400,
-      updated_at_utc: "2026-12-10T11:30:00Z",
+      percent: 50,
+      goal1_completed: true,
+      goal1_target_rub: 10000,
+      goal1_raised_rub: 10000,
+      updated_at: 1797852600,
+      updated_at_utc: "2026-12-21T11:30:00Z",
     });
 
     let tree: ReactNode = null;
@@ -367,8 +382,9 @@ describe("SupportSheet F4 + F6", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(mocks.fetchGoalProgressViaBackend).toHaveBeenCalledTimes(1);
-    expect(textOf(tree)).toContain("71%");
-    expect(JSON.parse(localStorage.getItem(GOAL1_CACHE_KEY)!).data.raised_rub).toBe(7100);
+    expect(textOf(tree)).toContain("50%");
+    expect(textOf(tree)).toContain("перенос из Цели #1");
+    expect(JSON.parse(localStorage.getItem(GOAL1_CACHE_KEY)!).data.raised_rub).toBe(7500);
 
     // Оба источника упали -> тихо остаётся последний кеш без баннера ошибки.
     hookRuntime.unmount();
@@ -381,8 +397,9 @@ describe("SupportSheet F4 + F6", () => {
     hookRuntime.flushEffects();
     await tick();
 
-    expect(textOf(tree)).toContain("52%");
+    expect(textOf(tree)).toContain("35%");
     expect(textOf(tree)).not.toContain("Не удалось");
+    expect(textOf(tree)).not.toContain("перенос из Цели #1");
   });
 
   it("F6: автоактивирует initialKeyUrl вида zastava://supporter/... один раз, показывает успех и очищает диплинк", async () => {
@@ -433,11 +450,11 @@ describe("SupportSheet F4 + F6", () => {
     expect(mocks.activateSupporterKey).toHaveBeenCalledTimes(1);
   });
 
-  it("F6: кнопка «Поддержать в Telegram» передаёт выбранную сумму activeRub (?start=support_goal1_<amount>)", async () => {
+  it("F6: кнопка «Поддержать в Telegram» передаёт выбранную сумму activeRub (?start=support_goal2_<amount>)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     mocks.fetchGoalProgressViaBackend.mockRejectedValue(new Error("offline"));
 
-    expect(buildSupportGoal1BotUrl(990)).toBe("https://t.me/zastava_app_bot?start=support_goal1_990");
+    expect(buildSupportGoal1BotUrl(990)).toBe("https://t.me/zastava_app_bot?start=support_goal2_990");
 
     let tree: ReactNode = null;
     const render = () => {
@@ -447,12 +464,14 @@ describe("SupportSheet F4 + F6", () => {
         onClose: () => {},
         supporter: null,
         initialGoal1: {
-          goal_id: "goal1_apple_dev",
-          target_rub: 10000,
+          goal_id: "goal2_win_signing",
+          target_rub: 15000,
           raised_rub: 7000,
+          carryover_rub: 1000,
           guardians_count: 10,
-          percent: 70,
-          updated_at_utc: "2026-12-10T10:00:00Z",
+          percent: 47,
+          goal1_completed: true,
+          updated_at_utc: "2026-12-21T10:00:00Z",
         },
       });
     };
@@ -472,7 +491,7 @@ describe("SupportSheet F4 + F6", () => {
     )[0];
     expect(tgBtn990).toBeDefined();
     (tgBtn990.props as { onClick: () => void }).onClick();
-    expect(mocks.openExternal).toHaveBeenCalledWith("https://t.me/zastava_app_bot?start=support_goal1_990");
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://t.me/zastava_app_bot?start=support_goal2_990");
 
     // Вводим кастомную сумму 750
     const customField = findAllInTree(
@@ -491,7 +510,7 @@ describe("SupportSheet F4 + F6", () => {
     )[0];
     expect(tgBtn750).toBeDefined();
     (tgBtn750.props as { onClick: () => void }).onClick();
-    expect(mocks.openExternal).toHaveBeenCalledWith("https://t.me/zastava_app_bot?start=support_goal1_750");
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://t.me/zastava_app_bot?start=support_goal2_750");
   });
 
   it("F6: переключатель плаща виден только при активном Страже и сохраняет выбор в localStorage + событие", async () => {
@@ -512,9 +531,14 @@ describe("SupportSheet F4 + F6", () => {
       createElement(SupportSheet, { open: true, onClose: () => {}, supporter: SAMPLE_SUPPORTER, initialGoal1: null }),
     );
     expect(guardianHtml).toContain('data-testid="support-guardian-cloak"');
+    expect(guardianHtml).toContain("zp-sup-cloak-seg");
     expect(guardianHtml).toContain("Золотой");
     expect(guardianHtml).toContain("Классический изумрудный");
     expect(guardianHtml).toContain("Ночной обсидиан");
+
+    const popupsCss = readFileSync(new URL("./popups.css", import.meta.url), "utf8");
+    expect(popupsCss).toContain(".zp-sup-cloak-seg .za-seg__opt");
+    expect(popupsCss).toContain("white-space: normal");
 
     const eventListener = vi.fn();
     window.addEventListener(GUARDIAN_CLOAK_CHANGED_EVENT, eventListener);

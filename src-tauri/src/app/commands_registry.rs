@@ -232,6 +232,15 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::tray_window::hide_main_to_tray,
         commands::tray_window::confirm_app_shutdown,
         commands::tray_window::get_v4_settings,
-        commands::tray_window::set_v4_settings
+        commands::tray_window::set_v4_settings,
+        commands::tunnel::import_tunnel_profile,
+        commands::tunnel::get_tunnel_status,
+        commands::tunnel::start_tunnel,
+        commands::tunnel::stop_tunnel,
+        commands::tunnel::set_tunnel_mode,
+        commands::tunnel::set_tunnel_transport_mode,
+        commands::tunnel::set_tunnel_failover_policy,
+        commands::tunnel::select_tunnel_node,
+        commands::tunnel::reset_ai_tunnel_connections
     ]
 }

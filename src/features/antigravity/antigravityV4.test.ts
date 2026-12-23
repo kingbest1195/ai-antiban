@@ -93,7 +93,7 @@ describe("AntigravityV4Screen", () => {
     );
     expect(offHtml).toContain("Щит активен");
     expect(offHtml).toContain("zs-banner--warn");
-    expect(offHtml).toContain("фоновый агент Antigravity игнорирует системный PAC");
+    expect(offHtml).toContain("фоновый агент Antigravity обходит системную маршрутизацию");
     expect(offHtml).toContain("Весь терминал");
     expect(offHtml).toContain("Открыть «Программы»");
 
@@ -113,7 +113,7 @@ describe("AntigravityV4Screen", () => {
         onNavigateToPrograms: vi.fn(),
       }),
     );
-    expect(confirmedHtml).not.toContain("фоновый агент Antigravity игнорирует системный PAC");
+    expect(confirmedHtml).not.toContain("фоновый агент Antigravity обходит системную маршрутизацию");
     expect(confirmedHtml).not.toContain("Открыть «Программы»");
   });
 

@@ -1,25 +1,9 @@
 /* Застава DS v4 — анимации движения, ключевые кадры и prefers-reduced-motion. */
 
-/* ---------- плавающий индикатор навигации ---------- */
-.za-nav__ind {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--bg-3);
-  transition: transform 0.42s var(--spring), opacity 0.2s var(--ease);
-  pointer-events: none;
-  z-index: 0;
-}
-
+/* ---------- навигация и подсветка активного пункта ---------- */
 .za-nav .za-nav__item,
 .za-side__foot .za-nav__item {
   transition: background 0.15s var(--ease), color 0.15s var(--ease);
-}
-
-.za-nav:not(.za-nav--solo) .za-nav__item {
-  background: none !important;
 }
 
 .za-nav__item:hover {
@@ -33,15 +17,7 @@
 
 .za-nav .za-nav__item:hover:not([aria-current="page"]),
 .za-side__foot .za-nav__item:hover:not([aria-current="page"]) {
-  background: color-mix(in oklab, var(--bg-2) 60%, transparent) !important;
-}
-
-.za-win--compact .za-nav__ind {
-  left: 50%;
-  right: auto;
-  width: 38px;
-  height: 38px;
-  margin-left: -19px;
+  background: color-mix(in oklab, var(--bg-2) 60%, transparent);
 }
 
 .za-win--compact .za-nav__tip {
@@ -222,6 +198,13 @@
   animation: za-pulse 1.6s ease-in-out infinite;
 }
 
+.za-paused .za-dot--live,
+[data-paused="true"] .za-dot--live,
+.za-paused .za-shimmer::after,
+[data-paused="true"] .za-shimmer::after {
+  animation-play-state: paused;
+}
+
 .za-brand__sub--tip {
   color: var(--ink);
   animation: za-subin 0.25s var(--ease-out);
@@ -319,7 +302,7 @@
     transition: opacity 0.15s ease !important;
   }
 
-  .za-nav__ind,
+  .za-nav__item,
   .za-seg__thumb,
   .za-ring__val,
   .za-mascot .m-head,

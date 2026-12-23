@@ -71,3 +71,43 @@ fn record_domain_hit_debounced_30s_per_product_vs_deterministic_at() {
         .unwrap();
     assert_eq!(claude.hits, 2);
 }
+
+#[test]
+fn weekday_hits_aggregates_mon_to_sun_and_serde_defaults_for_legacy_summary() {
+    use crate::state::AiRhythmSummary;
+
+    let store = AiDnaStore::new_in_memory();
+    let mon = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+    let wed = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+    let sun = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+
+    store.record_domain_hit_at("claude.ai", mon, 10);
+    store.record_domain_hit_at("claude.ai", wed, 14);
+    store.record_domain_hit_at("chatgpt.com", wed, 15);
+    store.record_domain_hit_at("gemini.google.com", sun, 20);
+
+    let summary = store.build_summary_at(7, sun);
+    assert_eq!(summary.weekday_hits, [1, 0, 2, 0, 0, 0, 1]);
+
+    // Legacy JSON without weekday_hits deserializes cleanly via #[serde(default)].
+    let legacy_json = r#"{
+        "window_days": 7,
+        "product_totals": [],
+        "top_product": null,
+        "top_stack": [],
+        "peak_local_hour": null,
+        "hours_local": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        "total_ai_hits": 0,
+        "active_days": 0,
+        "estimated_ai_hours": 0.0,
+        "longest_session_mins": 0,
+        "night_hours_count": 0,
+        "total_intercepted_leaks": 0,
+        "window_intercepted_leaks": 0,
+        "leak_free_streak_days": 0,
+        "payments_without_kyc": 0,
+        "is_first_session": true
+    }"#;
+    let parsed: AiRhythmSummary = serde_json::from_str(legacy_json).expect("legacy summary JSON");
+    assert_eq!(parsed.weekday_hits, [0; 7]);
+}

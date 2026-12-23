@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import type { ExplainTargetProps } from "../features/mascot";
+import type { ExplainKey } from "../shared/copy/ru/exTexts";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -16,6 +18,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** Короткая метка справа от пункта, например «Доступно». */
   badge?: string;
+  /** Ключ подсказки маскота для конкретного пункта меню. */
+  explainKey?: ExplainKey;
   onSelect: () => void;
 }
 
@@ -37,13 +41,15 @@ export interface MenuProps {
   triggerIcon?: IconName;
   /** Точка-индикатор на кнопке-триггере (например, есть обновление). */
   triggerDot?: boolean;
+  /** Хелпер подсказок маскота для пунктов с `explainKey`. */
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 /** Отступ списка от края окна, px. */
 const EDGE = 16;
 
 /** Выпадающее меню «Ещё»: Esc и клик вне закрывают, стрелки двигают по пунктам. */
-export function Menu({ items, label = "Ещё", align = "end", className, triggerIcon = "more", triggerDot = false }: MenuProps) {
+export function Menu({ items, label = "Ещё", align = "end", className, triggerIcon = "more", triggerDot = false, getExplainProps }: MenuProps) {
   const [open, setOpen] = useState(false);
   /** Список перевёрнут относительно align: не помещался у своего края окна. */
   const [flip, setFlip] = useState(false);
@@ -187,6 +193,11 @@ export function Menu({ items, label = "Ещё", align = "end", className, trigge
                   tabIndex={-1}
                   disabled={entry.disabled}
                   className={cx("zs-menu__item", "za-menu__item", entry.tone === "danger" && "zs-menu__item--danger")}
+                  {...(entry.explainKey
+                    ? getExplainProps
+                      ? getExplainProps(entry.explainKey)
+                      : { "data-explain": entry.explainKey }
+                    : undefined)}
                   onClick={() => {
                     close(true);
                     entry.onSelect();

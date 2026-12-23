@@ -9,7 +9,7 @@ export interface Hosting {
   url: string;
 }
 
-/** Три хостинга карточки «Свой VPN»: названия и ссылки берутся из данных гайда, подписи — из copy. */
+/** Три хостинга карточки «Свой сервер (VPS)»: названия и ссылки берутся из данных гайда, подписи — из copy. */
 export const HOSTINGS: Hosting[] = (["hostvds", "vultr", "timeweb"] as const).map((id) => {
   const vps = VPS_PROVIDERS.find((p) => p.id === id);
   return { id, name: vps?.name ?? id, sub: copy.vpn.hostings[id], url: vps?.url ?? "" };

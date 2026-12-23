@@ -147,14 +147,14 @@ describe("Wave 3B SetupBundleV1 (ZSTV-XXXX-XXXX) frontend", () => {
     expect(modalHtml).not.toMatch(JARGON_RE);
   });
 
-  it("WelcomeSheet и CommandPalette дают быстрый вход «У меня есть код настройки» и путь «Настроить под ключ с мастером (4 990 ₽)»", () => {
+  it("WelcomeSheet показывает 3 понятных пути без оффера 4 990 ₽, а CommandPalette находит «у меня есть код настройки»", () => {
     const welcomeHtml = renderToStaticMarkup(
       createElement(WelcomeSheet, { open: true, onClose: vi.fn() }),
     );
-    expect(welcomeHtml).toContain("У меня есть код настройки");
-    expect(welcomeHtml).toContain("ZSTV-XXXX-XXXX");
-    expect(welcomeHtml).toContain("Настроить под ключ с мастером (4 990 ₽)");
-    expect(welcomeHtml).toContain("45 минут созвон");
+    expect(welcomeHtml).toContain("У меня есть ключ или подписка");
+    expect(welcomeHtml).toContain("Я работаю через свой VPN");
+    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
+    expect(welcomeHtml).not.toContain("4 990");
     expect(welcomeHtml).not.toMatch(JARGON_RE);
 
     const onFocusConnectKey = vi.fn();

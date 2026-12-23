@@ -72,6 +72,7 @@ export function BehaviorV4Section({
             </p>
             <Segmented<WindowCornerIndex>
               aria-label="Угол окна уведомлений"
+              className="zs-settings__corner-seg"
               options={CORNER_OPTIONS}
               value={windowCorner}
               onChange={onWindowCornerChange}

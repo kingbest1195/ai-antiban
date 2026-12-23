@@ -2,6 +2,9 @@ use super::catalog::{get_known_app_info, identify_by_user_agent, resolve_app_ide
 use super::ide_scanners::listing_has_antigravity;
 use super::msix::{entries_have_codex_desktop, listing_has_codex_desktop};
 use super::process_lookup::lookup_process_with;
+use super::running_apps::{
+    NativeProcessScanner, ProcessScanner, RunningAppSummary, summarize_running_processes,
+};
 use super::types::{
     AppTrafficStats, Clock, ConfigFacts, LOOKUP_CACHE_MAX, LOOKUP_CACHE_TTL_MS,
     LOOKUP_NEGATIVE_TTL_MS, LOOKUP_RATE_MAX, LOOKUP_RATE_WINDOW_MS, Os, PROCESS_CHECK_TTL_MS,
@@ -20,6 +23,17 @@ struct LookupState {
     recent: VecDeque<u64>,
 }
 
+#[derive(Default)]
+struct CliEnableTimeline {
+    last_enabled: Option<bool>,
+    enabled_at_ms: Option<u64>,
+}
+
+struct CachedRunningScan {
+    scanned_at_ms: u64,
+    apps: HashMap<&'static str, RunningAppSummary>,
+}
+
 /// Live process accounting engine tracking incoming local gateway sockets.
 pub struct CoverageTracker {
     pub(super) stats: Mutex<HashMap<String, AppTrafficStats>>,
@@ -28,8 +42,13 @@ pub struct CoverageTracker {
     pub(super) facts: Mutex<Option<(u64, bool, ConfigFacts)>>,
     /// The CLI mode the facts are computed for (see [`CoverageSnapshot::cli_mode`]).
     cli_mode: Mutex<CliMode>,
-    /// Is a watched app running (`app_id -> (time of answer, answer)`), see [`PROCESS_CHECK_TTL_MS`].
+    /// Legacy watched-app running cache used when no unified [`ProcessScanner`] is attached.
     running: Mutex<HashMap<&'static str, (u64, bool)>>,
+    /// Unified cached process scan snapshot (`PROCESS_CHECK_TTL_MS`).
+    running_scan: Mutex<Option<CachedRunningScan>>,
+    /// Tracks when `cli_protection_enabled` last transitioned `false -> true`.
+    cli_timeline: Mutex<CliEnableTimeline>,
+    process_scanner: Option<Arc<dyn ProcessScanner>>,
     clock: Clock,
     pub(super) probe: Arc<dyn SystemProbe>,
     pub(super) os: Os,
@@ -49,11 +68,35 @@ pub(super) enum Step {
 
 impl CoverageTracker {
     pub fn new() -> Self {
-        Self::with_parts(system_clock(), Arc::new(RealProbe), Os::current())
+        Self::with_process_scanner(
+            system_clock(),
+            Arc::new(RealProbe),
+            Os::current(),
+            Arc::new(NativeProcessScanner),
+        )
     }
 
     /// A tracker with its own clock (Unix ms), OS probe and OS flavour (tests).
     pub fn with_parts(clock: Clock, probe: Arc<dyn SystemProbe>, os: Os) -> Self {
+        Self::with_optional_scanner(clock, probe, os, None)
+    }
+
+    /// A tracker with a custom [`ProcessScanner`] for deterministic active-app testing.
+    pub fn with_process_scanner(
+        clock: Clock,
+        probe: Arc<dyn SystemProbe>,
+        os: Os,
+        scanner: Arc<dyn ProcessScanner>,
+    ) -> Self {
+        Self::with_optional_scanner(clock, probe, os, Some(scanner))
+    }
+
+    fn with_optional_scanner(
+        clock: Clock,
+        probe: Arc<dyn SystemProbe>,
+        os: Os,
+        process_scanner: Option<Arc<dyn ProcessScanner>>,
+    ) -> Self {
         Self {
             stats: Mutex::new(HashMap::new()),
             lookups: Mutex::new(LookupState::default()),
@@ -61,6 +104,9 @@ impl CoverageTracker {
             facts: Mutex::new(None),
             cli_mode: Mutex::new(CliMode::default()),
             running: Mutex::new(HashMap::new()),
+            running_scan: Mutex::new(None),
+            cli_timeline: Mutex::new(CliEnableTimeline::default()),
+            process_scanner,
             clock,
             probe,
             os,
@@ -105,11 +151,64 @@ impl CoverageTracker {
         self.cli_mode.lock().map(|g| *g).unwrap_or_default()
     }
 
-    /// Clears cached environment facts so the next snapshot re-reads OS, proxy and policy state.
+    /// Clears cached environment facts and process scan cache so the next snapshot re-reads OS state.
     pub fn invalidate_facts(&self) {
         if let Ok(mut f) = self.facts.lock() {
             *f = None;
         }
+        self.invalidate_running_cache();
+    }
+
+    /// Clears the 15s running-process scan cache so the next snapshot refreshes immediately.
+    pub fn invalidate_running_cache(&self) {
+        if let Ok(mut g) = self.running_scan.lock() {
+            *g = None;
+        }
+        if let Ok(mut g) = self.running.lock() {
+            g.clear();
+        }
+    }
+
+    /// Records the current `cli_protection_enabled` flag, capturing the epoch ms timestamp when
+    /// it transitions `false -> true` (or first becomes observed as `true`).
+    pub fn sync_cli_protection_enabled(&self, enabled: bool) -> Option<u64> {
+        let now = self.now_ms();
+        let mut guard = self.cli_timeline.lock().unwrap_or_else(|e| e.into_inner());
+        match (guard.last_enabled, enabled) {
+            (_, false) => {
+                guard.last_enabled = Some(false);
+                guard.enabled_at_ms = None;
+            }
+            (Some(true), true) => {}
+            (None | Some(false), true) => {
+                guard.last_enabled = Some(true);
+                guard.enabled_at_ms = Some(now);
+            }
+        }
+        guard.enabled_at_ms
+    }
+
+    /// Returns the unified cached running-process summary map when a [`ProcessScanner`] is active.
+    pub(super) fn running_apps_snapshot(
+        &self,
+        now: u64,
+    ) -> Option<HashMap<&'static str, RunningAppSummary>> {
+        let scanner = self.process_scanner.as_ref()?;
+        if let Ok(g) = self.running_scan.lock()
+            && let Some(cached) = &*g
+            && now.saturating_sub(cached.scanned_at_ms) < PROCESS_CHECK_TTL_MS
+        {
+            return Some(cached.apps.clone());
+        }
+        let samples = scanner.scan(self.os);
+        let summary = summarize_running_processes(&samples);
+        if let Ok(mut g) = self.running_scan.lock() {
+            *g = Some(CachedRunningScan {
+                scanned_at_ms: now,
+                apps: summary.clone(),
+            });
+        }
+        Some(summary)
     }
 
     /// Records an incoming connection from `peer_port`. Never blocks the tunnel: the OS lookup

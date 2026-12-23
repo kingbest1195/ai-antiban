@@ -22,12 +22,15 @@ describe("SosV4Screen", () => {
 
     expect(html).toContain("za-page");
     expect(html).toContain("za-seg");
+    expect(html).toContain("zs-sos__tabs");
     expect(html).toContain("Проверка личности");
     expect(html).toContain("СМС");
     expect(html).toContain("Оплата");
     expect(html).toContain("Бан");
     expect(html).toContain("Открыть Бункер");
     expect(html).toContain("Мастер смены региона Antigravity (гео-лок)");
+    expect(html).toContain("FAILED_PRECONDITION");
+    expect(html).not.toContain("Neon /");
     expect(html).toContain("Отправить диагностику / отчёт");
   });
 
@@ -65,5 +68,25 @@ describe("SosV4Screen", () => {
     }
     expect(clicked).toBe(true);
     expect(openUrl).toHaveBeenCalledWith(V4_TARIFFS_COPY.deepLinks.conciergeSetup);
+  });
+
+  it("hides Gemini403Card in sms and payment branches and includes Cellfie eSIM in sms", () => {
+    const smsHtml = renderToStaticMarkup(
+      createElement(SosV4Screen, {
+        initialBranch: "sms",
+      }),
+    );
+    expect(smsHtml).toContain("Cellfie Грузия (+995)");
+    expect(smsHtml).toContain("9eSIM");
+    expect(smsHtml).not.toContain("Мастер смены региона Antigravity (гео-лок)");
+
+    const paymentHtml = renderToStaticMarkup(
+      createElement(SosV4Screen, {
+        initialBranch: "payment",
+        currentCountry: "US",
+      }),
+    );
+    expect(paymentHtml).toContain("Ошибка оплаты / 3DS");
+    expect(paymentHtml).not.toContain("Мастер смены региона Antigravity (гео-лок)");
   });
 });

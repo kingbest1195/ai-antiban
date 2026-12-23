@@ -1,4 +1,4 @@
-export { SupporterModal, SUPPORT_GOAL1_BOT_URL, GIFT_72H_BOT_URL } from "./SupporterModal";
+export { SupporterModal, SUPPORT_GOAL1_BOT_URL, SUPPORT_GOAL2_BOT_URL, GIFT_72H_BOT_URL } from "./SupporterModal";
 export type { SupporterModalProps } from "./SupporterModal";
 export { PresetImportModal } from "./PresetImportModal";
 export type { PresetImportModalProps } from "./PresetImportModal";

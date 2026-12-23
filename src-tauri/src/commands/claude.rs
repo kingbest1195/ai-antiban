@@ -2,7 +2,7 @@
 
 use crate::{auditor, proxy, routing, state, tray};
 use std::sync::OnceLock;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 static PROFILE_RUNTIME_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
@@ -169,6 +169,10 @@ pub async fn switch_claude_profile_cmd(
         res.active_profile.bound_route_id.as_deref(),
     )
     .await?;
+    let _ = super::tunnel::reset_ai_tunnel_connections_core(
+        super::tunnel::global_tunnel_runtime_for(Some(&app)),
+    )
+    .await;
     Ok(res)
 }
 
@@ -200,6 +204,10 @@ pub async fn delete_claude_profile_cmd(
             active.and_then(|p| p.bound_route_id.as_deref()),
         )
         .await?;
+        let _ = super::tunnel::reset_ai_tunnel_connections_core(
+            super::tunnel::global_tunnel_runtime_for(Some(&app)),
+        )
+        .await;
     }
     Ok(resp)
 }
@@ -302,6 +310,19 @@ pub async fn safe_logout_claude_cmd(
 ) -> Result<auditor::profile_switcher::SafeLogoutResult, String> {
     let _runtime_lock = lock_profile_runtime().await;
     let res = auditor::profile_switcher::safe_logout_claude(&state).await?;
+    if let Some(guard) = app.try_state::<std::sync::Arc<proxy::NetworkGuard>>() {
+        if let Some(dto) = super::tunnel::suspend_tunnel_for_fail_closed(
+            &state,
+            Some(guard.inner()),
+            super::tunnel::global_tunnel_runtime_for(Some(&app)),
+        )
+        .await
+        {
+            super::tunnel::emit_status_changed_if_app(&app, &dto);
+        }
+    } else {
+        crate::tunnel::notify_tunnel_fail_closed_suspend();
+    }
     let _ = app.emit("network://changed", &());
     Ok(res)
 }
@@ -315,6 +336,16 @@ pub async fn clear_ip_change_cooldown_cmd(
         .clear_ip_change_cooldown()
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(guard) = app.try_state::<std::sync::Arc<proxy::NetworkGuard>>()
+        && let Some(dto) = super::tunnel::resume_tunnel_if_eligible(
+            &state,
+            Some(guard.inner()),
+            super::tunnel::global_tunnel_runtime_for(Some(&app)),
+        )
+        .await
+    {
+        super::tunnel::emit_status_changed_if_app(&app, &dto);
+    }
     let _ = app.emit("network://changed", &());
     Ok(())
 }

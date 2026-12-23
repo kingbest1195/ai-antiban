@@ -161,7 +161,7 @@ describe("Popups DS v4", () => {
     expect(visibleHtml).toContain("185.212.102.40");
   });
 
-  it("SupportSheet содержит подпись о бесплатности, донаты, прогресс Цели #1 и кнопку отвязки ключа Стража", () => {
+  it("SupportSheet содержит подпись о бесплатности, донаты, прогресс Цели #2 и кнопку отвязки ключа Стража", () => {
     const html = renderToStaticMarkup(
       createElement(SupportSheet, {
         open: true,
@@ -170,23 +170,28 @@ describe("Popups DS v4", () => {
           v: 1,
           kid: "k1",
           tier: "guardian",
-          goal_id: "goal1_apple_dev",
+          goal_id: "goal2_win_signing",
           issued_at: 1700000000,
           activated_at: 1700000000,
           nonce: "n1",
           tg_hash: "h1",
         },
         initialGoal1: {
-          goal_id: "goal1_apple_dev",
-          target_rub: 10000,
+          goal_id: "goal2_win_signing",
+          target_rub: 15000,
           raised_rub: 4500,
+          carryover_rub: 1200,
           guardians_count: 9,
-          percent: 45,
-          updated_at_utc: "2026-12-07T00:00:00Z",
+          percent: 30,
+          goal1_completed: true,
+          updated_at_utc: "2026-12-21T11:30:00Z",
         },
       }),
     );
     expect(html).toContain("Застава бесплатна и денег за неё не берут");
+    expect(html).toContain("✓ Цель #1 (Apple Developer) собрана");
+    expect(html).toContain("Цель #2 · Подпись Windows");
+    expect(html).toContain("перенос из Цели #1");
     expect(html).toContain("190 ₽");
     expect(html).toContain("+7 дн. Pro");
     expect(html).toContain("490 ₽");
@@ -195,7 +200,7 @@ describe("Popups DS v4", () => {
     expect(html).toContain("Изумруд + прокси + 3 мес. Pro");
     expect(html).toContain("2 490 ₽");
     expect(html).toContain("Все плащи + 2 инвайта + 6 мес. Pro");
-    expect(html).toContain("Прогресс Цели #1");
+    expect(html).toContain("Прогресс Цели #2");
     expect(html).toContain("Отвязать ключ Стража");
   });
 
@@ -204,9 +209,11 @@ describe("Popups DS v4", () => {
       createElement(WelcomeSheet, { open: true, onClose: () => {} }),
     );
     expect(welcomeHtml).toContain("Привет, я Застава");
-    expect(welcomeHtml).toContain("72-часовой прогрев");
-    expect(welcomeHtml).not.toContain("96-часовой прогрев");
-    expect(welcomeHtml).toContain("Осмотрюсь сам");
+    expect(welcomeHtml).toContain("У меня есть ключ или подписка");
+    expect(welcomeHtml).toContain("Я работаю через свой VPN");
+    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
+    expect(welcomeHtml).toContain("Закрыть, разберусь сам");
+    expect(welcomeHtml).not.toContain("4 990");
 
     const summary: AiRhythmSummary = {
       window_days: 7,
@@ -240,11 +247,11 @@ describe("Popups DS v4", () => {
     expect(weekHtml).toContain("Твоя неделя в ИИ");
     expect(weekHtml).toContain("4:5 (Threads / TG)");
     expect(weekHtml).toContain("16:9 (X / Desktop)");
-    expect(weekHtml).toContain("Скрыть упоминания VPN/защиты");
-    expect(weekHtml).toContain("Скачать PNG (4:5)");
-    expect(weekHtml).toContain("Подпись-вопрос");
+    expect(weekHtml).toContain("Скрыть страну/VPN");
+    expect(weekHtml).toContain("Сохранить PNG (4:5)");
+    expect(weekHtml).toContain("Скопировать итоги текстом");
     expect(weekHtml).toContain("3ч 20м");
-    expect(weekHtml).toContain('aria-checked="true" aria-label="Скрыть упоминания VPN/защиты"');
+    expect(weekHtml).toContain('aria-checked="true" aria-label="Скрыть страну/VPN"');
     expect(weekHtml).toContain("3");
   });
 
@@ -413,7 +420,7 @@ describe("Popups DS v4", () => {
       }),
     );
     expect(wideHtml).toContain('data-format="16:9"');
-    expect(wideHtml).toContain("Скачать PNG (16:9)");
+    expect(wideHtml).toContain("Сохранить PNG (16:9)");
     expect(wideHtml).toContain("za-share--wide");
   });
 

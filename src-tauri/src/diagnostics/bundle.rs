@@ -86,6 +86,27 @@ pub struct DiagnosticBundle {
     pub unmapped_companion_domains: Vec<String>,
     #[serde(default)]
     pub third_party_vpn_conflict: Option<sysproxy::VpnConflictInfo>,
+    #[serde(default)]
+    pub os_pac_effective: Option<bool>,
+}
+
+fn read_os_pac_effective_with(
+    platform: &dyn sysproxy::platform::Platform,
+    gateway_port: u16,
+) -> Option<bool> {
+    if gateway_port == 0 {
+        return None;
+    }
+    let eff = platform.effective_proxy().ok()?;
+    let expected = format!("http://127.0.0.1:{gateway_port}/proxy.pac");
+    Some(
+        eff.pac_enabled == Some(true)
+            && eff.pac_url.as_deref().is_some_and(|u| {
+                u.trim()
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(&expected)
+            }),
+    )
 }
 
 pub fn build_error_diagnostics_report(
@@ -208,6 +229,31 @@ pub fn build_sanitized_diagnostic_bundle(
     gateway_port: u16,
     os_version: Option<String>,
     diag_entries: &[String],
+) -> DiagnosticBundle {
+    build_sanitized_diagnostic_bundle_with_platform(
+        data,
+        stats,
+        provider_reports,
+        sysproxy_enabled,
+        cli_protection_enabled,
+        gateway_port,
+        os_version,
+        diag_entries,
+        &sysproxy::platform::RealPlatform,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_sanitized_diagnostic_bundle_with_platform(
+    data: &state::AppStateData,
+    stats: &state::GatewayStatsSnapshot,
+    provider_reports: &HashMap<String, Result<auditor::RiskReport, String>>,
+    sysproxy_enabled: bool,
+    cli_protection_enabled: bool,
+    gateway_port: u16,
+    os_version: Option<String>,
+    diag_entries: &[String],
+    platform: &dyn sysproxy::platform::Platform,
 ) -> DiagnosticBundle {
     let mut blocked_providers: Vec<String> = data.blocked_providers.iter().cloned().collect();
     blocked_providers.sort();
@@ -337,6 +383,7 @@ pub fn build_sanitized_diagnostic_bundle(
                 .map(|h| sanitize_diagnostic_text(&h))
                 .collect(),
         third_party_vpn_conflict: sysproxy::third_party_vpn_conflict(),
+        os_pac_effective: read_os_pac_effective_with(platform, gateway_port),
     }
 }
 
@@ -348,3 +395,7 @@ pub fn extract_os_version_from_snapshot(lines: &[String]) -> Option<String> {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
 }
+
+#[cfg(test)]
+#[path = "bundle_tests.rs"]
+mod tests;

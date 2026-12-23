@@ -182,6 +182,23 @@ pub(super) fn compute_config_facts(
                 }
             }
             "cli" => cli_fact(id, env, gateway, cli_mode),
+            "terminal" => (
+                if env.cli_protection_enabled {
+                    CoverageStatus::Configured
+                } else {
+                    CoverageStatus::Off
+                },
+                if env.cli_protection_enabled {
+                    Vec::new()
+                } else {
+                    steps_of(&[steps::ENABLE_PROTECTION])
+                },
+                if env.cli_protection_enabled {
+                    "Защита терминала включена".to_string()
+                } else {
+                    "Защита CLI не включена".to_string()
+                },
+            ),
             _ => (
                 CoverageStatus::Unknown,
                 Vec::new(),

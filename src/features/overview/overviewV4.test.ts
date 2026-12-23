@@ -6,11 +6,14 @@ import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
 import { balanceOverviewColumns } from "./overviewColumnBalance";
 import { ShellV4Layout, useShellV4Compact } from "../shell-v4";
 import { OverviewV4Screen } from "./OverviewV4Screen";
+import { OverviewHeroV4 } from "./OverviewHeroV4";
 import { ERROR_CATALOG } from "../../shared/errors";
 import { refreshExpiredRouteAndSync } from "../connect/routeDisableModel";
 import * as routesApi from "../../utils/api/routes";
 import { getProxyPerplexity, setProxyPerplexity } from "../../utils/api";
 import type { RouteView } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { DEFAULT_MOCK_TUNNEL_STATUS } from "../../utils/api/tunnel";
 
 function createFakeIntervalTimers() {
   let nextId = 1;
@@ -453,7 +456,7 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
         },
       }),
     );
-    expect(paidHtml).toContain("Срок ВПН Заставы заканчивается");
+    expect(paidHtml).toContain("Срок VPN Заставы заканчивается");
     expect(paidHtml).toContain("Продлить");
     expect(paidHtml).not.toContain("🔒 Оставить этот IP");
   });
@@ -510,7 +513,27 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
     );
   });
 
-  it("при активной паузе защиты показывает «ИИ на паузе», gate_reason, кнопки и футтер «Нашли баг?» без красного «Высокий риск»", () => {
+  it("при активной паузе защиты показывает «ИИ на паузе», gate_reason, кнопки и не дублирует футтер .za-overview-bug-footer (Single-Surface F0.6.3)", () => {
+    const overviewOnlyHtml = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        trustScore: 100,
+        guardPauseStatus: {
+          paused: true,
+          mode: "until_network_change",
+          gate: "blocked",
+          gate_reason: "Сменился IP — ждём восстановления сети",
+          manual_killswitch: false,
+          pending_providers: [],
+          blocked_providers: ["anthropic"],
+        },
+      }),
+    );
+
+    expect(overviewOnlyHtml).not.toContain("za-overview-bug-footer");
+    expect(overviewOnlyHtml).not.toContain("Отправить отчёт без секретов");
+    expect(overviewOnlyHtml).not.toContain("Нашли баг?");
+
     const html = renderToStaticMarkup(
       createElement(
         ShellV4Layout,
@@ -543,6 +566,126 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
     expect(html).toContain("Закрепить этот адрес");
     expect(html).toContain("Реакция при смене сети");
     expect(html).toContain("Нашли баг?");
-    expect(html).toContain("Отправить отчёт без секретов");
+  });
+
+  it("F0.2: при stopped === true (killswitchFrozen === true) сохраняет красный stop-экран без PAC-override и VPN-подсказок", () => {
+    const htmlWithProtection = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        sysproxyActive: true,
+        killswitchFrozen: true,
+        coverageSnapshot: {
+          sysproxy_enabled: true,
+          cli_protection_enabled: true,
+          gateway_addr: "127.0.0.1:40111",
+          pac_url: "http://127.0.0.1:40111/proxy.pac",
+          generated_at_ms: 1,
+          cli_mode: "ai_only",
+          apps: [],
+          system_proxy_effective: false,
+          vpn_connected: ["V2BOX Pro"],
+          third_party_vpn_conflict: {
+            vpn_name: "V2BOX Pro",
+            vpn_names: ["V2BOX Pro"],
+            summary: "V2BOX Pro перехватывает системный маршрут.",
+            effective_pac_enabled: false,
+            effective_url_matches: false,
+            browser_pac_policy_active: false,
+          },
+        },
+      }),
+    );
+
+    expect(htmlWithProtection).toContain("za-hero--danger");
+    expect(htmlWithProtection).toContain("Трафик к ИИ остановлен вручную");
+    expect(htmlWithProtection).toContain("Возобновить трафик к ИИ");
+    expect(htmlWithProtection).not.toContain("Переключить Заставу в «Через ваш VPN»");
+    expect(htmlWithProtection).not.toContain("Застава страхует ИИ-приложения поверх вашего VPN");
+    expect(htmlWithProtection).not.toContain("hero-selective-split");
+
+    const htmlWithSysproxyOff = renderToStaticMarkup(
+      createElement(OverviewV4Screen, {
+        ...baseProps,
+        sysproxyActive: false,
+        killswitchFrozen: true,
+        coverageSnapshot: {
+          sysproxy_enabled: false,
+          cli_protection_enabled: false,
+          gateway_addr: "127.0.0.1:40111",
+          pac_url: "http://127.0.0.1:40111/proxy.pac",
+          generated_at_ms: 1,
+          cli_mode: "ai_only",
+          apps: [],
+          system_proxy_effective: false,
+          vpn_connected: ["V2BOX Pro"],
+        },
+      }),
+    );
+
+    expect(htmlWithSysproxyOff).toContain("za-hero--danger");
+    expect(htmlWithSysproxyOff).toContain("Трафик к ИИ остановлен вручную");
+    expect(htmlWithSysproxyOff).toContain("Возобновить трафик к ИИ");
+    expect(htmlWithSysproxyOff).not.toContain("Защита выключена · трафик идёт через ваш VPN");
+    expect(htmlWithSysproxyOff).not.toContain("Включите Заставу, чтобы страховать ИИ-приложения поверх вашего VPN");
+  });
+
+  it("Wave 3B: F3 TunnelChannelPill в OverviewV4Screen рендерится ТОЛЬКО при tunnelStatus.state === 'running'", () => {
+    const stoppedStatus: TunnelStatusDto = { ...DEFAULT_MOCK_TUNNEL_STATUS, state: "stopped", channel_status: "inactive" };
+    const htmlStopped = renderToStaticMarkup(
+      createElement(OverviewV4Screen, { ...baseProps, initialTunnelStatus: stoppedStatus }),
+    );
+    expect(htmlStopped).not.toContain('data-testid="overview-tunnel-channel-pill"');
+    expect(htmlStopped).not.toContain("Основной сервер");
+
+    const htmlDefault = renderToStaticMarkup(createElement(OverviewV4Screen, { ...baseProps }));
+    expect(htmlDefault).not.toContain('data-testid="overview-tunnel-channel-pill"');
+
+    for (const [channel_status, expectedLabel] of [
+      ["primary", "Основной сервер"],
+      ["backup_stable", "Запасной сервер"],
+      ["manual", "Выбран вручную"],
+    ] as const) {
+      const runningHtml = renderToStaticMarkup(
+        createElement(OverviewV4Screen, {
+          ...baseProps,
+          initialTunnelStatus: { ...DEFAULT_MOCK_TUNNEL_STATUS, state: "running", channel_status },
+        }),
+      );
+      expect(runningHtml).toContain('data-testid="overview-tunnel-channel-pill"');
+      expect(runningHtml).toContain(expectedLabel);
+    }
+  });
+
+  it("OverviewHeroV4 не вешает data-explain на обёртку Menu ⋯ и сохраняет подписи «Защита» и «Остановить ИИ»", () => {
+    const html = renderToStaticMarkup(
+      createElement(OverviewHeroV4, {
+        protectionOn: true,
+        stopped: false,
+        alert: false,
+        currentIp: "185.1.1.1",
+        trustScore: 95,
+        pinned: true,
+        strictPin: false,
+        hideIpMode: false,
+        onToggleHideIp: vi.fn(),
+        onCopyIp: vi.fn(),
+        onTogglePin: vi.fn(),
+        onToggleStrictPin: vi.fn(),
+        onEnableProtection: vi.fn(),
+        onDisableProtection: vi.fn(),
+        onStopTraffic: vi.fn(),
+        onResumeTraffic: vi.fn(),
+      }),
+    );
+    expect(html).toContain('aria-label="Действия с адресом"');
+    expect(html).not.toContain('<span data-explain="unpin"><div class="zs-menu');
+    expect(html).toContain("<span>Защита</span>");
+    expect(html).toContain("<span>Остановить ИИ</span>");
+  });
+
+  it("#6: OverviewFeedV4 не растягивается через za-fill и облегает свой контент", () => {
+    const html = renderToStaticMarkup(createElement(OverviewV4Screen, baseProps));
+    expect(html).toContain('aria-label="Лента шлюза"');
+    expect(html).not.toMatch(/class="[^"]*za-fill[^"]*"[^>]*aria-label="Лента шлюза"/);
   });
 });

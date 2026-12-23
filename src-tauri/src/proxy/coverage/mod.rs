@@ -17,6 +17,7 @@ mod ide_scanners;
 mod msix;
 mod pac_verify;
 mod process_lookup;
+mod running_apps;
 mod tracker;
 mod types;
 
@@ -38,14 +39,16 @@ pub use process_lookup::{
     parse_lsof_owner, parse_netstat_pid, parse_ss_owner, parse_tasklist_name,
     resolve_windows_tcp_owner,
 };
+pub use running_apps::{ProcessScanner, RunningProcessSample, classify_running_process};
 pub use tracker::CoverageTracker;
 #[cfg(test)]
 use tracker::Step;
 pub(crate) use types::CoverageEnv;
 pub use types::{
-    ANTIGRAVITY_BYPASS_DETAIL, AppCoverageItem, CODEX_MSIX_BYPASS_DETAIL, CONFIRM_TTL_MS,
-    CoverageSnapshot, CoverageStatus, JETBRAINS_XML_CONFIRMED, KNOWN_IDS, Os, PacSource, RealProbe,
-    SystemProbe, TrafficKind, pac_url_for, steps,
+    ANTIGRAVITY_BYPASS_DETAIL, AppCategory, AppCoverageItem, BROWSER_RESTART_HINT,
+    CODEX_MSIX_BYPASS_DETAIL, CONFIRM_TTL_MS, CoverageSnapshot, CoverageStatus,
+    JETBRAINS_XML_CONFIRMED, KNOWN_IDS, Os, PacSource, RealProbe, SystemProbe,
+    TERMINAL_REOPEN_HINT, TrafficKind, WindowsVpnAdvisory, pac_url_for, steps,
 };
 
 #[cfg(test)]
@@ -74,6 +77,8 @@ impl CoverageTracker {
         let now = self.now_ms();
         let gateway = self.gateway_addr();
         let cli_mode = self.cli_mode();
+        let cli_enabled_at_ms = self.sync_cli_protection_enabled(env.cli_protection_enabled);
+        let running_map = self.running_apps_snapshot(now);
 
         let stats_map = self.stats.lock().map(|l| l.clone()).unwrap_or_default();
         let browser_confirmed = stats_map.iter().any(|(id, t)| {
@@ -159,10 +164,21 @@ impl CoverageTracker {
                 .filter(|t| t.ai_requests > 0)
                 .map(|t| t.last_seen_ms);
             let fact = facts.apps.get(app_id);
-            let installed = fact.map(|f| f.installed).unwrap_or(false) || ai_requests > 0;
+            let run_summary = running_map.as_ref().and_then(|m| m.get(app_id)).copied();
+            let mut is_running = run_summary.is_some_and(|s| s.running);
+            let installed =
+                fact.map(|f| f.installed).unwrap_or(false) || ai_requests > 0 || is_running;
             let fresh = last_seen_ms.is_some_and(|t| now.saturating_sub(t) < CONFIRM_TTL_MS);
 
             let mut bypass_suspected = false;
+            let mut needs_reopen_hint = None;
+            if app_id == "browsers" && !facts.browsers_needing_restart.is_empty() {
+                is_running = true;
+                if env.sysproxy_enabled {
+                    needs_reopen_hint = Some(BROWSER_RESTART_HINT.to_string());
+                }
+            }
+
             let (status, manual_steps, detail) = if fresh {
                 (
                     CoverageStatus::Confirmed,
@@ -175,23 +191,57 @@ impl CoverageTracker {
                     Vec::new(),
                     "Не установлено".to_string(),
                 )
+            } else if info.category == "terminal" {
+                let (st, st_steps, st_detail, hint) = running_apps::terminal_fact(
+                    env.cli_protection_enabled,
+                    cli_mode,
+                    is_running,
+                    run_summary.and_then(|s| s.earliest_started_at_ms),
+                    cli_enabled_at_ms,
+                );
+                needs_reopen_hint = hint;
+                (st, st_steps, st_detail)
             } else if let Some(f) = fact.filter(|f| f.installed) {
                 let (mut status, mut detail) = (f.status, f.detail.clone());
-                if f.watch_bypass && self.app_is_running_for(app_id, now) {
-                    // A running app whose requests never reach the gateway is not covered, even
-                    // when the system PAC is ours: do not show "configured, waiting".
-                    bypass_suspected = true;
-                    status = CoverageStatus::Off;
-                    if app_id == "antigravity" {
-                        detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                if f.watch_bypass {
+                    let bypass_running = if running_map.is_some() {
+                        is_running
+                    } else {
+                        self.app_is_running_for(app_id, now)
+                    };
+                    if bypass_running {
+                        is_running = true;
+                        // A running app whose requests never reach the gateway is not covered, even
+                        // when the system PAC is ours: do not show "configured, waiting".
+                        bypass_suspected = true;
+                        status = CoverageStatus::Off;
+                        if app_id == "antigravity" {
+                            detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                        }
                     }
-                } else if app_id == "opencode"
-                    && cli_mode == CliMode::AiOnly
-                    && status == CoverageStatus::Off
+                } else if (matches!(app_id, "claude-desktop" | "chatgpt-desktop")
+                    && env.sysproxy_enabled
+                    && is_running)
+                    || (app_id == "opencode"
+                        && cli_mode == CliMode::AiOnly
+                        && status == CoverageStatus::Off)
                 {
                     bypass_suspected = true;
                 }
                 (status, f.manual_steps.clone(), detail)
+            } else if is_running && ai_requests == 0 {
+                if matches!(
+                    app_id,
+                    "claude-desktop" | "chatgpt-desktop" | "codex-desktop" | "antigravity"
+                ) && env.sysproxy_enabled
+                {
+                    bypass_suspected = true;
+                }
+                (
+                    CoverageStatus::Unknown,
+                    Vec::new(),
+                    "Приложение запущено, ожидаем трафик".to_string(),
+                )
             } else {
                 // Seen on traffic earlier, but nothing to read now.
                 (
@@ -214,6 +264,8 @@ impl CoverageTracker {
                 manual_steps,
                 detail,
                 bypass_suspected,
+                running: is_running,
+                needs_reopen_hint,
             });
         }
 
@@ -246,6 +298,11 @@ impl CoverageTracker {
                 manual_steps: Vec::new(),
                 detail: format!("Подтверждено трафиком ({} запр.)", t.ai_requests),
                 bypass_suspected: false,
+                running: running_map
+                    .as_ref()
+                    .and_then(|m| m.get(id.as_str()))
+                    .is_some_and(|s| s.running),
+                needs_reopen_hint: None,
             });
         }
 
@@ -268,7 +325,29 @@ impl CoverageTracker {
             browsers_needing_restart: facts.browsers_needing_restart.clone(),
             browsers_pac_active: facts.browsers_pac_active.clone(),
             third_party_vpn_conflict: crate::sysproxy::third_party_vpn_conflict(),
+            windows_vpn_advisory: crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
+            direct_vpn_compat_hint: env.direct_mode
+                && !env.split_tunnel_mode
+                && env.recent_regular_probe_offline,
         }
+    }
+
+    /// Computes whether Direct mode (no active `zastava://` key route / all enabled providers
+    /// direct) + `!split_tunnel_mode` + `guard.has_recent_regular_probe_offline()` warrants the soft
+    /// compatibility hint.
+    pub fn compute_direct_vpn_compat_hint(
+        data: &crate::state::AppStateData,
+        guard: &crate::proxy::guard::NetworkGuard,
+    ) -> (bool, bool, bool) {
+        let direct_mode = matches!(
+            crate::routing::select_any_active_route(data),
+            crate::routing::RouteSelection::Direct
+        );
+        (
+            direct_mode,
+            data.split_tunnel_mode,
+            guard.has_recent_regular_probe_offline(),
+        )
     }
 
     /// Test-support helper so integration tests can evaluate full coverage snapshots with `FakeFs`
@@ -286,6 +365,38 @@ impl CoverageTracker {
         cli_protection_enabled: bool,
         force: bool,
     ) -> CoverageSnapshot {
+        self.snapshot_for_test_with_compat(
+            fs,
+            home,
+            ide_roots,
+            platform,
+            pac_source,
+            sysproxy_enabled,
+            cli_protection_enabled,
+            false,
+            false,
+            false,
+            force,
+        )
+    }
+
+    /// Extended test-support helper exposing Direct/split-tunnel VPN compatibility flags.
+    #[cfg(any(test, feature = "test-support"))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn snapshot_for_test_with_compat(
+        &self,
+        fs: std::sync::Arc<dyn crate::sysproxy::fs::Fs>,
+        home: std::path::PathBuf,
+        ide_roots: Vec<std::path::PathBuf>,
+        platform: &dyn crate::sysproxy::platform::Platform,
+        pac_source: PacSource,
+        sysproxy_enabled: bool,
+        cli_protection_enabled: bool,
+        direct_mode: bool,
+        split_tunnel_mode: bool,
+        recent_regular_probe_offline: bool,
+        force: bool,
+    ) -> CoverageSnapshot {
         let files = crate::sysproxy::FileCtx::new(fs, home, ide_roots);
         let policy_store = crate::sysproxy::browser_policies::FakePolicyStore::new();
         let env = CoverageEnv {
@@ -297,6 +408,9 @@ impl CoverageTracker {
             cli_protection_enabled,
             chained_proxy: None,
             jetbrains_xml_confirmed: JETBRAINS_XML_CONFIRMED,
+            direct_mode,
+            split_tunnel_mode,
+            recent_regular_probe_offline,
         };
         self.snapshot(&env, force)
     }

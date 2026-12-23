@@ -255,6 +255,19 @@ pub(crate) async fn toggle_killswitch_shared(
     if should_emit_network_changed {
         let _ = app.emit("network://changed", &());
     }
+    let runtime = super::tunnel::global_tunnel_runtime_for(Some(app));
+    if now_frozen {
+        if let Some(dto) =
+            super::tunnel::suspend_tunnel_for_fail_closed(state, Some(guard.as_ref()), runtime)
+                .await
+        {
+            super::tunnel::emit_status_changed_if_app(app, &dto);
+        }
+    } else if let Some(dto) =
+        super::tunnel::resume_tunnel_if_eligible(state, Some(guard.as_ref()), runtime).await
+    {
+        super::tunnel::emit_status_changed_if_app(app, &dto);
+    }
     now_frozen
 }
 
@@ -283,6 +296,15 @@ pub async fn pause_until_network_change_cmd(
     app: tauri::AppHandle,
 ) -> Result<proxy::guard::GuardPauseStatus, String> {
     let status = guard.pause_until_network_change(&state, reason).await;
+    if let Some(dto) = super::tunnel::suspend_tunnel_for_fail_closed(
+        &state,
+        Some(guard.inner()),
+        super::tunnel::global_tunnel_runtime_for(Some(&app)),
+    )
+    .await
+    {
+        super::tunnel::emit_status_changed_if_app(&app, &dto);
+    }
     let _ = app.emit("tray://state-changed", ());
     Ok(status)
 }
@@ -296,6 +318,7 @@ pub async fn set_guard_pause_mode_cmd(
     app: tauri::AppHandle,
 ) -> Result<proxy::guard::GuardPauseStatus, String> {
     let was_manual = guard.is_manual_killswitch();
+    let runtime = super::tunnel::global_tunnel_runtime_for(Some(&app));
     let status = match mode {
         proxy::guard::PauseMode::None => {
             if was_manual {
@@ -305,13 +328,31 @@ pub async fn set_guard_pause_mode_cmd(
                 .clear_pause_on_network_change(Some(&state), false)
                 .await;
             guard.sync_gates_with_state(&state).await;
+            if let Some(dto) =
+                super::tunnel::resume_tunnel_if_eligible(&state, Some(guard.inner()), runtime).await
+            {
+                super::tunnel::emit_status_changed_if_app(&app, &dto);
+            }
             guard.pause_status()
         }
         proxy::guard::PauseMode::UntilNetworkChange => {
-            guard.pause_until_network_change(&state, reason).await
+            let st = guard.pause_until_network_change(&state, reason).await;
+            if let Some(dto) =
+                super::tunnel::suspend_tunnel_for_fail_closed(&state, Some(guard.inner()), runtime)
+                    .await
+            {
+                super::tunnel::emit_status_changed_if_app(&app, &dto);
+            }
+            st
         }
         proxy::guard::PauseMode::Manual => {
             guard.set_manual_killswitch(true, &state).await;
+            if let Some(dto) =
+                super::tunnel::suspend_tunnel_for_fail_closed(&state, Some(guard.inner()), runtime)
+                    .await
+            {
+                super::tunnel::emit_status_changed_if_app(&app, &dto);
+            }
             let st = guard.pause_status();
             emit_guard_pause_status(&app, &st);
             st

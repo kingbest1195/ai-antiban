@@ -79,7 +79,7 @@ export function AboutModal({
                   sub={
                     isGuardian
                       ? "Статус «Страж Заставы» активен на этом устройстве"
-                      : "Цель #1: подпись macOS ($99/год) · вся защита бесплатна навсегда"
+                      : "✓ Цель #1 (Apple Developer) собрана · Цель #2: подпись Windows · всё бесплатно"
                   }
                   trail={
                     <Button size="sm" variant="secondary" onClick={onOpenSupporter}>

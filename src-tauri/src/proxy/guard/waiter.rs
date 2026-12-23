@@ -59,8 +59,17 @@ impl NetworkGuard {
     }
 
     pub(super) fn emit_pause_status(&self) {
+        let status = self.pause_status();
+        if status.manual_killswitch
+            || status.paused
+            || status.gate == "blocked"
+            || !status.blocked_providers.is_empty()
+        {
+            crate::tunnel::notify_tunnel_fail_closed_suspend();
+        } else if status.gate == "open" {
+            crate::tunnel::notify_tunnel_fail_closed_resume();
+        }
         if let Some(env) = self.env.get() {
-            let status = self.pause_status();
             env.io.tray_guard_status(&status);
             env.emit("guard://pause-status-changed", &status);
         }

@@ -1,14 +1,38 @@
+import { useEffect, useState } from "react";
 import { Button, Icon, Switch, cx } from "../../ui";
 import { WatchdogMascot } from "../mascot";
-import type { TrayPopoverState } from "../../utils/api/trayPopover";
-import { TRAY_CLOSE_HINT, TRAY_QUIT_LABEL } from "./trayPopoverModel";
+import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
+import { getQuotaCockpitSnapshot, type QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
+import { hideTrayPopover, showMainWindow, type TrayPopoverState } from "../../utils/api/trayPopover";
+import {
+  getTunnelStatus,
+  setTunnelMode,
+  startTunnel,
+  stopTunnel,
+  subscribeTunnelEvents,
+} from "../../utils/api/tunnel";
+import {
+  TRAY_CLOSE_HINT,
+  TRAY_QUIT_LABEL,
+  buildTrayQuotaItems,
+  resolveTrayConnectionMeta,
+} from "./trayPopoverModel";
+import { TrayConnectionCard } from "./TrayConnectionCard";
+import { TrayQuotaWidget } from "./TrayQuotaWidget";
 import { TraySandboxRow } from "./TraySandboxRow";
 import { useTrayPopoverController } from "./useTrayPopoverController";
+import type { TunnelOsPlatform } from "../tunnel/TunnelModeSelector";
+import { detectTunnelPlatform } from "../tunnel/tunnelHelpers";
 import "./popups.css";
+import "./trayPopover.css";
 
 export interface TrayPopoverWindowProps {
   /** Начальное состояние (для предпросмотра и тестов). */
   initialState?: TrayPopoverState;
+  /** Живой статус туннеля (для предпросмотра и тестов). */
+  tunnelStatus?: TunnelStatusDto | null;
+  /** Снимок квот ИИ (для предпросмотра и тестов). */
+  quotaSnapshot?: QuotaCockpitSnapshot | null;
   /** Статус «Стража Заставы» (при отсутствии читается из `getV33State`). */
   isGuardian?: boolean;
   /** Статус «Рации в Telegram» (для предпросмотра и тестов). */
@@ -16,16 +40,21 @@ export interface TrayPopoverWindowProps {
   /** Счётчики проверок (переопределяют данные из getTrayPopoverState / auditConnection). */
   checksPassed?: number;
   checksTotal?: number;
+  /** Платформа ОС (для предпросмотра и тестов macOS-гейта). */
+  osPlatform?: TunnelOsPlatform;
   /** Колбэки (при отсутствии вызываются нативные API из utils/api). */
   onToggleProtection?: (next: boolean) => Promise<void> | void;
   onSyncTz?: () => Promise<void> | void;
   onToggleSilence?: (next: boolean) => Promise<void> | void;
   onRunChecks?: () => Promise<void> | void;
   onOpenMain?: () => Promise<void> | void;
+  onOpenConnect?: () => Promise<void> | void;
   onOpenQuotaCockpit?: () => Promise<void> | void;
   onOpenTelegramGuard?: () => Promise<void> | void;
   onOpenCleanRoom?: () => Promise<void> | void;
   onLaunchSandbox?: (profileId: string) => Promise<void> | void;
+  onToggleTunnel?: (start: boolean) => Promise<void> | void;
+  onSetTunnelMode?: (mode: CoreTunnelMode) => Promise<void> | void;
   onToggleStopAi?: (stop: boolean) => Promise<void> | void;
   onQuitApp?: () => Promise<void> | void;
 }
@@ -38,21 +67,178 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
     telegramConnectedProp: props.telegramConnected,
   });
 
+  const [liveTunnel, setLiveTunnel] = useState<TunnelStatusDto | null>(props.tunnelStatus ?? null);
+  const [tunnelBusy, setTunnelBusy] = useState(false);
+  const [liveQuota, setLiveQuota] = useState<QuotaCockpitSnapshot | null>(props.quotaSnapshot ?? null);
+
+  useEffect(() => {
+    if (props.tunnelStatus !== undefined) {
+      setLiveTunnel(props.tunnelStatus);
+    }
+  }, [props.tunnelStatus]);
+
+  useEffect(() => {
+    if (props.quotaSnapshot !== undefined) {
+      setLiveQuota(props.quotaSnapshot);
+    }
+  }, [props.quotaSnapshot]);
+
+  useEffect(() => {
+    if (props.initialState && props.tunnelStatus === undefined) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    if (props.tunnelStatus === undefined) {
+      getTunnelStatus()
+        .then((next) => {
+          if (active) setLiveTunnel(next);
+        })
+        .catch(() => {});
+    }
+
+    subscribeTunnelEvents({
+      onStatusChanged: (next) => {
+        if (active) setLiveTunnel(next);
+      },
+      onProfileImported: () => {
+        getTunnelStatus()
+          .then((next) => {
+            if (active) setLiveTunnel(next);
+          })
+          .catch(() => {});
+      },
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [props.initialState, props.tunnelStatus]);
+
+  useEffect(() => {
+    if (props.quotaSnapshot !== undefined || props.initialState) return;
+    let active = true;
+    getQuotaCockpitSnapshot(false)
+      .then((snap) => {
+        if (active) setLiveQuota(snap);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [props.quotaSnapshot, props.initialState, c.openSeq]);
+
+  const tunnelStatus = props.tunnelStatus !== undefined ? props.tunnelStatus : liveTunnel;
+  const osPlatform = props.osPlatform ?? detectTunnelPlatform();
+  const quotaSnapshot = props.quotaSnapshot !== undefined ? props.quotaSnapshot : liveQuota;
+  const hasChannelPill = tunnelStatus?.state === "running";
+  const connMeta = resolveTrayConnectionMeta(tunnelStatus, c.state);
+  const quotaItems = buildTrayQuotaItems(quotaSnapshot, c.state.quota_summary);
+
+  const handleToggleTunnel = async () => {
+    if (tunnelBusy || !tunnelStatus) return;
+    const shouldStart = !connMeta.isRunning && !connMeta.isStarting;
+    setTunnelBusy(true);
+    try {
+      if (props.onToggleTunnel) {
+        await props.onToggleTunnel(shouldStart);
+      } else {
+        const next = shouldStart ? await startTunnel() : await stopTunnel();
+        setLiveTunnel(next);
+      }
+    } catch {
+      await getTunnelStatus()
+        .then((next) => setLiveTunnel(next))
+        .catch(() => {});
+    } finally {
+      setTunnelBusy(false);
+    }
+  };
+
+  const handleSetTunnelMode = async (mode: CoreTunnelMode) => {
+    if (tunnelBusy || !tunnelStatus || tunnelStatus.tunnel_mode === mode) return;
+    if (osPlatform === "macos" && mode === "full_vpn_except_ru" && !tunnelStatus.tun_available) return;
+    setTunnelBusy(true);
+    try {
+      if (props.onSetTunnelMode) {
+        await props.onSetTunnelMode(mode);
+      } else {
+        const next = await setTunnelMode(mode);
+        setLiveTunnel(next);
+      }
+    } catch {
+      await getTunnelStatus()
+        .then((next) => setLiveTunnel(next))
+        .catch(() => {});
+    } finally {
+      setTunnelBusy(false);
+    }
+  };
+
+  const handleOpenConnect = async () => {
+    if (props.onOpenConnect) {
+      await props.onOpenConnect();
+      return;
+    }
+    await showMainWindow("connect");
+    await hideTrayPopover();
+  };
+
+  const headDotClass =
+    c.statusKind === "ok"
+      ? "za-dot za-dot--ok za-dot--live"
+      : c.statusKind === "alert"
+        ? "za-dot za-dot--danger"
+        : "za-dot za-dot--warn";
+
   return (
     <section
       ref={c.sectionRef}
       key={c.openSeq}
-      className="zp-win zp-win--tray zp-tray"
+      className={cx(
+        "zp-win zp-win--tray zp-tray",
+        hasChannelPill && "zp-win--tray-channel",
+        !c.isVisible && "zp-paused za-paused",
+      )}
+      data-paused={c.isVisible ? "false" : "true"}
       aria-label="Застава в трее"
     >
       <div className="zp-tray__head">
-        <WatchdogMascot state={c.statusMeta.mascot} size={32} variant="v4" guardian={c.resolvedGuardian} decorative />
+        <WatchdogMascot
+          state={c.statusMeta.mascot}
+          size={32}
+          variant="v4"
+          guardian={c.resolvedGuardian}
+          paused={!c.isVisible}
+          decorative
+        />
         <div className="zp-tray__st">
-          <b style={{ color: c.statusMeta.titleColor }}>{c.statusMeta.title}</b>
+          <div className="zp-tray__title-row">
+            <span className={headDotClass} aria-hidden="true" data-testid="tray-head-dot" />
+            <b style={{ color: c.statusMeta.titleColor }}>{c.statusMeta.title}</b>
+          </div>
           <span>{c.statusMeta.sub}</span>
         </div>
-        <Switch checked={c.isOn} disabled={c.busy} aria-label="Защита" onChange={c.handleToggleProtection} />
+        <div className="zp-tray__switch-wrap" title="Включить или выключить общую защиту">
+          <span className="zp-tray__switch-lbl" aria-hidden="true">Защита</span>
+          <Switch checked={c.isOn} disabled={c.busy} aria-label="Защита" onChange={c.handleToggleProtection} />
+        </div>
       </div>
+
+      <TrayConnectionCard
+        meta={connMeta}
+        tunnelStatus={tunnelStatus}
+        osPlatform={osPlatform}
+        busy={tunnelBusy}
+        onToggleTunnel={() => void handleToggleTunnel()}
+        onSetTunnelMode={(mode) => void handleSetTunnelMode(mode)}
+        onOpenConnect={() => void handleOpenConnect()}
+      />
 
       {c.state.tz_synced && (
         <div className="zp-time" data-testid="tray-real-time">
@@ -170,21 +356,10 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
           <Icon name="chev" size={14} />
         </button>
 
-        {c.quotaSummaryText && (
-          <button
-            type="button"
-            className="zp-row zp-row--action"
-            data-testid="tray-quota-summary"
-            onClick={() => void c.handleOpenQuotaCockpit()}
-          >
-            <Icon name="pulse" size={16} />
-            <div className="zp-row__b">
-              <p className="zp-row__t">Квоты ИИ</p>
-              <p className="zp-row__s">{c.quotaSummaryText}</p>
-            </div>
-            <Icon name="chev" size={14} />
-          </button>
-        )}
+        <TrayQuotaWidget
+          items={quotaItems}
+          onOpenQuotaCockpit={() => void c.handleOpenQuotaCockpit()}
+        />
       </div>
 
       <div className="zp-tray__foot">
@@ -193,8 +368,10 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
         </Button>
         <Button
           size="sm"
+          icon="power"
           variant={c.statusMeta.stopVariant}
           disabled={c.busy}
+          title={c.statusKind === "ok" ? "Стоп-кран: мгновенно остановить трафик к ИИ" : undefined}
           className={cx(c.statusKind === "ok" && "zs-btn--danger")}
           onClick={() => void c.handleStopOrResume()}
         >

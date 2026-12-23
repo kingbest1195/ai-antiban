@@ -22,6 +22,8 @@ export type ErrorCode =
   | "ALLOW_BLOCKED_BY_MANUAL_KILLSWITCH"
   | "ALLOW_ALERT_STALE"
   | "ALLOW_AUDIT_PENDING"
+  | "SYSPROXY_DISABLE_ADMIN_AUTH"
+  | "SYSPROXY_PARTIAL_RESTORE"
   | "UNKNOWN_ERROR";
 
 export type ErrorActionKind = "retry" | "open_routes" | "elevate_password" | "none";

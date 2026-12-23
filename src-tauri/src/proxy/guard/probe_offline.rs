@@ -1,7 +1,10 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::MutexGuard;
+
+/// Recency window for [`NetworkGuard::has_recent_regular_probe_offline`].
+pub const RECENT_REGULAR_PROBE_OFFLINE_WINDOW_SECS: u64 = 120;
 
 use crate::auditor::geo_matrix::ProviderId;
 use crate::proxy::hold_queue::{PHASE_DETECTING, build_gate_reason};
@@ -113,6 +116,9 @@ impl NetworkGuard {
         if non_blocked.is_empty() || self.pause_mode() == PauseMode::UntilNetworkChange {
             self.freeze_providers_pending(&st, &non_blocked, &was_blocked_set);
             if !pause_waiting_bind && !non_blocked.is_empty() {
+                inner.last_regular_probe_offline_at = Some(t0);
+                inner.regular_probe_offline_events =
+                    inner.regular_probe_offline_events.saturating_add(1);
                 diag::record_tunnel_abort("regular_probe_offline_paused");
                 self.abort_active_tunnels();
             }
@@ -128,6 +134,9 @@ impl NetworkGuard {
             .as_ref()
             .is_some_and(|p| p.alert_emitted && p.target_ip.is_empty())
         {
+            inner.last_regular_probe_offline_at = Some(t0);
+            inner.regular_probe_offline_events =
+                inner.regular_probe_offline_events.saturating_add(1);
             self.freeze_providers_pending(&st, &non_blocked, &was_blocked_set);
             diag::record_tunnel_abort("regular_probe_offline_repeat");
             self.abort_active_tunnels();
@@ -137,6 +146,8 @@ impl NetworkGuard {
         if let Some(p) = inner.invalidate_alert() {
             env.hold_queue.remove(&p.id).await;
         }
+        inner.last_regular_probe_offline_at = Some(t0);
+        inner.regular_probe_offline_events = inner.regular_probe_offline_events.saturating_add(1);
         diag::record_gate_freeze("regular_probe_offline", &non_blocked);
         diag::record_tunnel_abort("regular_probe_offline");
         self.freeze_providers_pending_quiet(&st, &non_blocked, &was_blocked_set);
@@ -346,5 +357,25 @@ impl NetworkGuard {
             }
             _ => super::policy::report_allowed_for_state(report, st, false),
         }
+    }
+
+    /// Returns `true` when `regular_probe_offline` recently froze gates / aborted tunnels
+    /// (within [`RECENT_REGULAR_PROBE_OFFLINE_WINDOW_SECS`]) or consecutive probe failures are `>= 2`.
+    pub fn has_recent_regular_probe_offline(&self) -> bool {
+        let Ok(inner) = self.inner.try_lock() else {
+            return false;
+        };
+        inner.consecutive_probe_failures >= 2
+            || inner.last_regular_probe_offline_at.is_some_and(|at| {
+                at.elapsed() < Duration::from_secs(RECENT_REGULAR_PROBE_OFFLINE_WINDOW_SECS)
+            })
+    }
+
+    /// Total number of `regular_probe_offline` freezes recorded on this guard instance.
+    pub fn regular_probe_offline_count(&self) -> u64 {
+        let Ok(inner) = self.inner.try_lock() else {
+            return 0;
+        };
+        inner.regular_probe_offline_events
     }
 }

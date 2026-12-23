@@ -84,7 +84,7 @@ export function buildRouteGroups(
         providers: bucket.providers,
         countryCode: code || undefined,
         countryLabel: code ? formatCountryWithCode(code) : undefined,
-        routeLabel: "Через текущий VPN",
+        routeLabel: "Через ваш VPN",
         latencyMs: latency,
         isDirect: true,
       });

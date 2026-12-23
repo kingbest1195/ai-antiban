@@ -1,0 +1,211 @@
+/* Полоса активных программ и 1-строчный баннер активного пропуска — строго токены DS v4. */
+
+.za-active-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.za-active-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.za-active-strip__label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+  flex: none;
+}
+
+.za-active-strip__off {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+
+.za-active-strip__empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.za-active-strip__empty {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.za-active-strip__pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.za-app-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.za-app-pill:hover {
+  background: var(--bg-3);
+  border-color: var(--line-strong);
+}
+
+.za-app-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-3);
+  flex: none;
+}
+
+.za-app-pill__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.za-app-pill__ic {
+  flex: none;
+}
+
+.za-app-pill--ok {
+  background: var(--brand-soft);
+  border-color: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.za-app-pill--ok .za-app-pill__dot {
+  background: var(--brand-text);
+}
+
+.za-app-pill--warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.za-app-pill--warn .za-app-pill__dot {
+  background: var(--warn-text);
+}
+
+.za-app-pill--danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.za-app-pill--danger .za-app-pill__dot {
+  background: var(--danger-text);
+}
+
+.za-app-pill--more {
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font-weight: 600;
+  flex: none;
+}
+
+.za-override-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 5px var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-soft);
+  color: var(--warn-text);
+  min-width: 0;
+}
+
+.za-override-strip__ic {
+  flex: none;
+}
+
+.za-override-strip__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: normal;
+}
+
+.za-override-strip .zs-btn {
+  flex: none;
+}
+
+.za-win--compact .za-active-strip {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.za-win--compact .za-active-strip__pills {
+  width: 100%;
+  flex: none;
+}
+
+.za-win--compact .za-active-strip__empty-row {
+  flex-wrap: wrap;
+}
+
+.za-win--compact .za-active-strip__empty {
+  white-space: normal;
+}
+
+.za-win--compact .za-override-strip {
+  flex-wrap: wrap;
+}
+
+.za-win--compact .za-override-strip__text {
+  white-space: normal;
+}

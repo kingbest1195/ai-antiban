@@ -72,6 +72,7 @@ export function useAppShellController() {
   const [timezoneOpen, setTimezoneOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
+  const [bugReportOpen, setBugReportOpen] = useState(false);
   const [browserSimulation, setBrowserSimulation] = useState(false);
   const [pendingDeepLinkKey, setPendingDeepLinkKey] = useState<string | null>(null);
   const [submittingDeepLink, setSubmittingDeepLink] = useState(false);
@@ -189,6 +190,7 @@ export function useAppShellController() {
       timezoneOpen ||
       aboutOpen ||
       eventsOpen ||
+      bugReportOpen ||
       v33.supporterOpen ||
       v33.supporterDeepLink ||
       v33.aiRhythmOpen ||
@@ -354,7 +356,7 @@ export function useAppShellController() {
       if (scope === "profile") {
         await bindUpstreamToClaudeProfile(profileId || "default", key);
         selectSection("claude");
-        showToast("ВПН привязан к профилю", "ВПН Заставы привязан только к выбранному профилю Claude.", "success");
+        showToast("VPN привязан к профилю", "VPN Заставы привязан только к выбранному профилю Claude.", "success");
       } else {
         const setAsDefault = scope === "all";
         await upsertRoute(key, null, setAsDefault);
@@ -418,13 +420,9 @@ export function useAppShellController() {
   };
 
   const handleOnboardingGoal = (goal?: OnboardingGoal) => {
-    if (goal === "clean_room") {
-      nav.reset({ page: "clean-room", cleanRoomTab: "launchpad" });
-    } else if (goal === "sos") {
-      nav.reset({ page: "backup" });
-    } else {
-      nav.goHome();
-    }
+    if (goal === "clean_room") nav.reset({ page: "clean-room", cleanRoomTab: "launchpad" });
+    else if (goal === "sos") nav.reset({ page: "backup" });
+    else nav.goHome();
   };
 
   const menuItems = useMemo<MenuEntry[]>(() => {
@@ -433,12 +431,7 @@ export function useAppShellController() {
       { id: "settings", label: copy.menu.settings, onSelect: () => setSettingsOpen(true) },
       { id: "sep-1", type: "separator" },
       { id: "events", label: copy.menu.events, onSelect: () => setEventsOpen(true) },
-      {
-        id: "rescan",
-        label: copy.menu.rescan,
-        disabled: gw.refreshing,
-        onSelect: () => runFullAudit(true),
-      },
+      { id: "rescan", label: copy.menu.rescan, disabled: gw.refreshing, onSelect: () => runFullAudit(true) },
       { id: "timezone", label: copy.menu.syncTimezone, onSelect: () => setTimezoneOpen(true) },
       {
         id: "updates",
@@ -479,22 +472,16 @@ export function useAppShellController() {
     sosBranch, sosNavKey, guideTarget, guideNavKey, checksProvider,
     openCleanRoom, openGuide, openChecks, openSos,
     quitModalOpen, setQuitModalOpen, telegramModalSeq, welcomeOpen, openWelcome, closeWelcome,
-    hasActiveAlertWindow,
-    settingsOpen, setSettingsOpen, crashTestOpen, setCrashTestOpen,
+    hasActiveAlertWindow, settingsOpen, setSettingsOpen, crashTestOpen, setCrashTestOpen,
     timezoneOpen, setTimezoneOpen, aboutOpen, setAboutOpen, eventsOpen, setEventsOpen,
+    bugReportOpen, setBugReportOpen, hasBlockingModal,
     browserSimulation, setBrowserSimulation, pendingDeepLinkKey, submittingDeepLink,
     routeUnavailableBanner, setRouteUnavailableBanner, shutdownProgress, profileRefreshKey,
     stats, gw, toggles, coworkGuard, personaRisk, whatsNewBusy, pinning, tz, updater,
     claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt,
     hideIpMode, intercept, backup, version, menuItems, v33,
-    handleToggleHideIp,
-    handleConfirmDeepLink,
-    handleCancelDeepLink,
-    handleOpenSupport,
-    handleOpenOsClock,
-    handleAcknowledgeWhatsNew,
-    handleRestartOnboardingFromWhatsNew,
-    handleDismissHint,
-    handleOnboardingGoal,
+    handleToggleHideIp, handleConfirmDeepLink, handleCancelDeepLink, handleOpenSupport,
+    handleOpenOsClock, handleAcknowledgeWhatsNew, handleRestartOnboardingFromWhatsNew,
+    handleDismissHint, handleOnboardingGoal,
   };
 }

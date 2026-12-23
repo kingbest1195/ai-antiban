@@ -14,7 +14,8 @@
 .zs-verdict__of{font-size:12px;line-height:16px;color:var(--ink-3)}
 @media (max-width:420px){.zs-verdict__head{gap:var(--space-2)}}
 
-.zs-check__priority{font-weight:600}
+.zs-check__priority{display:block;font-weight:600;margin-bottom:2px}
+.zs-check__what{display:block}
 .zs-check__priority--tier1{color:var(--warn-text)}
 .zs-check__priority--tier2{color:var(--ink-2)}
 .zs-check__priority--tier3{color:var(--ink-2)}
@@ -38,7 +39,7 @@
 .zs-check__tz-sub{margin:0;font-size:12px;line-height:16px;color:var(--ink-2);overflow-wrap:anywhere}
 .zs-check__tz-err{margin:0;font-size:12px;line-height:16px;color:var(--danger-text)}
 .zs-check__na-trail{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
-.zs-check__na-note{font-size:11px;line-height:14px;color:var(--ink-3);text-align:right}
+.zs-check__na-note{font-size:12px;line-height:16px;color:var(--ink-3);text-align:right}
 
 .zs-accounts-risk__hero {
   display: flex;
@@ -171,26 +172,23 @@
   flex: none;
 }
 
-.zs-preflight__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-top: var(--space-3);
-}
-
-.zs-preflight__title-wrap {
-  flex: 1 1 260px;
+.zs-preflight__title {
+  flex: 1 1 200px;
   min-width: 0;
 }
 
-.zs-preflight__head-meta {
+.zs-preflight__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.zs-preflight__seg {
+  flex: 0 1 300px;
+  max-width: 100%;
 }
 
 .zs-preflight__survival {

@@ -20,7 +20,7 @@ export const CODEX_MSIX_SYSTEM_VPN_STEP = "codex_msix_system_vpn";
 export const UDP_QUIC_NATIVE_CLIENT_IDS = new Set(["chatgpt-desktop", "codex-desktop", "antigravity"]);
 
 export const UDP_QUIC_NATIVE_CLIENT_HINT =
-  "Может идти через UDP/QUIC в обход системного PAC — до выхода v5.0.0 надёжнее режим «Через ваш VPN / Happ».";
+  "Может идти через UDP/QUIC в обход защищённого маршрута — до выхода v5.0.0 надёжнее режим «Через ваш VPN / Happ».";
 
 /** Возвращает true для нативных десктопных клиентов с риском обхода системного PAC через UDP/QUIC. */
 export function isUdpQuicBypassClient(
@@ -237,7 +237,8 @@ export function protectionControl(on: boolean, busy: boolean): ProtectionControl
 
 /** Приложения, которые идут через Заставу благодаря этой защите: для текста подтверждения выключения. */
 export function protectedAppNames(kind: ProtectionKind, apps: AppCoverageItem[]): string[] {
-  const categories: AppCoverageItem["category"][] = kind === "sysproxy" ? ["browser", "desktop"] : ["ide", "cli"];
+  const categories: AppCoverageItem["category"][] =
+    kind === "sysproxy" ? ["browser", "desktop"] : ["ide", "cli", "terminal"];
   return apps
     .filter((a) => a.installed && categories.includes(a.category) && (a.status === "confirmed" || a.status === "configured"))
     .map((a) => a.name);

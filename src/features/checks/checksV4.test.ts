@@ -84,7 +84,7 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     expect(html).toContain("12 пройдены");
   });
 
-  it("PreFlightHeroCard оставляет чистый спокойный «Зелёный свет — можно входить и работать» без кнопки «Поделиться» и карточки Threads", () => {
+  it("PreFlightHeroCard оставляет чистый спокойный «Готово к работе» без кнопки «Поделиться» и дубля пилюль сервисов", () => {
     const okReport: PreflightReport = {
       target: "claude", checked_at: 1, duration_ms: 120, green_light: true, auto_fix_applied: false, can_rollback: false,
       steps: [
@@ -99,7 +99,11 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     const okHtml = renderToStaticMarkup(
       createElement(PreFlightHeroCard, { initialReport: okReport }),
     );
-    expect(okHtml).toContain("Зелёный свет — можно входить и работать");
+    expect(okHtml).toContain("Готово к работе");
+    expect(okHtml).not.toContain("Зелёный свет — можно входить и работать");
+    expect(okHtml).toContain("zs-row__icon--ok");
+    expect(okHtml).not.toContain("za-step__mark");
+    expect(okHtml).not.toContain("za-svc");
     expect(okHtml).not.toContain("Уровень защиты:");
     expect(okHtml).not.toContain("97/100");
     expect(okHtml).not.toContain('data-testid="survival-meta"');
@@ -117,7 +121,18 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     const warnHtml = renderToStaticMarkup(createElement(PreFlightHeroCard, { initialReport: warnReport }));
     expect(warnHtml).not.toContain("Можно запускать · есть замечания");
     expect(warnHtml).toContain("Исправить всё в 1 клик");
+    expect(warnHtml).toContain("zs-row__icon--warn");
     expect(warnHtml).not.toContain("Поделиться");
+
+    const blockedReport: PreflightReport = {
+      ...okReport,
+      green_light: false,
+      steps: okReport.steps.map((s, i) => (i === 3 ? { ...s, status: "blocked" } : s)),
+    };
+    const blockedHtml = renderToStaticMarkup(createElement(PreFlightHeroCard, { initialReport: blockedReport }));
+    expect(blockedHtml).toContain("zs-row__icon--danger");
+    expect(blockedHtml).toContain("zs-badge--danger");
+    expect(blockedHtml).toContain("Заблокировано");
   });
 
   it("F8: EX_TEXTS.silence содержит «Добавлю 8 параметров»", () => {

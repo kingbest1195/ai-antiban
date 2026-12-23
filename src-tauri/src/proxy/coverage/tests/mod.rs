@@ -96,6 +96,17 @@ impl Rig {
     }
 
     fn env(&self, source: PacSource, cli: bool) -> CoverageEnv<'_> {
+        self.env_with_compat(source, cli, false, false, false)
+    }
+
+    fn env_with_compat(
+        &self,
+        source: PacSource,
+        cli: bool,
+        direct_mode: bool,
+        split_tunnel_mode: bool,
+        recent_regular_probe_offline: bool,
+    ) -> CoverageEnv<'_> {
         CoverageEnv {
             platform: &self.platform,
             policy_store: &*self.policy_store,
@@ -105,6 +116,9 @@ impl Rig {
             cli_protection_enabled: cli,
             chained_proxy: None,
             jetbrains_xml_confirmed: JETBRAINS_XML_CONFIRMED,
+            direct_mode,
+            split_tunnel_mode,
+            recent_regular_probe_offline,
         }
     }
 

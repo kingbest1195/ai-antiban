@@ -612,3 +612,36 @@ fn is_only_vpn_dns_deferred_detects_pure_temp_dns_deferral() {
     };
     assert!(!journal_err.is_only_vpn_dns_deferred());
 }
+
+#[test]
+fn has_admin_auth_failure_detects_admin_auth_outcomes() {
+    let ok = RecoveryReport::default();
+    assert!(!ok.has_admin_auth_failure());
+
+    let write_fail = RecoveryReport {
+        items: vec![ReportItem {
+            resource: "pac(Wi-Fi)".into(),
+            outcome: Outcome::Failed("write"),
+        }],
+        skipped_dry_run: false,
+        journal_write_failed: false,
+    };
+    assert!(!write_fail.has_admin_auth_failure());
+
+    let auth_fail = RecoveryReport {
+        items: vec![
+            ReportItem {
+                resource: "env(HTTP_PROXY)".into(),
+                outcome: Outcome::Restored,
+            },
+            ReportItem {
+                resource: "pac(Wi-Fi)".into(),
+                outcome: Outcome::Failed("admin_auth"),
+            },
+        ],
+        skipped_dry_run: false,
+        journal_write_failed: false,
+    };
+    assert!(auth_fail.has_admin_auth_failure());
+    assert!(!auth_fail.is_only_vpn_dns_deferred());
+}

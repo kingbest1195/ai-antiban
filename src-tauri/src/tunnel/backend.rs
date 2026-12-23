@@ -1,0 +1,391 @@
+//! Layer 2 abstract tunnel backend contract, lifecycle DTOs, DNS rollback journal port,
+//! and fail-closed `NetworkGuard` snapshot types.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::parser::ParsedProxyNode;
+use crate::proxy::NetworkGuard;
+use crate::state::{AppStateData, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy};
+
+/// Boxed future alias used by [`TunnelBackend`] without extra proc-macro crate dependencies.
+pub type TunnelFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Default AI provider hostnames whose active keep-alive sessions must be closed on
+/// account / Clean Room transitions.
+pub const DEFAULT_AI_RESET_HOSTS: &[&str] = &[
+    "api.openai.com",
+    "chatgpt.com",
+    "api.anthropic.com",
+    "claude.ai",
+    "generativelanguage.googleapis.com",
+    "daily-cloudcode-pa.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+];
+
+/// Returns the default AI host list for `DELETE /connections/{id}` isolation.
+pub fn default_ai_reset_hosts() -> Vec<String> {
+    DEFAULT_AI_RESET_HOSTS
+        .iter()
+        .map(|h| (*h).to_string())
+        .collect()
+}
+
+/// Runtime capability flags advertised by a [`TunnelBackend`] implementation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TunnelCapabilities {
+    pub supports_tun: bool,
+    pub supports_mixed_port: bool,
+    pub signing_gate_reason: Option<String>,
+}
+
+/// Coarse lifecycle state of the tunnel core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelLifecycleState {
+    #[default]
+    Stopped,
+    Starting,
+    Running,
+    Quarantined,
+    Error,
+}
+
+impl TunnelLifecycleState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::Quarantined => "quarantined",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// Active transport / backend realization currently serving or gated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelActiveBackend {
+    #[default]
+    PacCompat,
+    MixedPortSidecar,
+    TunGated,
+}
+
+impl TunnelActiveBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PacCompat => "pac_compat",
+            Self::MixedPortSidecar => "mixed_port_sidecar",
+            Self::TunGated => "tun_gated",
+        }
+    }
+}
+
+/// Human-readable failover / channel status (`F3`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelChannelStatus {
+    Primary,
+    BackupStable,
+    Manual,
+    #[default]
+    Inactive,
+}
+
+impl TunnelChannelStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::BackupStable => "backup_stable",
+            Self::Manual => "manual",
+            Self::Inactive => "inactive",
+        }
+    }
+}
+
+/// Snapshot of fail-closed `NetworkGuard` / pinning constraints evaluated before starting or
+/// reloading a tunnel backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FailClosedSnapshot {
+    pub manual_killswitch: bool,
+    pub ip_change_cooldown_active: bool,
+    pub strict_pinning_blocked: bool,
+}
+
+impl FailClosedSnapshot {
+    pub fn is_blocked(&self) -> bool {
+        self.manual_killswitch || self.ip_change_cooldown_active || self.strict_pinning_blocked
+    }
+
+    pub fn block_reason(&self) -> Option<&'static str> {
+        if self.manual_killswitch {
+            Some("manual kill-switch is active")
+        } else if self.ip_change_cooldown_active {
+            Some("ip-change cooldown or network guard block is active")
+        } else if self.strict_pinning_blocked {
+            Some("strict IP pinning constraint blocks tunnel activation")
+        } else {
+            None
+        }
+    }
+}
+
+/// Callback invoked when live tunnel status changes.
+pub type TunnelStatusCallback = Arc<dyn Fn(TunnelStatus) + Send + Sync>;
+
+/// Comparable live snapshot used to suppress duplicate status-change emissions.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TunnelLiveSnapshot {
+    pub state: TunnelLifecycleState,
+    pub active_backend: TunnelActiveBackend,
+    pub channel_status: TunnelChannelStatus,
+    pub active_node: Option<String>,
+    pub available_nodes: Vec<String>,
+    pub last_error: Option<String>,
+    pub mixed_port: Option<u16>,
+    pub tun_elevated: bool,
+}
+
+impl From<&TunnelStatus> for TunnelLiveSnapshot {
+    fn from(s: &TunnelStatus) -> Self {
+        Self {
+            state: s.state,
+            active_backend: s.active_backend,
+            channel_status: s.channel_status,
+            active_node: s.active_node.clone(),
+            available_nodes: s.available_nodes.clone(),
+            last_error: s.last_error.clone(),
+            mixed_port: s.mixed_port,
+            tun_elevated: s.tun_elevated,
+        }
+    }
+}
+
+/// Runtime status returned by [`TunnelBackend::status`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TunnelStatus {
+    pub state: TunnelLifecycleState,
+    pub active_backend: TunnelActiveBackend,
+    pub channel_status: TunnelChannelStatus,
+    pub mixed_port: Option<u16>,
+    pub controller_addr: Option<String>,
+    pub integrity_error: Option<String>,
+    pub last_error: Option<String>,
+    pub fail_closed_active: bool,
+    pub active_node: Option<String>,
+    #[serde(default)]
+    pub available_nodes: Vec<String>,
+    #[serde(default)]
+    pub tun_elevated: bool,
+}
+
+/// Desired tunnel configuration passed to [`TunnelBackend::start`] and [`TunnelBackend::reload`].
+/// Secrets (`controller_secret`, node credentials) are redacted in [`fmt::Debug`].
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct TunnelConfig {
+    pub profile_id: Option<String>,
+    pub profile_name: Option<String>,
+    pub nodes: Vec<ParsedProxyNode>,
+    pub mode: CoreTunnelMode,
+    pub transport: CoreTunnelTransportMode,
+    pub failover_policy: FailoverPolicy,
+    pub custom_ai_domains: Vec<String>,
+    pub mixed_port: u16,
+    pub controller_port: u16,
+    pub controller_secret: String,
+    pub tun_enabled: bool,
+    pub is_pro_allowed: bool,
+    pub strict_pinning_enabled: bool,
+    pub pinned_ip: Option<String>,
+    pub fail_closed_guard: FailClosedSnapshot,
+}
+
+impl Default for TunnelConfig {
+    fn default() -> Self {
+        Self {
+            profile_id: None,
+            profile_name: None,
+            nodes: Vec::new(),
+            mode: CoreTunnelMode::SmartAiTunnel,
+            transport: CoreTunnelTransportMode::Auto,
+            failover_policy: FailoverPolicy::AutoFallback,
+            custom_ai_domains: Vec::new(),
+            mixed_port: 18080,
+            controller_port: 19090,
+            controller_secret: String::new(),
+            tun_enabled: false,
+            is_pro_allowed: false,
+            strict_pinning_enabled: false,
+            pinned_ip: None,
+            fail_closed_guard: FailClosedSnapshot::default(),
+        }
+    }
+}
+
+impl fmt::Debug for TunnelConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TunnelConfig")
+            .field("profile_id", &self.profile_id)
+            .field("profile_name", &self.profile_name)
+            .field("node_count", &self.nodes.len())
+            .field("mode", &self.mode)
+            .field("transport", &self.transport)
+            .field("failover_policy", &self.failover_policy)
+            .field("custom_ai_domains", &self.custom_ai_domains)
+            .field("mixed_port", &self.mixed_port)
+            .field("controller_port", &self.controller_port)
+            .field(
+                "controller_secret",
+                &if self.controller_secret.is_empty() {
+                    "<empty>"
+                } else {
+                    "***"
+                },
+            )
+            .field("tun_enabled", &self.tun_enabled)
+            .field("is_pro_allowed", &self.is_pro_allowed)
+            .field("strict_pinning_enabled", &self.strict_pinning_enabled)
+            .field("pinned_ip", &self.pinned_ip)
+            .field("fail_closed_guard", &self.fail_closed_guard)
+            .finish()
+    }
+}
+
+/// Errors produced by Layer 2 tunnel backends, integrity verification, and Clash API operations.
+/// Error variants never embed passwords, UUIDs, private keys, or controller bearer tokens.
+#[derive(Debug, Error)]
+pub enum TunnelError {
+    #[error("sidecar integrity check failed: {0}")]
+    IntegrityFailed(String),
+    #[error("sidecar binary missing or quarantined: {0}")]
+    SidecarQuarantined(String),
+    #[error("TUN backend blocked by signing gate: {0}")]
+    SigningGateBlocked(String),
+    #[error("UAC elevation declined by user: {0}")]
+    ElevationDeclined(String),
+    #[error("fail-closed guard active: {0}")]
+    FailClosedActive(String),
+    #[error("local controller API error: {0}")]
+    ClashApiError(String),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("invalid tunnel configuration: {0}")]
+    InvalidConfig(String),
+    #[error("tunnel backend is not running")]
+    NotRunning,
+    #[error("tunnel sidecar exited unexpectedly: {0}")]
+    ProcessExited(String),
+    #[error("unsupported tunnel operation: {0}")]
+    UnsupportedOperation(String),
+}
+
+/// Layer 2 contract implemented by `MihomoSidecarManager`, `FakeTunnelBackend`, and future
+/// signed TUN backends (`WinTunBackend`, `AppleNeTunnelBackend`).
+pub trait TunnelBackend: Send + Sync {
+    fn capabilities(&self) -> TunnelCapabilities;
+    fn start<'a>(&'a self, cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>>;
+    fn reload<'a>(&'a self, cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>>;
+    fn reset_connections<'a>(
+        &'a self,
+        hosts: &'a [String],
+    ) -> TunnelFuture<'a, Result<usize, TunnelError>>;
+    fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>>;
+    fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>>;
+
+    /// Switches the active node in `group` via the local Clash controller API.
+    fn select_node<'a>(
+        &'a self,
+        _group: &'a str,
+        _node: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async {
+            Err(TunnelError::UnsupportedOperation(
+                "manual node selection is not supported by this backend".to_string(),
+            ))
+        })
+    }
+
+    /// Registers a status-change callback invoked when live tunnel status changes.
+    fn set_status_callback(&self, _callback: TunnelStatusCallback) {}
+}
+
+/// Rollback port for temporary OS DNS overrides used by dev/future TUN backends when a
+/// sidecar crashes or exits unexpectedly.
+pub trait TunnelDnsJournalPort: Send + Sync {
+    fn record_dns_override(&self, tag: &str) -> Result<(), TunnelError>;
+    fn rollback(&self) -> Result<(), TunnelError>;
+}
+
+/// Default no-op DNS journal used when running in loopback `mixed-port` or `PacCompat` modes
+/// that never mutate OS DNS settings.
+#[derive(Debug, Default)]
+pub struct NoopDnsJournal;
+
+impl TunnelDnsJournalPort for NoopDnsJournal {
+    fn record_dns_override(&self, _tag: &str) -> Result<(), TunnelError> {
+        Ok(())
+    }
+
+    fn rollback(&self) -> Result<(), TunnelError> {
+        Ok(())
+    }
+}
+
+pub use super::sidecar::{
+    platform_tun_capabilities, platform_tun_capabilities_in_dir,
+    windows_tun_capabilities_in_dir_with_hashes,
+};
+
+/// Evaluates `NetworkGuard` + `AppStateData` fail-closed conditions independently of the sidecar.
+pub fn fail_closed_snapshot_from(
+    data: &AppStateData,
+    guard: Option<&NetworkGuard>,
+) -> FailClosedSnapshot {
+    let now_i64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let manual_killswitch =
+        data.manual_killswitch || guard.is_some_and(|g| g.is_manual_killswitch());
+    let guard_blocked = guard.is_some_and(|g| g.is_paused() || g.any_provider_gate_blocked());
+    let ip_change_cooldown_active =
+        data.ip_change_cooldown_remaining_secs(now_i64).is_some() || guard_blocked;
+    let strict_pinning_blocked = data.strict_pinning_enabled && guard_blocked;
+    FailClosedSnapshot {
+        manual_killswitch,
+        ip_change_cooldown_active,
+        strict_pinning_blocked,
+    }
+}
+
+pub(super) async fn write_private_config(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(), TunnelError> {
+    let owned_path = path.to_path_buf();
+    let owned_bytes = bytes.to_vec();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&owned_path)?;
+        f.write_all(&owned_bytes)?;
+        f.sync_all()
+    })
+    .await
+    .map_err(|e| TunnelError::Io(std::io::Error::other(e)))??;
+    Ok(())
+}

@@ -13,9 +13,10 @@ use super::device_registry::{
     default_claude_desktop_dir, get_user_home_dir, is_real_dir, is_regular_file, is_symlink,
     remove_entry_safe, resolve_ai_app_data_dirs,
 };
+use super::keychain::{KeychainBackend, OsKeychainBackend};
 use super::session::{
     claude_cli_credentials_path, clean_claude_parent_user_data_ids_with,
-    strip_cli_oauth_from_claude_json,
+    clean_cli_telemetry_artifacts, clean_xdg_claude_auth, strip_cli_oauth_from_claude_json,
 };
 use crate::auditor::geo_matrix::ProviderId;
 use crate::state::{AppState, DEFAULT_IP_CHANGE_COOLDOWN_SECS};
@@ -29,6 +30,8 @@ pub struct SafeLogoutResult {
     pub cooldown_secs: u64,
     #[serde(default)]
     pub running_browsers: Vec<String>,
+    #[serde(default)]
+    pub running_ides: Vec<String>,
 }
 
 const PRESERVED_FILENAMES: &[&str] = &[
@@ -59,6 +62,9 @@ const AUTH_DIRS: &[&str] = &[
     "IndexedDB",
     "WebStorage",
     "SharedStorage",
+    "Crashpad",
+    "Sentry",
+    "sentry",
 ];
 
 fn is_preserved_name(name: &str) -> bool {
@@ -137,7 +143,7 @@ fn collect_macos_claude_pids() -> Vec<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn close_claude_processes() -> usize {
+pub(super) fn close_claude_processes() -> usize {
     if !crate::sysproxy::os_effects_enabled() {
         return 0;
     }
@@ -178,7 +184,7 @@ fn windows_claude_pids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "windows")]
-fn close_claude_processes() -> usize {
+pub(super) fn close_claude_processes() -> usize {
     if !crate::sysproxy::os_effects_enabled() {
         return 0;
     }
@@ -190,7 +196,7 @@ fn close_claude_processes() -> usize {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn close_claude_processes() -> usize {
+pub(super) fn close_claude_processes() -> usize {
     let _ = crate::sysproxy::os_effects_enabled();
     0
 }
@@ -231,7 +237,7 @@ fn clean_single_claude_desktop_logout_dir(
         remove_prefixed_entries(
             &claude_dir.join("Network"),
             "Network",
-            &["Cookies", "Trust Tokens"],
+            &["Cookies", "Trust Tokens", "Reporting and Nel"],
             cleared_items,
         );
         remove_prefixed_entries(claude_dir, "", &["DIPS", "SharedStorage"], cleared_items);
@@ -251,11 +257,12 @@ fn clean_single_claude_desktop_logout_dir(
 }
 
 /// Closes Claude processes (only when `os_effects_enabled()` is true) and removes ONLY auth/session
-/// artifacts and parent `.user-data-ids.*claude*` files across `claude_dirs` and `home_dir`,
+/// artifacts and parent `.user-data-ids.*claude*` files across `claude_dirs`, `home_dir`, and `keychain`,
 /// strictly preserving `ant-device-registry.json`, `ccd-ids.json`, and user configs.
-pub fn safe_logout_claude_fs_in_dirs(
+pub(super) fn safe_logout_claude_fs_in_dirs_with_keychain(
     claude_dirs: &[PathBuf],
     home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
 ) -> Result<(usize, Vec<String>, bool), String> {
     let closed_processes = close_claude_processes();
     let mut cleared_items = Vec::new();
@@ -275,9 +282,28 @@ pub fn safe_logout_claude_fs_in_dirs(
         if strip_cli_oauth_from_claude_json(home)? {
             cleared_items.push(".claude.json (oauthAccount/userID/machineID)".to_string());
         }
+        for item in clean_xdg_claude_auth(home)
+            .into_iter()
+            .chain(clean_cli_telemetry_artifacts(home))
+        {
+            if !cleared_items.contains(&item) {
+                cleared_items.push(item);
+            }
+        }
+    }
+
+    if keychain.delete()? {
+        cleared_items.push("Keychain (Claude Code-credentials)".to_string());
     }
 
     Ok((closed_processes, cleared_items, preserved_device_id))
+}
+
+pub fn safe_logout_claude_fs_in_dirs(
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+) -> Result<(usize, Vec<String>, bool), String> {
+    safe_logout_claude_fs_in_dirs_with_keychain(claude_dirs, home_dir, &OsKeychainBackend)
 }
 
 /// Closes Claude processes (only when `os_effects_enabled()` is true) and removes ONLY auth/session
@@ -294,12 +320,12 @@ async fn safe_logout_claude_with_dir_list(
     claude_dirs: Vec<PathBuf>,
     home_dir: Option<PathBuf>,
 ) -> Result<SafeLogoutResult, String> {
-    let (closed_processes, cleared_items, preserved_device_id, running_browsers) =
+    let (closed_processes, cleared_items, preserved_device_id, running_browsers, running_ides) =
         tokio::task::spawn_blocking(move || {
             let (closed, cleared, preserved) =
                 safe_logout_claude_fs_in_dirs(&claude_dirs, home_dir.as_deref())?;
-            let browsers = super::browsers::detect_running_browsers();
-            Ok::<_, String>((closed, cleared, preserved, browsers))
+            let (browsers, ides) = super::browsers::detect_running_browsers_and_ides();
+            Ok::<_, String>((closed, cleared, preserved, browsers, ides))
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -318,6 +344,7 @@ async fn safe_logout_claude_with_dir_list(
         cooldown_until,
         cooldown_secs,
         running_browsers,
+        running_ides,
     })
 }
 

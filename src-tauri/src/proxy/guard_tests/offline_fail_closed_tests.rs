@@ -350,3 +350,102 @@ async fn test_switch_from_blocked_ru_to_clean_unpinned_de_prompts_under_ask_popu
     assert_eq!(h.guard.gate_for(ProviderId::Anthropic), Gate::Open);
     assert!(!h.state.is_provider_blocked("anthropic").await);
 }
+
+#[tokio::test]
+async fn test_regular_probe_offline_accessor_tracks_repeated_failures_and_window() {
+    let online = Arc::new(AtomicBool::new(true));
+    let online_flag = Arc::clone(&online);
+    let h = harness_env(
+        slow_audit(Duration::from_millis(10), "1.1.1.1", OverallStatus::Green),
+        "1.1.1.1",
+        move |env| {
+            env.probe = Some(Arc::new(move || {
+                let is_on = online_flag.load(Ordering::SeqCst);
+                Box::pin(async move {
+                    if is_on {
+                        Some("1.1.1.1".to_string())
+                    } else {
+                        None
+                    }
+                })
+            }));
+        },
+    )
+    .await;
+
+    assert!(!h.guard.has_recent_regular_probe_offline());
+    assert_eq!(h.guard.regular_probe_offline_count(), 0);
+
+    // 1st probe failure does not trigger regular_probe_offline.
+    online.store(false, Ordering::SeqCst);
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.last_probe = None;
+        inner.last_route_fp = Some(h.guard.current_local_route_fingerprint());
+    }
+    h.guard.check_route_and_tick(&h.env).await;
+    assert!(!h.guard.has_recent_regular_probe_offline());
+    assert_eq!(h.guard.regular_probe_offline_count(), 0);
+
+    // 2nd consecutive failure triggers regular_probe_offline and exposes recent state.
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.last_probe = None;
+    }
+    h.guard.check_route_and_tick(&h.env).await;
+    assert!(h.guard.has_recent_regular_probe_offline());
+    assert_eq!(h.guard.regular_probe_offline_count(), 1);
+
+    // Once consecutive failures reset and timestamp ages past the window, accessor clears.
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.consecutive_probe_failures = 0;
+        inner.last_regular_probe_offline_at =
+            std::time::Instant::now().checked_sub(Duration::from_secs(
+                crate::proxy::guard::probe_offline::RECENT_REGULAR_PROBE_OFFLINE_WINDOW_SECS + 5,
+            ));
+        inner.invalidate_alert();
+    }
+    assert!(!h.guard.has_recent_regular_probe_offline());
+    assert_eq!(h.guard.regular_probe_offline_count(), 1);
+}
+
+#[tokio::test]
+async fn test_direct_vpn_compat_hint_wired_with_guard_offline_and_suppresses_vpn_conflict() {
+    let online = Arc::new(AtomicBool::new(false));
+    let online_flag = Arc::clone(&online);
+    let h = harness_env(
+        slow_audit(Duration::from_millis(10), "1.1.1.1", OverallStatus::Green),
+        "1.1.1.1",
+        move |env| {
+            env.probe = Some(Arc::new(move || {
+                let is_on = online_flag.load(Ordering::SeqCst);
+                Box::pin(async move {
+                    if is_on {
+                        Some("1.1.1.1".to_string())
+                    } else {
+                        None
+                    }
+                })
+            }));
+        },
+    )
+    .await;
+
+    for _ in 0..2 {
+        {
+            let mut inner = h.guard.inner.lock().await;
+            inner.last_probe = None;
+            inner.last_route_fp = Some(h.guard.current_local_route_fingerprint());
+        }
+        h.guard.check_route_and_tick(&h.env).await;
+    }
+    assert!(h.guard.has_recent_regular_probe_offline());
+
+    let data = h.state.get_data().await;
+    assert_eq!(
+        crate::proxy::CoverageTracker::compute_direct_vpn_compat_hint(&data, &h.guard),
+        (true, false, true)
+    );
+    assert!(crate::commands::tray_window::should_suppress_vpn_conflict_for_test(&data));
+}

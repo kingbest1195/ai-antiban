@@ -61,10 +61,40 @@ const BANNED_JARGON = [
   "Lock-файлов",
 ];
 
-describe("F3: Реаниматор Antigravity / Neon 1-Click внутри AntigravityV4Screen", () => {
-  it("рендерит 4-векторную диагностику без жаргона, баннер полного VPN, кнопку реанимации и гарантии сохранности", async () => {
+describe("F3: Восстановление Antigravity внутри AntigravityV4Screen", () => {
+  it("рендерит 4-векторную диагностику без жаргона, блок «Когда нажимать», кнопку восстановления с explain и critical step", async () => {
     const initialReport = await getAntigravityShieldStatus();
-    const initialReanimatorReport = makeReanimatorReport();
+    const initialReanimatorReport = makeReanimatorReport({
+      failedPreconditionDetected: true,
+      vectors: [
+        {
+          id: "ipv6_leak",
+          title: "Проверка IPv6 для сервисов Google",
+          status: "warning",
+          summary: "Обнаружен локальный IPv6 — запросы Google могут уходить мимо VPN.",
+        },
+        {
+          id: "locks_and_region_cache",
+          title: "Старый кэш страны и зависшие файлы",
+          status: "warning",
+          summary:
+            "Найдены старые файлы сессии Antigravity (2) — Google может помнить прежнюю страну. Нажмите «Сбросить кэш и починить», чтобы безопасно их сбросить.",
+        },
+        {
+          id: "cloudcode_health",
+          title: "Доступность серверов Antigravity",
+          status: "warning",
+          summary:
+            "Серверы Antigravity отвечают, но при ошибке 400 в самом редакторе переключитесь на «Через ваш VPN».",
+        },
+        {
+          id: "google_account_ban_risk",
+          title: "Стабильность страны для Google-аккаунта",
+          status: "critical",
+          summary: "Зафиксирована смена страны или запущены мешающие прокси-программы.",
+        },
+      ],
+    });
 
     const html = renderToStaticMarkup(
       createElement(AntigravityV4Screen, {
@@ -74,14 +104,19 @@ describe("F3: Реаниматор Antigravity / Neon 1-Click внутри Antig
     );
 
     expect(html).toContain('data-testid="antigravity-reanimator-card"');
-    expect(html).toContain("Реаниматор Antigravity / Neon (1 клик)");
+    expect(html).toContain("Восстановление Antigravity");
+    expect(html).not.toContain("Neon");
+    expect(html).toContain("Когда нажимать:");
+    expect(html).toContain("Нажимайте, если Antigravity зависает, выдаёт ошибку 400/403 или помнит старую страну.");
     expect(html).toContain("Проверка IPv6 для сервисов Google");
     expect(html).toContain("Старый кэш страны и зависшие файлы");
     expect(html).toContain("Доступность серверов Antigravity");
     expect(html).toContain("Стабильность страны для Google-аккаунта");
+    expect(html).toContain("za-step--danger");
+    expect(html).not.toContain('<span class="za-step__mark">4</span>');
     expect(html).toContain("Для Antigravity может потребоваться полный VPN");
-    expect(html).toContain("Реанимировать Antigravity (1 клик)");
-    expect(html).toContain("Бережно: сохраняет все ваши настройки, проекты, расширения и инструкции.");
+    expect(html).toContain("Сбросить кэш и починить");
+    expect(html).toContain('data-explain="antigravityReanimate"');
     for (const term of BANNED_JARGON) {
       expect(html).not.toContain(term);
     }

@@ -4,6 +4,28 @@ import type { ExplainContextState, ExplainEntry, ExplainKey } from "../../shared
 
 export type MascotV42FeatureKey = "protectionCheck" | "setupCode" | "telegramGuard";
 
+export type ActiveAppPillStatus = "protected" | "needs_reopen" | "bypass_suspected";
+
+export const ACTIVE_APP_STATUS_EXPLAIN_KEY: Record<ActiveAppPillStatus, ExplainKey> = {
+  protected: "appStatusProtected",
+  needs_reopen: "appStatusNeedsReopen",
+  bypass_suspected: "appStatusBypassSuspected",
+};
+
+/** Возвращает ключ подсказки маскота для статуса активного приложения в `ActiveAppsStrip`. */
+export function getActiveAppStatusExplainKey(status: ActiveAppPillStatus): ExplainKey {
+  return ACTIVE_APP_STATUS_EXPLAIN_KEY[status];
+}
+
+/** Возвращает пропсы `[data-explain]` для пилюли статуса активного приложения. */
+export function getActiveAppExplainProps(
+  status: ActiveAppPillStatus,
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps,
+): ExplainTargetProps | { "data-explain": ExplainKey } {
+  const key = getActiveAppStatusExplainKey(status);
+  return getExplainProps ? getExplainProps(key) : { "data-explain": key };
+}
+
 /** Возвращает живую подсказку маскота для новых функций v4.2.0 без жаргона. */
 export function getFeatureMascotHint(feature: MascotV42FeatureKey): ExplainEntry {
   return EX_TEXTS[feature];
@@ -155,6 +177,12 @@ export interface UseMascotExplainResult {
   triggerGuardianReply: () => ExplainEntry | null;
 }
 
+export const MODAL_OPEN_EVENT = "zastava:modal-open";
+
+function isDocumentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 /** Хук управления подсказками маскота `.za-say` по наведению и фокусу на `[data-explain]`. */
 export function useMascotExplain(
   ctx: ExplainContextState & { suppressed?: boolean } = {},
@@ -214,7 +242,7 @@ export function useMascotExplain(
   }, [ctx.guardian, clearEasterTimer]);
 
   const showExplain = useCallback((key: ExplainKey) => {
-    if (suppressedRef.current) return;
+    if (suppressedRef.current || isDocumentHidden()) return;
     controllerRef.current?.scheduleShow(key);
   }, []);
 
@@ -234,7 +262,39 @@ export function useMascotExplain(
     }
   }, [ctx.suppressed, clearExplain]);
 
+  const isTalking = !ctx.suppressed && (activeKey !== null || easterEntry !== null);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const onVisibility = () => {
+      if (isDocumentHidden()) clearExplain();
+    };
+    const onModalOpen = () => {
+      clearExplain();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(MODAL_OPEN_EVENT, onModalOpen);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(MODAL_OPEN_EVENT, onModalOpen);
+    };
+  }, [clearExplain]);
+
+  useEffect(() => {
+    if (!isTalking || typeof document === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        clearExplain();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isTalking, clearExplain]);
+
   const triggerGuardianReply = useCallback((): ExplainEntry | null => {
+    if (suppressedRef.current || isDocumentHidden()) return null;
     const reply = getGuardianEasterReply(Boolean(ctx.guardian), easterClickRef.current);
     if (!reply) {
       clearEasterTimer();
@@ -271,7 +331,7 @@ export function useMascotExplain(
   return {
     activeKey: ctx.suppressed ? null : activeKey,
     entry,
-    isTalking: !ctx.suppressed && (activeKey !== null || easterEntry !== null),
+    isTalking,
     showExplain,
     hideExplain,
     clearExplain,
@@ -284,19 +344,24 @@ export interface MascotSayBubbleProps {
   entry: ExplainEntry | null;
   compact?: boolean;
   className?: string;
+  topOffset?: number;
 }
 
 /** Облачко подсказки маскота `.za-say` (появляется рядом с сайдбаром при наведении на `[data-explain]`). */
-export function MascotSayBubble({ entry, compact = false, className }: MascotSayBubbleProps) {
+export function MascotSayBubble({ entry, compact = false, className, topOffset }: MascotSayBubbleProps) {
   if (!entry) return null;
 
   const classes = ["za-say", compact ? "za-say--compact" : "", className ?? ""]
     .filter(Boolean)
     .join(" ");
 
+  const style = compact && typeof topOffset === "number" && topOffset > 0
+    ? { top: `${topOffset}px` }
+    : undefined;
+
   return createElement(
     "div",
-    { className: classes, role: "status", "aria-live": "polite" },
+    { className: classes, style, role: "status", "aria-live": "polite" },
     createElement(
       "p",
       { className: "za-say__title" },

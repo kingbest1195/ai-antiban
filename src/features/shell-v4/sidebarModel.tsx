@@ -15,8 +15,30 @@ import type { MascotBadgeTone, MascotReaction, MascotState } from "../mascot";
 import type { NavDotTone, ShellV4SectionId, ShellV4Status } from "./types";
 
 export const SIDEBAR_HOVER_LEAVE_MS = 140;
-export const NAV_STEP_FULL_PX = 34;
-export const NAV_STEP_COMPACT_PX = 40;
+
+export interface SidebarNavGroup {
+  readonly id: "core" | "accounts_ai" | "protection_system";
+  readonly label?: string;
+  readonly sections: readonly ShellV4SectionId[];
+}
+
+/** 3 логические группы основного меню сайдбара (100% Zero-Regression всех разделов). */
+export const SIDEBAR_NAV_GROUPS: readonly SidebarNavGroup[] = [
+  {
+    id: "core",
+    sections: ["overview", "connect", "apps"],
+  },
+  {
+    id: "accounts_ai",
+    label: "Аккаунты и ИИ",
+    sections: ["claude", "antigravity", "cleanroom", "accounts"],
+  },
+  {
+    id: "protection_system",
+    label: "Защита и система",
+    sections: ["bunker", "checks", "settings"],
+  },
+] as const;
 
 export type SidebarHoverKey = ShellV4SectionId | "search" | "support" | "github";
 
@@ -71,33 +93,17 @@ export function createSidebarHoverController(
   };
 }
 
-/** Все 12 разделов в порядке отображения (основной блок с деревом + Настройки + Гайды и Помощь). */
-export const MAIN_NAV_SECTIONS: readonly ShellV4SectionId[] = [
-  "overview",
-  "apps",
-  "claude",
-  "antigravity",
-  "connect",
-  "cleanroom",
-  "accounts",
-  "bunker",
-  "checks",
-] as const;
+/** Все 12 разделов в порядке отображения (3 группы основного меню + Гайды и Помощь в футере). */
+export const MAIN_NAV_SECTIONS: readonly ShellV4SectionId[] = SIDEBAR_NAV_GROUPS.flatMap(
+  (group) => group.sections,
+);
 
 export const FOOTER_NAV_SECTIONS: readonly ShellV4SectionId[] = ["guides", "sos"] as const;
 
 export const ALL_12_SECTIONS: readonly ShellV4SectionId[] = [
   ...MAIN_NAV_SECTIONS,
-  "settings",
   ...FOOTER_NAV_SECTIONS,
 ] as const;
-
-export function getNavIndicatorY(section: ShellV4SectionId, isCompact: boolean): { y: number; visible: boolean } {
-  const idx = MAIN_NAV_SECTIONS.indexOf(section);
-  if (idx < 0) return { y: 0, visible: false };
-  const step = isCompact ? NAV_STEP_COMPACT_PX : NAV_STEP_FULL_PX;
-  return { y: idx * step, visible: true };
-}
 
 function BrandedAppGlyph({ kind }: { kind: "claude" | "antigravity" }) {
   if (kind === "claude") {

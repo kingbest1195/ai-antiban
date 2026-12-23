@@ -354,10 +354,10 @@ describe("Wave 4A: Раздельный статус в TrayPopover и OverviewH
 
     expect(html).toContain("hero-selective-split");
     expect(html).toContain("ИИ-трафик");
-    expect(html).toContain("ключ Заставы");
+    expect(html).toContain("VPN Заставы");
     expect(html).toContain("РФ-сайты и остальные программы");
-    expect(html).toContain("Через ваш VPN");
-    expect(html).toContain("Защита активна · DNS-проверка недоступна");
+    expect(html).toContain("Ваш VPN");
+    expect(html).toContain("Защита активна · часть проверок DNS недоступна");
     expect(html).not.toContain("Риск: есть замечания");
     expect(html).toContain("TunnelBear");
     expect(html).toContain("Переключить Заставу в «Через ваш VPN»");
@@ -434,7 +434,7 @@ describe("Wave 4A: Раздельный статус в TrayPopover и OverviewH
       }),
     );
     expect(userVpnHtml).toContain("Весь трафик");
-    expect(userVpnHtml).toContain("Через ваш VPN");
+    expect(userVpnHtml).toContain("Ваш VPN");
     expect(userVpnHtml).toContain("Застава страхует ИИ-приложения поверх вашего VPN");
     expect(userVpnHtml).toContain('title="very-long-subdomain.cloudcode-pa.googleapis.com"');
 
@@ -481,7 +481,7 @@ describe("Wave 4A: Раздельный статус в TrayPopover и OverviewH
     expect(hybridHtml).toContain("Gemini, Antigravity");
     expect(hybridHtml).toContain("185.212.102.40");
     expect(hybridHtml).toContain("Остальной интернет и другие ИИ");
-    expect(hybridHtml).toContain("Через ваш VPN");
+    expect(hybridHtml).toContain("Ваш VPN");
 
     const offWithVpnHtml = renderToStaticMarkup(
       createElement(OverviewV4Screen, {

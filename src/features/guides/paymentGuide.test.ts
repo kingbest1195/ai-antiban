@@ -97,10 +97,12 @@ describe("PaymentGuide inside GuidesScreen", () => {
     expect(html).toContain("СберБанк Онлайн");
     expect(html).toContain("Apple Card");
     expect(html).toContain("+60%");
+    expect(html).toContain("20–40%+");
+    expect(html).not.toContain("цена близка к курсу ЦБ");
 
     // Компактные нюансы Kupikod
     expect(html).toContain("Важные нюансы");
-    expect(html).toContain("25–34%");
+    expect(html).toContain("10–34%");
     expect(html).toContain("Kupicoins");
     expect(html).toContain("2 часов");
     expect(html).toContain("support@kupikod.com");
@@ -108,12 +110,17 @@ describe("PaymentGuide inside GuidesScreen", () => {
     expect(html).toContain("Пропуск Kupikod");
     expect(html).toContain("299");
 
-    // WantToPay и Плати по миру + сохранение реферальных URL только в данных для перехода по кнопке
+    // WantToPay, Плати по миру и TBC Bank (Грузия)
     expect(html).toContain("Easy");
     expect(html).toContain("Smart");
     expect(html).toContain("предоплаченная");
     expect(html).toContain("$0.25–$1.00");
     expect(html).toContain("Для подписок");
+    expect(html).toContain("банка-партнёра");
+    expect(html).toContain("TBC Bank (Грузия)");
+    expect(html).toContain("10-летний биометрический загранпаспорт РФ");
+    expect(html).toContain("ФНС РФ");
+    expect(html).toContain("Unired");
 
     const wanttopay = VIRTUAL_CARD_PROVIDERS.find((p) => p.id === "wanttopay");
     const platipomiru = VIRTUAL_CARD_PROVIDERS.find((p) => p.id === "platipomiru");
@@ -273,7 +280,10 @@ describe("VpsGuide inside GuidesScreen", () => {
     expect(html).toContain("4 часа");
 
     const vultr = VPS_PROVIDERS.find((p) => p.id === "vultr");
+    const timeweb = VPS_PROVIDERS.find((p) => p.id === "timeweb");
     expect(vultr?.url).toBe("https://www.vultr.com/?ref=9936768");
+    expect(vultr?.description).toContain("РКН");
+    expect(timeweb?.price).toContain("330–500 ₽/мес");
     expect(VPS_PROVIDERS.some((p) => p.id === "ishosting")).toBe(false);
     for (const p of VPS_PROVIDERS) {
       expect(p.badge).not.toBe(p.badge.toUpperCase());

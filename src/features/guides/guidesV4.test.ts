@@ -26,7 +26,7 @@ describe("GuidesV4Screen", () => {
       createElement(GuidesV4Screen, { onPinIp: vi.fn(), currentIp: "185.212.102.40" }),
     );
     expect(html).toContain("Гайды бесплатны.");
-    expect(html).toContain('<h3 class="zs-card__title">Свой VPN</h3><span class="zs-badge zs-badge--ok">Бесплатно</span>');
+    expect(html).toContain('<h3 class="zs-card__title">Свой сервер (VPS)</h3><span class="zs-badge zs-badge--ok">Бесплатно</span>');
     expect(html).toContain("HostVDS");
     expect(html).toContain("🇳🇱 Нидерланды");
     expect(html).toContain("🇺🇸 США");
@@ -72,6 +72,10 @@ describe("GuidesV4Screen", () => {
     expect(html).toContain(CMD_VLESS_AUTO.command.replace(/</g, "&lt;"));
     expect(html).toContain(CMD_3XUI_VLESS.command.replace(/</g, "&lt;"));
     expect(html).toContain("Закрепить IP");
+    expect(html).toContain("Отдельный клиент ставить не обязательно");
+    expect(html).toContain("Hiddify ↗");
+    expect(html).toContain("v2rayN ↗");
+    expect(html).toContain("Streisand ↗");
   });
 
   it("рендерит CopyBlock-команды в разделе Каскад (CMD_XRAY_CORE, CMD_XRAY_CASCADE)", () => {
@@ -85,6 +89,9 @@ describe("GuidesV4Screen", () => {
     expect(html).toContain(CMD_XRAY_CORE.command);
     expect(html).toContain(CMD_XRAY_CASCADE.command);
     expect(html).toContain("Закрепить IP");
+    expect(html).toContain("Hiddify ↗");
+    expect(html).toContain("v2rayN ↗");
+    expect(html).toContain("Streisand ↗");
   });
 
   it("включает таб оплаты с виртуальными картами, нюансами, правилами 72ч/72ч и чёрным списком", () => {
@@ -93,6 +100,10 @@ describe("GuidesV4Screen", () => {
     );
     expect(payHtml).toContain(VIRTUAL_CARD_PROVIDERS[0].name);
     expect(payHtml).toContain("СберБанк Онлайн");
+    expect(payHtml).toContain("Открыть tbank.ru ↗");
+    expect(payHtml).toContain("СберБанк Онлайн ↗");
+    expect(payHtml).toContain("Открыть tbcbank.ge ↗");
+    expect(payHtml).toContain("Unired ↗");
     expect(payHtml).toContain("Важные нюансы");
     expect(payHtml).toContain("Главные правила оплаты и 72 ч защиты");
     expect(payHtml).toContain("российский номер РФ");
@@ -115,6 +126,11 @@ describe("GuidesV4Screen", () => {
     expect(smsHtml).toContain("российский номер РФ");
     expect(smsHtml).toContain("+7");
     expect(smsHtml).toContain("не Казахстан");
+    expect(smsHtml).toContain("Cellfie Грузия +995");
+    expect(smsHtml).toContain("Т-Банка");
+    expect(smsHtml).toContain("9eSIM");
+    expect(smsHtml).toContain("Открыть cellfie.ge ↗");
+    expect(smsHtml).toContain("9eSIM ↗");
     expect(smsHtml).toContain("Перейти в Чистую комнату (Шаг 2)");
     expect(smsHtml).not.toContain("Зелёное");
     expect(smsHtml).not.toContain("Жёлтое");
@@ -139,6 +155,11 @@ describe("GuidesV4Screen", () => {
     );
     expect(osHtml).toContain("Время и часовой пояс");
     expect(osHtml).toContain("Программы и терминал");
+    expect(osHtml).toContain("Codex");
+    expect(osHtml).toContain("Antigravity");
+    expect(osHtml).toContain("Покрыть только ИИ");
+    expect(osHtml).toContain("Покрыть весь интернет");
+    expect(osHtml).toContain("VPN Заставы");
     expect(osHtml).toContain("DNS, скрытие реального IP и утечки браузера");
     expect(osHtml).toContain("Закрепление рабочего IP");
     expect(osHtml).toContain("Синхронизировать");

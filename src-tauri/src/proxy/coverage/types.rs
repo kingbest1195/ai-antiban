@@ -1,3 +1,4 @@
+pub use crate::proxy::server::vpn_conflict::WindowsVpnAdvisory;
 use crate::state::CliMode;
 use crate::sysproxy::FileCtx;
 use crate::sysproxy::browser_policies::PolicyStore;
@@ -66,12 +67,35 @@ pub enum CoverageStatus {
     NotInstalled,
 }
 
+/// Canonical application category serialized as snake_case (`"terminal"` for consoles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppCategory {
+    Browser,
+    Desktop,
+    Ide,
+    Cli,
+    Terminal,
+}
+
+impl AppCategory {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Browser => "browser",
+            Self::Desktop => "desktop",
+            Self::Ide => "ide",
+            Self::Cli => "cli",
+            Self::Terminal => "terminal",
+        }
+    }
+}
+
 /// Individual application status within Zastava network protection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppCoverageItem {
     pub id: String,
     pub name: String,
-    pub category: String, // "browser" | "desktop" | "ide" | "cli"
+    pub category: String, // "browser" | "desktop" | "ide" | "cli" | "terminal"
     pub installed: bool,
     pub status: CoverageStatus,
     /// Same as `ai_requests` (kept for the old front end).
@@ -86,9 +110,16 @@ pub struct AppCoverageItem {
     pub manual_steps: Vec<String>,
     pub detail: String,
     /// The app is running but nothing of it reached the gateway: its requests probably go
-    /// around Zastava (Antigravity 2.x and Codex Desktop MSIX).
+    /// around Zastava (Antigravity 2.x, Codex Desktop MSIX, or AI desktop apps without traffic).
     #[serde(default)]
     pub bypass_suspected: bool,
+    /// Whether at least one process of this app / group is currently running.
+    #[serde(default)]
+    pub running: bool,
+    /// Concise Russian hint when a running terminal or browser needs to be reopened/restarted
+    /// to pick up CLI protection or browser PAC.
+    #[serde(default)]
+    pub needs_reopen_hint: Option<String>,
 }
 
 /// Comprehensive snapshot of application protection coverage and proxy chaining.
@@ -128,6 +159,12 @@ pub struct CoverageSnapshot {
     /// Active macOS third-party VPN conflict overriding `scutil --proxy`.
     #[serde(default)]
     pub third_party_vpn_conflict: Option<crate::sysproxy::VpnConflictInfo>,
+    /// Diagnostic advisory for active Windows third-party VPN clients (`Zero-LOLBin`).
+    #[serde(default)]
+    pub windows_vpn_advisory: Option<WindowsVpnAdvisory>,
+    /// Soft hint when Direct mode runs without split tunnel and recent regular probe went offline.
+    #[serde(default)]
+    pub direct_vpn_compat_hint: bool,
 }
 
 /// What kind of connection reached the gateway.
@@ -167,7 +204,7 @@ pub(super) fn system_clock() -> Clock {
     })
 }
 
-pub const KNOWN_IDS: [&str; 16] = [
+pub const KNOWN_IDS: [&str; 24] = [
     "browsers",
     "claude-desktop",
     "chatgpt-desktop",
@@ -184,7 +221,20 @@ pub const KNOWN_IDS: [&str; 16] = [
     "node-cli",
     "python-cli",
     "curl",
+    "terminal",
+    "iterm2",
+    "warp",
+    "ghostty",
+    "alacritty",
+    "kitty",
+    "wezterm",
+    "windows-terminal",
 ];
+
+/// Hint shown when a running terminal started before CLI protection was enabled.
+pub const TERMINAL_REOPEN_HINT: &str = "Переоткройте терминал, чтобы подхватить защиту CLI";
+/// Hint shown when a running browser still needs restart to apply PAC.
+pub const BROWSER_RESTART_HINT: &str = "Перезапустите браузер, чтобы применить защиту";
 
 /// The PAC address the gateway serves.
 pub fn pac_url_for(addr: SocketAddr) -> String {
@@ -222,6 +272,12 @@ pub(crate) struct CoverageEnv<'a> {
     pub chained_proxy: Option<String>,
     /// Whether the JetBrains settings format is trusted (see [`JETBRAINS_XML_CONFIRMED`]).
     pub jetbrains_xml_confirmed: bool,
+    /// Whether all enabled providers run in Direct mode (no `zastava://` key route active).
+    pub direct_mode: bool,
+    /// Whether `split_tunnel_mode` is enabled in `AppStateData`.
+    pub split_tunnel_mode: bool,
+    /// Whether `NetworkGuard::has_recent_regular_probe_offline()` is true.
+    pub recent_regular_probe_offline: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

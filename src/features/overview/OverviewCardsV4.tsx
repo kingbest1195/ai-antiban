@@ -1,7 +1,13 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Button, Icon } from "../../ui";
 import type { HeroTone } from "../../ui";
-import { buildAiRhythmViewModel, formatPeakHour, formatProductName } from "../ai-dna/aiDnaModel";
+import {
+  buildAiRhythmViewModel,
+  formatAiHours,
+  formatPeakHour,
+  formatProductName,
+  pluralRu,
+} from "../ai-dna/aiDnaModel";
 import { StarNudgeBanner } from "../supporter";
 import { getAiRhythmStats, type AiRhythmSummary } from "../../utils/api/aiDna";
 import type { V33State } from "../../utils/api/supporter";
@@ -127,6 +133,15 @@ export function OverviewWeekTeaser({
   const resolvedLabel = archetypeLabel ?? teaser?.label ?? "Сводка недели и ритм в ИИ";
   const resolvedQuote =
     quoteText ?? teaser?.quote ?? "Локальная карточка для соцсетей: собирается на устройстве без сети.";
+  const hasStats = Boolean(liveSummary && (liveSummary.total_ai_hits > 0 || liveSummary.active_days > 0));
+  const hoursBadge = hasStats ? formatAiHours(liveSummary?.estimated_ai_hours) : null;
+  const leaksCount = liveSummary?.window_intercepted_leaks ?? 0;
+  const leaksBadge = hasStats
+    ? leaksCount > 0
+      ? `${leaksCount} ${pluralRu(leaksCount, "сбой отражён", "сбоя отражено", "сбоев отражено")}`
+      : "0 сбоев за неделю"
+    : null;
+  const topProductName = liveSummary?.top_product ? formatProductName(liveSummary.top_product) : null;
 
   return (
     <section className="zs-card za-teaser" aria-label="Твоя неделя в ИИ">
@@ -139,6 +154,15 @@ export function OverviewWeekTeaser({
           <p className="zs-row__sub">{resolvedLabel}</p>
         </div>
       </div>
+      {hasStats && (
+        <div className="za-mini" data-testid="week-teaser-metrics">
+          {hoursBadge && hoursBadge !== "—" && (
+            <span className="za-chipx">~{hoursBadge} в ИИ</span>
+          )}
+          {leaksBadge && <span className="za-chipx">{leaksBadge}</span>}
+          {topProductName && <span className="za-chipx">Лидер: {topProductName}</span>}
+        </div>
+      )}
       <p className="za-quote">{resolvedQuote}</p>
       <Button variant="secondary" icon="download" onClick={onOpenWeek}>
         Открыть карточку

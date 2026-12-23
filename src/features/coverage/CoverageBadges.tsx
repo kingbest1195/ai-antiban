@@ -26,6 +26,7 @@ export const COVERAGE_ICONS: Record<AppCoverageItem["category"], IconName> = {
   desktop: "shield",
   ide: "term",
   cli: "term",
+  terminal: "term",
 };
 
 export const coverageRowTone = (view: CoverageView): RowTone =>

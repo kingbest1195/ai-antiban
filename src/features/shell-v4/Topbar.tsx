@@ -1,7 +1,9 @@
-import { RefreshCw } from "lucide-react";
+import { Bug, Compass, RefreshCw } from "lucide-react";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { V4_MASCOT_COPY, V4_SECTION_TITLES, V4_SHELL_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { hasCountryMention } from "../../shared/lib/country";
 import type { ProviderId } from "../../types";
+import type { ExplainTargetProps } from "../mascot";
 import type { ShellV4RouteGroup, ShellV4SectionId, ShellV4Status } from "./types";
 
 const PROVIDER_DISPLAY_NAMES: Record<ProviderId, string> = {
@@ -101,7 +103,7 @@ function formatRouteGroupTitle(group: ShellV4RouteGroup): string {
   const geo = group.countryLabel || group.countryCode || "";
   let routePart: string;
   if (group.isDirect) {
-    routePart = geo ? `Через текущий VPN — ${geo}` : "Через текущий VPN";
+    routePart = geo ? `Через ваш VPN — ${geo}` : "Через ваш VPN";
   } else if (group.routeLabel) {
     if (group.countryCode && hasCountryMention(group.routeLabel, group.countryCode)) {
       const hasCode = new RegExp(`(^|[^A-Z0-9])${group.countryCode}([^A-Z0-9]|$)`, "i").test(group.routeLabel);
@@ -122,6 +124,9 @@ export interface TopbarProps {
   isCompact?: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
+  onOpenBugReport?: () => void;
+  onStartTour?: () => void;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 function resolveTopBadge(status: ShellV4Status, isCompact: boolean) {
@@ -142,14 +147,19 @@ function resolveTopBadge(status: ShellV4Status, isCompact: boolean) {
   return { text, cls: "zs-badge--ok", dot: "za-dot--ok za-dot--live" };
 }
 
-/** Верхняя полоса окна DS v4: заголовок раздела, статус и «Обновить». */
+/** Верхняя полоса окна DS v4: заголовок раздела, статус, «Тур», «Нашли баг?» и «Обновить». */
 export function Topbar({
   section,
   status,
   isCompact = false,
   onRefresh,
   refreshing = false,
+  onOpenBugReport,
+  onStartTour,
+  getExplainProps,
 }: TopbarProps) {
+  const explainAttrs = (key: ExplainKey): Partial<ExplainTargetProps> =>
+    getExplainProps ? getExplainProps(key) : { "data-explain": key };
   const badge = resolveTopBadge(status, isCompact);
   const multiRoutes =
     status.protectionOn &&
@@ -195,17 +205,42 @@ export function Topbar({
           })}
         </div>
       ) : (
-        <span className={`zs-badge ${badge.cls}`}>
+        <span className={`zs-badge ${badge.cls}`} title={badge.text}>
           <span className={`za-dot ${badge.dot}`} aria-hidden="true" />
-          {badge.text}
+          <span className="za-top__badge-text">{badge.text}</span>
         </span>
       )}
+      <button
+        className="zs-btn zs-btn--quiet zs-btn--sm za-top__tour"
+        type="button"
+        aria-label={V4_SHELL_COPY.tourAria}
+        title={V4_SHELL_COPY.tourAria}
+        onClick={onStartTour}
+        {...explainAttrs("tour")}
+      >
+        <Compass className="zs-ic" strokeWidth={1.75} aria-hidden="true" />
+        {!isCompact && <span>{V4_SHELL_COPY.tourBtn}</span>}
+      </button>
+      <button
+        className="zs-btn zs-btn--quiet zs-btn--sm za-top__bug"
+        type="button"
+        aria-label={V4_SHELL_COPY.bugReportBtn}
+        title={V4_SHELL_COPY.bugReportBtn}
+        onClick={onOpenBugReport}
+        {...explainAttrs("bugReport")}
+      >
+        <Bug className="zs-ic" strokeWidth={1.75} aria-hidden="true" />
+        {!isCompact && <span>{V4_SHELL_COPY.bugReportBtn}</span>}
+      </button>
       {onRefresh && (
         <button
-          className="zs-btn zs-btn--quiet zs-btn--sm"
+          className="zs-btn zs-btn--quiet zs-btn--sm za-top__refresh"
           type="button"
+          aria-label={refreshing ? V4_SHELL_COPY.refreshBusyBtn : V4_SHELL_COPY.refreshBtn}
+          title={refreshing ? V4_SHELL_COPY.refreshBusyBtn : V4_SHELL_COPY.refreshBtn}
           onClick={onRefresh}
           disabled={refreshing}
+          {...explainAttrs("refresh")}
         >
           <RefreshCw className="zs-ic" strokeWidth={1.75} aria-hidden="true" />
           <span>{refreshing ? V4_SHELL_COPY.refreshBusyBtn : V4_SHELL_COPY.refreshBtn}</span>

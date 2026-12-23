@@ -343,6 +343,12 @@ describe("F2: QuotaCockpitV4Card и quotaCockpitModel", () => {
     expect(usedVm.items.find((i) => i.id === "codex")?.windows.map((w) => w.displayPct)).toEqual([16, 25]);
     expect(usedVm.items.find((i) => i.id === "claude")?.windows.map((w) => w.displayPct)).toEqual([12, 35]);
     expect(usedVm.items.find((i) => i.id === "antigravity")?.windows.map((w) => w.displayPct)).toEqual([32, 70, 0, 5]);
+    expect(usedVm.items.find((i) => i.id === "antigravity")?.windows.map((w) => w.shortLabel)).toEqual([
+      "Gemini 5ч",
+      "Gemini · Нед",
+      "Claude/GPT 5ч",
+      "Claude/GPT · Нед",
+    ]);
 
     const remVm = buildQuotaCockpitViewModel(snap, snap.collectedAt, "remaining");
     expect(remVm.items.find((i) => i.id === "codex")?.windows.map((w) => w.displayPct)).toEqual([84, 75]);
@@ -524,9 +530,24 @@ describe("F2: QuotaCockpitV4Card и quotaCockpitModel", () => {
     expect(html).toContain("кэш/офлайн");
     expect(html).toContain("OpenRouter");
     expect(html).toContain("$18.75");
-    expect(html).toContain("Запасной аэродром");
-    expect(html).toContain("Авто-Телепорт правил");
+    expect(html).toContain("Запасная комната");
+    expect(html).toContain("Откроет другой чистый профиль браузера, если лимит текущего аккаунта закончился");
+    expect(html).toContain("Перенести правила и контекст");
     expect(html).toContain("подключены (MacBook Pro)");
+    expect(html).toContain('data-explain="quotaDisplayMode"');
+    expect(html).toContain('data-explain="quotaRefresh"');
+    expect(html).toContain('data-explain="quotaProviderRow"');
+    expect(html).toContain('data-explain="quotaReserveRunway"');
+    expect(html).toContain('data-explain="quotaAutoTeleport"');
+
+    const unlinkedHtml = renderToStaticMarkup(
+      createElement(QuotaCockpitV4Card, {
+        initialSnapshot: snap,
+        initialGuardStatus: { enabled: false, connected: false, device_label: "", endpoint_url: "", last_ack_at: null },
+        onOpenSettings: vi.fn(),
+      }),
+    );
+    expect(unlinkedHtml).toContain('data-explain="telegramGuard"');
   });
 
   it("balanceOverviewColumns размещает QuotaCockpit в более короткой колонке в wide и в стек в compact", () => {

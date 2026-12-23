@@ -15,17 +15,21 @@ export type {
   WatchdogMascotProps,
 } from "./WatchdogMascot";
 export {
+  ACTIVE_APP_STATUS_EXPLAIN_KEY,
   EXPLAIN_HIDE_DELAY_MS,
   EXPLAIN_SHOW_DELAY_MS,
   GUARDIAN_EASTER_REPLIES,
   GUARDIAN_REPLY_DURATION_MS,
   MascotSayBubble,
   createExplainController,
+  getActiveAppExplainProps,
+  getActiveAppStatusExplainKey,
   getFeatureMascotHint,
   getGuardianEasterReply,
   useMascotExplain,
 } from "./mascotExplain";
 export type {
+  ActiveAppPillStatus,
   ExplainController,
   ExplainControllerOptions,
   ExplainTargetProps,

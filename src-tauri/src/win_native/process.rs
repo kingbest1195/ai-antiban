@@ -90,7 +90,7 @@ mod win {
         Ok(String::from_utf16_lossy(&buf[..len as usize]))
     }
 
-    pub fn query_process_start_unix(pid: u32) -> Result<u64, String> {
+    fn query_process_creation_filetime(pid: u32) -> Result<FILETIME, String> {
         let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
             .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
         let _guard = HandleGuard(handle);
@@ -102,7 +102,18 @@ mod win {
         );
         unsafe { GetProcessTimes(handle, &mut created, &mut exit, &mut kernel, &mut user) }
             .map_err(|e| format!("GetProcessTimes({pid}) failed: {e}"))?;
+        Ok(created)
+    }
+
+    pub fn query_process_start_unix(pid: u32) -> Result<u64, String> {
+        let created = query_process_creation_filetime(pid)?;
         super::filetime_to_unix_secs(created.dwLowDateTime, created.dwHighDateTime)
+            .ok_or_else(|| format!("Invalid FILETIME for pid {pid}"))
+    }
+
+    pub fn query_process_start_ms(pid: u32) -> Result<u64, String> {
+        let created = query_process_creation_filetime(pid)?;
+        super::filetime_to_unix_ms(created.dwLowDateTime, created.dwHighDateTime)
             .ok_or_else(|| format!("Invalid FILETIME for pid {pid}"))
     }
 
@@ -194,13 +205,19 @@ pub fn query_process_image_path(pid: u32) -> Result<String, String> {
     }
 }
 
-/// Converts a Win32 `FILETIME` (100ns intervals since 1601-01-01 UTC) to Unix epoch seconds.
-pub fn filetime_to_unix_secs(low: u32, high: u32) -> Option<u64> {
+/// Converts a Win32 `FILETIME` (100ns intervals since 1601-01-01 UTC) to Unix epoch ms.
+pub fn filetime_to_unix_ms(low: u32, high: u32) -> Option<u64> {
     const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
     let ticks = ((high as u64) << 32) | (low as u64);
     ticks
         .checked_sub(WINDOWS_TO_UNIX_EPOCH_100NS)
-        .map(|d| d / 10_000_000)
+        .map(|d| d / 10_000)
+        .filter(|&ms| ms > 0)
+}
+
+/// Converts a Win32 `FILETIME` (100ns intervals since 1601-01-01 UTC) to Unix epoch seconds.
+pub fn filetime_to_unix_secs(low: u32, high: u32) -> Option<u64> {
+    filetime_to_unix_ms(low, high).map(|ms| ms / 1000)
 }
 
 /// Returns the process creation time as Unix epoch seconds via native Win32 `GetProcessTimes`.
@@ -213,6 +230,19 @@ pub fn query_process_start_unix(pid: u32) -> Result<u64, String> {
     {
         let _ = pid;
         Err("query_process_start_unix is only supported on Windows".to_string())
+    }
+}
+
+/// Returns the process creation time as Unix epoch milliseconds via native Win32 `GetProcessTimes`.
+pub fn query_process_start_ms(pid: u32) -> Result<u64, String> {
+    #[cfg(target_os = "windows")]
+    {
+        win::query_process_start_ms(pid)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        Err("query_process_start_ms is only supported on Windows".to_string())
     }
 }
 

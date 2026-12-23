@@ -98,13 +98,15 @@ describe("F13 Scenario 17: manualSetup и CoverageAppRow для Codex Desktop (M
     bypass_suspected: true,
   });
 
-  it("buildManualSetup строит шаги про системный TUN VPN и Codex CLI / IDE без кнопки защиты", () => {
+  it("buildManualSetup строит шаги про общий режим вашего VPN и Codex CLI / IDE без кнопки защиты", () => {
     const setup = buildManualSetup(codexDesktopOff, makeSnap([codexDesktopOff]));
     expect(setup.protection).toBeNull();
     expect(setup.warning?.title).toContain("Codex Desktop (MSIX)");
     expect(setup.steps.length).toBe(2);
     const text = setup.steps.map((s) => `${s.title} ${s.text}`).join(" ");
-    expect(text).toContain("TUN");
+    expect(text).toContain("в общем режиме");
+    expect(text).not.toContain("TUN");
+    expect(text).not.toContain("PAC");
     expect(text).toContain("Codex CLI");
     expect(text).toContain("VS Code");
     expect(text).toContain("Cursor");

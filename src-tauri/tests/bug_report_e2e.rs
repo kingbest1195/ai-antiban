@@ -387,3 +387,60 @@ async fn send_bug_report_falls_back_from_primary_transport_error_to_fallback_cli
     assert!(res.ok);
     assert_eq!(hits_ok.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bug_report_bundle_includes_sanitized_windows_vpn_advisory() {
+    use zastava_lib::commands::sysproxy::{
+        append_sanitized_windows_vpn_advisory, format_sanitized_windows_vpn_advisory,
+    };
+    use zastava_lib::proxy::WindowsVpnAdvisory;
+
+    let advisory = WindowsVpnAdvisory {
+        adapters: vec![
+            "Hiddify Next".to_string(),
+            "Tunnel socks5://u:secretpass@203.0.113.99:1080".to_string(),
+        ],
+        outline_service_running: true,
+        wininet_heal_suspended: true,
+        summary: Some("Активный VPN (Hiddify Next) token=supersecret123 198.51.100.42".to_string()),
+    };
+
+    let formatted = format_sanitized_windows_vpn_advisory(&advisory);
+    assert!(formatted.starts_with("windows_vpn_advisory:"));
+    assert!(formatted.contains("Hiddify Next"));
+    assert!(formatted.contains("outline_service_running=true"));
+    assert!(formatted.contains("wininet_heal_suspended=true"));
+    for secret in [
+        "secretpass",
+        "203.0.113.99",
+        "supersecret123",
+        "198.51.100.42",
+    ] {
+        assert!(
+            !formatted.contains(secret),
+            "leaked `{secret}` in `{formatted}`"
+        );
+    }
+
+    let mut entries = Vec::new();
+    append_sanitized_windows_vpn_advisory(&mut entries, Some(&advisory));
+    append_sanitized_windows_vpn_advisory(&mut entries, None);
+    assert_eq!(entries.len(), 1);
+
+    let state = make_state_with_secrets().await;
+    let data = state.get_data().await;
+    let stats = state.get_gateway_stats().await;
+    let bundle = zastava_lib::diagnostics::build_sanitized_diagnostic_bundle(
+        &data,
+        &stats,
+        &std::collections::HashMap::new(),
+        true,
+        false,
+        8899,
+        None,
+        &entries,
+    );
+    assert_eq!(bundle.recent_diagnostics.len(), 1);
+    assert!(bundle.recent_diagnostics[0].contains("windows_vpn_advisory:"));
+    assert!(bundle.recent_diagnostics[0].contains("Hiddify Next"));
+}

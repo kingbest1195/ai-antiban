@@ -19,9 +19,12 @@ import {
   runConcurrentFullAudit, shouldInvalidateOnPauseStatus, shouldSuppressSelfHeal,
 } from "./gatewayReports";
 import type { ShowToast } from "./useToasts";
+import { useDocumentVisible } from "./useDocumentVisible";
 import { refreshSharedOsTzStatus } from "./useTimezoneSync";
 import { useWakeResilience } from "./useWakeResilience";
 import { pickWorstReport } from "../../features/checks/checksModel";
+
+export const COVERAGE_POLL_MS = 15_000;
 
 export {
   CHECK_SLOTS, FOCUS_REFRESH_MS, STALE_REPORT_MS, applyProgress, dataAge, emptyPartial,
@@ -345,12 +348,28 @@ export function useGatewayState({ showToast, dismissByPrefix, refreshGatewayStat
     wasStartupPendingRef.current = startupPending;
     if (startupPending) return;
     getSysproxyStatus().then(setSysproxyActive).catch(() => {});
-    refreshCoverage();
-    if (wasStartupPending) {
-      void refreshSharedOsTzStatus(targetTzRef.current);
-      if (inFlight.current === 0 && !guardSuppressedRef.current) void runFullAuditRef.current(false, true);
-    }
+    const willRunFullAudit = wasStartupPending && inFlight.current === 0 && !guardSuppressedRef.current;
+    if (!willRunFullAudit) refreshCoverage();
+    if (wasStartupPending) void refreshSharedOsTzStatus(targetTzRef.current);
+    if (willRunFullAudit) void runFullAuditRef.current(false, true);
   }, [startupPending, refreshCoverage]);
+
+  const refreshCoverageRef = useRef(refreshCoverage);
+  refreshCoverageRef.current = refreshCoverage;
+  const isDocumentVisible = useDocumentVisible({
+    onResume: () => {
+      if (!startupPending) void refreshCoverageRef.current();
+    },
+  });
+
+  // Видимость-зависимый фоновый опрос покрытия для ActiveAppsStrip (пауза при скрытом окне по F0.3).
+  useEffect(() => {
+    if (startupPending || !isDocumentVisible) return;
+    const timer = globalThis.setInterval(() => {
+      void refreshCoverageRef.current();
+    }, COVERAGE_POLL_MS);
+    return () => globalThis.clearInterval(timer);
+  }, [startupPending, isDocumentVisible]);
 
   // Стартовый аудит.
   useEffect(() => {

@@ -122,6 +122,8 @@ pub async fn enable_cli_protection(
                 .to_string()
         }));
     }
+    proxy_manager.coverage.sync_cli_protection_enabled(true);
+    proxy_manager.coverage.invalidate_facts();
     auditor.resolver.check_cache().os.clear().await;
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
     let _ = app.emit("tray://state-changed", ());
@@ -140,6 +142,7 @@ pub async fn check_cli_protection_status() -> Result<bool, String> {
 pub async fn disable_cli_protection(
     app: tauri::AppHandle,
     auditor: tauri::State<'_, auditor::Auditor>,
+    proxy_manager: tauri::State<'_, proxy::ProxyManager>,
 ) -> Result<bool, String> {
     let report = tokio::task::spawn_blocking(sysproxy::disable_cli_protection)
         .await
@@ -147,6 +150,8 @@ pub async fn disable_cli_protection(
     if report.has_failures() {
         return Err(PARTIAL_RESTORE_TEXT.to_string());
     }
+    proxy_manager.coverage.sync_cli_protection_enabled(false);
+    proxy_manager.coverage.invalidate_facts();
     auditor.resolver.check_cache().os.clear().await;
     auditor.set_protection_flags(crate::commands::audit::read_runtime_protection_flags().await);
     let _ = app.emit("tray://state-changed", ());

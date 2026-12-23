@@ -1,7 +1,9 @@
 # Homebrew Cask template for kingbest1195/homebrew-zastava (Casks/zastava.rb)
 # Install via: brew install --cask kingbest1195/zastava/zastava
-# Note: Official Homebrew/homebrew-cask submission follows Goal #1 notarization
-# (Apple Developer ID + xcrun notarytool, required by Homebrew 5.0 policy for new casks).
+# Stage 3 notarized DMG: signed with Apple Developer ID (inside-out, no --deep, preserving
+# pinned mihomo SHA-256) + xcrun notarytool + stapled ticket on Zastava_<version>_universal.dmg
+# bundling Zastava.app/Contents/Library/SystemExtensions/dev.zastava.app.packet-tunnel.systemextension.
+# Official Homebrew/homebrew-cask submission requires this notarized Stage 3 DMG per Homebrew 5.0 policy.
 cask "zastava" do
   version "3.3.1"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"

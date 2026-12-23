@@ -53,11 +53,18 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
             match ev {
                 PowerEvent::WillSleep => {
                     let _ = ai_dna.flush_now();
+                    crate::tunnel::notify_tunnel_fail_closed_suspend();
                     guard.on_os_sleep().await;
                 }
                 PowerEvent::DidWake => {
                     crate::sysproxy::platform::invalidate_temp_dns_cache();
                     let _ = guard.on_os_wake().await;
+                    if !guard.is_manual_killswitch()
+                        && !guard.is_paused()
+                        && !guard.any_provider_gate_blocked()
+                    {
+                        crate::tunnel::notify_tunnel_fail_closed_resume();
+                    }
                 }
                 PowerEvent::NetworkChanged => {
                     let now = Instant::now();

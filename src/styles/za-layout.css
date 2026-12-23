@@ -74,22 +74,78 @@
   border-bottom: 1px solid var(--line);
 }
 
-.za-top__title {
+.za-win .za-top__title {
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap;
+  text-wrap: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .za-top__spacer {
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
 }
 
 .za-top > .zs-btn,
-.za-top > .zs-badge {
+.za-top > .zs-badge,
+.za-top__route-pill,
+.za-top__tour,
+.za-top__bug,
+.za-top__refresh {
   flex: none;
+  height: 28px;
+  min-height: 28px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+}
+
+.za-top > .zs-badge,
+.za-top__route-pill {
+  padding: 0 10px;
+}
+
+.za-top > .zs-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.za-top__badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.za-top > .zs-btn,
+.za-top__tour,
+.za-top__bug,
+.za-top__refresh {
+  justify-content: center;
+  padding: 0 10px;
+}
+
+.za-top__bug,
+.za-top__tour,
+.za-top__refresh {
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--ink-2);
+}
+
+.za-top__bug:hover,
+.za-top__tour:hover,
+.za-top__refresh:hover {
+  background: var(--bg-3);
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 .za-top__routes {
@@ -128,18 +184,51 @@
 }
 
 .za-win--compact .za-top {
-  gap: var(--space-2);
-  height: auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+  height: 52px;
   min-height: 52px;
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-2);
-  flex-wrap: wrap;
-  row-gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
 }
 
 .za-win--compact .za-top__title {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-wrap: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.za-win--compact .za-top__spacer {
+  display: none;
+}
+
+.za-win--compact .za-top__routes {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.za-win--compact .za-top > .zs-badge,
+.za-win--compact .za-top__route-pill {
+  flex-shrink: 0;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
+
+.za-win--compact .za-top > .zs-btn {
+  flex-shrink: 0;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  justify-content: center;
 }
 
 .za-win--compact .za-top__routes--dense .za-top__route-latency {
@@ -148,6 +237,50 @@
 
 .za-win--compact .za-top > .zs-btn span:not(.zi):not(.za-kbd) {
   display: none;
+}
+
+@media (max-width: 920px) {
+  .za-top {
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+  }
+
+  .za-top > .zs-badge {
+    max-width: 180px;
+    overflow: hidden;
+  }
+
+  .za-top__routes {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .za-top__route-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 7px;
+    overflow: hidden;
+  }
+
+  .za-top__routes--dense .za-top__route-latency {
+    display: none;
+  }
+
+  .za-top > .zs-btn {
+    flex: none;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .za-top > .zs-btn span:not(.zi):not(.za-kbd) {
+    display: none;
+  }
 }
 
 .za-scroll,
@@ -221,10 +354,9 @@
   flex-shrink: 0;
 }
 
-.za-win--compact .za-top { padding: 0 var(--space-4); }
 .za-win--compact .za-scroll { padding: var(--space-4); }
 .za-win--compact .za-page { gap: var(--space-4); }
-.za-win--compact .za-top .zs-badge { max-width: none; }
+.za-win--compact .za-top .zs-badge { max-width: 160px; }
 
 .za-grid2 {
   display: grid;
@@ -255,6 +387,13 @@
 .za-win--compact .za-grid2--feed {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
+}
+
+@media (max-width: 860px) {
+  .za-grid2--feed {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
 }
 
 .za-win--compact .za-col > .za-fill {
@@ -323,16 +462,4 @@
 .za-win .zs-input::placeholder {
   font-family: var(--font-sans);
   font-size: 13px;
-}
-
-.za-overview-bug-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--bg-1);
-  border: 1px solid var(--line);
 }

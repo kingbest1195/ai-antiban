@@ -112,7 +112,10 @@
 .zs-anim-radar__sweep{transform-origin:28px 28px;opacity:.25}
 .zs-anim-radar--scanning .zs-anim-radar__sweep{opacity:.95;animation:zs-radar-spin 2.2s linear infinite}
 .zs-anim-radar__layers{flex:1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.zs-anim-radar__layer{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:var(--radius-sm);background:var(--bg-1);font-size:12px;line-height:16px;color:var(--ink-2)}
+.za-win--compact .zs-anim-radar__layers{grid-template-columns:minmax(0,1fr)}
+.zs-anim-radar__layer{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;padding:5px 8px;border-radius:var(--radius-sm);background:var(--bg-1);font-size:12px;line-height:16px;color:var(--ink-2)}
+.zs-anim-radar__layer>span:not(.zs-anim-radar__dot):not(.zs-tip){flex:1;min-width:0}
+.zs-anim-radar__layer>.zs-tip{flex:none}
 .zs-anim-radar__layer--active{color:var(--ink);background:var(--brand-soft)}
 .zs-anim-radar__layer--ok{color:var(--brand-text)}
 .zs-anim-radar__layer--warn{color:var(--warn-text);background:color-mix(in srgb,var(--warn-soft) 55%,var(--bg-1))}

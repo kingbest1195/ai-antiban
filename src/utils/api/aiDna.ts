@@ -16,6 +16,7 @@ export interface AiRhythmSummary {
   top_stack: AiProductId[];
   peak_local_hour: number | null;
   hours_local: number[];
+  weekday_hits?: number[];
   total_ai_hits: number;
   active_days: number;
   estimated_ai_hours: number;
@@ -71,6 +72,7 @@ function buildMockAiRhythmSummary(windowDays = 7): AiRhythmSummary {
     top_stack: ["claude", "antigravity", "codex"],
     peak_local_hour: 1,
     hours_local: hours,
+    weekday_hits: [42 * scale, 48 * scale, 56 * scale, 44 * scale, 39 * scale, 24 * scale, 20 * scale],
     total_ai_hits: 273 * scale,
     active_days: days >= 30 ? 19 : 6,
     estimated_ai_hours: days >= 30 ? 42 : 14,

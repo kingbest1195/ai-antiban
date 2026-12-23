@@ -57,9 +57,22 @@ export const backup = {
     },
   },
   profiles: {
-    section: "Профили Claude Desktop",
+    section: "Профили Claude",
     title: "Отдельные аккаунты",
     text: "У каждого профиля свои сессии, идентификатор устройства и кэш. Блокировка одного аккаунта не затрагивает остальные.",
+    scopeTitle: "Что переключает и очищает Застава",
+    scopeBadges: [
+      "Claude Desktop",
+      "Claude Code CLI + Keychain",
+      "Метки устройства",
+      "Браузер — через Чистую комнату",
+    ] as const,
+    scopeStepsTitle: "Как происходит переключение",
+    scopeSteps: [
+      "1) Застава сама закроет Claude Desktop и сохранит текущую сессию",
+      "2) Переключит учётку, CLI/Keychain и привязанный IP",
+      "3) Откройте Claude заново (а браузерные аккаунты ведите в «Чистой комнате»)",
+    ] as const,
     create: "Создать профиль",
     refresh: "Обновить список профилей",
     active: "Активен",
@@ -92,6 +105,9 @@ export const backup = {
     safeLogoutSummaryText:
       "Вышли из Claude Desktop и Claude Code CLI. В Safari и других браузерах нужно выйти из claude.ai вручную",
     safeLogoutSummaryBrowsers: "Обнаружены открытые браузеры — проверьте выход из claude.ai в каждом:",
+    safeLogoutSummaryCliCleared: "Очищены токены и кэш входа:",
+    safeLogoutSummaryIdes:
+      "Обнаружены открытые IDE с расширением Claude — перелогиньтесь внутри расширения (данные редактора не трогались):",
     safeLogoutSummaryCooldown: (formattedDuration: string) =>
       `4-часовой таймер смены IP (${formattedDuration}) активен — не открывайте Claude и не меняйте IP/VPN до его завершения.`,
     safeLogoutSummaryOpenClaude: "Открыть claude.ai",

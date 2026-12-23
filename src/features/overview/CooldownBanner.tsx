@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, Button } from "../../ui";
 import { overview as copy } from "../../shared/copy/ru";
 import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
+import { useDocumentVisible } from "../../shared/hooks/useDocumentVisible";
 import { clearIpChangeCooldown } from "../../utils/api";
 import { formatCooldownHms } from "../backup/profileModel";
 
@@ -26,20 +27,23 @@ export function CooldownBanner({ cooldownUntil, onCleared, onToast }: CooldownBa
   const [nowSec, setNowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
   const [clearing, setClearing] = useState(false);
   const [clearedFor, setClearedFor] = useState<number | null>(null);
+  const syncNow = useCallback(() => setNowSec(Math.floor(Date.now() / 1000)), []);
+  const isVisible = useDocumentVisible({ onResume: syncNow });
 
   const isSuppressed = clearedFor !== null && clearedFor === cooldownUntil;
   const remaining = isSuppressed ? 0 : remainingCooldownSeconds(cooldownUntil, nowSec);
 
   useEffect(() => {
-    setNowSec(Math.floor(Date.now() / 1000));
-    if (typeof cooldownUntil !== "number" || cooldownUntil <= Math.floor(Date.now() / 1000)) {
+    const currentSec = Math.floor(Date.now() / 1000);
+    setNowSec(currentSec);
+    if (!isVisible || typeof cooldownUntil !== "number" || cooldownUntil <= currentSec) {
       return;
     }
     const id = window.setInterval(() => {
       setNowSec(Math.floor(Date.now() / 1000));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [cooldownUntil]);
+  }, [cooldownUntil, isVisible]);
 
   if (remaining <= 0) return null;
 

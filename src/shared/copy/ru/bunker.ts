@@ -233,4 +233,46 @@ export const bunkerCopy = {
       },
     ],
   },
+  accounts: {
+    riskOverline: "Риск проверки личности и блокировки ИИ-аккаунтов",
+    riskAriaLabel: (score: number) => `Риск блокировки ИИ-аккаунтов: ${score} из 100`,
+    health: {
+      title: "Здоровье всех ИИ-аккаунтов",
+      aside: "Claude, ChatGPT, Gemini и Codex",
+      loading: "Собираем статус маршрутов и изоляции…",
+      statuses: {
+        protected: "Защищён",
+        attention: "Нужно внимание",
+        unconfigured: "Не настроен",
+      },
+      actions: {
+        open_clean_room: "Чистая комната",
+        open_connect: "Подключение",
+        open_claude: "Открыть Claude",
+        sync_os_tz: "Часовой пояс",
+        clean_antigravity_cache: "Очистить кэш",
+        cleaning_antigravity_cache: "Очищаем…",
+      },
+    },
+    traces: {
+      title: "Следы на компьютере",
+      lead: "Удаляем только локальные файлы входа, кэш сессий и ID устройства. Переписки, проекты и правила остаются.",
+      defaultSub: "Нужно будет войти заново",
+      antigravityName: "Antigravity / Gemini",
+      antigravitySub: "Кэш входа Google и регион сессии (проекты и правила сохраняются)",
+      cleanAuthCacheBtn: "Очистить кэш входа",
+      statusCleaned: (files: number) => `Очищено: ${files}`,
+      statusAlreadyClean: "Уже чисто",
+      antigravityCleanedTitle: "Кэш входа Antigravity очищен",
+      antigravityCleanedText: (files: number, backupPath?: string | null) =>
+        backupPath
+          ? `Удалено файлов: ${files}. Бэкап: ${backupPath}. Проекты и правила сохранены.`
+          : `Удалено файлов: ${files}. Проекты и правила сохранены.`,
+      antigravityAlreadyCleanTitle: "Кэш входа Antigravity уже чист",
+      antigravityAlreadyCleanText: "Лишних файлов входа и региона не найдено — настройки и проекты на месте.",
+      antigravityCleanErrTitle: "Не удалось очистить кэш входа Antigravity",
+      cleanRoomLinkTitle: "Браузерные аккаунты ведите в «Чистой комнате»",
+      cleanRoomLinkSub: "Изолированные профили для Claude.ai, ChatGPT и Gemini без смешивания cookies",
+    },
+  },
 } as const;

@@ -19,6 +19,17 @@ interface PatternRule {
 
 const PATTERN_RULES: PatternRule[] = [
   {
+    code: "SYSPROXY_DISABLE_ADMIN_AUTH",
+    patterns: [/\bDISABLE_ADMIN_AUTH:/i],
+  },
+  {
+    code: "SYSPROXY_PARTIAL_RESTORE",
+    patterns: [
+      /Часть системных настроек сейчас восстановить нельзя/i,
+      /активный VPN держит временные настройки DNS/i,
+    ],
+  },
+  {
     code: "CONNECTION_HELD_BY_GUARD",
     patterns: [/Connection hold superseded/i, /Connection held and blocked by Zastava Risk Auditor/i],
   },

@@ -441,6 +441,31 @@ pub async fn connect_via_route(
     .await
 }
 
+/// Opens a tunnel to `target_host:target_port` via an active local `mihomo` `mixed-port`
+/// (`127.0.0.1:<port>`), failing closed if the local sidecar refuses or is unreachable.
+pub async fn connect_via_mixed_port(
+    mixed_port_addr: std::net::SocketAddr,
+    target_host: &str,
+    target_port: u16,
+    timeout: Duration,
+    gateway_port: u16,
+) -> io::Result<UpstreamStream> {
+    let addr_str = mixed_port_addr.to_string();
+    match connect_via_chained_proxy(&addr_str, target_host, target_port, timeout, gateway_port)
+        .await
+    {
+        Ok(stream) => Ok(stream),
+        Err(ChainedError::Refused { status }) => Err(io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            format!("tunnel mixed-port refused the connection (status {status})"),
+        )),
+        Err(ChainedError::Unreachable(err)) => Err(io::Error::new(
+            err.kind(),
+            format!("tunnel mixed-port unreachable (fail-closed): {err}"),
+        )),
+    }
+}
+
 /// Legacy entry point: connects through a single v1.3.x upstream config.
 pub async fn connect_via_upstream(
     cfg: &UpstreamProxyConfig,

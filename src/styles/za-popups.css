@@ -84,6 +84,15 @@
 .zp-tray__foot .zs-btn { flex: 1 1 0; }
 .zp-mini-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg-3); border-top-color: var(--brand); animation: za-spin 0.7s linear infinite; }
 
+.zp-paused .zp-time__big em,
+[data-paused="true"] .zp-time__big em,
+.zp-paused .zp-mini-spin,
+[data-paused="true"] .zp-mini-spin,
+.zp-paused .zp-shimmer,
+[data-paused="true"] .zp-shimmer {
+  animation-play-state: paused;
+}
+
 /* ======================= обновление и «что нового» ======================= */
 .zp-rel { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .zp-rel li { display: flex; gap: 10px; font-size: 13.5px; line-height: 19px; color: var(--ink-2); }

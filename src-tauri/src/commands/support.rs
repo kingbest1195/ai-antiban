@@ -1,4 +1,4 @@
-//! Layer 3 Tauri commands for Zero-PII donation goal progress (`goal1.json`).
+//! Layer 3 Tauri commands for Zero-PII donation goal progress (`goal2.json`, legacy `goal1.json`).
 
 use super::AppContext;
 use crate::auditor::network::{NEUTRAL_USER_AGENT, build_route_client};
@@ -8,19 +8,29 @@ use std::time::Duration;
 use tauri::Manager;
 
 pub const GOAL1_STATUS_URL: &str = "https://zastava.site/status/goal1.json";
+pub const GOAL2_STATUS_URL: &str = "https://zastava.site/status/goal2.json";
 pub const GOAL_PROGRESS_TIMEOUT: Duration = Duration::from_secs(8);
 const GOAL_PROGRESS_MAX_BYTES: usize = 16 * 1024;
 
-/// Public Zero-PII progress payload for Goal #1 (`https://zastava.site/status/goal1.json`).
+/// Public Zero-PII progress payload for Goal #2 (`https://zastava.site/status/goal2.json`)
+/// with backward-compatible defaults for legacy Goal #1 payloads.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GoalProgress {
     pub goal_id: String,
     pub target_rub: f64,
     pub raised_rub: f64,
     #[serde(default)]
+    pub carryover_rub: u64,
+    #[serde(default)]
     pub supporters: u64,
     pub guardians_count: u64,
     pub percent: f64,
+    #[serde(default)]
+    pub goal1_completed: bool,
+    #[serde(default)]
+    pub goal1_target_rub: u64,
+    #[serde(default)]
+    pub goal1_raised_rub: u64,
     #[serde(default)]
     pub updated_at: u64,
     pub updated_at_utc: String,
@@ -100,7 +110,7 @@ pub async fn fetch_goal_progress_with_route(
     }
 }
 
-/// Zero-PII GET `https://zastava.site/status/goal1.json` (8s timeout, direct -> active Route fallback).
+/// Zero-PII GET `https://zastava.site/status/goal2.json` (8s timeout, direct -> active Route fallback).
 #[tauri::command]
 pub async fn fetch_goal_progress(app: tauri::AppHandle) -> Result<GoalProgress, String> {
     let gateway_port = app
@@ -117,7 +127,7 @@ pub async fn fetch_goal_progress(app: tauri::AppHandle) -> Result<GoalProgress, 
         }
         None => None,
     };
-    fetch_goal_progress_with_route(GOAL1_STATUS_URL, route.as_ref(), gateway_port).await
+    fetch_goal_progress_with_route(GOAL2_STATUS_URL, route.as_ref(), gateway_port).await
 }
 
 #[cfg(test)]
@@ -172,6 +182,10 @@ mod tests {
         assert_eq!(parsed.goal_id, "goal1_apple_dev");
         assert_eq!(parsed.target_rub, 10000.0);
         assert_eq!(parsed.raised_rub, 7000.0);
+        assert_eq!(parsed.carryover_rub, 0);
+        assert!(!parsed.goal1_completed);
+        assert_eq!(parsed.goal1_target_rub, 0);
+        assert_eq!(parsed.goal1_raised_rub, 0);
         assert_eq!(parsed.supporters, 12);
         assert_eq!(parsed.guardians_count, 5);
         assert_eq!(parsed.percent, 70.0);
@@ -180,6 +194,41 @@ mod tests {
 
         let serialized = serde_json::to_value(&parsed).unwrap();
         assert!(serialized.get("unexpected_pii").is_none());
+    }
+
+    #[test]
+    fn parse_goal_progress_deserializes_goal2_with_carryover_and_goal1_completed() {
+        let raw = serde_json::json!({
+            "goal_id": "goal2_win_signing",
+            "target_rub": 15000,
+            "raised_rub": 4500,
+            "carryover_rub": 1200,
+            "supporters": 8,
+            "guardians_count": 4,
+            "percent": 30,
+            "goal1_completed": true,
+            "goal1_target_rub": 10000,
+            "goal1_raised_rub": 10000,
+            "updated_at": 1797852600,
+            "updated_at_utc": "2026-12-21T11:30:00Z",
+            "tg_username": "@should_drop"
+        })
+        .to_string();
+
+        let parsed = parse_goal_progress(&raw).unwrap();
+        assert_eq!(parsed.goal_id, "goal2_win_signing");
+        assert_eq!(parsed.target_rub, 15000.0);
+        assert_eq!(parsed.raised_rub, 4500.0);
+        assert_eq!(parsed.carryover_rub, 1200);
+        assert_eq!(parsed.supporters, 8);
+        assert_eq!(parsed.guardians_count, 4);
+        assert_eq!(parsed.percent, 30.0);
+        assert!(parsed.goal1_completed);
+        assert_eq!(parsed.goal1_target_rub, 10000);
+        assert_eq!(parsed.goal1_raised_rub, 10000);
+
+        let serialized = serde_json::to_value(&parsed).unwrap();
+        assert!(serialized.get("tg_username").is_none());
     }
 
     #[test]

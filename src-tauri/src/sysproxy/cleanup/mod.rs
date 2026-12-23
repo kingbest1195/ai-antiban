@@ -157,6 +157,7 @@ fn run_shutdown_cleanup_inner(
                 crate::core::shutdown::abort_tunnels_on_shutdown();
                 crate::core::shutdown::terminate_sandboxes_on_exit();
             }
+            crate::tunnel::shutdown_tunnel_on_exit();
             if let Some(handle) = app
                 && let Some(guard) =
                     handle.try_state::<std::sync::Arc<crate::proxy::NetworkGuard>>()

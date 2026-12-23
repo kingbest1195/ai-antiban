@@ -34,7 +34,7 @@ export function CommunitySection({
             icon="shield"
             tone={isGuardian ? "warn" : "neutral"}
             title="Поддержать проект ❤️"
-            sub="Цель #1: Apple Developer ID · базовый щит бесплатен навсегда"
+            sub="✓ Цель #1 (Apple) собрана · Цель #2: подпись Windows · базовый щит бесплатен навсегда"
             trail={
               <div className="zs-settings__badges">
                 {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}

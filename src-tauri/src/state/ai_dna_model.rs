@@ -1,6 +1,6 @@
 //! Persistent schema and trailing-window aggregation for AI Rhythm (`ai_dna_stats.json`).
 
-use chrono::{Duration as ChronoDuration, Local, NaiveDate};
+use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -71,6 +71,8 @@ pub struct AiRhythmSummary {
     pub top_stack: Vec<String>,
     pub peak_local_hour: Option<u8>,
     pub hours_local: [u32; 24],
+    #[serde(default)]
+    pub weekday_hits: [u32; 7],
     pub total_ai_hits: u32,
     #[serde(default)]
     pub active_days: u32,
@@ -114,12 +116,13 @@ impl AiRhythmStats {
         let mut by_product: BTreeMap<String, u32> = BTreeMap::new();
         let (
             mut hours_local,
+            mut weekday_hits,
             mut active_days,
             mut active_hour_slots,
             mut window_leaks,
             mut longest_session_mins,
             mut night_hours_count,
-        ) = ([0u32; 24], 0u32, 0u32, 0u32, 0u32, 0u32);
+        ) = ([0u32; 24], [0u32; 7], 0u32, 0u32, 0u32, 0u32, 0u32);
 
         for (date_str, day) in &self.days {
             let Ok(d) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else {
@@ -128,12 +131,23 @@ impl AiRhythmStats {
             if d < start || d > today {
                 continue;
             }
-            if day.products.values().sum::<u32>() > 0
-                || day.hours_local.iter().sum::<u32>() > 0
+            let day_prod_hits: u32 = day.products.values().sum();
+            let day_hour_hits: u32 = day.hours_local.iter().sum();
+            if day_prod_hits > 0
+                || day_hour_hits > 0
                 || day.intercepted_leaks > 0
                 || day.longest_session_mins > 0
             {
                 active_days = active_days.saturating_add(1);
+            }
+            let day_hits = if day_prod_hits > 0 {
+                day_prod_hits
+            } else {
+                day_hour_hits
+            };
+            if day_hits > 0 {
+                let wd_idx = d.weekday().num_days_from_monday() as usize;
+                weekday_hits[wd_idx] = weekday_hits[wd_idx].saturating_add(day_hits);
             }
             longest_session_mins = longest_session_mins.max(day.longest_session_mins);
             night_hours_count = night_hours_count
@@ -187,6 +201,7 @@ impl AiRhythmStats {
             top_stack,
             peak_local_hour,
             hours_local,
+            weekday_hits,
             total_ai_hits,
             active_days,
             estimated_ai_hours: active_hour_slots as f32,

@@ -44,6 +44,13 @@ export interface AiRhythmViewModel {
   calmProtectionLine: string;
   hourlyActivity: number[];
   peakHour: number | null;
+  weekdayActivity: number[];
+  peakWeekday: number | null;
+  totalAiHits: number;
+  estimatedAiHours: number;
+  longestSessionMins: number;
+  windowInterceptedLeaks: number;
+  leakFreeStreakDays: number;
 }
 
 export interface VpnBetrayalsViewModel {
@@ -71,41 +78,54 @@ const ARCHETYPES: Record<AiArchetypeId, AiArchetypeInfo> = {
   night_shift: {
     id: "night_shift",
     title: "Ночная смена",
-    tagline: "Главные промпты и коммиты уходят после полуночи, когда рабочие чаты наконец стихают.",
+    tagline: "Главные идеи, тексты и рабочие задачи рождаются после полуночи, когда чаты и уведомления наконец стихают.",
   },
   early_bird: {
     id: "early_bird",
     title: "Ранняя пташка",
-    tagline: "Собираешь код и тексты на свежую голову с утра, пока остальные ещё просыпаются.",
+    tagline: "Разбираешь рабочие задачи, исследования и заметки на свежую голову с утра, пока остальные ещё просыпаются.",
   },
   model_juggler: {
     id: "model_juggler",
     title: "Жонглёр моделей",
-    tagline: "Не привязываешься к одной вкладке — под каждую задачу подбираешь свой движок.",
+    tagline: "Не привязываешься к одному сервису — под каждую задачу, текст или исследование подбираешь своего помощника.",
   },
   loyal_partner: {
     id: "loyal_partner",
     title: "Верный напарник",
-    tagline: "Нашёл основной инструмент под свой поток и не распыляешься на лишние переключения.",
+    tagline: "Нашёл основной ИИ-сервис под свои проекты и держишь фокус без лишних переключений.",
   },
   steady_rhythm: {
     id: "steady_rhythm",
     title: "Ровный ритм",
-    tagline: "Спокойный дневной темп без ночных авралов и резких скачков.",
+    tagline: "Спокойный дневной темп для рабочих задач и проектов — без ночных авралов и резких скачков.",
   },
 };
+
+export const WEEKDAY_LABELS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] as const;
 
 export function formatProductName(product: AiProductId): string {
   return PRODUCT_NAMES[product.toLowerCase()] ?? product;
 }
 
-function pluralRu(n: number, one: string, few: string, many: string): string {
+export function pluralRu(n: number, one: string, few: string, many: string): string {
   const abs = Math.abs(Math.trunc(n)) % 100;
   const mod10 = abs % 10;
   if (abs >= 11 && abs <= 14) return many;
   if (mod10 === 1) return one;
   if (mod10 >= 2 && mod10 <= 4) return few;
   return many;
+}
+
+export function formatRequestsCount(count: number): string {
+  const rounded = Math.max(0, Math.round(count));
+  return `${rounded} ${pluralRu(rounded, "запрос", "запроса", "запросов")}`;
+}
+
+export function formatAiHours(hours?: number | null): string {
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0) return "—";
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} мин`;
+  return `${Math.round(hours)} ч`;
 }
 
 export const isNightPeakHour = (hour: number | null): boolean =>
@@ -215,6 +235,16 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
     ? `Локальный ритм ${windowLabel}`
     : `Локальный ритм ${windowLabel} · без сбоев сети`;
 
+  const weekdayActivity = Array.from({ length: 7 }, (_, idx) => Math.max(0, summary.weekday_hits?.[idx] ?? 0));
+  let peakWeekday: number | null = null;
+  let peakWeekdayHits = 0;
+  weekdayActivity.forEach((hits, idx) => {
+    if (hits > peakWeekdayHits) {
+      peakWeekdayHits = hits;
+      peakWeekday = idx;
+    }
+  });
+
   return {
     windowDays,
     windowLabel,
@@ -235,6 +265,13 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
     calmProtectionLine,
     hourlyActivity: Array.from({ length: 24 }, (_, idx) => summary.hours_local[idx] ?? 0),
     peakHour: summary.peak_local_hour,
+    weekdayActivity,
+    peakWeekday,
+    totalAiHits: totalHits,
+    estimatedAiHours: Math.max(0, summary.estimated_ai_hours ?? 0),
+    longestSessionMins: Math.max(0, longestMins),
+    windowInterceptedLeaks: Math.max(0, summary.window_intercepted_leaks ?? 0),
+    leakFreeStreakDays: streakDays,
   };
 }
 

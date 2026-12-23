@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Badge, Banner, Button, Icon, Skeleton, cx } from "../../ui";
+import type { ExplainTargetProps } from "../mascot";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
+import { useDocumentVisible } from "../../shared/hooks/useDocumentVisible";
 import { humanizeErrorText } from "../../shared/errors";
 import { getGuardBridgeStatus, type GuardBridgeStatus } from "../../utils/api/guardBridge";
 import {
@@ -28,6 +31,14 @@ export interface QuotaCockpitV4CardProps {
   cardRef?: RefObject<HTMLElement | null>;
   onToast?: ShowToast;
   onOpenSettings?: () => void;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+}
+
+function explainAttrs(
+  key: ExplainKey,
+  getExplainProps?: (k: ExplainKey) => ExplainTargetProps,
+): ExplainTargetProps | { "data-explain": ExplainKey } {
+  return getExplainProps ? getExplainProps(key) : { "data-explain": key };
 }
 
 function badgeIcon(tone: QuotaBadgeTone): "check" | "alert" | undefined {
@@ -56,6 +67,7 @@ export function QuotaCockpitV4Card({
   cardRef,
   onToast,
   onOpenSettings,
+  getExplainProps,
 }: QuotaCockpitV4CardProps) {
   const [snapshot, setSnapshot] = useState<QuotaCockpitSnapshot | null>(initialSnapshot);
   const [guardStatus, setGuardStatus] = useState<GuardBridgeStatus | null>(initialGuardStatus);
@@ -75,6 +87,8 @@ export function QuotaCockpitV4Card({
   const onToastRef = useRef(onToast);
   onToastRef.current = onToast;
   const localInFlightRef = useRef(false);
+  const syncNowSec = useCallback(() => setNowSec(Math.floor(Date.now() / 1000)), []);
+  const isVisible = useDocumentVisible({ onResume: syncNowSec });
 
   const loadCockpit = useCallback(async (includeNetwork: boolean) => {
     if (!includeNetwork && localInFlightRef.current) return;
@@ -118,22 +132,23 @@ export function QuotaCockpitV4Card({
     };
     const onVisibilityChange = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        setNowSec(Math.floor(Date.now() / 1000));
         void loadCockpit(false);
       }
     };
-    const intervalId = window.setInterval(onRefreshLocal, 60_000);
+    const intervalId = isVisible ? window.setInterval(onRefreshLocal, 60_000) : null;
     window.addEventListener?.("focus", onRefreshLocal);
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("visibilitychange", onVisibilityChange);
     }
     return () => {
-      window.clearInterval(intervalId);
+      if (intervalId !== null) window.clearInterval(intervalId);
       window.removeEventListener?.("focus", onRefreshLocal);
       if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
         document.removeEventListener("visibilitychange", onVisibilityChange);
       }
     };
-  }, [loadCockpit]);
+  }, [isVisible, loadCockpit]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
@@ -163,10 +178,11 @@ export function QuotaCockpitV4Card({
   );
 
   useEffect(() => {
-    if (!view?.hasNextResetTimer) return;
+    if (!isVisible || !view?.hasNextResetTimer) return;
+    setNowSec(Math.floor(Date.now() / 1000));
     const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000);
     return () => window.clearInterval(id);
-  }, [view?.hasNextResetTimer]);
+  }, [isVisible, view?.hasNextResetTimer]);
 
   const toggleDisplayMode = () => {
     const next: QuotaDisplayMode = mode === "used" ? "remaining" : "used";
@@ -181,7 +197,7 @@ export function QuotaCockpitV4Card({
       const res = await triggerQuotaReserveRunway(null, autoTeleport);
       setRunwayResult(res);
       onToast?.(
-        "Запасной аэродром активирован",
+        "Запасной аккаунт активирован",
         `Комната переключена на «${res.switchedRoomLabel}».`,
         "success",
       );
@@ -210,6 +226,7 @@ export function QuotaCockpitV4Card({
             aria-pressed={mode === "used"}
             aria-label="Переключить отображение: Использовано или Осталось"
             onClick={toggleDisplayMode}
+            {...explainAttrs("quotaDisplayMode", getExplainProps)}
           >
             <span>{mode === "used" ? "Использовано" : "Осталось"}</span>
             <span className="za-quota__mode-arrows" aria-hidden="true">⇅</span>
@@ -223,6 +240,7 @@ export function QuotaCockpitV4Card({
             aria-label="Обновить квоты и балансы"
             disabled={refreshing || Boolean(snapshot?.networkPaused)}
             onClick={() => void loadCockpit(true)}
+            {...explainAttrs("quotaRefresh", getExplainProps)}
           />
         </div>
       </div>
@@ -262,6 +280,7 @@ export function QuotaCockpitV4Card({
                       onClick={() =>
                         setExpandedRows((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                       }
+                      {...explainAttrs("quotaProviderRow", getExplainProps)}
                     >
                       <div className="za-quota__top">
                         <span className="za-quota__title-group">
@@ -364,7 +383,7 @@ export function QuotaCockpitV4Card({
                                   }))
                                 }
                               >
-                                {expandedCache[item.id] ? "Скрыть кэш" : "Кэш и API-экв."}
+                                {expandedCache[item.id] ? "Скрыть кэш" : "Кэш и оценка по API"}
                               </button>
                             )}
                             {item.supportsManualProbe && (
@@ -404,21 +423,31 @@ export function QuotaCockpitV4Card({
           {snapshot.proAllowed ? (
             <div className="za-quota__pro-bar" data-testid="quota-pro-controls">
               <div className="za-quota__pro-actions">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={switchingRunway}
-                  onClick={() => void handleReserveRunway()}
+                <div className="za-quota__runway-stack">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="za-quota__runway-btn"
+                    disabled={switchingRunway}
+                    onClick={() => void handleReserveRunway()}
+                    {...explainAttrs("quotaReserveRunway", getExplainProps)}
+                  >
+                    {switchingRunway ? "Переключаем…" : "Запасная комната"}
+                  </Button>
+                  <p className="za-quota__runway-hint">
+                    Откроет другой чистый профиль браузера, если лимит текущего аккаунта закончился
+                  </p>
+                </div>
+                <label
+                  className="za-quota__check"
+                  {...explainAttrs("quotaAutoTeleport", getExplainProps)}
                 >
-                  {switchingRunway ? "Переключаем…" : "Запасной аэродром"}
-                </Button>
-                <label className="za-quota__check">
                   <input
                     type="checkbox"
                     checked={autoTeleport}
                     onChange={(e) => setAutoTeleport(e.target.checked)}
                   />
-                  <span>Авто-Телепорт правил</span>
+                  <span>Перенести правила и контекст</span>
                 </label>
               </div>
               <div className="za-quota__tg">
@@ -429,7 +458,12 @@ export function QuotaCockpitV4Card({
                     : "не подключены"}
                 </span>
                 {!guardStatus?.connected && onOpenSettings && (
-                  <Button size="sm" variant="quiet" onClick={onOpenSettings}>
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={onOpenSettings}
+                    {...explainAttrs("telegramGuard", getExplainProps)}
+                  >
                     Настроить
                   </Button>
                 )}

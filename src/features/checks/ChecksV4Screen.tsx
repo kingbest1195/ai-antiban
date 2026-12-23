@@ -347,6 +347,7 @@ export function ChecksV4Screen({
           protection={protection}
           onToast={onToast}
           onSnapshotChange={onCoverageSnapshot}
+          getExplainProps={resolvedExplainProps}
         />
       )}
 

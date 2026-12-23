@@ -1,32 +1,32 @@
-import { useEffect, useRef } from "react";
 import type { RouteView, UpstreamProxyConfig } from "../../types";
 import { openZastavaBot } from "../../utils/opener";
 import {
   Badge,
   Button,
   Card,
-  Field,
   Mono,
   Row,
   Rows,
-  Segmented,
   Switch,
 } from "../../ui";
-import type { BadgeTone, RowTone, SegmentedOption } from "../../ui";
+import type { BadgeTone, RowTone } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { formatRouteEntryFallback, resolveRouteCountry, resolveRouteExitIp } from "../../shared/lib/routeDisplay";
-import { formatRemainingTimeRu, isGiftRoute, isVpnRoute } from "../../shared/lib/zastavaKey";
+import { formatRemainingTimeRu, isAiProxyRoute, isGiftRoute, isVpnRoute } from "../../shared/lib/zastavaKey";
 import type { ProActivationResult } from "../../utils/api";
-import { isSetupBundleInput } from "../../utils/api/setupBundle";
 import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
-import { classifyConnectInput } from "./keyInputDetection";
-import { KeyInputSmartHint } from "./KeyInputSmartHint";
 import { classifyRouteExpiry, formatQuotaGb, getRouteTierLabel, isTrialRoute } from "./routeExpiry";
 
 export type AddKeyScope = "all" | "save_only";
+
+function getRouteTypeLabel(route: RouteView): string {
+  if (isVpnRoute(route.id)) return copy.key.routeTypes.vpn;
+  if (isAiProxyRoute(route.id, route.tier)) return copy.key.routeTypes.aiProxy;
+  return copy.key.routeTypes.thirdPartyProxy;
+}
 
 function formatRouteScopeBadge(route: RouteView): string | null {
   if (route.is_default) return "Для всех ИИ";
@@ -37,131 +37,24 @@ function formatRouteScopeBadge(route: RouteView): string | null {
   return null;
 }
 
-const ADD_SCOPE_OPTIONS: SegmentedOption<AddKeyScope>[] = [
-  { value: "all", label: copy.key.scopeOptions.all },
-  { value: "save_only", label: copy.key.scopeOptions.save_only },
-];
-
-interface AddKeyFormProps {
-  addScope: AddKeyScope;
-  setAddScope: (scope: AddKeyScope) => void;
-  inputKey: string;
-  onInputKeyChange: (val: string) => void;
-  error: string | null;
-  connecting: boolean;
-  onAddKey: () => void;
-  onSwitchToUserVpn?: () => void;
-  switchingToUserVpn?: boolean;
-  proActivation?: ProActivationResult | null;
-  suppressPrimaryCta?: boolean;
-  focusKeySeq?: number;
-}
-
-function AddKeyForm({
-  addScope,
-  setAddScope,
-  inputKey,
-  onInputKeyChange,
-  error,
-  connecting,
-  onAddKey,
-  onSwitchToUserVpn,
-  switchingToUserVpn = false,
-  proActivation = null,
-  suppressPrimaryCta = false,
-  focusKeySeq,
-}: AddKeyFormProps) {
-  const keyExplain = useExplainProps("key");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const inputKind = classifyConnectInput(inputKey);
-  const isSetupCode = inputKind === "setup_bundle" || isSetupBundleInput(inputKey);
-  useEffect(() => {
-    if (!focusKeySeq || typeof window === "undefined") return;
-    const id = window.requestAnimationFrame(() => {
-      inputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-      inputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [focusKeySeq]);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onFocusReq = () => {
-      window.requestAnimationFrame(() => {
-        inputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-        inputRef.current?.focus();
-      });
-    };
-    window.addEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
-    return () => window.removeEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
-  }, []);
-  return (
-    <div className="zs-stack gap-3">
-      <div className="zs-stack gap-1">
-        <span className="zs-t-label text-ink-2">{copy.key.scopeLabel}</span>
-        <Segmented
-          aria-label={copy.key.scopeLabel}
-          options={ADD_SCOPE_OPTIONS}
-          value={addScope}
-          onChange={setAddScope}
-        />
-      </div>
-      <Field
-        ref={inputRef}
-        label={copy.key.fieldLabel}
-        placeholder="ZSTV-XXXX-XXXX, ZSTV-PRO-…, zastava://… или host:port:user:pass"
-        value={inputKey}
-        onChange={(e) => onInputKeyChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onAddKey();
-        }}
-        autoComplete="off"
-        spellCheck={false}
-        help={copy.key.caption}
-        error={error ?? undefined}
-        action={
-          <Button onClick={onAddKey} disabled={connecting || inputKind === "full_vpn_sub"} {...keyExplain}>
-            {isSetupCode
-              ? "Проверить код"
-              : inputKind === "pro_token"
-                ? connecting
-                  ? "Активируем…"
-                  : "Активировать Pro"
-                : connecting
-                  ? copy.key.connecting
-                  : copy.key.connect}
-          </Button>
-        }
-      />
-      <KeyInputSmartHint
-        inputKind={inputKind}
-        proActivation={proActivation}
-        switchingToUserVpn={switchingToUserVpn}
-        onSwitchToUserVpn={onSwitchToUserVpn}
-      />
-      <Button variant={suppressPrimaryCta ? "secondary" : "primary"} block onClick={() => openZastavaBot()}>
-        {copy.key.get}
-      </Button>
-    </div>
-  );
-}
-
 interface RouteListSectionProps {
   routes: RouteView[];
   upstream: UpstreamProxyConfig | null;
   currentIp: string;
   currentCountry: string;
   hideIpMode: boolean;
-  addScope: AddKeyScope;
-  setAddScope: (scope: AddKeyScope) => void;
-  inputKey: string;
-  onInputKeyChange: (val: string) => void;
-  error: string | null;
-  connecting: boolean;
+  addScope?: AddKeyScope;
+  setAddScope?: (scope: AddKeyScope) => void;
+  inputKey?: string;
+  onInputKeyChange?: (val: string) => void;
+  error?: string | null;
+  connecting?: boolean;
   testingId: string | null;
   refreshingId?: string | null;
   togglingId: string | null;
   deletingId: string | null;
-  onAddKey: () => void;
+  onAddKey?: () => void;
+  onFocusAddInput?: () => void;
   onToggleRoute: (routeId: string, enabled: boolean) => void;
   onTestRoute: (routeId: string) => void;
   onRefreshSubscription?: (routeId: string) => void;
@@ -176,23 +69,32 @@ interface RouteListSectionProps {
   focusKeySeq?: number;
 }
 
+function RouteListAddButton({ onClick }: { onClick: () => void }) {
+  const keyExplain = useExplainProps("key");
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      onClick={onClick}
+      data-testid="route-list-add-btn"
+      {...keyExplain}
+    >
+      + Добавить ключ или прокси
+    </Button>
+  );
+}
+
 export function RouteListSection({
   routes,
   upstream,
   currentIp,
   currentCountry,
   hideIpMode,
-  addScope,
-  setAddScope,
-  inputKey,
-  onInputKeyChange,
-  error,
-  connecting,
   testingId,
   refreshingId,
   togglingId,
   deletingId,
-  onAddKey,
+  onFocusAddInput,
   onToggleRoute,
   onTestRoute,
   onRefreshSubscription,
@@ -200,20 +102,25 @@ export function RouteListSection({
   onRemoveRoute,
   onLegacyToggle,
   onLegacyDisconnect,
-  onSwitchToUserVpn,
-  switchingToUserVpn = false,
-  proActivation = null,
-  suppressPrimaryCta = false,
-  focusKeySeq,
 }: RouteListSectionProps) {
   const hasRoutes = routes.length > 0;
   const isLegacyConfigured = Boolean(upstream);
   const isLegacyActive = upstream?.enabled ?? false;
   const exitKnown = currentIp !== "--";
 
+  const handleFocusAddInput = () => {
+    if (onFocusAddInput) {
+      onFocusAddInput();
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(CONNECT_KEY_FOCUS_EVENT));
+    }
+  };
+
   return (
-    <Card title={copy.key.title}>
-      <p className="zs-t-body mb-3 text-ink-2">{copy.key.text}</p>
+    <Card title={copy.key.listTitle}>
+      <p className="zs-t-body mb-3 text-ink-2">{copy.key.listSubtitle}</p>
 
       {hasRoutes ? (
         <>
@@ -275,6 +182,9 @@ export function RouteListSection({
                     title={
                       <span className="inline-flex items-center gap-2 flex-wrap">
                         <span>{r.label || copy.key.defaultLabel}</span>
+                        <Badge tone={isVpnRoute(r.id) ? "info" : "neutral"}>
+                          {getRouteTypeLabel(r)}
+                        </Badge>
                         {r.is_default && <Badge tone="info">{copy.key.defaultBadge}</Badge>}
                         {r.is_profile_route && <Badge tone="neutral">{copy.key.profileBadge}</Badge>}
                         {tierLabel && (
@@ -377,21 +287,8 @@ export function RouteListSection({
             })}
           </Rows>
 
-          <div className="mt-4 pt-3 border-t border-line">
-            <AddKeyForm
-              addScope={addScope}
-              setAddScope={setAddScope}
-              inputKey={inputKey}
-              onInputKeyChange={onInputKeyChange}
-              error={error}
-              connecting={connecting}
-              onAddKey={onAddKey}
-              onSwitchToUserVpn={onSwitchToUserVpn}
-              switchingToUserVpn={switchingToUserVpn}
-              proActivation={proActivation}
-              suppressPrimaryCta={suppressPrimaryCta}
-              focusKeySeq={focusKeySeq}
-            />
+          <div className="mt-4 pt-3 border-t border-line flex items-center gap-2 flex-wrap">
+            <RouteListAddButton onClick={handleFocusAddInput} />
           </div>
         </>
       ) : isLegacyConfigured && upstream ? (
@@ -403,6 +300,7 @@ export function RouteListSection({
               title={
                 <span className="inline-flex items-center gap-2 flex-wrap">
                   <span>{upstream.label || copy.key.defaultLabel}</span>
+                  <Badge tone="neutral">{copy.key.routeTypes.thirdPartyProxy}</Badge>
                   {isLegacyActive && <Badge tone="info">Для всех ИИ</Badge>}
                 </span>
               }
@@ -430,25 +328,15 @@ export function RouteListSection({
               }
             />
           </Rows>
-          <Button variant="danger" block className="mt-3" onClick={onLegacyDisconnect}>
-            {copy.key.disconnect}
-          </Button>
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <Button variant="danger" size="sm" onClick={onLegacyDisconnect}>
+              {copy.key.disconnect}
+            </Button>
+            <RouteListAddButton onClick={handleFocusAddInput} />
+          </div>
         </>
       ) : (
-        <AddKeyForm
-          addScope={addScope}
-          setAddScope={setAddScope}
-          inputKey={inputKey}
-          onInputKeyChange={onInputKeyChange}
-          error={error}
-          connecting={connecting}
-          onAddKey={onAddKey}
-          onSwitchToUserVpn={onSwitchToUserVpn}
-          switchingToUserVpn={switchingToUserVpn}
-          proActivation={proActivation}
-          suppressPrimaryCta={suppressPrimaryCta}
-          focusKeySeq={focusKeySeq}
-        />
+        <RouteListAddButton onClick={handleFocusAddInput} />
       )}
     </Card>
   );

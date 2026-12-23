@@ -84,6 +84,7 @@ export const mockFlags = {
   onboardingDone: false,
   creatorPresetEnabled: false,
   thirdPartyVpnConflict: null as string | null,
+  activeOverrideCleared: false,
 };
 
 export const mockRoutesSnapshot: RoutesSnapshot = {
@@ -161,10 +162,19 @@ export function snapshotMockState(): AppStateData {
   for (const [k, v] of Object.entries(mockState.trusted_exceptions ?? {})) {
     clonedExceptions[k] = [...v];
   }
+  const sessionAllowed = [...mockState.session_allowed_providers];
+  if (mockOption("mockActiveApps") === "override" && !mockFlags.activeOverrideCleared) {
+    if (!sessionAllowed.includes("anthropic")) {
+      sessionAllowed.push("anthropic");
+    }
+    if (!clonedExceptions.anthropic || clonedExceptions.anthropic.length === 0) {
+      clonedExceptions.anthropic = [mockState.pinned_ip || "185.212.102.40"];
+    }
+  }
   return {
     ...mockState,
     pinned_ips: { ...(mockState.pinned_ips ?? {}) },
-    session_allowed_providers: [...mockState.session_allowed_providers],
+    session_allowed_providers: sessionAllowed,
     blocked_providers: [...mockState.blocked_providers],
     trusted_exceptions: clonedExceptions,
     disabled_providers: [...(mockState.disabled_providers ?? [])],

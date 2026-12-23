@@ -464,6 +464,11 @@ pub fn clear_third_party_vpn_conflict() {
     state().set_third_party_vpn_conflict(None);
 }
 
+/// Returns whether Windows WinINet self-heal is currently suspended due to external overrides.
+pub fn is_wininet_heal_suspended() -> bool {
+    WIN_HEAL.is_suspended_at("wininet", std::time::Instant::now())
+}
+
 /// Re-applies the PAC configuration when a new network service appeared (e.g. a VPN client
 /// added its own service) or when an external network tool / OS sleep-wake cycle disabled
 /// or overwrote the PAC on a service (self-healing). A foreign value found there is adopted as

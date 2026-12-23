@@ -139,6 +139,7 @@ struct ProtectionSnapshot {
 /// `enable_sysproxy` and `enable_cli_and_ide_protection_with`. Only what was on is restored; a
 /// refused CLI / IDE enable (`enabled == false`, e.g. the journal is busy) is a failure.
 fn restore_protection(
+    app: &tauri::AppHandle,
     snap: Option<ProtectionSnapshot>,
     pac_url: Option<String>,
     mode: crate::state::CliMode,
@@ -158,8 +159,16 @@ fn restore_protection(
         ok &= crate::sysproxy::enable_sysproxy(&pac_url).is_ok();
     }
     if snap.cli {
-        ok &= crate::sysproxy::enable_cli_and_ide_protection_with(&pac_url, mode, tz.as_deref())
-            .enabled;
+        let cli_enabled =
+            crate::sysproxy::enable_cli_and_ide_protection_with(&pac_url, mode, tz.as_deref())
+                .enabled;
+        if let Some(proxy_mgr) = app.try_state::<crate::proxy::ProxyManager>() {
+            proxy_mgr.coverage.sync_cli_protection_enabled(cli_enabled);
+            if cli_enabled {
+                proxy_mgr.coverage.invalidate_facts();
+            }
+        }
+        ok &= cli_enabled;
     }
     if ok {
         RestoreOutcome::Restored
@@ -344,6 +353,7 @@ async fn run_install_pipeline(
     let app_chunks = app.clone();
     let (dl_c, total_c) = (downloaded.clone(), total_seen.clone());
     let app_off = app.clone();
+    let app_restore = app.clone();
     let total_off = total_seen.clone();
 
     download_verify_install(
@@ -394,7 +404,7 @@ async fn run_install_pipeline(
             crate::sysproxy::reset_shutdown_cleanup_guard();
             crate::os_tz::reset_exit_restore_guard();
             let snap = snap_restore.lock().ok().and_then(|mut g| g.take());
-            restore_protection(snap, pac_url, mode, tz)
+            restore_protection(&app_restore, snap, pac_url, mode, tz)
         },
     )
     .await?;

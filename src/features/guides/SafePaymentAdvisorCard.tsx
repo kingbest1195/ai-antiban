@@ -176,7 +176,6 @@ export function SafePaymentAdvisorCard({
           action={
             <Button
               variant="secondary"
-              size="sm"
               disabled={busy}
               onClick={() => void runAdvice(true)}
             >

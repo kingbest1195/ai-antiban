@@ -42,7 +42,7 @@ function collectButtons(
 }
 
 describe("ConnectV4Showcase", () => {
-  it("рендерит чистые пункты Прокси для ИИ без дублей и с компактной сноской под тарифами", () => {
+  it("рендерит облегчённые пункты Прокси для ИИ, VPN Заставы и сноску под тарифами", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectV4Showcase, {
         routes: [],
@@ -52,17 +52,19 @@ describe("ConnectV4Showcase", () => {
         onOpenGuide: vi.fn(),
       }),
     );
+    expect(html).toContain("Если нужен готовый чистый сервер");
     expect(html).toContain("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
-    expect(html).toContain("Домашние адреса — 100% андетект для антифрода ИИ");
-    expect(html).toContain("10–12 стран на выбор: 🇺🇸 🇳🇱 🇩🇪 🇬🇧 🇫🇮 🇸🇪 🇵🇱 🇫🇷 🇨🇦 🇸🇬 (+ 🇯🇵 🇪🇪)");
-    expect(html).toContain("Сайты .ru и банки идут напрямую — экономит трафик");
-    expect(html).toContain("Включается в 1 клик на Mac и Windows");
+    expect(html).toContain("Домашние IP — чистые для антифрода ИИ");
+    expect(html).toContain("10–12 стран: США, Европа и Азия");
+    expect(html).toContain("Сайты .ru и банки напрямую — экономит трафик");
     expect(html).toContain("После выбора в боте придёт ключ");
     expect(html).not.toContain("Что произойдёт после выбора — без сюрпризов");
     expect(html).not.toContain("NL, DE, SE, PL, GB, FR, US, CA, JP");
+    expect(html).not.toContain("ВПН Заставы");
+    expect(html).not.toContain("Свой VPN");
   });
 
-  it("F2: выводит компактный блок 5-дневного триала, Zastava Pro (Rows-ритм) и выровненную сетку .za-grid2", () => {
+  it("выводит 5-дневный триал, Zastava Pro, Настройку под ключ и единые названия «Свой сервер (VPS)» + Timeweb от ~330 ₽/мес", () => {
     const props = {
       routes: [],
       snapshot: null,
@@ -72,8 +74,7 @@ describe("ConnectV4Showcase", () => {
     };
     const html = renderToStaticMarkup(createElement(ConnectV4Showcase, props));
     expect(html).toContain("Попробовать Прокси для ИИ бесплатно (5 дней)");
-    expect(html).toContain("5 дней и 2 ГБ");
-    expect(html).toContain("10–12 стран на выбор");
+    expect(html).toContain("2 ГБ на чистом адресе");
     expect(html).toContain("Получить 5 дней");
     expect(html).toContain("Подарить другу 5 дней");
     expect(html).toContain("Старт 5 ГБ");
@@ -82,22 +83,20 @@ describe("ConnectV4Showcase", () => {
     expect(html).toContain("890 ₽/мес");
     expect(html).toContain("Личный IP 50 ГБ");
     expect(html).toContain("1 490 ₽/мес");
-    expect(html).toContain("Личный домашний IP (только для вас, без соседей)");
+    expect(html).toContain("Только ваш IP · Pro бесплатно");
     expect(html).toContain("Zastava Pro · 199 ₽/мес");
     expect(html).toContain("490 ₽ / 3 мес · 3 дня бесплатно · до 3 ПК");
-    expect(html).toContain("Полный пульт в Telegram (маршруты по ИИ, рестарт программ, бэкап)");
-    expect(html).toContain("трекер прогрева 72ч и тревога при обрыве VPN");
+    expect(html).toContain("Полный пульт в Telegram");
     expect(html).toContain("za-stack");
-    expect(html).not.toContain("390 ₽");
-    expect(html).not.toContain("1/1");
     expect(html).toContain("za-grid2__card");
     expect(html).toContain("za-grid2__foot");
-    expect(html).toContain("Свой VPN</span><span class=\"zs-badge zs-badge--ok\">Бесплатно</span>");
-    expect(html).toContain("VPS от 180 ₽/мес у хостера · ваш личный сервер без посредников");
-    expect(html).toContain("Друг получит 5 дней и 2 ГБ чистого резидентского прокси без карты — зайдёт в ИИ без риска бана");
+    expect(html).toContain("Свой сервер (VPS)</span><span class=\"zs-badge zs-badge--ok\">Бесплатно</span>");
+    expect(html).toContain("Личный VPS от 190 ₽/мес у хостера · полный контроль без посредников");
+    expect(html).toContain("от ~330 ₽/мес");
     expect(html).toContain("Подарить 5 дней в Telegram");
     expect(html).toContain("Настройка под ключ · 4 990 ₽");
-    expect(html).toContain("Созвон 45 минут");
+    expect(html).not.toContain("180 ₽/мес");
+    expect(html).not.toContain("390 ₽");
     expect(html).not.toContain("790 ₽");
     expect(html).not.toContain("1 190 ₽");
     expect(html).not.toContain("1 390 ₽");
@@ -116,7 +115,7 @@ describe("ConnectV4Showcase", () => {
     }
   });
 
-  it("не рендерит лишнюю/вводящую в заблуждение карточку «Сейчас: ...» ни с маршрутами, ни без них", () => {
+  it("не рендерит лишнюю карточку «Сейчас: ...» ни с маршрутами, ни без них", () => {
     const emptyHtml = renderToStaticMarkup(
       createElement(ConnectV4Showcase, {
         routes: [],

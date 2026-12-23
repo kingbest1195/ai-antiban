@@ -130,7 +130,7 @@ describe("v3.0.1 / v3.1.0 RU Copy & Anti-Jargon Guards", () => {
     }
 
     const exKeys = Object.keys(EX_TEXTS) as Array<keyof typeof EX_TEXTS>;
-    expect(exKeys).toHaveLength(21);
+    expect(exKeys).toHaveLength(46);
     for (const key of exKeys) {
       expect(EX_TEXTS[key].title.trim().length).toBeGreaterThan(0);
       expect(EX_TEXTS[key].text.trim().length).toBeGreaterThan(0);

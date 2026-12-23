@@ -60,6 +60,9 @@ describe("SettingsV4Screen", () => {
     expect(html).toContain("Ваш VPN пропускает только выбранные программы");
     expect(html).toContain("Справа сверху");
     expect(html).toContain("Слева снизу");
+    expect(html).toContain("zs-settings__corner-seg");
+    expect(html).toContain("zs-settings__tz-actions");
+    expect(html).not.toContain("прокси-перехвата (PAC)");
 
     // Zero-Regression #1, #3, #4, #7, #9, #10
     expect(html).toContain("3.4.3");

@@ -274,7 +274,6 @@ export function ProQuotaSection({
                 />
                 <Button
                   type="submit"
-                  size="sm"
                   variant="primary"
                   disabled={activating || !tokenInput.trim()}
                 >

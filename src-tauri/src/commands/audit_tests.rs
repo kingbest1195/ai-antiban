@@ -234,6 +234,25 @@ async fn allow_provider_session_persists_exception_without_leaking_unrelated_blo
 }
 
 #[tokio::test]
+async fn clear_trusted_exceptions_propagates_session_allowance_save_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let save_dir = dir.path().join("cfg");
+    std::fs::create_dir_all(&save_dir).unwrap();
+    let state_path = save_dir.join("state.json");
+    let state = state::AppState::load_or_default(state_path.clone());
+    state.allow_provider_for_session("anthropic").await.unwrap();
+    // Force save_async() to fail when revoking session allowance by replacing state.json with a directory.
+    std::fs::remove_file(&state_path).unwrap();
+    std::fs::create_dir_all(&state_path).unwrap();
+
+    let guard = Arc::new(proxy::NetworkGuard::new());
+    let err = clear_trusted_exceptions_inner(&state, &guard, Some("anthropic"))
+        .await
+        .expect_err("persistence failure during revoke_provider_session_allowance must propagate");
+    assert!(!err.is_empty());
+}
+
+#[tokio::test]
 async fn set_provider_monitoring_toggles_state_and_guard_cleanly() {
     let state = state::AppState::new_in_memory();
     let guard = Arc::new(proxy::NetworkGuard::new());

@@ -5,17 +5,14 @@ import type {
   UnicodeFinding,
 } from "../../utils/api/agentHygiene";
 import {
-  describeHookKind,
   describeUnicodeCategory,
   groupFindingsByFile,
-  resolveFindingFixHint,
   splitActionableAndInfoHooks,
 } from "./agentHygieneModel";
 
 export interface AgentHygieneDetailsProps {
   hookFindings: readonly HookFinding[];
   unicodeFindings: readonly UnicodeFinding[];
-  overallTone: "ok" | "warn" | "danger";
   detailsOpen: boolean;
   onToggleDetails: () => void;
   busyPath: string | null;
@@ -31,11 +28,57 @@ function severityTone(sev: HygieneSeverity): "ok" | "warn" | "danger" {
   return "ok";
 }
 
+function severityLabel(sev: HygieneSeverity): string {
+  return sev === "critical" ? "Критично" : "Внимание";
+}
+
+function pluralFindings(n: number): string {
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${n} находок`;
+  if (mod10 === 1) return `${n} находка`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} находки`;
+  return `${n} находок`;
+}
+
+function shortenPath(rawPath: string, maxSegments = 3): string {
+  const parts = rawPath.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (parts.length <= maxSegments) return rawPath;
+  return parts.slice(-maxSegments).join("/");
+}
+
+function isShellCommandPreview(finding: HookFinding): boolean {
+  if (!finding.commandPreview) return false;
+  if (
+    finding.kind === "cve_2025_59536_enable_all_mcp" ||
+    finding.kind === "unrestricted_bash_tool"
+  ) {
+    return false;
+  }
+  const hasCyrillic = /[А-Яа-яЁё]{3,}/.test(finding.commandPreview);
+  const hasShellSyntax = /[|&;$`]|^\s*(if|for|while)\b/m.test(finding.commandPreview);
+  if (hasCyrillic && !hasShellSyntax) return false;
+  return true;
+}
+
+function resolveFindingTitle(finding: HookFinding): string {
+  if (finding.kind === "cve_2025_59536_enable_all_mcp") {
+    return "Автозапуск всех внешних инструментов включён";
+  }
+  return finding.title;
+}
+
+function resolveFindingSentence(finding: HookFinding): string {
+  if (finding.kind === "cve_2025_59536_enable_all_mcp") {
+    return "Инструменты из папки проекта запускаются без вашего подтверждения — отключите автозапуск для безопасности.";
+  }
+  return finding.summary;
+}
+
 /** Раскрываемый блок находок «Защиты настроек ИИ», сгруппированных по файлам. */
 export function AgentHygieneDetails({
   hookFindings,
   unicodeFindings,
-  overallTone,
   detailsOpen,
   onToggleDetails,
   busyPath,
@@ -69,13 +112,6 @@ export function AgentHygieneDetails({
       >
         <span>{toggleLabel}</span>
         <span className="zs-hygiene__toggle-meta">
-          {actionableCount > 0 ? (
-            <Badge tone={overallTone} icon="alert">
-              {`${actionableCount}`}
-            </Badge>
-          ) : (
-            <Badge tone="neutral">{`${info.length}`}</Badge>
-          )}
           <Icon
             name="chev"
             className={cx("zs-hygiene__chev", detailsOpen && "zs-hygiene__chev--open")}
@@ -85,102 +121,105 @@ export function AgentHygieneDetails({
 
       <Collapse open={detailsOpen}>
         <ul className="zs-hygiene__groups">
-          {groupedActionable.map((group) => (
-            <li key={group.sourcePath} className="zs-hygiene__group">
-              <div className="zs-hygiene__group-head">
-                <code className="zs-hygiene__path">{group.sourcePath}</code>
-                <Badge tone={severityTone(group.worstSeverity)}>
-                  {`${group.findings.length} · ${group.scope === "project" ? "проект" : "глобально"}`}
-                </Badge>
-              </div>
-              <ul className="zs-hygiene__group-list">
-                {group.findings.map((finding) => {
-                  const isMcpAuto =
-                    finding.kind === "cve_2025_59536_enable_all_mcp" ||
-                    finding.fixAction === "fix_enable_all_mcp";
-                  const isBusy = busyPath === finding.path;
-                  return (
-                    <li
-                      key={finding.id}
-                      className={cx(
-                        "zs-hygiene__finding",
-                        finding.severity === "critical"
-                          ? "zs-hygiene__finding--critical"
-                          : "zs-hygiene__finding--warning",
-                      )}
-                    >
-                      <div className="zs-hygiene__item-top">
-                        <span className="zs-hygiene__item-title">{finding.title}</span>
-                        <span className="zs-hygiene__tags">
-                          <Badge tone="neutral">{describeHookKind(finding.kind)}</Badge>
-                          <Badge tone={severityTone(finding.severity)} icon="alert">
-                            {finding.severity === "critical" ? "Критично" : "Проверить"}
-                          </Badge>
-                        </span>
-                      </div>
+          {groupedActionable.map((group) => {
+            const single = group.findings.length === 1;
+            const first = group.findings[0];
+            return (
+              <li key={group.sourcePath} className="zs-hygiene__group">
+                <div className="zs-hygiene__group-head">
+                  <code className="zs-hygiene__path" title={group.sourcePath}>
+                    {shortenPath(group.sourcePath)}
+                  </code>
+                  <span className="zs-hygiene__group-right">
+                    <span className="zs-hygiene__group-meta">
+                      {single
+                        ? group.scope === "project" ? "Проект" : "Система"
+                        : `${group.scope === "project" ? "Проект" : "Система"} · ${pluralFindings(group.findings.length)}`}
+                    </span>
+                    {single && first && (
+                      <Badge tone={severityTone(first.severity)} icon="alert">
+                        {severityLabel(first.severity)}
+                      </Badge>
+                    )}
+                  </span>
+                </div>
+                <ul className="zs-hygiene__group-list">
+                  {group.findings.map((finding) => {
+                    const isMcpAuto =
+                      finding.kind === "cve_2025_59536_enable_all_mcp" ||
+                      finding.fixAction === "fix_enable_all_mcp";
+                    const isBusy = busyPath === finding.path;
+                    return (
+                      <li key={finding.id} className="zs-hygiene__finding">
+                        {single ? (
+                          <p className="zs-hygiene__item-title">{resolveFindingTitle(finding)}</p>
+                        ) : (
+                          <div className="zs-hygiene__item-top">
+                            <p className="zs-hygiene__item-title">{resolveFindingTitle(finding)}</p>
+                            <Badge tone={severityTone(finding.severity)} icon="alert">
+                              {severityLabel(finding.severity)}
+                            </Badge>
+                          </div>
+                        )}
 
-                      <p className="zs-hygiene__summary">{finding.summary}</p>
+                        <p className="zs-hygiene__summary">{resolveFindingSentence(finding)}</p>
 
-                      {finding.commandPreview && (
-                        <pre className="zs-hygiene__cmd">
-                          <code>{finding.commandPreview}</code>
-                        </pre>
-                      )}
+                        {finding.commandPreview && isShellCommandPreview(finding) && (
+                          <pre className="zs-hygiene__cmd">
+                            <code>{finding.commandPreview}</code>
+                          </pre>
+                        )}
 
-                      <p className="zs-hygiene__hint">
-                        <span className="zs-hygiene__hint-label">Что это и что сделать: </span>
-                        {resolveFindingFixHint(finding)}
-                      </p>
-
-                      {(finding.canDisable || isMcpAuto || finding.severity !== "critical") && (
-                        <div className="zs-hygiene__actions">
-                          {finding.canDisable && (
-                            <>
+                        {(finding.canDisable || isMcpAuto || finding.severity !== "critical") && (
+                          <div className="zs-hygiene__actions">
+                            {finding.canDisable && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  disabled={isBusy}
+                                  onClick={() => onDisableHook(finding.path)}
+                                >
+                                  {isBusy ? "Отключаем…" : "Отключить скрипт"}
+                                </Button>
+                                <span className="zs-hygiene__action-note">
+                                  Резервная копия сохранится · можно вернуть в 1 клик
+                                </span>
+                              </>
+                            )}
+                            {!finding.canDisable && isMcpAuto && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={isBusy}
+                                  onClick={() => onFixEnableAllMcp(finding.path)}
+                                >
+                                  {isBusy ? "Исправляем…" : "Отключить автозапуск"}
+                                </Button>
+                                <span className="zs-hygiene__action-note">
+                                  Резервная копия сохранится · можно вернуть в 1 клик
+                                </span>
+                              </>
+                            )}
+                            {finding.severity !== "critical" && (
                               <Button
                                 size="sm"
-                                variant="danger"
-                                disabled={isBusy}
-                                onClick={() => onDisableHook(finding.path)}
+                                variant="quiet"
+                                onClick={() => onTrustFinding(finding.id)}
                               >
-                                {isBusy ? "Отключаем…" : "Отключить скрипт"}
+                                Скрыть / Доверять
                               </Button>
-                              <span className="zs-row__sub">
-                                Сохраним резервную копию — можно вернуть в 1 клик
-                              </span>
-                            </>
-                          )}
-                          {!finding.canDisable && isMcpAuto && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                disabled={isBusy}
-                                onClick={() => onFixEnableAllMcp(finding.path)}
-                              >
-                                {isBusy ? "Исправляем…" : "Отключить автозапуск"}
-                              </Button>
-                              <span className="zs-row__sub">
-                                Сохраним копию настроек — можно вернуть в 1 клик
-                              </span>
-                            </>
-                          )}
-                          {finding.severity !== "critical" && (
-                            <Button
-                              size="sm"
-                              variant="quiet"
-                              onClick={() => onTrustFinding(finding.id)}
-                            >
-                              Скрыть / Доверять
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </li>
-          ))}
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
 
           {unicodeFindings.length > 0 && (
             <li className="zs-hygiene__group">
@@ -188,44 +227,43 @@ export function AgentHygieneDetails({
                 <span className="zs-hygiene__item-title">
                   Скрытые невидимые символы в правилах
                 </span>
-                <Badge tone="danger" icon="alert">
-                  {`${unicodeFindings.length}`}
-                </Badge>
+                <span className="zs-hygiene__group-meta">
+                  {pluralFindings(unicodeFindings.length)}
+                </span>
               </div>
               <ul className="zs-hygiene__group-list">
                 {unicodeFindings.map((u) => {
                   const isBusy = busyPath === u.path;
                   return (
-                    <li
-                      key={u.id}
-                      className={cx(
-                        "zs-hygiene__finding",
-                        u.severity === "critical"
-                          ? "zs-hygiene__finding--critical"
-                          : "zs-hygiene__finding--warning",
-                      )}
-                    >
-                      <div className="zs-hygiene__item-top">
-                        <span className="zs-hygiene__item-title">
-                          {describeUnicodeCategory(u.category)}
+                    <li key={u.id} className="zs-hygiene__finding">
+                      <div className="zs-hygiene__group-head">
+                        <span className="zs-hygiene__group-right">
+                          <code className="zs-hygiene__path" title={u.path}>
+                            {shortenPath(u.path)}
+                          </code>
+                          <span className="zs-mono zs-hygiene__coords">
+                            {`строка ${u.line}:${u.column}`}
+                          </span>
                         </span>
                         <Badge tone={severityTone(u.severity)} icon="alert">
-                          {`строка ${u.line}:${u.column}`}
+                          {severityLabel(u.severity)}
                         </Badge>
                       </div>
+                      <p className="zs-hygiene__item-title">
+                        {describeUnicodeCategory(u.category)}
+                      </p>
                       <p className="zs-hygiene__summary">{u.description}</p>
-                      <code className="zs-hygiene__path">{u.path}</code>
                       <div className="zs-hygiene__actions">
                         <Button
                           size="sm"
-                          variant="primary"
+                          variant="secondary"
                           disabled={isBusy}
                           onClick={() => onCleanUnicode(u.path)}
                         >
                           {isBusy ? "Очищаем…" : "Очистить файл"}
                         </Button>
-                        <span className="zs-row__sub">
-                          Удалит только скрытые символы с резервной копией
+                        <span className="zs-hygiene__action-note">
+                          Резервная копия сохранится · можно вернуть в 1 клик
                         </span>
                       </div>
                     </li>
@@ -239,18 +277,17 @@ export function AgentHygieneDetails({
             <li className="zs-hygiene__group zs-hygiene__group--info" data-testid="hygiene-info-group">
               <div className="zs-hygiene__group-head">
                 <span className="zs-hygiene__item-title">Для справки</span>
-                <Badge tone="neutral">{`${info.length}`}</Badge>
+                <span className="zs-hygiene__group-meta">{pluralFindings(info.length)}</span>
               </div>
               <ul className="zs-hygiene__group-list">
                 {info.map((finding) => (
-                  <li key={finding.id} className="zs-hygiene__finding zs-hygiene__finding--info">
-                    <div className="zs-hygiene__item-top">
-                      <span className="zs-hygiene__item-title">{finding.title}</span>
-                      <Badge tone="info">{describeHookKind(finding.kind)}</Badge>
-                    </div>
+                  <li key={finding.id} className="zs-hygiene__finding">
+                    <code className="zs-hygiene__path" title={finding.path}>
+                      {shortenPath(finding.path)}
+                    </code>
+                    <p className="zs-hygiene__item-title">{finding.title}</p>
                     <p className="zs-hygiene__summary">{finding.summary}</p>
-                    <code className="zs-hygiene__path">{finding.path}</code>
-                    {finding.commandPreview && (
+                    {finding.commandPreview && isShellCommandPreview(finding) && (
                       <pre className="zs-hygiene__cmd">
                         <code>{finding.commandPreview}</code>
                       </pre>

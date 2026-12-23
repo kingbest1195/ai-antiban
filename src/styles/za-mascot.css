@@ -77,9 +77,11 @@
 .za-mascot.za-mascot--off .m-cape { fill: var(--mascot-sleep-cloak); }
 .za-mascot.za-mascot--off .m-cape-shade { fill: var(--bg-2); }
 .za-mascot:hover .m-head,
-.za-mascot-btn:hover .m-head { transform: translateY(-2px) rotate(4deg); }
+.za-mascot-btn:hover .m-head,
+.za-mascot-btn:focus-visible .m-head { transform: translateY(-2px) rotate(4deg); }
 .za-mascot--off:hover .m-head,
-.za-mascot-btn:hover .za-mascot--off .m-head { transform: none; }
+.za-mascot-btn:hover .za-mascot--off .m-head,
+.za-mascot-btn:focus-visible .za-mascot--off .m-head { transform: none; }
 
 .za-mascot--happy svg { animation: za-hop 0.7s var(--spring); }
 .za-mascot--perk .m-head { transform: translateY(-3px) rotate(8deg) !important; }

@@ -15,6 +15,7 @@ export { tabs, shell, timezone, shutdown, updates, about } from "./shell";
 export { status } from "./status";
 export { subscription } from "./subscription";
 export { toast } from "./toasts";
+export { tunnel } from "./tunnel";
 export { EX_TEXTS, EXPLAIN_KEYS, getExplainEntry } from "./exTexts";
 export type { ExplainContextState, ExplainEntry, ExplainKey, ExplainTone } from "./exTexts";
 export {

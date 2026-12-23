@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Banner, Button, Card, Icon, cx } from "../../ui";
+import { Badge, Banner, Button, Card, Icon, Segmented, Spinner, cx } from "../../ui";
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
 import { settings as settingsCopy } from "../../shared/copy/ru";
@@ -82,11 +82,15 @@ const DEFAULT_STEPS: ReadonlyArray<PreflightStepResult> = [
   },
 ];
 
-function stepClass(status: PreflightStepStatus, running: boolean, hasReport: boolean): string {
-  if (running) return "za-step--run";
-  if (!hasReport) return "za-step--todo";
-  if (status === "ok" || status === "fixed") return "za-step--ok";
-  return "za-step--warn";
+function stepTone(
+  status: PreflightStepStatus,
+  running: boolean,
+  hasReport: boolean,
+): "neutral" | "ok" | "warn" | "danger" {
+  if (running || !hasReport) return "neutral";
+  if (status === "ok" || status === "fixed") return "ok";
+  if (status === "blocked") return "danger";
+  return "warn";
 }
 
 function stepBadge(status: PreflightStepStatus, hasReport: boolean): string | null {
@@ -270,36 +274,30 @@ export function PreFlightHeroCard({
   return (
     <Card className={cx(busy && "za-shimmer")} data-testid="preflight-hero-card" data-tour="checks-preflight">
       <div className="zs-card__head">
-        <div className="za-svc" role="group" aria-label="Целевой ИИ">
-          {TARGET_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className="za-tag"
-              aria-pressed={target === opt.id}
-              onClick={() => setTarget(opt.id)}
-              disabled={fixing}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        <div className="zs-preflight__head-meta">
-          {allGreen && !checking && (
-            <Badge tone="ok" icon="check" data-testid="preflight-green-badge">
-              Зелёный свет — можно входить и работать
-            </Badge>
-          )}
-        </div>
+        <h2 className="za-hero__title zs-preflight__title">Зелёный свет перед запуском {targetLabel}</h2>
+        {allGreen && !checking && (
+          <Badge tone="ok" icon="check" data-testid="preflight-green-badge">
+            Готово к работе
+          </Badge>
+        )}
       </div>
 
-      <div className="zs-preflight__head">
-        <div className="zs-preflight__title-wrap">
-          <h2 className="za-hero__title">Зелёный свет перед запуском {targetLabel}</h2>
-          <p className="zs-row__sub">
-            Сеть проверяется автоматически в фоне. Здесь можно за 1 клик сразу исправить найденные проблемы перед важной сессией — и откатить обратно.
-          </p>
-        </div>
+      <p className="zs-row__sub">
+        Сеть проверяется автоматически в фоне. Здесь можно за 1 клик сразу исправить найденные проблемы перед важной сессией — и откатить обратно.
+      </p>
+
+      <div className="zs-preflight__controls">
+        <Segmented
+          aria-label="Целевой ИИ"
+          className="zs-preflight__seg"
+          value={target}
+          onChange={setTarget}
+          options={TARGET_OPTIONS.map((opt) => ({
+            value: opt.id,
+            label: opt.label,
+            disabled: fixing,
+          }))}
+        />
         {((!allGreen && !checking) || canRollback) && (
           <div className="zs-preflight__cta">
             {!allGreen && !checking && (
@@ -341,34 +339,43 @@ export function PreFlightHeroCard({
         />
       )}
 
-      <ul className="za-steps zs-preflight__steps">
+      <ul className="zs-rows zs-preflight__steps">
         {steps.map((step, idx) => {
           const badge = stepBadge(step.status, Boolean(report));
-          const cls = stepClass(step.status, busy, Boolean(report));
+          const tone = stepTone(step.status, busy, Boolean(report));
           const isOk = Boolean(report) && (step.status === "ok" || step.status === "fixed");
+          const isBlocked = Boolean(report) && step.status === "blocked";
           const isWarn = Boolean(report) && !isOk;
           return (
             <li
               key={step.id}
-              className={cx("za-step", cls, busy && "zs-preflight__step--stagger")}
+              className={cx("zs-row", "zs-preflight__step", busy && "zs-preflight__step--stagger")}
               style={busy ? { animationDelay: `${idx * 70}ms` } : undefined}
             >
-              <span className="za-step__mark">
-                {busy ? null : isOk ? (
-                  <Icon name="check" size={13} />
+              <span className={cx("zs-row__icon", tone !== "neutral" && `zs-row__icon--${tone}`)}>
+                {busy ? (
+                  <Spinner size={14} />
+                ) : isOk ? (
+                  <Icon name="check" />
                 ) : isWarn ? (
-                  <Icon name="alert" size={13} />
+                  <Icon name="alert" />
                 ) : (
-                  step.step
+                  <span className="zs-mono">{step.step}</span>
                 )}
               </span>
-              <div className="za-step__body">
-                <p className="za-step__title">{step.title}</p>
-                <p className="za-step__sub">
+              <div className="zs-row__body">
+                <p className="zs-row__title">{step.title}</p>
+                <p className="zs-row__sub">
                   {busy ? "Проверяем…" : step.action_hint && isWarn ? step.action_hint : step.summary}
                 </p>
               </div>
-              {badge && !busy && <Badge tone={isOk ? "ok" : "warn"}>{badge}</Badge>}
+              {badge && !busy && (
+                <div className="zs-row__trail">
+                  <Badge tone={isOk ? "ok" : isBlocked ? "danger" : "warn"} icon={isOk ? "check" : "alert"}>
+                    {badge}
+                  </Badge>
+                </div>
+              )}
             </li>
           );
         })}

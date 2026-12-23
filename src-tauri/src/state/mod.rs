@@ -9,11 +9,13 @@ mod persistence;
 mod pinning;
 mod routes;
 mod schema;
+mod schema_defaults;
 mod schema_v3;
 pub mod schema_v33;
 pub mod schema_v4;
 pub mod schema_v42;
 pub mod schema_v43;
+pub mod schema_v50;
 mod settings;
 mod stats;
 
@@ -50,6 +52,7 @@ pub use schema_v43::{
     OptInProviderKeyRef, ProEntitlementState, ProEntitlementStatus, ProviderQuotaSnapshot,
     QuotaApiKeysState, QuotaCockpitCacheState, V43State,
 };
+pub use schema_v50::{CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy, V50State};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
 };

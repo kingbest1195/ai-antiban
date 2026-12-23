@@ -11,19 +11,27 @@ import {
 } from "../../utils/api/supporter";
 import "./supporter.css";
 
-export const SUPPORT_GOAL1_BOT_URL = "https://t.me/zastava_app_bot?start=support_goal1";
+export const SUPPORT_GOAL2_BOT_URL = "https://t.me/zastava_app_bot?start=support_goal2";
+export const SUPPORT_GOAL1_BOT_URL = SUPPORT_GOAL2_BOT_URL;
 export const GIFT_72H_BOT_URL = "https://t.me/zastava_app_bot?start=gift_create";
-export const GOAL1_STATUS_URL = "https://zastava.site/status/goal1.json";
+export const GOAL2_STATUS_URL = "https://zastava.site/status/goal2.json";
+export const GOAL1_STATUS_URL = GOAL2_STATUS_URL;
 export const GOAL1_FETCH_TIMEOUT_MS = 3000;
 
 export interface Goal1Status {
   goal_id: string;
   target_rub: number;
   raised_rub: number;
+  carryover_rub?: number;
   guardians_count: number;
   percent: number;
+  goal1_completed?: boolean;
+  goal1_target_rub?: number;
+  goal1_raised_rub?: number;
   updated_at_utc: string;
 }
+
+export type Goal2Status = Goal1Status;
 
 export function parseGoal1Status(raw: unknown): Goal1Status | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -48,12 +56,34 @@ export function parseGoal1Status(raw: unknown): Goal1Status | null {
   ) {
     return null;
   }
+  const goalId = r.goal_id.trim();
+  const carryoverRub =
+    typeof r.carryover_rub === "number" && Number.isFinite(r.carryover_rub) && r.carryover_rub >= 0
+      ? r.carryover_rub
+      : 0;
+  const goal1Completed =
+    typeof r.goal1_completed === "boolean"
+      ? r.goal1_completed
+      : goalId !== "goal1_apple_dev";
+  const goal1TargetRub =
+    typeof r.goal1_target_rub === "number" && Number.isFinite(r.goal1_target_rub) && r.goal1_target_rub >= 0
+      ? r.goal1_target_rub
+      : 10000;
+  const goal1RaisedRub =
+    typeof r.goal1_raised_rub === "number" && Number.isFinite(r.goal1_raised_rub) && r.goal1_raised_rub >= 0
+      ? r.goal1_raised_rub
+      : 10000;
+
   return {
-    goal_id: r.goal_id.trim(),
+    goal_id: goalId,
     target_rub: r.target_rub,
     raised_rub: r.raised_rub,
+    carryover_rub: carryoverRub,
     guardians_count: r.guardians_count,
     percent: r.percent,
+    goal1_completed: goal1Completed,
+    goal1_target_rub: goal1TargetRub,
+    goal1_raised_rub: goal1RaisedRub,
     updated_at_utc: r.updated_at_utc.trim(),
   };
 }
@@ -203,20 +233,28 @@ export function SupporterModal({
 
         <Card>
           <div className="zs-supporter-goal">
+            {(goal1?.goal1_completed ?? true) && (
+              <span className="zs-t-caption" style={{ color: "var(--brand-text)" }}>
+                ✓ Цель #1 (Apple Developer) собрана
+              </span>
+            )}
             <div className="zs-supporter-hero__title">
-              <span className="zs-t-heading">Цель #1: сертификат разработчика Apple</span>
+              <span className="zs-t-heading">Цель #2 · Подпись Windows</span>
               <span className="zs-t-data">
-                {goal1 ? `${formatRub(goal1.target_rub)} в год` : "10 000 ₽ в год"}
+                {goal1 ? formatRub(goal1.target_rub) : "15 000 ₽"}
               </span>
             </div>
             <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-              Донаты собираем на сертификат разработчика Apple (10 000 ₽ в год), чтобы Mac не пугал надписью «неизвестный разработчик» при первом запуске.
+              Донаты идут на сертификат подписи Windows (15 000 ₽), чтобы SmartScreen не пугал при установке и запуске.
             </p>
             {goal1 ? (
               <div className="zs-supporter-goal__progress">
                 <div className="zs-supporter-goal__meta">
                   <span>
-                    Собрано {formatRub(goal1.raised_rub)} из {formatRub(goal1.target_rub)} ({Math.round(goal1.percent)}%)
+                    {formatRub(goal1.raised_rub)} из {formatRub(goal1.target_rub)} ({Math.round(goal1.percent)}%)
+                    {(goal1.carryover_rub ?? 0) > 0
+                      ? ` · +${formatRub(goal1.carryover_rub!)} перенос из Цели #1`
+                      : ""}
                   </span>
                   {goal1.guardians_count > 0 && (
                     <span>Стражей: {Math.round(goal1.guardians_count)}</span>
@@ -225,7 +263,7 @@ export function SupporterModal({
                 <div
                   className="zs-progress__track"
                   role="progressbar"
-                  aria-label="Прогресс Цели #1"
+                  aria-label="Прогресс Цели #2"
                   aria-valuenow={Math.min(100, Math.max(0, Math.round(goal1.percent)))}
                   aria-valuemin={0}
                   aria-valuemax={100}
@@ -256,7 +294,7 @@ export function SupporterModal({
               Вся защита в программе бесплатна навсегда — бонусы дарим как честный комплимент за поддержку.
             </p>
             <div className="zs-supporter-actions">
-              <Button variant="primary" onClick={() => openExternal(SUPPORT_GOAL1_BOT_URL)}>
+              <Button variant="primary" onClick={() => void openExternal(SUPPORT_GOAL2_BOT_URL)}>
                 Открыть сбор в Telegram
               </Button>
               <Button variant="quiet" onClick={() => openExternal(GIFT_72H_BOT_URL)}>
@@ -281,7 +319,7 @@ export function SupporterModal({
                 </Button>
               </div>
               <p className="zs-t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-                Включён золотой щит маскота и благодарность за вклад в Цель #1
+                Включён золотой щит маскота и благодарность за поддержку Заставы
                 {supporter.activated_at ? ` (активирован ${formatActivationDate(supporter.activated_at)})` : ""}.
               </p>
             </div>

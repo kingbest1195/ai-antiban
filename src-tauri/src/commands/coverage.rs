@@ -1,7 +1,7 @@
 //! Coverage snapshot inspection commands.
 
 use crate::proxy::coverage::{CoverageEnv, JETBRAINS_XML_CONFIRMED, PacSource};
-use crate::proxy::{CoverageSnapshot, ProxyManager};
+use crate::proxy::{CoverageSnapshot, CoverageTracker, ProxyManager};
 use crate::state::{AppState, CliMode};
 use crate::sysproxy;
 use crate::sysproxy::FileCtx;
@@ -37,6 +37,35 @@ pub(super) async fn build_snapshot(
     cli_mode: CliMode,
     force: bool,
 ) -> Result<CoverageSnapshot, String> {
+    build_snapshot_inner(proxy_manager, cli_mode, false, false, false, force).await
+}
+
+async fn build_snapshot_with_data(
+    proxy_manager: &ProxyManager,
+    data: &crate::state::AppStateData,
+    force: bool,
+) -> Result<CoverageSnapshot, String> {
+    let (direct_mode, split_tunnel_mode, recent_regular_probe_offline) =
+        CoverageTracker::compute_direct_vpn_compat_hint(data, &proxy_manager.guard);
+    build_snapshot_inner(
+        proxy_manager,
+        data.cli_mode,
+        direct_mode,
+        split_tunnel_mode,
+        recent_regular_probe_offline,
+        force,
+    )
+    .await
+}
+
+async fn build_snapshot_inner(
+    proxy_manager: &ProxyManager,
+    cli_mode: CliMode,
+    direct_mode: bool,
+    split_tunnel_mode: bool,
+    recent_regular_probe_offline: bool,
+    force: bool,
+) -> Result<CoverageSnapshot, String> {
     let coverage = std::sync::Arc::clone(&proxy_manager.coverage);
     coverage.set_cli_mode(cli_mode);
     tokio::task::spawn_blocking(move || {
@@ -53,6 +82,9 @@ pub(super) async fn build_snapshot(
             cli_protection_enabled: sysproxy::is_cli_protection_enabled(),
             chained_proxy: sysproxy::get_chained_proxy(),
             jetbrains_xml_confirmed: JETBRAINS_XML_CONFIRMED,
+            direct_mode,
+            split_tunnel_mode,
+            recent_regular_probe_offline,
         };
         coverage.snapshot(&env, force)
     })
@@ -68,7 +100,7 @@ pub async fn get_coverage_snapshot(
     state: tauri::State<'_, AppState>,
 ) -> Result<CoverageSnapshot, String> {
     let data = state.get_data().await;
-    let mut snap = build_snapshot(&proxy_manager, data.cli_mode, false).await?;
+    let mut snap = build_snapshot_with_data(&proxy_manager, &data, false).await?;
     if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
         sysproxy::clear_third_party_vpn_conflict();
         snap.third_party_vpn_conflict = None;
@@ -84,7 +116,7 @@ pub async fn recheck_coverage(
     state: tauri::State<'_, AppState>,
 ) -> Result<CoverageSnapshot, String> {
     let data = state.get_data().await;
-    let mut snap = build_snapshot(&proxy_manager, data.cli_mode, true).await?;
+    let mut snap = build_snapshot_with_data(&proxy_manager, &data, true).await?;
     if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
         sysproxy::clear_third_party_vpn_conflict();
         snap.third_party_vpn_conflict = None;
@@ -143,7 +175,12 @@ pub async fn relaunch_browsers_with_pac_cmd(
             .map_err(|e| format!("relaunch_browsers_with_pac task failed: {e}"))??;
 
     proxy_manager.coverage.invalidate_facts();
-    let snapshot = build_snapshot(&proxy_manager, state.get_cli_mode().await, true).await?;
+    let data = state.get_data().await;
+    let mut snapshot = build_snapshot_with_data(&proxy_manager, &data, true).await?;
+    if crate::commands::tray_window::should_suppress_vpn_conflict(&data) {
+        sysproxy::clear_third_party_vpn_conflict();
+        snapshot.third_party_vpn_conflict = None;
+    }
 
     Ok(RelaunchBrowsersResult {
         restarted: summary.restarted,

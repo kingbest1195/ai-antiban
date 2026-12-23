@@ -28,6 +28,14 @@ pub fn get_known_app_info(id: &str) -> Option<KnownAppInfo> {
         "node-cli" => ("node-cli", "Node.js / CLI", "cli"),
         "python-cli" => ("python-cli", "Python / CLI", "cli"),
         "curl" => ("curl", "curl", "cli"),
+        "terminal" => ("terminal", "Terminal", "terminal"),
+        "iterm2" => ("iterm2", "iTerm2", "terminal"),
+        "warp" => ("warp", "Warp", "terminal"),
+        "ghostty" => ("ghostty", "Ghostty", "terminal"),
+        "alacritty" => ("alacritty", "Alacritty", "terminal"),
+        "kitty" => ("kitty", "kitty", "terminal"),
+        "wezterm" => ("wezterm", "WezTerm", "terminal"),
+        "windows-terminal" => ("windows-terminal", "Windows Terminal", "terminal"),
         _ => return None,
     };
     Some(KnownAppInfo { id, name, category })

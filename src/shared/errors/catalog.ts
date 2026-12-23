@@ -160,6 +160,20 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     description: alertDialog.allowErrorPending,
     actionKind: "none",
   },
+  SYSPROXY_DISABLE_ADMIN_AUTH: {
+    code: "SYSPROXY_DISABLE_ADMIN_AUTH",
+    level: 1,
+    title: "Нужны права для снятия прокси",
+    description: "Защита остановлена. Система просит пароль для очистки прокси.",
+    actionKind: "none",
+  },
+  SYSPROXY_PARTIAL_RESTORE: {
+    code: "SYSPROXY_PARTIAL_RESTORE",
+    level: 1,
+    title: "Не все настройки сняты",
+    description: "Активный VPN удерживает настройки. Они восстановятся позже автоматически.",
+    actionKind: "none",
+  },
   UNKNOWN_ERROR: {
     code: "UNKNOWN_ERROR",
     level: 1,

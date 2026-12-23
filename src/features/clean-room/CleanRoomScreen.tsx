@@ -25,7 +25,7 @@ import { PreFlightAuditCard, isCleanRoomReadyToLaunch } from "./PreFlightAuditCa
 import { SandboxProfilesCard } from "./SandboxProfilesCard";
 import "./cleanRoom.css";
 
-export type CleanRoomTab = "launchpad" | "payment";
+export type CleanRoomTab = "work" | "launchpad" | "payment";
 
 export interface CleanRoomScreenProps {
   state?: AppStateData | null;

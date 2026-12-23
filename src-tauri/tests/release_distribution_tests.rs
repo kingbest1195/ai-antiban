@@ -15,7 +15,7 @@ fn release_workflow_packages_windows_portable_zip_after_signing() {
         .find("Sign Windows installers via SignPath.io OSS")
         .expect("SignPath installers step missing");
     let resign_pos = workflow
-        .find("Re-sign minisign & refresh Windows draft assets after SignPath")
+        .find("Re-sign minisign & refresh Windows draft assets after signing")
         .expect("Re-sign minisign step missing");
     let portable_pos = workflow
         .find("Package Windows portable archive & compute SHA-256")
@@ -39,6 +39,12 @@ fn release_workflow_packages_windows_portable_zip_after_signing() {
     assert!(workflow.contains("Get-FileHash -Path $zipPath -Algorithm SHA256"));
     assert!(workflow.contains("Get-AuthenticodeSignature $exePath"));
     assert!(workflow.contains("windows-portable/*.zip"));
+    assert!(workflow.contains(".ci-tunnel-resources"));
+    assert!(
+        workflow.contains(
+            "THIRD_PARTY_LICENSES\\mihomo-GPLv3.txt (https://github.com/MetaCubeX/mihomo)"
+        )
+    );
 }
 
 #[test]
@@ -146,4 +152,108 @@ fn packaging_templates_have_required_fields() {
     assert!(HOMEBREW_CASK_TEMPLATE.contains("Zastava_#{version}_universal.dmg"));
     assert!(HOMEBREW_CASK_TEMPLATE.contains("app \"Zastava.app\""));
     assert!(HOMEBREW_CASK_TEMPLATE.contains("Homebrew/homebrew-cask"));
+    assert!(HOMEBREW_CASK_TEMPLATE.contains("Stage 3 notarized DMG"));
+}
+
+#[test]
+fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
+    let workflow = normalized_workflow();
+    let prep_sign_pos = workflow
+        .find("Prepare macOS Apple signing & notarization")
+        .expect("Prepare macOS Apple signing step missing");
+    let fetch_macos_pos = workflow
+        .find("Prepare macOS tunnel sidecar dependencies")
+        .expect("Prepare macOS tunnel sidecar step missing");
+    let tauri_build_pos = workflow
+        .find("Build Tauri release artifacts")
+        .expect("Build Tauri release artifacts step missing");
+    let pre_sha_pos = workflow
+        .find("Verify bundled mihomo SHA-256 on macOS (pre-signing)")
+        .expect("Pre-signing mihomo SHA-256 check missing");
+    let inside_out_pos = workflow
+        .find("Embed System Extension, inside-out sign & notarize macOS")
+        .expect("Embed System Extension & inside-out signing step missing");
+    let verify_macos_pos = workflow
+        .find("Verify macOS code signature, Gatekeeper & stapled notarization")
+        .expect("macOS signature verification step missing");
+    let cleanup_macos_pos = workflow
+        .find("Cleanup temporary macOS signing & tunnel files")
+        .expect("macOS cleanup step missing");
+
+    assert!(prep_sign_pos < fetch_macos_pos);
+    assert!(fetch_macos_pos < tauri_build_pos);
+    assert!(tauri_build_pos < pre_sha_pos);
+    assert!(pre_sha_pos < inside_out_pos);
+    assert!(inside_out_pos < verify_macos_pos);
+    assert!(verify_macos_pos < cleanup_macos_pos);
+
+    let prep_step = &workflow[prep_sign_pos..fetch_macos_pos];
+    assert!(prep_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
+    assert!(prep_step.contains("ZASTAVA_APPLE_TEAM_ID"));
+    assert!(prep_step.contains("openssl x509 -noout -subject"));
+    assert!(!prep_step.contains("append_env \"APPLE_SIGNING_IDENTITY\""));
+
+    let fetch_step = &workflow[fetch_macos_pos..tauri_build_pos];
+    assert!(fetch_step.contains("scripts/fetch-macos-tunnel-deps.mjs"));
+    assert!(fetch_step.contains("--arch universal"));
+    assert!(fetch_step.contains(".ci-macos-tunnel-resources"));
+    assert!(fetch_step.contains("THIRD_PARTY_LICENSES/mihomo-GPLv3.txt"));
+    assert!(fetch_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
+
+    let inside_out_step = &workflow[inside_out_pos..verify_macos_pos];
+    assert!(inside_out_step.contains("scripts/build-macos-sysext.sh"));
+    assert!(inside_out_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
+    assert!(inside_out_step.contains("io.zastava.desktop.packet-tunnel.systemextension"));
+    assert!(inside_out_step.contains("Contents/MacOS/zastava-ne-host"));
+    assert!(inside_out_step.contains("APPLE_PROVISIONING_PROFILE_APP_B64"));
+    assert!(inside_out_step.contains("APPLE_PROVISIONING_PROFILE_SYSEXT_B64"));
+    assert!(inside_out_step.contains("::warning::APPLE_PROVISIONING_PROFILE_APP_B64"));
+    assert!(inside_out_step.contains("::warning::APPLE_PROVISIONING_PROFILE_SYSEXT_B64"));
+    assert!(inside_out_step.contains("ZastavaApp.entitlements"));
+    assert!(inside_out_step.contains("shasum -a 256 \"$app_path/Contents/Resources/mihomo\""));
+    assert!(inside_out_step.contains("ZASTAVA_MIHOMO_SHA256"));
+    assert!(inside_out_step.contains("Zastava_universal.app.tar.gz"));
+    assert!(
+        !inside_out_step.contains("codesign --force --options runtime --timestamp --deep"),
+        "inside-out signing must NEVER pass --deep (would overwrite mihomo and break ZASTAVA_MIHOMO_SHA256)"
+    );
+
+    let cleanup_step = &workflow[cleanup_macos_pos..];
+    assert!(cleanup_step.contains(".ci-macos-tunnel-resources"));
+}
+
+#[test]
+fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract() {
+    let plist = include_str!("../macos/ZastavaPacketTunnel/Info.plist");
+    let sysext_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaPacketTunnel.entitlements");
+    let app_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaApp.entitlements");
+    let swift = include_str!("../macos/ZastavaPacketTunnel/PacketTunnelProvider.swift");
+    let ne_host_swift = include_str!("../macos/ZastavaNeHost/main.swift");
+
+    assert!(plist.contains("io.zastava.desktop.packet-tunnel"));
+    assert!(plist.contains("com.apple.networkextension.packet-tunnel"));
+    assert!(plist.contains("$(PRODUCT_MODULE_NAME).PacketTunnelProvider"));
+    assert!(plist.contains("$(TeamIdentifierPrefix)io.zastava.desktop.packet-tunnel"));
+    assert!(!plist.contains("dev.zastava.app.packet-tunnel"));
+
+    assert!(!sysext_ent.contains("com.apple.security.app-sandbox"));
+    assert!(sysext_ent.contains("packet-tunnel-provider-systemextension"));
+    assert!(!app_ent.contains("com.apple.security.app-sandbox"));
+    assert!(app_ent.contains("com.apple.developer.system-extension.install"));
+    assert!(app_ent.contains("packet-tunnel-provider-systemextension"));
+
+    assert!(swift.contains("NEPacketTunnelNetworkSettings"));
+    assert!(swift.contains("NEProxySettings"));
+    assert!(swift.contains("198.18.0.1"));
+    assert!(swift.contains("handleAppMessage"));
+    assert!(swift.contains("startTunnel"));
+    assert!(!swift.contains("NEIPv4Route.default()"));
+    assert!(!swift.contains("NEIPv6Route.default()"));
+    assert!(!swift.contains("ne-control.sock"));
+    assert!(!swift.contains("homeDirectoryForCurrentUser"));
+
+    assert!(ne_host_swift.contains("OSSystemExtensionManager"));
+    assert!(ne_host_swift.contains("NETunnelProviderManager"));
+    assert!(ne_host_swift.contains("sendProviderMessage"));
+    assert!(ne_host_swift.contains("io.zastava.desktop.packet-tunnel"));
 }

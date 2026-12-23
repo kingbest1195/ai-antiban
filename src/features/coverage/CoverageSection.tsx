@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import type { CoverageSnapshot } from "../../types";
+import type { CoverageSnapshot, WindowsVpnAdvisory } from "../../types";
 import { reapplyBrowserPolicies, relaunchBrowsersWithPac, restartAppWithGateway } from "../../utils/api";
 import { Badge, Banner, Button, Card, ConfirmModal, Progress, Row, Rows, Section, Skeleton, Spinner } from "../../ui";
 import { CopyErrorLogButton } from "../../shared/components/CopyErrorLogButton";
 import { coverage as copy } from "../../shared/copy/ru";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ProtectionActions, ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
+import type { ExplainTargetProps } from "../mascot";
 import { useCopy } from "../guides/useCopy";
 import {
   browserPacStatus,
@@ -30,6 +32,19 @@ import "./coverage.css";
 /** Перезапуск через шлюз есть только на macOS; на Windows и Linux остаётся ручная команда. */
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
+/** Формирует спокойную однострочную сводку совместимости Windows VPN без жаргона. */
+function formatWindowsVpnAdvisory(advisory: WindowsVpnAdvisory | null | undefined): string | null {
+  if (!advisory) return null;
+  const summary = advisory.summary?.trim();
+  if (summary) return summary;
+  const adapters = (advisory.adapters ?? []).map((a) => a.trim()).filter(Boolean);
+  const who = adapters.length > 0 ? adapters.join(", ") : advisory.outline_service_running ? "Outline" : "сторонний VPN";
+  if (advisory.wininet_heal_suspended) return copy.vpn.windowsAdvisory.wininetSuspended(who);
+  if (advisory.outline_service_running) return copy.vpn.windowsAdvisory.outlineService(who);
+  if (adapters.length > 0) return copy.vpn.windowsAdvisory.adapters(who);
+  return null;
+}
+
 export interface CoverageSectionProps {
   /** overview — только установленные или с трафиком; checks — все приложения шлюза. */
   variant: "overview" | "checks";
@@ -46,6 +61,8 @@ export interface CoverageSectionProps {
   legend?: boolean;
   /** Плавный переход к блоку «Терминал» на экране «Программы». */
   onOpenTerminalSection?: () => void;
+  /** Подсказки маскота для кнопок переключения защиты и перезапуска. */
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 /** Секция «Покрытие приложений»: одна реализация для «Обзора» и «Проверок». */
@@ -58,6 +75,7 @@ export function CoverageSection({
   onSnapshotChange,
   legend = true,
   onOpenTerminalSection,
+  getExplainProps,
 }: CoverageSectionProps) {
   const { snapshot, failed, checking, waiting, now, refresh, recheck, confirmSetup, applySnapshot } = useCoverage(
     initialSnapshot,
@@ -81,6 +99,10 @@ export function CoverageSection({
   const showPending = pending || (!snapshot && !failed);
   const apps = useMemo(() => (snapshot?.apps ?? []).filter((a) => isListed(a, variant)), [snapshot, variant]);
   const vpn = useMemo(() => (snapshot ? vpnNotice(snapshot) : null), [snapshot]);
+  const windowsVpnHint = useMemo(
+    () => formatWindowsVpnAdvisory(snapshot?.windows_vpn_advisory),
+    [snapshot?.windows_vpn_advisory],
+  );
   const browserPac = useMemo(() => (snapshot ? browserPacStatus(snapshot) : null), [snapshot]);
   const showBrowserTzHint = useMemo(
     () => shouldShowBrowserTimezoneHint(snapshot?.apps, osTzStatus),
@@ -218,6 +240,10 @@ export function CoverageSection({
               onRecheck={() => void recheck()}
             />
             {vpn && !vpn.overridden && <p className="zs-cov__hint zs-cov__vpn-line">{copy.vpn.untouched(vpn.names)}</p>}
+            {windowsVpnHint && <p className="zs-cov__hint zs-cov__vpn-line">{windowsVpnHint}</p>}
+            {snapshot.direct_vpn_compat_hint === true && (
+              <p className="zs-cov__hint zs-cov__vpn-line">{copy.vpn.directVpnCompatHint}</p>
+            )}
             {result && (
               <Banner
                 tone={result.tone}
@@ -298,6 +324,7 @@ export function CoverageSection({
                   canRestart={canRestartAntigravity(app, viewOf(app, waiting, now, snapshot.cli_mode), snapshot, IS_MAC)}
                   restarting={restarting}
                   onAskRestart={() => setConfirmRestart(true)}
+                  getExplainProps={getExplainProps}
                   onOpenTerminalSection={
                     onOpenTerminalSection ??
                     (variant === "overview"

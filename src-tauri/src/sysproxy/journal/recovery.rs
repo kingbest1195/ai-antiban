@@ -121,6 +121,10 @@ impl RecoveryReport {
             && self.failed() > 0
             && self.failed() == self.count(|o| matches!(o, Outcome::Failed("temp_dns")))
     }
+    /// True when at least one resource restore failed because macOS requested administrator auth.
+    pub fn has_admin_auth_failure(&self) -> bool {
+        self.count(|o| matches!(o, Outcome::Failed("admin_auth"))) > 0
+    }
     /// One line for logs: counts and resource names only.
     pub fn summary(&self) -> String {
         if self.skipped_dry_run {

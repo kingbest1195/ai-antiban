@@ -10,10 +10,9 @@ import {
   setGuardPauseMode,
   type ClaudeAutostartStatus,
 } from "../../utils/api";
-import { Button } from "../../ui";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
-import { BugReportV4Modal, WeekInAiSheet } from "../popups";
+import { WeekInAiSheet } from "../popups";
 import { useMascotExplain } from "../mascot";
 import type { ExplainTargetProps } from "../mascot";
 import { useShellV4Compact, useShellV4Explain, useShellV4Navigate } from "../shell-v4";
@@ -24,11 +23,14 @@ import type { OverviewScreenProps } from "./OverviewScreen";
 import { useOverviewModel } from "./useOverviewModel";
 import { useOverviewColumnBalance } from "./overviewColumnBalance";
 import { OverviewHeroV4 } from "./OverviewHeroV4";
+import { ActiveAppsStrip } from "./ActiveAppsStrip";
 import { OverviewFeedV4 } from "./OverviewFeedV4";
 import { OverviewAdviceCard, OverviewStarCard, OverviewWeekTeaser } from "./OverviewCardsV4";
 import { OverviewRouteBanners } from "./OverviewRouteBanners";
 import { QuotaCockpitV4Card } from "./QuotaCockpitV4Card";
 import type { QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { useTunnelLiveStatus } from "../tunnel";
 import { buildOverviewAdviceItems } from "./overviewAdvice";
 import { buildOverviewHeroModel } from "./overviewHeroModel";
 import { resolvePinnedIp } from "../../shared/lib/format";
@@ -45,10 +47,12 @@ export interface OverviewV4ScreenProps extends OverviewScreenProps {
   onFirstOffClick?: () => void;
   onOpenClaudeSection?: () => void;
   onOpenWeekSheet?: () => void;
+  onOpenApps?: () => void;
   onRefreshRoutes?: () => Promise<unknown>;
   onRefreshState?: () => Promise<unknown>;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
   initialQuotaSnapshot?: QuotaCockpitSnapshot | null;
+  initialTunnelStatus?: TunnelStatusDto | null;
 }
 
 /**
@@ -86,7 +90,6 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const shellNavigate = useShellV4Navigate();
   const compact = compactProp ?? shellCompact;
   const [weekOpen, setWeekOpen] = useState(false);
-  const [bugReportOpen, setBugReportOpen] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
   const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(null);
   const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
@@ -153,6 +156,9 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const getExplainProps = externalExplainProps ?? shellExplain?.getExplainProps ?? fallbackExplain.getExplainProps;
 
   const { osTzStatus, syncOsTimezone } = useOsTimezoneSync(activeReport?.telemetry?.timezone);
+  const tunnelStatus = useTunnelLiveStatus({
+    initialStatus: props.initialTunnelStatus,
+  });
 
   const adviceItems = buildOverviewAdviceItems({
     osTzStatus,
@@ -234,9 +240,10 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
 
   const canPinCurrentIp = Boolean(currentIp && currentIp !== "--" && currentIp !== "—");
   const isPausedHero = Boolean(
-    model.isPaused ||
-      props.guardPauseStatus?.paused ||
-      (blockedProviders.length > 0 && activeReport?.overall_status !== "red" && trustScore >= 70),
+    !killswitchFrozen &&
+      (model.isPaused ||
+        props.guardPauseStatus?.paused ||
+        (blockedProviders.length > 0 && activeReport?.overall_status !== "red" && trustScore >= 70)),
   );
   const heroPresentation = buildOverviewHeroModel({
     model,
@@ -252,9 +259,10 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     countryName,
     hideIpMode,
   });
-  const thirdPartyVpnConflict = heroPresentation.isSelectiveRouteActive
-    ? (props.coverageSnapshot?.third_party_vpn_conflict ?? polledVpnConflict)
-    : null;
+  const thirdPartyVpnConflict =
+    !killswitchFrozen && heroPresentation.isSelectiveRouteActive
+      ? (props.coverageSnapshot?.third_party_vpn_conflict ?? polledVpnConflict)
+      : null;
 
   const handleTogglePin = () => {
     if (pinned) {
@@ -309,6 +317,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         riskTone={heroPresentation.riskTone}
         dnsExemptNote={heroPresentation.dnsExemptNote}
         selectiveRoute={heroPresentation.selectiveRoute}
+        tunnelStatus={tunnelStatus}
         pinned={pinned}
         strictPin={strictPin}
         hideIpMode={hideIpMode}
@@ -332,6 +341,19 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         getExplainProps={getExplainProps}
       />
 
+      <ActiveAppsStrip
+        coverageSnapshot={props.coverageSnapshot}
+        protectionOn={sysproxyActive}
+        killswitchFrozen={killswitchFrozen}
+        compact={compact}
+        state={state}
+        onOpenApps={props.onOpenApps ?? (shellNavigate ? () => shellNavigate("apps") : undefined)}
+        onRefreshState={props.onRefreshState}
+        onRetry={props.onRetry}
+        onToast={props.onToast}
+        getExplainProps={getExplainProps}
+      />
+
       <div className="za-grid2 za-grid2--feed">
         <div className="za-col">
           <OverviewFeedV4
@@ -346,6 +368,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
               initialSnapshot={props.initialQuotaSnapshot}
               onToast={props.onToast}
               onOpenSettings={shellNavigate ? () => shellNavigate("settings") : undefined}
+              getExplainProps={getExplainProps}
             />
           )}
           {balance.weekLeft && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
@@ -361,6 +384,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
               initialSnapshot={props.initialQuotaSnapshot}
               onToast={props.onToast}
               onOpenSettings={shellNavigate ? () => shellNavigate("settings") : undefined}
+              getExplainProps={getExplainProps}
             />
           )}
           {balance.weekRight && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
@@ -369,19 +393,6 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
           )}
         </div>
       </div>
-
-      <div className="za-overview-bug-footer">
-        <span className="zs-row__sub">Отправить отчёт без секретов</span>
-        <Button variant="quiet" size="sm" onClick={() => setBugReportOpen(true)}>
-          Нашли баг?
-        </Button>
-      </div>
-
-      <BugReportV4Modal
-        open={bugReportOpen}
-        onClose={() => setBugReportOpen(false)}
-        onToast={props.onToast}
-      />
 
       {!onOpenWeekSheet && (
         <WeekInAiSheet

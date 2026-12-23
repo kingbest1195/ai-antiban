@@ -83,7 +83,7 @@ export function SystemV4Section({
             title={copy.terminal.osTz.title}
             sub={tzSub}
             trail={
-              <div className="zs-settings__badges">
+              <div className="zs-settings__badges zs-settings__tz-actions">
                 {osTzStatus?.synced ? (
                   <Button
                     size="sm"

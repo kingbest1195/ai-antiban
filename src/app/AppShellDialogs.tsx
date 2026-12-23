@@ -2,8 +2,10 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { isTauri } from "../utils/api/client";
 import { hideMainToTray } from "../utils/api/trayPopover";
 import { AlertOverlay } from "../features/alert";
+import { switchZastavaToUserVpnMode } from "../features/connect/switchToUserVpn";
 import { hasBrowserTraffic } from "../features/coverage/coverageModel";
 import {
+  BugReportV4Modal,
   CrashTestV4Modal,
   DeepLinkV4Modal,
   QuitModal,
@@ -48,6 +50,9 @@ function V4PopupBackdrop({
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("zastava:modal-open"));
+    }
     const previous = document.activeElement as HTMLElement | null;
     backdropRef.current?.focus();
     const onDocKeyDown = (e: KeyboardEvent) => {
@@ -98,6 +103,8 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
     setAboutOpen,
     eventsOpen,
     setEventsOpen,
+    bugReportOpen,
+    setBugReportOpen,
     browserSimulation,
     setBrowserSimulation,
     pendingDeepLinkKey,
@@ -140,6 +147,18 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         onClose={closeWelcome}
         onSelectSection={selectSection}
         onCompleted={() => void gw.refreshState().catch(() => {})}
+        onUseOwnVpn={async () => {
+          await switchZastavaToUserVpnMode({
+            routesSnapshot: gw.routesSnapshot,
+            hasUpstreamProxy: Boolean(gw.state?.upstream_proxy),
+            onRefreshRoutes: gw.refreshRoutes,
+            onRefreshState: gw.refreshState,
+            onAuditRefresh: () => gw.runFullAudit(false),
+          }).catch(() => {});
+          if (!gw.sysproxyActive) {
+            await ctrl.toggles.protection.enableSysproxy().catch(() => {});
+          }
+        }}
         onStartTour={() => tour?.startTour()}
         onExploreSelf={() => tour?.markSectionSeen("overview")}
       />
@@ -257,6 +276,12 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         open={eventsOpen}
         onClose={() => setEventsOpen(false)}
         stats={stats.gatewayStats}
+      />
+
+      <BugReportV4Modal
+        open={bugReportOpen}
+        onClose={() => setBugReportOpen(false)}
+        onToast={showToast}
       />
 
       {!isTauri() && (browserSimulation || payload) && (

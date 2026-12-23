@@ -166,6 +166,7 @@ import {
   PresetImportModal,
   StarNudgeBanner,
   SUPPORT_GOAL1_BOT_URL,
+  SUPPORT_GOAL2_BOT_URL,
   SupporterModal,
 } from "./index";
 
@@ -200,7 +201,7 @@ const SAMPLE_SUPPORTER: SupporterState = {
   tg_hash: "9b4e11a7c03d8f22",
 };
 
-describe("SupporterModal & Goal #1 progress", () => {
+describe("SupporterModal & Goal #2 progress", () => {
   afterEach(() => {
     hookRuntime.unmount();
     vi.useRealTimers();
@@ -221,7 +222,7 @@ describe("SupporterModal & Goal #1 progress", () => {
     vi.unstubAllGlobals();
   });
 
-  it("рендерит Цель #1, форму активации ключа, бота и золотой щит Стража без офлайн-прогресса и сырых цветов", () => {
+  it("рендерит Цель #2, форму активации ключа, бота и золотой щит Стража без офлайн-прогресса и сырых цветов", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -230,6 +231,7 @@ describe("SupporterModal & Goal #1 progress", () => {
     );
     expect(guestHtml).toContain("Поддержать проект ❤️");
     expect(guestHtml).toContain("Застава всегда бесплатна");
+    expect(guestHtml).toContain("✓ Цель #1 (Apple Developer) собрана");
     expect(guestHtml).toContain("190 ₽");
     expect(guestHtml).toContain("+7 дн. Zastava Pro");
     expect(guestHtml).toContain("490 ₽");
@@ -239,8 +241,8 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(guestHtml).toContain("2 490 ₽");
     expect(guestHtml).toContain("Все плащи + 2 инвайта + 6 мес. Pro");
     expect(guestHtml).toContain("Вся защита в программе бесплатна навсегда");
-    expect(guestHtml).toContain("Цель #1: сертификат разработчика Apple");
-    expect(guestHtml).toContain("10 000 ₽ в год");
+    expect(guestHtml).toContain("Цель #2 · Подпись Windows");
+    expect(guestHtml).toContain("15 000 ₽");
     expect(guestHtml).toContain("Живой прогресс-бар сбора — в Telegram-боте");
     expect(guestHtml).toContain("Открыть сбор в Telegram");
     expect(guestHtml).toContain("zastava://supporter/...");
@@ -261,20 +263,23 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(guardianHtml).toContain("Страж Заставы");
     expect(guardianHtml).toContain("Отвязать ключ");
     expect(guardianHtml).toContain('data-mascot-guardian="true"');
-    expect(SUPPORT_GOAL1_BOT_URL).toBe("https://t.me/zastava_app_bot?start=support_goal1");
+    expect(SUPPORT_GOAL2_BOT_URL).toBe("https://t.me/zastava_app_bot?start=support_goal2");
+    expect(SUPPORT_GOAL1_BOT_URL).toBe(SUPPORT_GOAL2_BOT_URL);
     expect(GIFT_72H_BOT_URL).toBe("https://t.me/zastava_app_bot?start=gift_create");
   });
 
-  it("делает ровно 1 ленивый запрос goal1.json при открытии, обновляет прогресс и сбрасывает input/error при закрытии", async () => {
+  it("делает ровно 1 ленивый запрос goal2.json при открытии, обновляет прогресс с carryover_rub и сбрасывает input/error при закрытии", async () => {
     const fetchSpy = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        goal_id: "goal1_apple_dev",
-        target_rub: 10000,
-        raised_rub: 1500,
+        goal_id: "goal2_win_signing",
+        target_rub: 15000,
+        raised_rub: 3000,
+        carryover_rub: 1500,
         guardians_count: 3,
-        percent: 15,
-        updated_at_utc: "2026-12-01T12:00:00Z",
+        percent: 20,
+        goal1_completed: true,
+        updated_at_utc: "2026-12-21T12:00:00Z",
       }),
     }));
     vi.stubGlobal("fetch", fetchSpy);
@@ -293,12 +298,13 @@ describe("SupporterModal & Goal #1 progress", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledWith(
-      "https://zastava.site/status/goal1.json",
+      "https://zastava.site/status/goal2.json",
       expect.objectContaining({ cache: "no-store" }),
     );
     const openHtml = renderToStaticMarkup(tree as ReactElement);
     expect(openHtml).toContain('role="progressbar"');
-    expect(openHtml).toContain("15%");
+    expect(openHtml).toContain("20%");
+    expect(openHtml).toContain("перенос из Цели #1");
     expect(openHtml).toContain("Стражей: 3");
     expect(openHtml).not.toContain("Офлайн-режим");
 
@@ -333,7 +339,7 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(onNotify).not.toHaveBeenCalled();
   });
 
-  it("тихо откатывается к fallback-тексту без ошибок и тостов при сбое сети/таймауте goal1.json", async () => {
+  it("тихо откатывается к fallback-тексту без ошибок и тостов при сбое сети/таймауте goal2.json", async () => {
     vi.useFakeTimers();
     const onNotify = vi.fn();
     let capturedSignal: AbortSignal | undefined;
@@ -371,16 +377,18 @@ describe("SupporterModal & Goal #1 progress", () => {
     expect(onNotify).not.toHaveBeenCalled();
   });
 
-  it("скрывает счётчик «Стражей» при guardians_count === 0 и корректно показывает 34% прогресс", async () => {
+  it("скрывает счётчик «Стражей» при guardians_count === 0 и «перенос» при carryover_rub === 0", async () => {
     const fetchSpy = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        goal_id: "goal1_apple_dev",
-        target_rub: 10000,
-        raised_rub: 3400,
+        goal_id: "goal2_win_signing",
+        target_rub: 15000,
+        raised_rub: 5100,
+        carryover_rub: 0,
         guardians_count: 0,
         percent: 34,
-        updated_at_utc: "2026-12-02T08:45:00Z",
+        goal1_completed: true,
+        updated_at_utc: "2026-12-21T08:45:00Z",
       }),
     }));
     vi.stubGlobal("fetch", fetchSpy);
@@ -398,8 +406,9 @@ describe("SupporterModal & Goal #1 progress", () => {
     const html = renderToStaticMarkup(tree as ReactElement);
     expect(html).toContain('role="progressbar"');
     expect(html).toContain("(34%)");
-    expect(html).toMatch(/3[\s\u00a0]400\s*₽/);
+    expect(html).toMatch(/5[\s\u00a0]100\s*₽/);
     expect(html).not.toContain("Стражей:");
+    expect(html).not.toContain("перенос из Цели #1");
   });
 });
 

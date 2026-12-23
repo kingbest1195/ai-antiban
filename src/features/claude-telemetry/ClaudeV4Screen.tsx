@@ -26,7 +26,7 @@ const NOOP = () => {};
 /**
  * Экран «Claude» DS v4:
  * - Batch 3 «Тишина Claude» / Proof-of-Privacy (`ClaudePrivacyV4Card`)
- * - Полный CRUD профилей Claude Desktop §11.5 #20 (`ProfilesSection` + `ProfileModals` + `SafeLogoutSummary`)
+ * - Полный CRUD профилей Claude Desktop & Claude Code CLI §11.5 #20 (`ProfilesSection` + `ProfileModals` + `SafeLogoutSummary`)
  */
 export function ClaudeV4Screen({
   currentIp = "--",

@@ -451,7 +451,7 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     const timeweb = HOSTINGS.find((h) => h.id === "timeweb");
     const hostvds = HOSTINGS.find((h) => h.id === "hostvds");
     expect(timeweb?.sub).toContain("РФ-узел для Каскада");
-    expect(timeweb?.sub).toContain("180 ₽/мес");
+    expect(timeweb?.sub).toContain("от ~330 ₽/мес");
     expect(hostvds?.sub).toContain("Зарубежный VPS (NL, US, FI)");
     expect(hostvds?.sub).toContain("190 ₽/мес");
 
@@ -562,10 +562,11 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
       }),
     );
 
-    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.title}<`, "g")) ?? []).toHaveLength(1);
-    expect(htmlWithRoutes.match(new RegExp(copy.key.fieldLabel, "g")) ?? []).toHaveLength(1);
-    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.get}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.listTitle}<`, "g")) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes.match(new RegExp(`>${copy.key.title}<`, "g")) ?? []).toHaveLength(0);
+    expect(htmlWithRoutes.match(/route-list-add-btn/g) ?? []).toHaveLength(1);
     expect(htmlWithRoutes.match(/zs-btn--primary/g) ?? []).toHaveLength(1);
+    expect(htmlWithRoutes).not.toContain(copy.key.get);
     expect(htmlWithRoutes).toContain("Париж");
     expect(htmlWithRoutes).toContain("Гонконг");
     expect(htmlWithRoutes).toContain('data-tour="connect-key"');
@@ -586,6 +587,6 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     );
     expect(htmlEmptySales.match(new RegExp(`>${copy.key.title}<`, "g")) ?? []).toHaveLength(1);
     expect(htmlEmptySales.match(new RegExp(`>${copy.key.get}<`, "g")) ?? []).toHaveLength(1);
-    expect(htmlEmptySales.match(/zs-btn--primary/g) ?? []).toHaveLength(1);
+    expect(htmlEmptySales.match(/zs-btn--primary/g) ?? []).toHaveLength(2);
   });
 });

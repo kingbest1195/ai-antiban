@@ -201,6 +201,10 @@ pub fn handle_menu_event(
                     .await
                     .unwrap_or(false);
                 }
+                if let Some(proxy_mgr) = app_handle.try_state::<proxy::ProxyManager>() {
+                    proxy_mgr.coverage.sync_cli_protection_enabled(now_active);
+                    proxy_mgr.coverage.invalidate_facts();
+                }
                 let _ = app_handle.emit("tray://cli-toggled", now_active);
             });
         }

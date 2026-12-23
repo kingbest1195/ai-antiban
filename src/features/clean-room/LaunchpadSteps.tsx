@@ -385,11 +385,6 @@ export function LaunchpadSteps({
             onStateUpdated={onStateUpdated}
             onToast={toast}
           />
-          {onNavigateToGuide && (
-            <Button variant="secondary" icon="arrow" onClick={() => onNavigateToGuide("payment")}>
-              {copy.launchpad.step4.openGuideBtn}
-            </Button>
-          )}
         </div>
       )}
     </Card>

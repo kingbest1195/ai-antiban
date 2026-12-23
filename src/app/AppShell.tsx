@@ -188,6 +188,7 @@ export function AppShell() {
         quickActions={quickActions}
         onRefresh={() => void runFullAudit(true)}
         refreshing={gw.refreshing}
+        onOpenBugReport={() => ctrl.setBugReportOpen(true)}
         onOpenSupport={() => v33.setSupporterOpen(true)}
         onOpenGithub={() => void openExternal(GITHUB_REPO_URL)}
         onCheckUpdates={() => void updater.handleCheckUpdates(false)}
@@ -198,6 +199,7 @@ export function AppShell() {
         onToast={showToast}
         onRefreshState={() => refreshState().catch(() => {})}
         openTelegramModalSeq={ctrl.telegramModalSeq}
+        modalOpen={ctrl.hasBlockingModal}
         tourOpen={tour?.tourOpen}
         onStartTour={() => tour?.startTour()}
         tourOverlay={
@@ -482,6 +484,7 @@ export function AppShell() {
               onNavigateToPaymentGuide={() => openGuide("02-safe-payment-cards")}
               onNavigateToSmsGuide={() => openGuide("sms")}
               onNavigateToBunker={() => selectSection("bunker")}
+              onOpenBugReport={() => ctrl.setBugReportOpen(true)}
               onToast={showToast}
             />
           </div>

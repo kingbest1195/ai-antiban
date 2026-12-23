@@ -572,6 +572,11 @@ fn installed_check_uses_only_the_given_file_system() {
     make_editor(&rig.fs, "Cursor", None);
     assert!(check_app_installed_in("cursor", &rig.ctx));
     assert!(check_app_installed_in("browsers", &rig.ctx));
+    assert!(!check_app_installed_in("iterm2", &rig.ctx));
+    rig.fs
+        .create_private_dir_all(&home().join("Applications").join("iTerm2.app"))
+        .unwrap();
+    assert!(check_app_installed_in("iterm2", &rig.ctx));
     assert!(!check_app_installed_in("no-such-app", &rig.ctx));
 }
 

@@ -10,15 +10,13 @@ import {
   ALL_12_SECTIONS,
   COMPACT_BREAKPOINT_PX,
   CommandPalette,
-  NAV_STEP_COMPACT_PX,
-  NAV_STEP_FULL_PX,
   SIDEBAR_HOVER_LEAVE_MS,
+  SIDEBAR_NAV_GROUPS,
   ShellV4Layout,
   Sidebar,
   Topbar,
   buildCommandPaletteItems,
   createSidebarHoverController,
-  getNavIndicatorY,
   isShellCompact,
 } from "./index";
 import { resolveNavMeta, resolveSidebarMascot } from "./sidebarModel";
@@ -51,7 +49,7 @@ describe("shell-v4 каркас", () => {
     expect(isShellCompact(960)).toBe(false);
   });
 
-  it("рендерит Sidebar со всеми 12 разделами, деревом Программы → Claude / Antigravity, Настройки перед Гайды и футером", () => {
+  it("рендерит Sidebar со всеми 12 разделами в 3 группах, 1-строчной Рацией в Telegram, Настройками перед футером", () => {
     const html = renderToStaticMarkup(
       createElement(Sidebar, {
         section: "claude",
@@ -66,19 +64,31 @@ describe("shell-v4 каркас", () => {
     for (const id of ALL_12_SECTIONS) {
       expect(html).toContain(`data-section="${id}"`);
     }
-    expect(html).toContain('data-tree-branch="mid"');
-    expect(html).toContain('data-tree-branch="last"');
-    expect(html).toContain("├─");
-    expect(html).toContain("└─");
+    expect(SIDEBAR_NAV_GROUPS.map((g) => g.id)).toEqual(["core", "accounts_ai", "protection_system"]);
+    expect(html).toContain('data-nav-group="core"');
+    expect(html).toContain('data-nav-group="accounts_ai"');
+    expect(html).toContain("Аккаунты и ИИ");
+    expect(html).toContain('data-nav-group="protection_system"');
+    expect(html).toContain("Защита и система");
+    expect(html).toContain("Рация в Telegram");
+    expect(html).not.toContain("Ты ушёл, а я на связи");
     expect(html).toContain("Не настроен");
     expect(html).toContain("11:07");
     expect(html).toContain("12/13");
 
-    // Настройки находятся над разделителем .za-side__foot перед Гайды и Помощь при бане
+    // Порядок: Обзор -> Подключение -> Программы -> Claude -> Antigravity -> Чистая комната -> Аккаунты -> Бункер -> Проверки -> Настройки -> футер (Гайды -> Помощь)
+    const connectPos = html.indexOf('data-section="connect"');
+    const appsPos = html.indexOf('data-section="apps"');
+    const claudePos = html.indexOf('data-section="claude"');
+    const bunkerPos = html.indexOf('data-section="bunker"');
     const settingsPos = html.indexOf('data-section="settings"');
     const footPos = html.indexOf('class="za-side__foot"');
     const guidesPos = html.indexOf('data-section="guides"');
     const sosPos = html.indexOf('data-section="sos"');
+    expect(connectPos).toBeLessThan(appsPos);
+    expect(appsPos).toBeLessThan(claudePos);
+    expect(claudePos).toBeLessThan(bunkerPos);
+    expect(bunkerPos).toBeLessThan(settingsPos);
     expect(settingsPos).toBeGreaterThan(-1);
     expect(settingsPos).toBeLessThan(footPos);
     expect(guidesPos).toBeGreaterThan(footPos);
@@ -94,11 +104,18 @@ describe("shell-v4 каркас", () => {
     expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
   });
 
-  it("вычисляет смещение индикатора .za-nav__ind (34px полный / 40px компактный) и сохраняет 12 разделов в compact", () => {
-    expect(getNavIndicatorY("overview", false)).toEqual({ y: 0, visible: true });
-    expect(getNavIndicatorY("claude", false)).toEqual({ y: 2 * NAV_STEP_FULL_PX, visible: true });
-    expect(getNavIndicatorY("claude", true)).toEqual({ y: 2 * NAV_STEP_COMPACT_PX, visible: true });
-    expect(getNavIndicatorY("settings", false)).toEqual({ y: 0, visible: false });
+  it("подсвечивает активный пункт через CSS на кнопке (aria-current + za-nav__item--active) и сохраняет 12 разделов в compact", () => {
+    const fullHtml = renderToStaticMarkup(
+      createElement(Sidebar, {
+        section: "settings",
+        isCompact: false,
+        onSelectSection: vi.fn(),
+        onOpenPalette: vi.fn(),
+        status: BASE_STATUS,
+      }),
+    );
+    expect(fullHtml).not.toContain("za-nav__ind");
+    expect(fullHtml).toContain('class="za-nav__item za-nav__item--active" type="button" aria-current="page"');
 
     const compactHtml = renderToStaticMarkup(
       createElement(Sidebar, {
@@ -113,7 +130,11 @@ describe("shell-v4 каркас", () => {
       expect(compactHtml).toContain(`data-section="${id}"`);
     }
     expect(compactHtml).toContain("za-nav__tip");
-    expect(compactHtml).toContain("translateY(120px)");
+    expect(compactHtml).toContain('aria-current="page"');
+    expect(compactHtml).toContain("za-nav__item--active");
+
+    const sidebarCss = readFileSync(new URL("../../styles/za-sidebar.css", import.meta.url), "utf8");
+    expect(sidebarCss).toContain('.za-nav__item[aria-current="page"]::before');
   });
 
   it("сбрасывает hover сайдбара через 140ms только при уходе курсора", () => {
@@ -152,7 +173,12 @@ describe("shell-v4 каркас", () => {
     expect(topHtml).not.toContain("Найти действие");
     expect(topHtml).not.toContain("⌘K");
     expect(topHtml).toContain("Нидерланды · 18 мс");
+    expect(topHtml).toContain("za-top__refresh");
     expect(topHtml).toContain("Обновить");
+
+    const layoutCss = readFileSync(new URL("../../styles/za-layout.css", import.meta.url), "utf8");
+    expect(layoutCss).toContain(".za-top__refresh");
+    expect(layoutCss).toContain("height: 28px;");
 
     const items = buildCommandPaletteItems({ onNavigate: vi.fn() });
     for (const id of ALL_12_SECTIONS) {
@@ -610,7 +636,7 @@ describe("shell-v4 каркас", () => {
     expect(html).toContain("875 мс");
     expect(html).toContain("SE");
     expect(html).toContain("375 мс");
-    expect(html).toContain("Claude, Gemini, Antigravity: Через текущий VPN — Великобритания (GB) · 875 мс");
+    expect(html).toContain("Claude, Gemini, Antigravity: Через ваш VPN — Великобритания (GB) · 875 мс");
     expect(html).toContain("ChatGPT: Zastava · Швеция (SE) · 375 мс");
     expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
 

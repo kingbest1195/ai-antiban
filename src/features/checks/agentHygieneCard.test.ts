@@ -109,12 +109,13 @@ describe("F4: AgentHygieneV4Card (Zero-Jargon, 1-клик исправления
             },
             {
               id: "mcp-1",
-              path: "~/projects/zastava/.claude/settings.json",
+              path: "/Users/putiniye/local-projects/nomad-nocode-vibecoding-portfolio/.claude/settings.local.json",
               scope: "project",
               kind: "cve_2025_59536_enable_all_mcp",
               severity: "critical",
               title: "Автозапуск всех внешних инструментов проекта",
               summary: "Инструменты запускаются автоматически без подтверждения.",
+              commandPreview: "Автозапуск всех инструментов проекта: включён",
               cve: "CVE-2025-59536",
               canDisable: false,
               canFix: true,
@@ -141,14 +142,24 @@ describe("F4: AgentHygieneV4Card (Zero-Jargon, 1-клик исправления
     );
 
     expect(html).toContain("Исправить всё безопасно (1 клик)");
-    expect(html).toContain("Сохраним резервную копию — можно вернуть в 1 клик");
+    expect(html).toContain("Резервная копия сохранится · можно вернуть в 1 клик");
     expect(html).toContain("Отключить скрипт");
     expect(html).toContain("Отключить автозапуск");
     expect(html).toContain("Очистить файл");
-    expect(html).toContain("Конфликт сети");
-    expect(html).toContain("Риск автозапуска");
+    expect(html).toContain("Автозапуск всех внешних инструментов включён");
+    expect(html).toContain("Инструменты из папки проекта запускаются без вашего подтверждения — отключите автозапуск для безопасности.");
     expect(html).toContain("Невидимый символ направления текста");
     expect(html).toContain("строка 12:4");
+    expect(html).toContain("1 риск");
+    expect(html).toContain("nomad-nocode-vibecoding-portfolio/.claude/settings.local.json");
+    expect(html).toContain('title="/Users/putiniye/local-projects/nomad-nocode-vibecoding-portfolio/.claude/settings.local.json"');
+    expect(html).toContain("Проект");
+    expect(html).not.toContain("1 · проект");
+    expect(html).not.toContain("Риск автозапуска");
+    expect(html).not.toContain("Что это и что сделать:");
+    expect(html).not.toContain("zs-hygiene__finding--critical");
+    expect(html).not.toContain("zs-hygiene__tags");
+    expect(html).not.toContain("zs-hygiene__meta-flag");
     expectZeroJargon(html);
   });
 
@@ -190,8 +201,6 @@ describe("F4: AgentHygieneV4Card (Zero-Jargon, 1-клик исправления
     expect(html).toContain("Всё в порядке");
     expect(html).toContain("Для справки (2)");
     expect(html).toContain('data-testid="hygiene-info-group"');
-    expect(html).toContain("Инфо");
-    expect(html).toContain("Совет");
     expect(html).not.toContain("za-collapse--open");
     expect(html).not.toContain("Исправить всё безопасно");
     expectZeroJargon(html);

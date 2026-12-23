@@ -148,8 +148,7 @@ export function CheckRow({
         showPriority ? (
           <>
             <span className={cx("zs-check__priority", `zs-check__priority--${priorityTone}`)}>{priorityLabel(item, providerName)}</span>
-            {" · "}
-            {item.what}
+            <span className="zs-check__what">{item.what}</span>
           </>
         ) : (
           item.what

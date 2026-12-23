@@ -20,6 +20,11 @@ export interface ProviderAlternative {
   text: string;
 }
 
+export interface ProviderLink {
+  label: string;
+  url: string;
+}
+
 export interface VirtualCardProvider {
   id: string;
   name: string;
@@ -27,6 +32,8 @@ export interface VirtualCardProvider {
   badge: string;
   tier: PaymentProviderTier;
   url?: string;
+  ctaLabel?: string;
+  extraLinks?: ReadonlyArray<ProviderLink>;
   description: string;
   steps?: string[];
   alternative?: ProviderAlternative;
@@ -47,6 +54,10 @@ export const VIRTUAL_CARD_PROVIDERS: VirtualCardProvider[] = [
     subtitle: "Покупка в приложении банка · также СберБанк Онлайн",
     badge: "Рекомендуем",
     tier: "tier1_iap",
+    extraLinks: [
+      { label: "Открыть tbank.ru ↗", url: "https://www.tbank.ru/" },
+      { label: "СберБанк Онлайн ↗", url: "https://www.sberbank.ru/" },
+    ],
     description:
       "Подарочная карта США для оплаты подписки через App Store. Проходит без проверки документов на сайте ИИ.",
     steps: [
@@ -56,7 +67,7 @@ export const VIRTUAL_CARD_PROVIDERS: VirtualCardProvider[] = [
     ],
     alternative: {
       title: "Вариант через СберБанк Онлайн",
-      text: "«Платежи» → «Отдых и развлечения» → «Онлайн-сервисы / Игры» → `Apple Card` → **США** (номиналы от `$2`, цена близка к курсу ЦБ).",
+      text: "«Платежи» → «Отдых и развлечения» → «Онлайн-сервисы / Игры» → `Apple Card` → **США** (номиналы от `$2`; наценка зависит от поставщика и номинала — обычно 20–40%+, а мелкие номиналы и карты на `$10` иногда пропадают на техработы).",
     },
     warnings: [
       "Выбирайте только регион **США** — позиция «Россия» идёт с наценкой около +60%.",
@@ -77,7 +88,7 @@ export const VIRTUAL_CARD_PROVIDERS: VirtualCardProvider[] = [
     description:
       "Пополнение отдельного US Apple ID подарочной картой для оплаты подписок Claude Pro и Max (включая Claude Code).",
     warnings: [
-      "Наценка около 25–34% к курсу; перед оплатой снимите галочку «Пропуск Kupikod» (подписка 299 ₽/мес).",
+      "Наценка обычно 10–34% в зависимости от номинала и промо; перед оплатой снимите галочку «Пропуск Kupikod» (подписка 299 ₽/мес).",
       "Используйте отдельный **US Apple ID** и начинайте с тестового номинала `$2` или `$5`.",
     ],
     nuances: [
@@ -115,6 +126,28 @@ export const VIRTUAL_CARD_PROVIDERS: VirtualCardProvider[] = [
     warnings: [
       "Оформляйте только тариф **«Для подписок»** — обычные карты для путешествий на сайте Claude не проходят.",
       "Оплачивайте строго с подключения США и US-адресом оплаты после **72 ч** прогрева и с защитой маршрута **72 ч**.",
+    ],
+    nuances: [
+      "При смене банка-партнёра сервиса возможен платный перевыпуск карты — лучше не держать на балансе лишние деньги.",
+    ],
+  },
+  {
+    id: "tbc_bank",
+    name: "TBC Bank (Грузия)",
+    subtitle: "Именная банковская карта · только 10-летний загранпаспорт РФ",
+    badge: "Условно · паспорт",
+    tier: "tier2_conditional",
+    url: "https://www.tbcbank.ge/",
+    ctaLabel: "Открыть tbcbank.ge ↗",
+    extraLinks: [{ label: "Unired ↗", url: "https://unired.uz/" }],
+    description:
+      "Виртуальная карта грузинского банка для оплаты зарубежных ИИ-сервисов при наличии 10-летнего биометрического загранпаспорта РФ.",
+    warnings: [
+      "Нужен строго **10-летний биометрический загранпаспорт РФ**; дистанционное открытие за 11 минут проходит не у всех (часто переводят на анкету, видеозвонок или приглашают в отделение).",
+      "Счёт в зарубежном банке нужно декларировать в **ФНС РФ**; оплата ИИ проходит строго с **грузинским адресом оплаты**.",
+    ],
+    nuances: [
+      "Пополнение надёжнее через обменники или Unired (прямые переводы по IBAN из РФ иногда возвращают).",
     ],
   },
 ];
@@ -180,7 +213,7 @@ export const VPS_PROVIDERS: VpsProvider[] = [
   {
     id: "vultr",
     name: "Vultr",
-    tier: "Облачные VPS в 32 дата-центрах мира (NL / DE / US)",
+    tier: "Облачные VPS в 32 дата-центрах мира (NL / DE / US) · подсети крупных хостингов иногда фильтрует РКН",
     badge: "32 локации",
     price: "от ~$5.00 / мес",
     locations: ["🇳🇱 Нидерланды", "🇩🇪 Германия", "🇺🇸 США", "🇫🇷 Франция", "🇬🇧 Великобритания"],
@@ -188,14 +221,14 @@ export const VPS_PROVIDERS: VpsProvider[] = [
     specs: "1 vCPU · 1 ГБ RAM · NVMe · IPv4 + IPv6",
     url: "https://www.vultr.com/?ref=9936768",
     description:
-      "Крупный облачный провайдер с узлами в Амстердаме, Франкфурте и США. Личный выделенный IP без соседей по массовому VPN, поддержка Ubuntu 24.04 и IPv6. Оплата зарубежной картой, PayPal или Crypto.",
+      "Крупный облачный провайдер с узлами в Амстердаме, Франкфурте и США. Личный выделенный IP без соседей по массовому VPN, поддержка Ubuntu 24.04 и IPv6. Оплата зарубежной картой, PayPal или Crypto. Учитывайте периодические фильтры РКН по подсетям крупных хостингов.",
   },
   {
     id: "timeweb",
     name: "Timeweb Cloud",
     tier: "Облачный провайдер РФ + ЕС (идеален для входного узла Каскада)",
     badge: "Каскад РФ → ЕС",
-    price: "от ~180 ₽/мес",
+    price: "от ~330–500 ₽/мес · пополнение от 500 ₽",
     locations: ["🇷🇺 Россия", "🇳🇱 Нидерланды", "🇩🇪 Германия", "🇰🇿 Казахстан"],
     payments: ["Карты РФ", "СБП", "T-Pay"],
     specs: "1 vCPU · 1 ГБ RAM · Dual-Stack IPv4/IPv6",

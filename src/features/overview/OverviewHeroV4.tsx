@@ -1,6 +1,8 @@
 import { Badge, Button, Icon, Menu, Switch, Tip, cx } from "../../ui";
 import type { ExplainTargetProps } from "../mascot";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { TunnelChannelPill } from "../tunnel";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
@@ -33,6 +35,7 @@ export interface OverviewHeroV4Props {
   riskTone?: "ok" | "warn" | "danger" | "neutral" | "info";
   dnsExemptNote?: string | null;
   selectiveRoute?: OverviewHeroSelectiveRoute | null;
+  tunnelStatus?: TunnelStatusDto | null;
   pinned: boolean;
   strictPin: boolean;
   hideIpMode: boolean;
@@ -78,6 +81,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
     riskTone = "ok",
     dnsExemptNote = null,
     selectiveRoute = null,
+    tunnelStatus = null,
     pinned,
     strictPin,
     hideIpMode,
@@ -105,7 +109,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
   const pinBadge = formatHeroPinBadge(pinned, strictPin);
   const canStop = protectionOn && !stopped && !alert;
   const heroFacts = protectionOn && !stopped;
-  const showStoppedAction = protectionOn && stopped;
+  const showStoppedAction = stopped;
 
   const countryLabel =
     countryName?.trim() ||
@@ -114,26 +118,26 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
 
   const heroCls = cx(
     "za-hero",
-    offConfirm && protectionOn && "za-hero--confirm za-hero--warn",
-    (!protectionOn || alert || stopped) && !offConfirm && "za-hero--danger",
+    offConfirm && protectionOn && !stopped && "za-hero--confirm za-hero--warn",
+    (!protectionOn || alert || stopped) && (!offConfirm || stopped) && "za-hero--danger",
   );
 
-  const heroTitle = startupPending
-    ? "Запуск защиты…"
-    : !protectionOn
-      ? "Защита выключена"
-      : alert
-        ? "Запросы к ИИ остановлены"
-        : stopped
-          ? "Трафик к ИИ остановлен вручную"
+  const heroTitle = stopped
+    ? "Трафик к ИИ остановлен вручную"
+    : startupPending
+      ? "Запуск защиты…"
+      : !protectionOn
+        ? "Защита выключена"
+        : alert
+          ? "Запросы к ИИ остановлены"
           : "Вы защищены";
 
-  const heroMetaCountry = !protectionOn
-    ? vpnConnected
-      ? "Защита выключена · трафик идёт через ваш VPN"
-      : "Запросы к ИИ идут напрямую"
-    : stopped
-      ? "Запросы ждут"
+  const heroMetaCountry = stopped
+    ? "Запросы ждут"
+    : !protectionOn
+      ? vpnConnected
+        ? "Защита выключена · трафик идёт через ваш VPN"
+        : "Запросы к ИИ идут напрямую"
       : countryLabel;
 
   const displayIp = formatIp(currentIp, hideIpMode);
@@ -170,9 +174,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
             >
               <Icon name={hideIpMode ? "eyeOff" : "eye"} size={14} />
             </button>
-            <span {...explainAttrs(pinned ? "unpin" : "pin", getExplainProps)}>
-              <Menu items={menuItems} label="Действия с адресом" align="end" />
-            </span>
+            <Menu items={menuItems} label="Действия с адресом" align="end" getExplainProps={getExplainProps} />
           </span>
         </div>
 
@@ -198,6 +200,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
             >
               {riskLabel}
             </Badge>
+            <TunnelChannelPill status={tunnelStatus} testId="overview-tunnel-channel-pill" />
             {dnsExemptNote && (
               <span className="za-hero__note" data-testid="hero-dns-exempt-note">
                 {dnsExemptNote}
@@ -241,9 +244,15 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
           </div>
         )}
 
-        {!protectionOn && !startupPending && (
+        {!protectionOn && !startupPending && !stopped && (
           <div className="za-hero__facts">
-            <Button variant="primary" icon="shield" disabled={locked} onClick={onEnableProtection}>
+            <Button
+              variant="primary"
+              icon="shield"
+              disabled={locked}
+              onClick={onEnableProtection}
+              {...explainAttrs("protection", getExplainProps)}
+            >
               Включить защиту
             </Button>
             <span className="zs-row__sub" style={{ alignSelf: "center" }}>
@@ -256,7 +265,12 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
 
         {showStoppedAction && (
           <div className="za-hero__facts">
-            <Button variant="primary" icon="power" onClick={onResumeTraffic}>
+            <Button
+              variant="primary"
+              icon="power"
+              onClick={onResumeTraffic}
+              {...explainAttrs("resume", getExplainProps)}
+            >
               Возобновить трафик к ИИ
             </Button>
             <span className="zs-row__sub" style={{ alignSelf: "center" }}>

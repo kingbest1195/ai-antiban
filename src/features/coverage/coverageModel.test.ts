@@ -216,7 +216,8 @@ describe("vpnNotice: подключённый VPN и системный прок
     expect(copy.vpn.overridden.text).toContain("системный прокси");
     expect(copy.vpn.overridden.text).toContain("вручную");
     expect(copy.vpn.pacLinked.title("V2 Pro")).toContain("браузеры привязаны к Заставе напрямую");
-    expect(copy.vpn.pacLinked.text).toContain("TUN-режимом VPN");
+    expect(copy.vpn.pacLinked.text).toContain("без конфликта с вашим VPN");
+    expect(copy.vpn.pacLinked.text).not.toContain("TUN-режимом VPN");
   });
 });
 

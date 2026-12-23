@@ -20,6 +20,7 @@ pub mod startup;
 pub mod state;
 pub mod sysproxy;
 pub mod tray;
+pub mod tunnel;
 pub mod updater;
 pub mod win_native;
 pub mod win_reg;
@@ -33,6 +34,11 @@ pub use commands::AppContext;
 pub use commands::coverage::get_coverage_snapshot;
 pub use commands::crash_test::CrashTestStepResult;
 pub use commands::deeplink::take_pending_deep_link;
+pub use commands::tunnel::{
+    ImportedTunnelProfileDto, TunnelStatusDto, get_tunnel_status, import_tunnel_profile,
+    reset_ai_tunnel_connections, select_tunnel_node, set_tunnel_failover_policy, set_tunnel_mode,
+    set_tunnel_transport_mode, start_tunnel, stop_tunnel,
+};
 pub use popup::show_and_position_alert_popup;
 pub use sanctions::is_sanctioned_or_blocked_country;
 pub use tray::{

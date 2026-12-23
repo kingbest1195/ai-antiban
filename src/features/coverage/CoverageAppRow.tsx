@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import type { AppCoverageItem, CoverageSnapshot } from "../../types";
 import { Badge, Banner, Button, CopyBlock, ExpandRow, Row, Spinner, Steps } from "../../ui";
 import { coverage as copy } from "../../shared/copy/ru";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
+import type { ExplainTargetProps } from "../mascot";
 import { buildManualSetup, isAntigravity } from "./manualSetup";
 import {
   UDP_QUIC_NATIVE_CLIENT_HINT,
@@ -33,6 +35,7 @@ interface CoverageAppRowProps {
   restarting: boolean;
   onAskRestart: () => void;
   onOpenTerminalSection?: () => void;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 export function CoverageAppRow({
@@ -53,7 +56,10 @@ export function CoverageAppRow({
   restarting,
   onAskRestart,
   onOpenTerminalSection,
+  getExplainProps,
 }: CoverageAppRowProps) {
+  const explainAttrs = (key: ExplainKey): Partial<ExplainTargetProps> =>
+    getExplainProps ? getExplainProps(key) : { "data-explain": key };
   const setup = useMemo(() => buildManualSetup(app, snapshot), [app, snapshot]);
   const view = viewOf(app, waiting, now, snapshot.cli_mode);
   if (view === "not_installed") return null;
@@ -61,6 +67,9 @@ export function CoverageAppRow({
   const badge = COVERAGE_BADGES[view];
   const rowTone = advisorySystemVpn ? "neutral" : coverageRowTone(view);
   const since = sinceLastSeen(app, now);
+  const isBrowser = app.category === "browser";
+  const configuredFull = isBrowser ? copy.statusSub.configured : copy.statusSub.configuredApp;
+  const configuredHint = isBrowser ? copy.statusSub.configuredRestartHint : copy.statusSub.configuredAppRestartHint;
   const baseSub =
     view === "confirmed" && app.ai_requests > 0
       ? copy.seen(app.ai_requests, since)
@@ -72,17 +81,44 @@ export function CoverageAppRow({
             ? app.detail
               ? app.detail.includes("Подтверждено")
                 ? app.detail
-                : `${app.detail}. ${copy.statusSub.configuredRestartHint}`
-              : copy.statusSub.configured
+                : `${app.detail}. ${configuredHint}`
+              : configuredFull
             : view === "direct"
               ? app.detail || copy.statusSub.direct
               : app.detail;
+  const desktopPacOverridden =
+    app.category === "desktop" && snapshot.sysproxy_enabled && snapshot.system_proxy_effective === false;
   const udpQuicBypass = isUdpQuicBypassClient(app, view);
-  const sub = udpQuicBypass
-    ? baseSub
-      ? `${baseSub} · ${UDP_QUIC_NATIVE_CLIENT_HINT}`
-      : UDP_QUIC_NATIVE_CLIENT_HINT
-    : baseSub;
+  const reopenHint = app.needs_reopen_hint?.trim() || null;
+  const desktopHint = desktopPacOverridden
+    ? copy.statusSub.desktopPacOverridden
+    : udpQuicBypass
+      ? UDP_QUIC_NATIVE_CLIENT_HINT
+      : null;
+  const extraHints = [reopenHint, desktopHint].filter(
+    (hint): hint is string => Boolean(hint && !baseSub?.includes(hint)),
+  );
+  const sub =
+    extraHints.length > 0
+      ? baseSub
+        ? `${baseSub} · ${extraHints.join(" · ")}`
+        : extraHints.join(" · ")
+      : baseSub;
+  const titleNode =
+    app.running || app.category === "terminal" ? (
+      <span className="zs-cov__title-wrap">
+        <span>{app.name}</span>
+        {app.category === "terminal" && <span className="zs-cov__cat-tag">{copy.categories.terminal}</span>}
+        {app.running && (
+          <span className="zs-cov__running">
+            <span className="zs-cov__running-dot" aria-hidden="true" />
+            {copy.running}
+          </span>
+        )}
+      </span>
+    ) : (
+      app.name
+    );
   const trail = advisorySystemVpn ? (
     <Badge tone="info" icon="info">
       Системный VPN
@@ -99,7 +135,7 @@ export function CoverageAppRow({
         className="zs-cov__row"
         icon={COVERAGE_ICONS[app.category]}
         tone={rowTone}
-        title={app.name}
+        title={titleNode}
         sub={sub}
         trail={trail}
       />
@@ -119,7 +155,7 @@ export function CoverageAppRow({
       className="zs-cov__row"
       icon={COVERAGE_ICONS[app.category]}
       tone={rowTone}
-      title={app.name}
+      title={titleNode}
       sub={sub}
       trail={trail}
       open={open}
@@ -143,6 +179,7 @@ export function CoverageAppRow({
                 disabled={restarting || busy !== null}
                 aria-busy={restarting}
                 onClick={onAskRestart}
+                {...explainAttrs("restart")}
               >
                 {restarting ? (
                   <>
@@ -171,6 +208,7 @@ export function CoverageAppRow({
               disabled={control.busy || busy !== null}
               aria-busy={control.busy}
               onClick={() => onEnable(kind)}
+              {...explainAttrs(kind === "cli" ? "cliProtection" : "protection")}
             >
               {control.busy ? copy.protection.busy[kind] : copy.protection.enable[kind]}
             </Button>
@@ -188,6 +226,7 @@ export function CoverageAppRow({
                 disabled={busy !== null}
                 aria-label={copy.protection.disableAria(copy.protection.on[kind])}
                 onClick={() => onAskDisable(kind)}
+                {...explainAttrs(kind === "cli" ? "cliProtection" : "protection")}
               >
                 {control.busy && busy?.action === "disable" ? copy.protection.disableBusy : copy.protection.disable}
               </Button>

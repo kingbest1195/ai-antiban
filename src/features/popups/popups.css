@@ -23,38 +23,6 @@
   max-width: 400px;
 }
 
-.zp-win.zp-win--tray {
-  position: relative;
-  width: 340px;
-  max-width: 340px;
-  max-height: 548px;
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: 0 0 0 1px var(--pop-border);
-}
-
-.zp-win--tray .zp-tray__head {
-  padding: 10px 12px 8px;
-}
-
-.zp-win--tray .zp-time {
-  margin: 0 10px 4px;
-  padding: 8px 12px;
-}
-
-.zp-win--tray .zp-time__big {
-  font-size: 26px;
-  line-height: 30px;
-}
-
-.zp-win--tray .zp-rows {
-  padding: 0 12px;
-}
-
-.zp-win--tray .zp-tray__foot {
-  padding: 7px 12px;
-}
-
 .zp-win--center {
   text-align: center;
 }
@@ -161,6 +129,32 @@
 
 .zp-toasts__clear {
   align-self: flex-end;
+}
+
+.zp-sup-cloak-seg {
+  width: 100%;
+}
+
+.zp-sup-cloak-seg .za-seg__opt {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 32px;
+  padding: 6px var(--space-2);
+  font-size: 12.5px;
+  line-height: 16px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  text-align: center;
+}
+
+@media (max-width: 460px) {
+  .zp-sup-cloak-seg .za-seg__opt {
+    font-size: 12px;
+    line-height: 15px;
+    padding: 6px var(--space-2);
+  }
 }
 
 .zp-sup-tiers {

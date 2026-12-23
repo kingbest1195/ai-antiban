@@ -304,7 +304,7 @@ describe("CleanRoomScreen — вкладки, CooldownBanner и EmptyState", () 
 });
 
 describe("LaunchpadSteps — Шаги 2, 3 и 4", () => {
-  it("на Шаге 4 показывает красный баннер против перекупщиков и кнопку гайда оплаты", () => {
+  it("на Шаге 4 показывает красный баннер против перекупщиков и одну кнопку гайда оплаты", () => {
     const html = renderToStaticMarkup(
       createElement(CleanRoomScreen, {
         state: makeState(),
@@ -318,10 +318,9 @@ describe("LaunchpadSteps — Шаги 2, 3 и 4", () => {
 
     expect(html).toContain("zs-banner--danger");
     expect(html).toContain(copy.launchpad.step4.resellerWarningTitle);
-    expect(html).toContain("Playerok");
-    expect(html).toContain("FunPay");
-    expect(html).toContain("Apple Pay");
-    expect(html).toContain(copy.launchpad.step4.openGuideBtn);
+    expect(html).toContain(copy.launchpad.step4.resellerWarningText);
+    expect(html).toContain(subCopy.appStore.guideButton);
+    expect(html).not.toContain(copy.launchpad.step4.openGuideBtn);
   });
 
   it("на Шаге 2 показывает чеклист почты/SIM и корректные URL провайдеров", () => {

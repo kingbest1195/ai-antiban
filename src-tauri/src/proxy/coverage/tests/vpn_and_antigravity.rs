@@ -435,3 +435,67 @@ fn codex_desktop_vs_codex_cli_disambiguation_and_ua_matching() {
     assert!(KNOWN_IDS.contains(&"codex-desktop"));
     assert!(KNOWN_IDS.contains(&"codex-cli"));
 }
+
+#[test]
+fn codex_desktop_detects_macos_app_bundles_in_applications_and_home() {
+    let rig_sys = Rig::new();
+    rig_sys
+        .fs
+        .create_private_dir_all(Path::new("/Applications/Codex.app"))
+        .unwrap();
+    let (_, t_sys) = tracker(FakeProbe::failing());
+    t_sys.set_gateway_addr(gw(8899));
+    let snap_sys = t_sys.snapshot(&rig_sys.env(PacSource::Services, true), true);
+    assert!(app(&snap_sys, "codex-desktop").installed);
+
+    let rig_home = Rig::new();
+    rig_home
+        .fs
+        .create_private_dir_all(&rig_home.ctx.home.join("Applications").join("Codex.app"))
+        .unwrap();
+    let (_, t_home) = tracker(FakeProbe::failing());
+    t_home.set_gateway_addr(gw(8899));
+    let snap_home = t_home.snapshot(&rig_home.env(PacSource::Services, true), true);
+    assert!(app(&snap_home, "codex-desktop").installed);
+
+    let rig_none = Rig::new();
+    let (_, t_none) = tracker(FakeProbe::failing());
+    t_none.set_gateway_addr(gw(8899));
+    let snap_none = t_none.snapshot(&rig_none.env(PacSource::Services, true), true);
+    assert!(!app(&snap_none, "codex-desktop").installed);
+}
+
+#[test]
+fn direct_vpn_compat_hint_only_fires_in_direct_mode_without_split_tunnel_when_recent_offline() {
+    let rig = Rig::new();
+    let (_, t) = tracker(FakeProbe::failing());
+    t.set_gateway_addr(gw(8899));
+
+    let snap_on = t.snapshot(
+        &rig.env_with_compat(PacSource::Services, false, true, false, true),
+        true,
+    );
+    assert!(snap_on.direct_vpn_compat_hint);
+    assert_eq!(snap_on.third_party_vpn_conflict, None);
+
+    // Split tunnel suppresses the hint.
+    let snap_split = t.snapshot(
+        &rig.env_with_compat(PacSource::Services, false, true, true, true),
+        true,
+    );
+    assert!(!snap_split.direct_vpn_compat_hint);
+
+    // Key-routed mode (non-direct) suppresses the hint.
+    let snap_key = t.snapshot(
+        &rig.env_with_compat(PacSource::Services, false, false, false, true),
+        true,
+    );
+    assert!(!snap_key.direct_vpn_compat_hint);
+
+    // No recent regular probe offline -> false.
+    let snap_online = t.snapshot(
+        &rig.env_with_compat(PacSource::Services, false, true, false, false),
+        true,
+    );
+    assert!(!snap_online.direct_vpn_compat_hint);
+}

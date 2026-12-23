@@ -14,10 +14,9 @@ import { WatchdogMascot } from "../mascot";
 import type { MascotReaction } from "../mascot";
 import {
   FOOTER_NAV_SECTIONS,
-  MAIN_NAV_SECTIONS,
+  SIDEBAR_NAV_GROUPS,
   SectionGlyph,
   createSidebarHoverController,
-  getNavIndicatorY,
   resolveNavMeta,
   resolveSidebarMascot,
 } from "./sidebarModel";
@@ -39,7 +38,7 @@ export interface SidebarProps {
   status: ShellV4Status;
 }
 
-/** Сайдбар DS v4: 12 разделов, дерево `Программы → Claude / Antigravity`, `Настройки` над разделителем, футер и компакт-рельс. */
+/** Сайдбар DS v4: 12 разделов в 3 логических группах + футер и компактный рельс (< 760px). */
 export function Sidebar({
   section,
   onSelectSection,
@@ -119,33 +118,23 @@ export function Sidebar({
       : " za-brand__sub--tip2"
     : "";
 
-  const { y: navY, visible: navIndVisible } = getNavIndicatorY(section, isCompact);
-
-  const renderNavButton = (id: ShellV4SectionId, treeBranch?: "mid" | "last") => {
+  const renderNavButton = (id: ShellV4SectionId) => {
     const meta = resolveNavMeta(id, status, isCompact);
-    const isChild = treeBranch !== undefined;
     const isCurrent = section === id;
 
     return (
       <button
         key={id}
-        className={`za-nav__item${isChild ? " za-nav__item--child" : ""}`}
+        className={`za-nav__item${isCurrent ? " za-nav__item--active" : ""}`}
         type="button"
         aria-current={isCurrent ? "page" : undefined}
         aria-label={`${V4_SECTION_TITLES[id]}${meta.count > 0 ? `, ${V4_SHELL_COPY.hints.needsAttention}` : ""}`}
         data-section={id}
-        data-tree-branch={treeBranch}
-        style={!isCompact && isChild ? { paddingLeft: 20 } : undefined}
         onClick={() => onSelectSection(id)}
         onMouseEnter={() => enterHover(id)}
         onFocus={() => enterHover(id)}
         onBlur={leaveSidebar}
       >
-        {!isCompact && treeBranch && (
-          <span aria-hidden="true" style={{ color: "var(--line-strong)", fontFamily: "var(--font-mono)", fontSize: 11 }}>
-            {treeBranch === "mid" ? "├─" : "└─"}
-          </span>
-        )}
         <SectionGlyph id={id} />
         <span className="za-nav__text">{V4_NAV_LABELS[id]}</span>
         <span className="za-nav__tip" aria-hidden="true">
@@ -200,22 +189,25 @@ export function Sidebar({
         aria-label={
           telegramConnected
             ? "На связи в Telegram — настроить уведомления"
-            : "Ты ушёл, а я на связи, если что — подключить Telegram"
+            : "Рация в Telegram — подключить уведомления"
         }
-        title={telegramConnected ? "На связи в Telegram" : "Ты ушёл, а я на связи, если что"}
+        title={telegramConnected ? "На связи в Telegram" : "Рация в Telegram"}
         onClick={onOpenTelegramGuard}
       >
         <Icon name="radio" size={14} />
         <span className="za-tg-radio__label">
-          {telegramConnected ? "На связи в Telegram" : "Ты ушёл, а я на связи, если что"}
+          {telegramConnected ? "На связи в Telegram" : "Рация в Telegram"}
         </span>
-        {telegramConnected && <span className="za-tg-radio__dot" aria-hidden="true" />}
+        <span
+          className={`za-tg-radio__dot${telegramConnected ? " za-tg-radio__dot--on" : ""}`}
+          aria-hidden="true"
+        />
         <span className="za-nav__tip" aria-hidden="true">
           <strong>{telegramConnected ? "На связи в Telegram" : "Рация в Telegram"}</strong>
           <span>
             {telegramConnected
               ? `Устройство «${telegramDeviceLabel ?? "Компьютер"}» подключено`
-              : "Ты ушёл, а я на связи, если что"}
+              : "Уведомления и пульт в Telegram"}
           </span>
         </span>
       </button>
@@ -239,21 +231,25 @@ export function Sidebar({
       </button>
 
       <nav className="za-nav" aria-label={V4_SHELL_COPY.mainNavAria}>
-        <span
-          className="za-nav__ind"
-          style={{ transform: `translateY(${navY}px)`, opacity: navIndVisible ? 1 : 0 }}
-          aria-hidden="true"
-        />
-        {MAIN_NAV_SECTIONS.map((id) =>
-          renderNavButton(id, id === "claude" ? "mid" : id === "antigravity" ? "last" : undefined),
-        )}
+        {SIDEBAR_NAV_GROUPS.map((group) => (
+          <div
+            key={group.id}
+            className="za-nav__group"
+            data-nav-group={group.id}
+            role="group"
+            aria-label={group.label ?? V4_SHELL_COPY.mainNavAria}
+          >
+            {group.label && (
+              <div className="za-nav__label" aria-hidden="true">
+                {group.label}
+              </div>
+            )}
+            {group.sections.map((id) => renderNavButton(id))}
+          </div>
+        ))}
       </nav>
 
       <div className="za-side__spacer" />
-
-      <div className="za-nav za-nav--solo" style={{ marginTop: 0, marginBottom: 2 }}>
-        {renderNavButton("settings")}
-      </div>
 
       <div className="za-side__foot">
         {FOOTER_NAV_SECTIONS.map((id) => renderNavButton(id))}

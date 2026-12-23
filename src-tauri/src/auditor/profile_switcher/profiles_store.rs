@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use uuid::Uuid;
 
@@ -10,9 +10,10 @@ use super::device_registry::{
     clean_opt, create_private_file, current_timestamp, init_fresh_device_registry, is_real_dir,
     is_regular_file, read_existing_device_id, restrict_to_owner,
 };
+use super::keychain::{KeychainBackend, OsKeychainBackend};
 use super::session::{
-    clean_claude_auth_artifacts, clean_claude_caches, restore_claude_session_with_home,
-    snapshot_claude_session_with_home,
+    clean_claude_auth_artifacts_with_keychain, clean_claude_caches_with_dirs,
+    restore_claude_session_with_home_and_keychain, snapshot_claude_session_with_home_and_keychain,
 };
 use super::{
     ClaudeProfile, ClaudeProfileListResponse, ProfileSwitchResult, resolve_route_id_for_key,
@@ -185,11 +186,16 @@ pub fn create_claude_profile_in(
 
 fn switch_claude_profile_in_locked(
     storage_dir: &Path,
-    claude_dir: &Path,
+    claude_dirs: &[PathBuf],
     home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
     target_id: &str,
 ) -> Result<ProfileSwitchResult, String> {
-    let mut storage = load_or_init_storage_in(storage_dir, claude_dir, None)?;
+    let primary_dir = claude_dirs
+        .first()
+        .map(PathBuf::as_path)
+        .unwrap_or_else(|| Path::new("mock_claude"));
+    let mut storage = load_or_init_storage_in(storage_dir, primary_dir, None)?;
     let prev_idx = storage
         .profiles
         .iter()
@@ -226,14 +232,18 @@ fn switch_claude_profile_in_locked(
 
     // 1. Snapshot current profile session (only real auth artifacts flip `has_saved_session`)
     let prev_snapshot = storage_dir.join(&prev_id).join("snapshot");
-    let (_, has_real_auth) =
-        snapshot_claude_session_with_home(claude_dir, home_dir, &prev_snapshot)?;
+    let (_, has_real_auth) = snapshot_claude_session_with_home_and_keychain(
+        claude_dirs,
+        home_dir,
+        keychain,
+        &prev_snapshot,
+    )?;
     if has_real_auth {
         storage.profiles[prev_idx].has_saved_session = true;
     }
 
-    // 2. Clean caches
-    let cleaned_cache_items = clean_claude_caches(claude_dir)?;
+    // 2. Clean caches & telemetry
+    let cleaned_cache_items = clean_claude_caches_with_dirs(claude_dirs, home_dir)?;
 
     // 3. Restore target session (purging previous credentials first) or init fresh clean device
     let target_snapshot = storage_dir.join(target_id).join("snapshot");
@@ -241,15 +251,18 @@ fn switch_claude_profile_in_locked(
     let mut restored_files = 0;
 
     if target_snapshot.exists() && target_profile.has_saved_session {
-        restored_files = restore_claude_session_with_home(
+        restored_files = restore_claude_session_with_home_and_keychain(
             &target_snapshot,
-            claude_dir,
+            claude_dirs,
             home_dir,
+            keychain,
             &target_profile.isolated_device_id,
         )?;
     } else {
-        clean_claude_auth_artifacts(claude_dir, home_dir)?;
-        init_fresh_device_registry(claude_dir, &target_profile.isolated_device_id)?;
+        clean_claude_auth_artifacts_with_keychain(claude_dirs, home_dir, keychain)?;
+        for claude_dir in claude_dirs {
+            init_fresh_device_registry(claude_dir, &target_profile.isolated_device_id)?;
+        }
     }
 
     // 4. Mark target active
@@ -277,14 +290,44 @@ fn switch_claude_profile_in_locked(
     })
 }
 
+pub(super) fn switch_claude_profile_in_with_dirs_and_keychain(
+    storage_dir: &Path,
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+    keychain: &dyn KeychainBackend,
+    target_id: &str,
+) -> Result<ProfileSwitchResult, String> {
+    let _guard = lock_profiles();
+    switch_claude_profile_in_locked(storage_dir, claude_dirs, home_dir, keychain, target_id)
+}
+
+pub fn switch_claude_profile_in_with_dirs(
+    storage_dir: &Path,
+    claude_dirs: &[PathBuf],
+    home_dir: Option<&Path>,
+    target_id: &str,
+) -> Result<ProfileSwitchResult, String> {
+    switch_claude_profile_in_with_dirs_and_keychain(
+        storage_dir,
+        claude_dirs,
+        home_dir,
+        &OsKeychainBackend,
+        target_id,
+    )
+}
+
 pub fn switch_claude_profile_in_with_home(
     storage_dir: &Path,
     claude_dir: &Path,
     home_dir: Option<&Path>,
     target_id: &str,
 ) -> Result<ProfileSwitchResult, String> {
-    let _guard = lock_profiles();
-    switch_claude_profile_in_locked(storage_dir, claude_dir, home_dir, target_id)
+    switch_claude_profile_in_with_dirs(
+        storage_dir,
+        &[claude_dir.to_path_buf()],
+        home_dir,
+        target_id,
+    )
 }
 
 pub fn switch_claude_profile_in(
@@ -323,7 +366,13 @@ pub fn delete_claude_profile_in_with_home(
             .ok_or_else(|| "Не найден резервный профиль для переключения.".to_string())?;
         // Switch while the deleted profile is still marked active so `switch_claude_profile_in_locked`
         // does not snapshot the deleted session over the target profile, then reload fresh metadata.
-        switch_claude_profile_in_locked(storage_dir, claude_dir, home_dir, &new_active_id)?;
+        switch_claude_profile_in_locked(
+            storage_dir,
+            &[claude_dir.to_path_buf()],
+            home_dir,
+            &OsKeychainBackend,
+            &new_active_id,
+        )?;
         storage = load_or_init_storage_in(storage_dir, claude_dir, None)?;
     }
 

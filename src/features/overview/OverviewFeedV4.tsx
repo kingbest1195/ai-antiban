@@ -4,6 +4,7 @@ import type { GatewayStatsSnapshot, RecentGatewayEvent } from "../../types";
 import { Button, cx } from "../../ui";
 import { writeClipboard } from "../../shared/lib/clipboard";
 import { useAnimatedNumber } from "../../shared/hooks/useAnimatedNumber";
+import { useDocumentVisible } from "../../shared/hooks/useDocumentVisible";
 import { formatClock, formatNumber, maskIpsInText } from "../../shared/lib/format";
 import {
   classifyGatewayEvent,
@@ -40,6 +41,7 @@ export function OverviewFeedV4({
 }: OverviewFeedV4Props) {
   const [filter, setFilter] = useState<GatewayEventFilter>("all");
   const [copied, setCopied] = useState(false);
+  const isVisible = useDocumentVisible();
 
   const seqRef = useRef(0);
   const prevTopRef = useRef<string | null>(null);
@@ -131,7 +133,13 @@ export function OverviewFeedV4({
   const seenKeys = new Map<string, number>();
 
   return (
-    <section ref={cardRef} className="zs-card za-fill" aria-label="Лента шлюза" data-tour="overview-feed">
+    <section
+      ref={cardRef}
+      className={cx("zs-card", !isVisible && "za-paused")}
+      data-paused={isVisible ? "false" : "true"}
+      aria-label="Лента шлюза"
+      data-tour="overview-feed"
+    >
       <div className="zs-card__head">
         <h3 className="zs-card__title">Лента шлюза</h3>
         <span className="za-live">
@@ -191,7 +199,7 @@ export function OverviewFeedV4({
                 <span className="za-ev__host" title={displayHost}>
                   {displayHost}
                 </span>
-                <span className="za-ev__meta">
+                <span className="za-ev__meta" title={`${statusLabel} · ${formatClock(ev.timestamp)}`}>
                   {statusLabel} · {formatClock(ev.timestamp)}
                 </span>
               </li>

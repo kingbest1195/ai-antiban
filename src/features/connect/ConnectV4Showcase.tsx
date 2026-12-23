@@ -5,6 +5,7 @@ import { common, connect as copy } from "../../shared/copy/ru";
 import { openExternal } from "../../utils/opener";
 import { HOSTINGS } from "./hostings";
 import { Badge, Button, Collapse, Icon, Row, Rows } from "../../ui";
+import "./connectV4.css";
 
 export interface ConnectV4ShowcaseProps {
   routes?: RouteView[];
@@ -14,7 +15,59 @@ export interface ConnectV4ShowcaseProps {
   onOpenGuide: (guideId: string) => void;
 }
 
-/** Витрина DS v4 «Ваш VPN / ключ / прокси» с тарифами §11.6 и диплинками zastava-bot. */
+const COMPACT_PLAN_NOTES: Record<string, string> = {
+  start: "До 5 чел. · 10–12 стран",
+  pro: "До 3 чел. · 10–12 стран",
+  own: "Только ваш IP · Pro бесплатно",
+  team: "3–5 мест × 50 ГБ · пульт в Telegram",
+};
+
+const COMPACT_PROXY_BULLETS = [
+  "Домашние IP — чистые для антифрода ИИ",
+  "10–12 стран: США, Европа и Азия",
+  "Сайты .ru и банки напрямую — экономит трафик",
+] as const;
+
+const COMPACT_VPN_BULLETS = [
+  "Безлимитный трафик · до 5 слотов на узел",
+  "9 стран: Нидерланды, Германия, США, UK, Япония и др.",
+  "Тот же ключ работает в Заставе, Happ и Xray",
+] as const;
+
+const PROXY_COUNTRY_CHIPS = [
+  "🇺🇸 США",
+  "🇳🇱 Нидерланды",
+  "🇩🇪 Германия",
+  "🇬🇧 UK",
+  "🇫🇮 Финляндия",
+  "🇸🇪 Швеция",
+  "🇵🇱 Польша",
+  "🇨🇦 Канада",
+  "🇸🇬 Сингапур",
+] as const;
+
+const VPN_COUNTRY_CHIPS = [
+  "🇳🇱 Нидерланды",
+  "🇩🇪 Германия",
+  "🇺🇸 США",
+  "🇬🇧 UK",
+  "🇯🇵 Япония",
+] as const;
+
+function CountryFlagsRow({ countries, extra }: { countries: readonly string[]; extra: string }) {
+  return (
+    <div className="zc-flags" aria-label="Доступные страны">
+      {countries.map((item) => (
+        <span key={item} className="zc-flag">
+          {item}
+        </span>
+      ))}
+      <span className="zc-flag zc-flag--more">{extra}</span>
+    </div>
+  );
+}
+
+/** Витрина DS v4 «Если нужен готовый чистый сервер»: всегда развёрнута под блоком подключения. */
 export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(
     V4_TARIFFS_COPY.proxyForAi.plans[0].id,
@@ -31,9 +84,10 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
       : V4_TARIFFS_COPY.deepLinks.proxyIproyal;
 
   return (
-    <div className="za-stack">
+    <div className="za-stack zc-showcase">
       <section className="za-section">
-        <h2 className="zs-overline">Если нужен свой чистый адрес</h2>
+        <h2 className="zs-overline">Если нужен готовый чистый сервер</h2>
+
         <div className="zs-card">
           <div className="zs-row" style={{ padding: 0, border: 0 }}>
             <span className="zs-row__icon zs-row__icon--ok">
@@ -42,7 +96,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             <div className="zs-row__body">
               <p className="zs-row__title">Попробовать Прокси для ИИ бесплатно (5 дней)</p>
               <p className="zs-row__sub">
-                5 дней и 2 ГБ на чистом адресе (10–12 стран на выбор) в {V4_TARIFFS_COPY.botHandle} — при продлении IP и ключ сохраняются.
+                2 ГБ на чистом адресе (10–12 стран на выбор). При продлении IP и ключ сохраняются.
               </p>
             </div>
             <Button
@@ -54,6 +108,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             </Button>
           </div>
         </div>
+
         <div className="za-offers">
           <article className="za-offer">
             <div className="za-offer__head">
@@ -66,13 +121,14 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               </div>
             </div>
             <ul>
-              {V4_TARIFFS_COPY.proxyForAi.bullets.map((line) => (
+              {COMPACT_PROXY_BULLETS.map((line) => (
                 <li key={line}>
                   <Icon name="check" />
                   <span>{line}</span>
                 </li>
               ))}
             </ul>
+            <CountryFlagsRow countries={PROXY_COUNTRY_CHIPS} extra="+3" />
             <div className="za-plans" role="radiogroup" aria-label="Пакет прокси">
               {V4_TARIFFS_COPY.proxyForAi.plans.map((pl) => {
                 const checked = pl.id === currentPlan.id;
@@ -87,14 +143,12 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
                   >
                     <b>{pl.name}</b>
                     <i>{pl.price}</i>
-                    <span>{pl.note}</span>
+                    <span>{COMPACT_PLAN_NOTES[pl.id] ?? pl.note}</span>
                   </button>
                 );
               })}
             </div>
-            <p className="zs-row__sub">
-              {currentPlan.hint}
-            </p>
+            <p className="zs-row__sub">{currentPlan.hint}</p>
             <Button
               variant="primary"
               block
@@ -111,7 +165,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               </span>
               <div style={{ flex: 1 }}>
                 <p className="zs-card__title">{V4_TARIFFS_COPY.zastavaVpn.title}</p>
-                <p className="zs-row__sub">{V4_TARIFFS_COPY.zastavaVpn.subtitle}</p>
+                <p className="zs-row__sub">Для всех зарубежных сайтов · 9 стран · до 3 устройств</p>
               </div>
             </div>
             <p className="za-offer__price">
@@ -119,25 +173,14 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               <span>· {V4_TARIFFS_COPY.zastavaVpn.priceQuarter} за 3 месяца</span>
             </p>
             <ul>
-              <li>
-                <Icon name="check" />
-                <span>Безлимитный трафик, до 5 слотов на узел без «плохих соседей»</span>
-              </li>
-              <li>
-                <Icon name="check" />
-                <span>
-                  9 стран: 🇳🇱 Нидерланды, 🇩🇪 Германия, 🇸🇪 Швеция, 🇵🇱 Польша, 🇬🇧 Великобритания, 🇫🇷 Франция, 🇺🇸 США, 🇨🇦 Канада, 🇯🇵 Япония
-                </span>
-              </li>
-              <li>
-                <Icon name="check" />
-                <span>Тот же ключ работает в Happ, v2rayNG и любом клиенте Xray</span>
-              </li>
-              <li>
-                <Icon name="check" />
-                <span>Ключ приходит за 1 минуту в {V4_TARIFFS_COPY.botHandle}</span>
-              </li>
+              {COMPACT_VPN_BULLETS.map((line) => (
+                <li key={line}>
+                  <Icon name="check" />
+                  <span>{line}</span>
+                </li>
+              ))}
             </ul>
+            <CountryFlagsRow countries={VPN_COUNTRY_CHIPS} extra="+4" />
             <Button
               variant="secondary"
               block
@@ -147,7 +190,10 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             </Button>
           </article>
         </div>
-        <p className="za-offers__footnote">{V4_TARIFFS_COPY.proxyForAi.afterChoiceFootnote}</p>
+
+        <p className="za-offers__footnote">
+          После выбора в боте придёт ключ — вставьте в Заставу в 1 клик.
+        </p>
       </section>
 
       <section className="zs-card">
@@ -158,7 +204,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
           <div className="zs-row__body">
             <p className="zs-row__title">{V4_TARIFFS_COPY.conciergeSetup.title}</p>
             <p className="zs-row__sub">
-              {V4_TARIFFS_COPY.conciergeSetup.description}
+              Созвон 45 мин с мастером, Личный IP на 1 мес и единый код настройки без паролей. Команда: 4 990–6 990 ₽.
             </p>
           </div>
           <Button
@@ -183,7 +229,7 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
                 <Badge tone="ok">{V4_TARIFFS_COPY.zastavaPro.badge}</Badge>
               </span>
             }
-            sub={V4_TARIFFS_COPY.zastavaPro.summary}
+            sub="Полный пульт в Telegram, контроль прогрева 72 ч и тревога при обрыве VPN. В «Личном IP 50 ГБ» — бесплатно."
             trail={
               <Button
                 size="sm"
@@ -210,14 +256,14 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
             </span>
             <span className="zs-row__body">
               <span className="zs-row__title" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span>Свой VPN</span>
+                <span>Свой сервер (VPS)</span>
                 <Badge tone="ok">Бесплатно</Badge>
               </span>
             </span>
             <Icon name="chev" />
           </button>
           <p className="za-grid2__body">
-            VPS от 180 ₽/мес у хостера · ваш личный сервер без посредников
+            Личный VPS от 190 ₽/мес у хостера · полный контроль без посредников
           </p>
           <Collapse open={vpsOpen}>
             <div>
@@ -259,7 +305,9 @@ export function ConnectV4Showcase({ onOpenGuide }: ConnectV4ShowcaseProps) {
               <p className="zs-row__title">{V4_TARIFFS_COPY.giftForFriend.title}</p>
             </div>
           </div>
-          <p className="za-grid2__body">{V4_TARIFFS_COPY.giftForFriend.summary}</p>
+          <p className="za-grid2__body">
+            Друг получит 5 дней и 2 ГБ чистого резидентского прокси без карты — зайдёт в ИИ без риска бана
+          </p>
           <div className="za-grid2__foot">
             <Button
               size="sm"

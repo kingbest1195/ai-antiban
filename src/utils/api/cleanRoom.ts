@@ -107,14 +107,16 @@ export async function startCleanProfileWarmup(profileId: string): Promise<CleanR
 export async function launchCleanBrowser(
   profileId: string,
   targetUrl?: string,
+  openPreflightTab?: boolean,
 ): Promise<LaunchCleanBrowserResult> {
   if (isTauri()) {
     return await tauriInvoke<LaunchCleanBrowserResult>("launch_clean_browser", {
       profileId,
       targetUrl: targetUrl ?? null,
+      openPreflightTab: openPreflightTab ?? null,
     });
   }
-  return mockLaunchCleanBrowser(profileId, targetUrl);
+  return mockLaunchCleanBrowser(profileId, targetUrl, openPreflightTab);
 }
 
 /** Пометить профиль как скомпрометированный (tainted) и занести его exit IP в tainted_ips. */

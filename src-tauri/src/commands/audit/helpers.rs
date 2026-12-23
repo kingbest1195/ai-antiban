@@ -277,7 +277,10 @@ pub(crate) async fn clear_trusted_exceptions_inner(
         .clear_trusted_exceptions(canonical)
         .await
         .map_err(|e| e.to_string())?;
-    let _ = state.revoke_provider_session_allowance(canonical).await;
+    state
+        .revoke_provider_session_allowance(canonical)
+        .await
+        .map_err(|e| e.to_string())?;
     guard.kick_reaudit();
     Ok(state.get_data().await.redacted_for_ui())
 }

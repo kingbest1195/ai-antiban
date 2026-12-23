@@ -31,7 +31,7 @@ import {
   resolveInitialBindChoice,
 } from "./profileModel";
 import { ProfileModals } from "./ProfileModals";
-import { SafeLogoutSummary } from "./SafeLogoutSummary";
+import { ClaudeProfilesScopeNote, SafeLogoutSummary } from "./SafeLogoutSummary";
 import { QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
 import "./backup.css";
@@ -98,6 +98,9 @@ export function ProfilesSection({
   const [savingBind, setSavingBind] = useState(false);
   const quarantine = useQuarantineGuard();
   const cleanExplain = getExplainProps ? getExplainProps("clean") : { "data-explain": "clean" as const };
+  const multiAccountExplain = getExplainProps
+    ? getExplainProps("claudeMultiAccount")
+    : { "data-explain": "claudeMultiAccount" as const };
   const t = copy.profiles;
   const t_toast = copy.toast;
   const ipKnown = Boolean(currentIp) && currentIp !== "--";
@@ -367,6 +370,7 @@ export function ProfilesSection({
           }
         >
           <p className="zs-t-body zs-backup__text">{t.text}</p>
+          <ClaudeProfilesScopeNote explainProps={multiAccountExplain} />
 
           {!loaded ? (
             <div role="status" aria-label={t.loading}>

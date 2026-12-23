@@ -1,0 +1,148 @@
+import { tunnel as copy } from "../../shared/copy/ru";
+import type {
+  ImportedTunnelProfileDto,
+  TunnelChannelStatus,
+  TunnelStatusDto,
+} from "../../types/tunnel";
+import type { BadgeTone, IconName } from "../../ui";
+
+export interface ChannelBadgeMeta {
+  label: string;
+  tone: BadgeTone;
+  icon: IconName;
+}
+
+export function isQuarantineOrIntegrityIssue(status: TunnelStatusDto): boolean {
+  return (
+    status.state === "quarantined" ||
+    Boolean(status.integrity_error && status.integrity_error.trim().length > 0)
+  );
+}
+
+export function isSingleSurfaceError(status: TunnelStatusDto): boolean {
+  return isQuarantineOrIntegrityIssue(status) || status.state === "error";
+}
+
+export function resolveChannelBadge(
+  channel: TunnelChannelStatus,
+): ChannelBadgeMeta {
+  switch (channel) {
+    case "primary":
+      return { label: copy.channels.primary, tone: "ok", icon: "check" };
+    case "backup_stable":
+      return { label: copy.channels.backup_stable, tone: "warn", icon: "radio" };
+    case "manual":
+      return { label: copy.channels.manual, tone: "info", icon: "globe" };
+    case "inactive":
+    default:
+      return { label: copy.channels.inactive, tone: "neutral", icon: "info" };
+  }
+}
+
+export function formatServerCountRu(count: number): string {
+  const abs = Math.abs(count);
+  const mod100 = abs % 100;
+  const mod10 = abs % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${abs} серверов`;
+  if (mod10 === 1) return `${abs} сервер`;
+  if (mod10 >= 2 && mod10 <= 4) return `${abs} сервера`;
+  return `${abs} серверов`;
+}
+
+export function formatNodeCountRu(count: number): string {
+  return formatServerCountRu(count);
+}
+
+export function detectTunnelPlatform(): "macos" | "windows" {
+  if (typeof navigator === "undefined") return "macos";
+  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+  const raw = `${uaData?.platform ?? ""} ${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
+  return /win/i.test(raw) ? "windows" : "macos";
+}
+
+export function extractRawErrorText(err: unknown): string {
+  if (typeof err === "string") return err;
+  if (err && typeof err === "object" && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string") return msg;
+  }
+  return "";
+}
+
+export function isHappEncryptedError(err: unknown): boolean {
+  return extractRawErrorText(err).includes("PROPRIETARY_HAPP:");
+}
+
+export function humanizeTunnelImportError(err: unknown): string {
+  const raw = extractRawErrorText(err);
+  if (raw.includes("PROPRIETARY_HAPP:")) {
+    return copy.import.proprietaryHappError;
+  }
+  if (raw.includes("EMPTY_INPUT:")) {
+    return copy.import.emptyError;
+  }
+  return copy.import.genericError;
+}
+
+export function humanizeTunnelError(err: unknown, fallback = copy.controls.actionError): string {
+  const raw = extractRawErrorText(err).trim();
+  if (!raw) return fallback;
+  if (raw.includes("PROPRIETARY_HAPP:")) {
+    return copy.import.proprietaryHappError;
+  }
+  if (raw.includes("EMPTY_INPUT:")) {
+    return copy.import.emptyError;
+  }
+  if (raw.includes("Сначала импортируйте профиль")) {
+    return copy.controls.startMissingProfile;
+  }
+  return raw;
+}
+
+export function collectSupportDetails(
+  status: TunnelStatusDto,
+  imported: ImportedTunnelProfileDto | null,
+): Array<{ label: string; value: string }> {
+  const rows: Array<{ label: string; value: string }> = [
+    { label: copy.support.backendLabel, value: status.active_backend },
+  ];
+  if (imported?.source_kind) {
+    rows.push({ label: copy.support.sourceLabel, value: imported.source_kind });
+  }
+  if (imported?.protocols_summary) {
+    rows.push({
+      label: copy.support.protocolsLabel,
+      value: imported.protocols_summary,
+    });
+  }
+  if (status.active_node) {
+    rows.push({
+      label: copy.support.activeNodeLabel,
+      value: status.active_node,
+    });
+  }
+  if (typeof status.mixed_port === "number" && status.mixed_port > 0) {
+    rows.push({
+      label: copy.support.portLabel,
+      value: String(status.mixed_port),
+    });
+  }
+  if (status.signing_gate_reason) {
+    rows.push({
+      label: copy.support.gateLabel,
+      value: status.signing_gate_reason,
+    });
+  }
+  if (status.integrity_error) {
+    rows.push({
+      label: copy.support.errorLabel,
+      value: status.integrity_error,
+    });
+  } else if (status.last_error) {
+    rows.push({
+      label: copy.support.errorLabel,
+      value: status.last_error,
+    });
+  }
+  return rows;
+}

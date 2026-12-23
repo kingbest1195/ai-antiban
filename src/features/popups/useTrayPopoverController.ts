@@ -11,6 +11,7 @@ import {
   type TrayPopoverState,
 } from "../../utils/api/trayPopover";
 import { humanizeErrorText } from "../../shared/errors";
+import { useDocumentVisible } from "../../shared/hooks/useDocumentVisible";
 import { launchCleanBrowser } from "../../utils/api/cleanRoom";
 import { toggleClaudeTelemetry } from "../../utils/api/claudeTelemetry";
 import { toggleNetworkKillswitch } from "../../utils/api/interception";
@@ -150,6 +151,8 @@ export function useTrayPopoverController({
       lastOpenAtRef.current = now;
       setQuotaMode(readQuotaDisplayMode());
       setOpenSeq((n) => n + 1);
+      setNowMs(now);
+      setState((prev) => (prev.popover_visible ? prev : { ...prev, popover_visible: true }));
       void refresh();
     };
     const onQuotaModeEvent = (ev: Event) => {
@@ -205,10 +208,18 @@ export function useTrayPopoverController({
     };
   }, [initialState, refresh]);
 
+  const syncNowMs = useCallback(() => setNowMs(Date.now()), []);
+  const isVisible = useDocumentVisible({
+    externalVisible: initialState || isTauri() ? state.popover_visible : true,
+    onResume: syncNowMs,
+  });
+
   useEffect(() => {
+    if (!isVisible) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isVisible]);
 
   useTrayPopoverAutoSize(sectionRef, !initialState, openSeq);
 
@@ -368,6 +379,7 @@ export function useTrayPopoverController({
     state,
     sectionRef,
     openSeq,
+    isVisible,
     checking,
     busy,
     sandboxLaunching,

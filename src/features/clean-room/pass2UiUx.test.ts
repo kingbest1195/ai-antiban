@@ -198,7 +198,7 @@ describe("Pass 2 UI/UX & Anti-Slop regressions", () => {
     expect(backupCopy.cache.section).toBe("Локальные данные");
     expect(backupCopy.cache.title).toBe("Следы устройства и локальные данные");
     expect(backupCopy.cache.clean).toBe("Очистить локальные данные");
-    expect(backupCopy.profiles.section).toBe("Профили Claude Desktop");
+    expect(backupCopy.profiles.section).toBe("Профили Claude");
 
     expect(bunkerCopy.personaRisk.section).toBe("Риск проверки личности и блокировки Claude");
     expect(bunkerCopy.personaRisk.title).toBe("Риск проверки личности и блокировки Claude");

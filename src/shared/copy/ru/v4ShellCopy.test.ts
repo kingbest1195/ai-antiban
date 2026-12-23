@@ -45,10 +45,11 @@ function serializeAllStrings(val: unknown): string {
 }
 
 describe("v4ShellCopy и exTexts", () => {
-  it("содержит 21 ключ exTexts для подсказок маскота (включая фичи v4.2.0)", () => {
-    expect(EXPLAIN_KEYS).toHaveLength(21);
+  it("содержит 46 ключей exTexts для подсказок маскота (включая F0.6.1, фичи v4.2.0, Wave 3B, Пульт квот, #11 и #12)", () => {
+    expect(EXPLAIN_KEYS).toHaveLength(46);
     expect(EXPLAIN_KEYS).toEqual([
       "protection",
+      "cliProtection",
       "silence",
       "strict",
       "pin",
@@ -64,17 +65,55 @@ describe("v4ShellCopy и exTexts", () => {
       "restore",
       "watch",
       "stop",
+      "resume",
+      "refresh",
+      "forceAllow",
+      "bugReport",
       "unpin",
       "crash",
       "protectionCheck",
       "setupCode",
       "telegramGuard",
+      "appStatusProtected",
+      "appStatusNeedsReopen",
+      "appStatusBypassSuspected",
+      "tunnelModeSmart",
+      "tunnelModeFull",
+      "tunnelImport",
+      "tunnelTransport",
+      "tunnelReset",
+      "tunnelToggle",
+      "tunnelFailover",
+      "tunnelNodeSelect",
+      "tunnelSystem",
+      "quotaDisplayMode",
+      "quotaRefresh",
+      "quotaProviderRow",
+      "quotaReserveRunway",
+      "quotaAutoTeleport",
+      "antigravityReanimate",
+      "claudeMultiAccount",
+      "tour",
     ]);
+
+    expect(EX_TEXTS.tunnelSystem.text).not.toMatch(/Windows|UAC/i);
+    expect(EX_TEXTS.tour.title).toBe("Интерактивный тур");
 
     for (const key of EXPLAIN_KEYS) {
       expect(EX_TEXTS[key].title.length).toBeGreaterThan(0);
       expect(EX_TEXTS[key].text.length).toBeGreaterThan(0);
     }
+
+    // F0.6.1: предупреждение при «Разрешить принудительно» явно сообщает о подавлении будущих алертов
+    expect(EX_TEXTS.forceAllow.tone).toBe("danger");
+    expect(EX_TEXTS.forceAllow.text).toMatch(/подавлен/i);
+    expect(EX_TEXTS.forceAllow.text).toMatch(/IP/i);
+    expect(EX_TEXTS.forceAllow.text).toMatch(/сесси/i);
+    expect(EX_TEXTS.forceAllow.text).toMatch(/сброс/i);
+
+    // F0.6.1: кнопка «Нашли баг?» объясняет безопасную диагностику без ключей и переписок
+    expect(EX_TEXTS.bugReport.text).toMatch(/без ключей/i);
+    expect(EX_TEXTS.bugReport.text).toMatch(/переписок/i);
 
     expect(getFeatureMascotHint("protectionCheck").title).toContain("Проверка защиты");
     expect(getFeatureMascotHint("setupCode").title).toContain("Код настройки");
@@ -95,7 +134,7 @@ describe("v4ShellCopy и exTexts", () => {
     expect(Object.keys(V4_SECTION_TITLES)).toHaveLength(12);
     expect(Object.keys(V4_NAV_LABELS)).toHaveLength(12);
     expect(V4_NAV_LABELS.apps).toBe("Программы");
-    expect(V4_SECTION_TITLES.apps).toBe("Программы и сервисы");
+    expect(V4_SECTION_TITLES.apps).toBe("Программы");
     expect(V4_NAV_TIPS.settings).toBe("поведение и система");
 
     expect(V4_TARIFFS_COPY.botHandle).toBe("@zastava_app_bot");

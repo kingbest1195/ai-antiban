@@ -35,6 +35,8 @@ import {
   setAiDnaHideVpn,
 } from "../../utils/api/aiDna";
 import type { AiRhythmSummary } from "../../utils/api/aiDna";
+import { WeekInAiSheet } from "../popups/WeekInAiSheet";
+import { OverviewWeekTeaser } from "../overview/OverviewCardsV4";
 import {
   AiRhythmModal,
   SHARE_CARD_16_9_HEIGHT,
@@ -452,5 +454,52 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(downloadRes).toEqual({ method: "download", savedPath: null, filename: "zastava-vpn-betrayals.png" });
     expect(linkEl.download).toBe("zastava-vpn-betrayals.png");
     expect(linkEl.click).toHaveBeenCalledTimes(1);
+  });
+
+  it("#5: универсальные архетипы, weekday_hits, интерактивная WeekInAiSheet и живые мини-цифры тизера", () => {
+    const summary = makeSummary({
+      peak_local_hour: 9,
+      night_hours_count: 0,
+      weekday_hits: [18, 24, 56, 30, 28, 12, 8],
+      estimated_ai_hours: 14,
+      window_intercepted_leaks: 2,
+    });
+    const vm = buildAiRhythmViewModel(summary, false);
+    expect(vm.weekdayActivity).toEqual([18, 24, 56, 30, 28, 12, 8]);
+    expect(vm.peakWeekday).toBe(2);
+    expect(vm.archetype.tagline).not.toMatch(/коммит|код и тексты/i);
+
+    const nightVm = buildAiRhythmViewModel(makeSummary({ peak_local_hour: 1, night_hours_count: 3 }), true);
+    expect(nightVm.archetype.tagline).not.toMatch(/коммит/i);
+
+    const sheetHtml = renderToStaticMarkup(
+      createElement(WeekInAiSheet, {
+        open: true,
+        onClose: vi.fn(),
+        initialSummary: summary,
+        initialHideVpn: false,
+      }),
+    );
+    expect(sheetHtml).toContain("По часам (0–23)");
+    expect(sheetHtml).toContain("По дням (Пн–Вс)");
+    expect(sheetHtml).toContain('data-testid="week-bar-hour-9"');
+    expect(sheetHtml).toContain('data-testid="week-chart-callout"');
+    expect(sheetHtml).toContain("09:00 — 0 запросов");
+    expect(sheetHtml).toContain('data-testid="week-tool-claude"');
+    expect(sheetHtml).toContain('data-testid="week-tool-detail"');
+    expect(sheetHtml).toContain("Время в ИИ: 14 ч");
+    expect(sheetHtml).toContain("Отражено сбоев: 2");
+    expect(sheetHtml).not.toContain('class="za-bars" aria-hidden="true"');
+
+    const teaserHtml = renderToStaticMarkup(
+      createElement(OverviewWeekTeaser, {
+        initialSummary: summary,
+        onOpenWeek: vi.fn(),
+      }),
+    );
+    expect(teaserHtml).toContain('data-testid="week-teaser-metrics"');
+    expect(teaserHtml).toContain("~14 ч в ИИ");
+    expect(teaserHtml).toContain("2 сбоя отражено");
+    expect(teaserHtml).toContain("Лидер: Claude");
   });
 });

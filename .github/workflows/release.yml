@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: write      # tauri-action создаёт черновик релиза и грузит ассеты
       actions: read        # SignPath.io читает загруженный workflow artifact
-      id-token: write      # OIDC-токен для GitHub Build Provenance Attestation
+      id-token: write      # OIDC-токен для GitHub Build Provenance Attestation и Azure OIDC (azure/login@v2)
       attestations: write  # публикация SLSA/provenance-аттестаций артефактов
     strategy:
       fail-fast: false
@@ -85,32 +85,346 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ github.ref_name }}
+          APPLE_SIGNING_ENABLED: ${{ vars.APPLE_SIGNING_ENABLED }}
+          WINDOWS_SIGNING_PROVIDER: ${{ vars.WINDOWS_SIGNING_PROVIDER }}
+          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
         run: |
           body="$(sed "s/\${VERSION}/${VERSION}/g" .github/release-notes.md)"
           # A tag with a suffix (rc) is a prerelease: say so at the top of the notes.
           case "$VERSION" in
             *-*) body="$(printf '> **Пробная сборка (prerelease).** Для проверки перед релизом, не для массового обновления: автообновление её не предлагает.\n\n%s' "$body")" ;;
           esac
-          body="$(printf '%s\n\nFree code signing provided by SignPath.io, certificate by SignPath Foundation.\n\n[Code Signing Policy](https://github.com/kingbest1195/ai-antiban/blob/main/CODE_SIGNING_POLICY.md) · [Privacy Policy](https://github.com/kingbest1195/ai-antiban/blob/main/PRIVACY.md)' "$body")"
+
+          win_provider="$(printf '%s' "${WINDOWS_SIGNING_PROVIDER:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          signpath_flag="$(printf '%s' "${SIGNPATH_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          apple_flag="$(printf '%s' "${APPLE_SIGNING_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$win_provider" ] && [ "$signpath_flag" = "true" ]; then
+            win_provider="signpath"
+          fi
+
+          signing_parts=()
+          case "$win_provider" in
+            signpath) signing_parts+=("Free Windows code signing provided by SignPath.io, certificate by SignPath Foundation.") ;;
+            azure)    signing_parts+=("Windows code signing provided by Microsoft Azure Artifact Signing.") ;;
+            esigner)  signing_parts+=("Windows code signing provided by SSL.com eSigner.") ;;
+          esac
+          if [ "$apple_flag" = "true" ]; then
+            signing_parts+=("macOS code signing and notarization via Apple Developer ID.")
+          fi
+
+          if [ ${#signing_parts[@]} -gt 0 ]; then
+            signing_note="$(printf '%s ' "${signing_parts[@]}")"
+            signing_note="${signing_note% }"
+          else
+            signing_note="Release binaries include GitHub SLSA Build Provenance attestations and minisign updater signatures."
+          fi
+
+          body="$(printf '%s\n\n%s\n\n[Code Signing Policy](https://github.com/kingbest1195/ai-antiban/blob/main/CODE_SIGNING_POLICY.md) · [Privacy Policy](https://github.com/kingbest1195/ai-antiban/blob/main/PRIVACY.md)' "$body" "$signing_note")"
           {
             echo 'body<<RELEASE_NOTES_EOF'
             echo "$body"
             echo 'RELEASE_NOTES_EOF'
           } >> "$GITHUB_OUTPUT"
 
-      # SignPath.io Foundation OSS (бесплатно для open-source): сначала собираем и подписываем сам
-      # `zastava.exe`, затем пакуем NSIS/MSI с `--no-binary-patching`, чтобы не сбить подпись exe.
+      - name: Prepare macOS Apple signing & notarization
+        if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          RAW_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY || vars.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER || vars.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+
+          missing=()
+          [ -n "${APPLE_CERTIFICATE:-}" ] || missing+=("APPLE_CERTIFICATE")
+          [ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ] || missing+=("APPLE_CERTIFICATE_PASSWORD")
+
+          has_api_key=false
+          has_apple_id=false
+          if [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] && [ -n "${APPLE_API_KEY_CONTENT:-}" ]; then
+            has_api_key=true
+          fi
+          if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            has_apple_id=true
+          fi
+
+          if [ "$has_api_key" = "false" ] && [ "$has_apple_id" = "false" ]; then
+            missing+=("APPLE_API_KEY+APPLE_API_ISSUER+APPLE_API_KEY_CONTENT (or APPLE_ID+APPLE_PASSWORD+APPLE_TEAM_ID)")
+          fi
+
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::APPLE_SIGNING_ENABLED=true, but required Apple Developer secret(s) are missing: ${missing[*]}"
+            exit 1
+          fi
+
+          append_env() {
+            local name="$1" val="$2" delim
+            [ -n "$val" ] || return 0
+            delim="__ZASTAVA_ENV_$(openssl rand -hex 12)__"
+            {
+              printf '%s<<%s\n' "$name" "$delim"
+              printf '%s\n' "$val"
+              printf '%s\n' "$delim"
+            } >> "$GITHUB_ENV"
+          }
+
+          # Import Developer ID .p12 into an isolated temporary keychain BEFORE fetching/signing
+          # mihomo so ZASTAVA_MIHOMO_SHA256 reflects the final Developer ID signature.
+          p12_path="$RUNNER_TEMP/apple-signing-cert.p12"
+          keychain_path="$RUNNER_TEMP/zastava-signing.keychain-db"
+          keychain_pass="$(openssl rand -hex 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ' | base64 --decode > "$p12_path"
+
+          security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
+          security create-keychain -p "$keychain_pass" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_pass" "$keychain_path"
+          security import "$p12_path" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain_path"
+          rm -f "$p12_path"
+
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc#\"}"
+            kc="${kc%\"}"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user | xargs -n1 echo)
+          security list-keychains -d user -s "$keychain_path" "${existing_keychains[@]}"
+
+          signing_id="${RAW_APPLE_SIGNING_IDENTITY:-}"
+          if [ -z "$signing_id" ]; then
+            signing_id="$(security find-identity -v -p codesigning "$keychain_path" | awk -F'"' '/Developer ID Application:/ { print $2; exit }')"
+          fi
+          if [ -z "$signing_id" ]; then
+            signing_id="$(security find-identity -v -p codesigning "$keychain_path" | awk 'NR==1 && $2 ~ /^[0-9A-Fa-f]{40}$/ { print $2; exit }')"
+          fi
+          if [ -z "$signing_id" ]; then
+            echo "::error::Could not resolve a code-signing identity from APPLE_CERTIFICATE."
+            exit 1
+          fi
+
+          # Extract Team ID from imported certificate OU field when APPLE_TEAM_ID secret is not set (e.g. API Key auth).
+          team_id="${APPLE_TEAM_ID:-}"
+          if [ -z "$team_id" ]; then
+            cert_pem=""
+            if [[ ! "$signing_id" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+              cert_pem="$(security find-certificate -c "$signing_id" -p "$keychain_path" 2>/dev/null || true)"
+            fi
+            if [ -z "$cert_pem" ]; then
+              cert_pem="$(security find-certificate -a -p "$keychain_path" 2>/dev/null || true)"
+            fi
+            if [ -n "$cert_pem" ]; then
+              team_id="$(printf '%s\n' "$cert_pem" | openssl x509 -noout -subject -nameopt RFC2253 2>/dev/null | sed -n 's/.*OU=\([^,\/]*\).*/\1/p' | head -n 1 | tr -d '[:space:]')"
+            fi
+          fi
+
+          # Use ZASTAVA_APPLE_SIGNING_IDENTITY instead of APPLE_SIGNING_IDENTITY so tauri-action does
+          # not pre-sign .app without ZastavaApp.entitlements/.systemextension when signingIdentity is null.
+          append_env "APPLE_KEYCHAIN_PATH" "$keychain_path"
+          append_env "APPLE_KEYCHAIN_PASSWORD" "$keychain_pass"
+          append_env "ZASTAVA_APPLE_SIGNING_IDENTITY" "$signing_id"
+          if [ -n "$team_id" ]; then
+            append_env "ZASTAVA_APPLE_TEAM_ID" "$team_id"
+          fi
+
+          if [ "$has_api_key" = "true" ]; then
+            key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            if printf '%s' "$APPLE_API_KEY_CONTENT" | grep -q 'BEGIN PRIVATE KEY'; then
+              printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$key_path"
+            else
+              printf '%s' "$APPLE_API_KEY_CONTENT" | tr -d '\r\n ' | base64 --decode > "$key_path"
+            fi
+            chmod 600 "$key_path"
+            if ! grep -q 'BEGIN PRIVATE KEY' "$key_path"; then
+              rm -f "$key_path"
+              echo "::error::APPLE_API_KEY_CONTENT did not yield a valid PEM private key (.p8)."
+              exit 1
+            fi
+            append_env "APPLE_NOTARY_API_KEY" "$APPLE_API_KEY"
+            append_env "APPLE_NOTARY_API_ISSUER" "$APPLE_API_ISSUER"
+            append_env "APPLE_NOTARY_API_KEY_PATH" "$key_path"
+            echo "macOS signing & notarization prepared (auth: App Store Connect API Key)."
+          else
+            append_env "APPLE_NOTARY_APPLE_ID" "$APPLE_ID"
+            append_env "APPLE_NOTARY_PASSWORD" "$APPLE_PASSWORD"
+            append_env "APPLE_NOTARY_TEAM_ID" "$APPLE_TEAM_ID"
+            echo "macOS signing & notarization prepared (auth: Apple ID fallback)."
+          fi
+
+      - name: Prepare macOS tunnel sidecar dependencies
+        if: ${{ matrix.platform == 'macos-latest' }}
+        shell: bash
+        env:
+          APPLE_SIGNING_ENABLED: ${{ vars.APPLE_SIGNING_ENABLED }}
+        run: |
+          set -euo pipefail
+          tunnel_dir="$GITHUB_WORKSPACE/.ci-macos-tunnel-resources"
+          rm -rf "$tunnel_dir"
+          sign_id="${ZASTAVA_APPLE_SIGNING_IDENTITY:--}"
+          node scripts/fetch-macos-tunnel-deps.mjs \
+            --arch universal \
+            --out "$tunnel_dir" \
+            --sign "$sign_id" \
+            --github-env "$GITHUB_ENV"
+
+          res_cfg="$RUNNER_TEMP/tauri-macos-resources.json"
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = process.argv[1];
+            const appleSigned = process.argv[3] === "true";
+            const cfg = {
+              bundle: {
+                resources: {
+                  [path.join(dir, "mihomo")]: "mihomo",
+                  [path.join(dir, "THIRD_PARTY_LICENSES", "mihomo-GPLv3.txt")]: "THIRD_PARTY_LICENSES/mihomo-GPLv3.txt",
+                },
+                ...(appleSigned ? { macOS: { signingIdentity: null } } : {}),
+              },
+            };
+            fs.writeFileSync(process.argv[2], JSON.stringify(cfg, null, 2) + "\n");
+          ' "$tunnel_dir" "$res_cfg" "${APPLE_SIGNING_ENABLED:-false}"
+
+      - name: Resolve Windows signing provider
+        id: win_sign_cfg
+        if: ${{ matrix.platform == 'windows-latest' }}
+        shell: bash
+        env:
+          RAW_PROVIDER: ${{ vars.WINDOWS_SIGNING_PROVIDER }}
+          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME || secrets.AZURE_SIGNING_ACCOUNT_NAME }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ vars.AZURE_SIGNING_CERT_PROFILE || secrets.AZURE_SIGNING_CERT_PROFILE }}
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME || vars.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID || vars.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: |
+          set -euo pipefail
+          provider="$(printf '%s' "${RAW_PROVIDER:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          signpath_flag="$(printf '%s' "${SIGNPATH_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+
+          if [ -z "$provider" ] && [ "$signpath_flag" = "true" ]; then
+            provider="signpath"
+          fi
+
+          if [ -z "$provider" ] || [ "$provider" = "none" ] || [ "$provider" = "false" ]; then
+            echo "provider=none" >> "$GITHUB_OUTPUT"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Windows Authenticode signing: disabled (provider=none)."
+            exit 0
+          fi
+
+          missing=()
+          require_var() {
+            local name="$1"
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          }
+
+          case "$provider" in
+            signpath)
+              require_var SIGNPATH_API_TOKEN
+              require_var SIGNPATH_ORGANIZATION_ID
+              require_var SIGNPATH_PROJECT_SLUG
+              require_var SIGNPATH_SIGNING_POLICY_SLUG
+              ;;
+            azure)
+              require_var AZURE_CLIENT_ID
+              require_var AZURE_TENANT_ID
+              require_var AZURE_SUBSCRIPTION_ID
+              require_var AZURE_SIGNING_ENDPOINT
+              require_var AZURE_SIGNING_ACCOUNT_NAME
+              require_var AZURE_SIGNING_CERT_PROFILE
+              ;;
+            esigner)
+              require_var ESIGNER_USERNAME
+              require_var ESIGNER_PASSWORD
+              require_var ESIGNER_CREDENTIAL_ID
+              require_var ESIGNER_TOTP_SECRET
+              ;;
+            *)
+              echo "::error::Unsupported WINDOWS_SIGNING_PROVIDER='$provider'. Expected one of: azure, esigner, signpath, none."
+              exit 1
+              ;;
+          esac
+
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Windows signing provider '$provider' is enabled, but required secret(s)/var(s) are missing: ${missing[*]}"
+            exit 1
+          fi
+
+          echo "provider=$provider" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "Windows Authenticode signing: enabled (provider=$provider)."
+
+      - name: Prepare Windows tunnel sidecar dependencies
+        if: ${{ matrix.platform == 'windows-latest' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tunnelDir = Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources"
+          Remove-Item -Recurse -Force $tunnelDir -ErrorAction SilentlyContinue
+          node scripts/fetch-windows-tunnel-deps.mjs --out-dir $tunnelDir --github-env $env:GITHUB_ENV
+
+          $wintunPath = Join-Path $tunnelDir "wintun.dll"
+          $sig = Get-AuthenticodeSignature $wintunPath
+          Write-Host "wintun.dll WHQL signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
+          if ($sig.Status -ne 'Valid') {
+            throw "wintun.dll Authenticode signature is not Valid: $($sig.Status)"
+          }
+
+          $resCfg = Join-Path $env:RUNNER_TEMP "tauri-windows-resources.json"
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = process.argv[1];
+            const cfg = {
+              bundle: {
+                resources: {
+                  [path.join(dir, "mihomo.exe")]: "mihomo.exe",
+                  [path.join(dir, "wintun.dll")]: "wintun.dll",
+                  [path.join(dir, "THIRD_PARTY_LICENSES", "mihomo-GPLv3.txt")]: "THIRD_PARTY_LICENSES/mihomo-GPLv3.txt",
+                },
+              },
+            };
+            fs.writeFileSync(process.argv[2], JSON.stringify(cfg, null, 2) + "\n");
+          ' $tunnelDir $resCfg
+
+      # Мульти-провайдерная Authenticode-подпись Windows (SignPath / Azure Artifact Signing / SSL.com eSigner):
+      # сначала собираем и подписываем `zastava.exe`, затем пакуем NSIS/MSI с `--no-binary-patching`, чтобы не сбить подпись exe.
       - name: Build Windows binary before signing (--no-bundle)
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
-          printf '{"build":{"beforeBuildCommand":""}}\n' > "$RUNNER_TEMP/tauri-nobuild.json"
+          node -e '
+            const fs = require("fs");
+            const res = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const merged = { build: { beforeBuildCommand: "" }, bundle: res.bundle };
+            fs.writeFileSync(process.argv[2], JSON.stringify(merged, null, 2) + "\n");
+          ' "$RUNNER_TEMP/tauri-windows-resources.json" "$RUNNER_TEMP/tauri-nobuild.json"
           pnpm tauri build --no-bundle --config "$RUNNER_TEMP/tauri-nobuild.json"
 
+      # --- Pre-bundle zastava.exe: SignPath.io OSS ---
       - name: Upload Windows binary for SignPath
         id: upload-windows-exe
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-app-exe
@@ -119,7 +433,7 @@ jobs:
           retention-days: 1
 
       - name: Sign Windows binary (zastava.exe) via SignPath.io OSS
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -130,8 +444,8 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: signed-windows-exe
 
-      - name: Install signed zastava.exe before bundling
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+      - name: Install signed zastava.exe before bundling (SignPath)
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -140,8 +454,53 @@ jobs:
           cp -f "$signed" src-tauri/target/release/zastava.exe
           touch src-tauri/target/release/zastava.exe
 
+      # --- Pre-bundle zastava.exe: Microsoft Azure Artifact Signing (OIDC) ---
+      - name: Azure Login (OIDC)
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows binary (zastava.exe) via Azure Artifact Signing
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME || secrets.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE || secrets.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ github.workspace }}\src-tauri\target\release\zastava.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # --- Pre-bundle zastava.exe: SSL.com eSigner ---
+      - name: Sign Windows binary (zastava.exe) via SSL.com eSigner
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'esigner' }}
+        uses: sslcom/esigner-codesign@develop
+        with:
+          command: sign
+          username: ${{ secrets.ESIGNER_USERNAME || vars.ESIGNER_USERNAME }}
+          password: ${{ secrets.ESIGNER_PASSWORD }}
+          credential_id: ${{ secrets.ESIGNER_CREDENTIAL_ID || vars.ESIGNER_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          file_path: ${{ github.workspace }}/src-tauri/target/release/zastava.exe
+          output_path: ${{ runner.temp }}/esigner-signed-exe
+          clean_logs: true
+
+      - name: Install signed zastava.exe before bundling (eSigner)
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'esigner' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed="$RUNNER_TEMP/esigner-signed-exe/zastava.exe"
+          [ -f "$signed" ] || { echo "Missing eSigner signed zastava.exe at $signed"; exit 1; }
+          cp -f "$signed" src-tauri/target/release/zastava.exe
+          touch src-tauri/target/release/zastava.exe
+
       - name: Verify pre-bundle zastava.exe Authenticode signature
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: powershell
         run: |
           $sig = Get-AuthenticodeSignature "src-tauri/target/release/zastava.exe"
@@ -160,21 +519,187 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          args: ${{ (matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true') && format('--no-binary-patching --config {0}/tauri-nobuild.json', runner.temp) || matrix.args }}
+          args: >-
+            ${{
+              (matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true')
+              && format('--no-binary-patching --config "{0}/tauri-nobuild.json"', runner.temp)
+              || (matrix.platform == 'windows-latest')
+              && format('--config "{0}/tauri-windows-resources.json"', runner.temp)
+              || (matrix.platform == 'macos-latest')
+              && format('{0} --config "{1}/tauri-macos-resources.json"', matrix.args, runner.temp)
+              || matrix.args
+            }}
+
+      - name: Verify bundled mihomo SHA-256 on macOS (pre-signing)
+        if: ${{ matrix.platform == 'macos-latest' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.app' -type d | head -n 1)"
+          [ -n "$app_path" ] && [ -d "$app_path" ] || { echo "::error::Missing built .app bundle"; exit 1; }
+          bundled_mihomo="$app_path/Contents/Resources/mihomo"
+          [ -f "$bundled_mihomo" ] || { echo "::error::Missing bundled mihomo at $bundled_mihomo"; exit 1; }
+          actual_sha="$(shasum -a 256 "$bundled_mihomo" | awk '{print $1}')"
+          if [ "$actual_sha" != "$ZASTAVA_MIHOMO_SHA256" ]; then
+            echo "::error::Bundled mihomo SHA-256 mismatch: expected $ZASTAVA_MIHOMO_SHA256, got $actual_sha"
+            exit 1
+          fi
+          echo "Verified bundled mihomo SHA-256: $actual_sha"
+
+      - name: Embed System Extension, inside-out sign & notarize macOS
+        if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_APP_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_APP_B64 }}
+          APPLE_PROVISIONING_PROFILE_SYSEXT_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_SYSEXT_B64 }}
+        run: |
+          set -euo pipefail
+          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$APPLE_KEYCHAIN_PATH"
+
+          app_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.app' -type d | head -n 1)"
+          dmg_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/dmg/*.dmg' -type f | head -n 1)"
+          tar_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.tar.gz' -type f | head -n 1)"
+          [ -n "$app_path" ] && [ -d "$app_path" ] || { echo "::error::Missing .app bundle"; exit 1; }
+          [ -n "$dmg_path" ] && [ -f "$dmg_path" ] || { echo "::error::Missing .dmg bundle"; exit 1; }
+          [ -n "$tar_path" ] && [ -f "$tar_path" ] || { echo "::error::Missing updater .tar.gz bundle"; exit 1; }
+
+          # 1. Build universal NEPacketTunnelProvider .systemextension & zastava-ne-host & embed into .app
+          APPLE_SIGNING_ENABLED=true bash scripts/build-macos-sysext.sh \
+            --build \
+            --sign "$ZASTAVA_APPLE_SIGNING_IDENTITY" \
+            --app-bundle "$app_path"
+
+          # 2. Optional app & sysext provisioning profiles (required for Distribution NetworkExtension activation)
+          if [ -n "${APPLE_PROVISIONING_PROFILE_APP_B64:-}" ]; then
+            printf '%s' "$APPLE_PROVISIONING_PROFILE_APP_B64" | tr -d '\r\n ' | base64 --decode > "$app_path/Contents/embedded.provisionprofile"
+            chmod 0644 "$app_path/Contents/embedded.provisionprofile"
+          else
+            echo "::warning::APPLE_PROVISIONING_PROFILE_APP_B64 is not set; embedded.provisionprofile will be missing from Zastava.app and NetworkExtension activation will remain gated."
+          fi
+          if [ -z "${APPLE_PROVISIONING_PROFILE_SYSEXT_B64:-}" ]; then
+            echo "::warning::APPLE_PROVISIONING_PROFILE_SYSEXT_B64 is not set; embedded.provisionprofile will be missing from io.zastava.desktop.packet-tunnel.systemextension and NetworkExtension activation will remain gated."
+          fi
+
+          # 3. True inside-out signing WITHOUT --deep (never re-sign Contents/Resources/mihomo)
+          for nested_dir in "$app_path/Contents/Frameworks" "$app_path/Contents/PlugIns"; do
+            if [ -d "$nested_dir" ]; then
+              find "$nested_dir" -type f \( -name "*.dylib" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+                codesign --force --options runtime --timestamp -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$bin"
+              done
+            fi
+          done
+
+          sysext_path="$app_path/Contents/Library/SystemExtensions/io.zastava.desktop.packet-tunnel.systemextension"
+          codesign --verify --strict --verbose=2 "$sysext_path"
+
+          [ -x "$app_path/Contents/MacOS/zastava-ne-host" ] || { echo "::error::Missing Contents/MacOS/zastava-ne-host"; exit 1; }
+          for bin in "$app_path/Contents/MacOS"/*; do
+            [ -f "$bin" ] || continue
+            codesign --force --options runtime --timestamp \
+              --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \
+              -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$bin"
+          done
+          codesign --verify --strict --verbose=2 "$app_path/Contents/MacOS/zastava-ne-host"
+
+          codesign --force --options runtime --timestamp \
+            --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \
+            -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$app_path"
+
+          # Verify mihomo inside .app still matches ZASTAVA_MIHOMO_SHA256 1-for-1
+          post_sha="$(shasum -a 256 "$app_path/Contents/Resources/mihomo" | awk '{print $1}')"
+          if [ "$post_sha" != "$ZASTAVA_MIHOMO_SHA256" ]; then
+            echo "::error::Inside-out signing altered mihomo SHA-256! expected=$ZASTAVA_MIHOMO_SHA256 got=$post_sha"
+            exit 1
+          fi
+          echo "Post-signing mihomo SHA-256 preserved: $post_sha"
+
+          # 4. Rebuild, sign, notarize & staple .dmg
+          dmg_stage="$RUNNER_TEMP/zastava-dmg-stage"
+          rm -rf "$dmg_stage"
+          mkdir -p "$dmg_stage"
+          cp -R "$app_path" "$dmg_stage/"
+          ln -s /Applications "$dmg_stage/Applications"
+          rm -f "$dmg_path"
+          hdiutil create -volname "Zastava" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
+          rm -rf "$dmg_stage"
+          codesign --force --timestamp -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$dmg_path"
+
+          notary_args=(submit "$dmg_path" --wait)
+          if [ -n "${APPLE_NOTARY_API_KEY:-}" ]; then
+            notary_args+=(--key "$APPLE_NOTARY_API_KEY_PATH" --key-id "$APPLE_NOTARY_API_KEY" --issuer "$APPLE_NOTARY_API_ISSUER")
+          else
+            notary_args+=(--apple-id "$APPLE_NOTARY_APPLE_ID" --password "$APPLE_NOTARY_PASSWORD" --team-id "$APPLE_NOTARY_TEAM_ID")
+          fi
+          xcrun notarytool "${notary_args[@]}"
+          xcrun stapler staple "$dmg_path"
+          xcrun stapler staple "$app_path"
+
+          # 5. Repackage updater .tar.gz & re-sign minisign (.sig), then refresh draft release assets
+          rm -f "$tar_path" "$tar_path.sig"
+          COPYFILE_DISABLE=1 tar -czf "$tar_path" -C "$(dirname "$app_path")" "$(basename "$app_path")"
+          pnpm tauri signer sign "$tar_path"
+          [ -f "$tar_path.sig" ] || { echo "::error::Missing re-signed $tar_path.sig"; exit 1; }
+
+          if [ "$IS_TAG" = "true" ]; then
+            upload_stage="$RUNNER_TEMP/macos-release-upload"
+            rm -rf "$upload_stage"
+            mkdir -p "$upload_stage"
+            cp -f "$dmg_path" "$upload_stage/$(basename "$dmg_path")"
+            cp -f "$tar_path" "$upload_stage/Zastava_universal.app.tar.gz"
+            cp -f "$tar_path.sig" "$upload_stage/Zastava_universal.app.tar.gz.sig"
+            gh release upload "$TAG" \
+              "$upload_stage/$(basename "$dmg_path")" \
+              "$upload_stage/Zastava_universal.app.tar.gz" \
+              "$upload_stage/Zastava_universal.app.tar.gz.sig" \
+              --repo "$REPO" --clobber
+            rm -rf "$upload_stage"
+          fi
+
+      - name: Verify macOS code signature, Gatekeeper & stapled notarization
+        if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.app' -type d | head -n 1)"
+          dmg_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/dmg/*.dmg' -type f | head -n 1)"
+          [ -n "$app_path" ] && [ -d "$app_path" ] || { echo "::error::Missing built .app bundle for verification"; exit 1; }
+          [ -n "$dmg_path" ] && [ -f "$dmg_path" ] || { echo "::error::Missing built .dmg bundle for verification"; exit 1; }
+          echo "Verifying .app: $app_path"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          spctl --assess --type execute --verbose=4 "$app_path"
+          echo "Validating stapled ticket on .dmg: $dmg_path"
+          xcrun stapler validate "$dmg_path"
+          actual_sha="$(shasum -a 256 "$app_path/Contents/Resources/mihomo" | awk '{print $1}')"
+          [ "$actual_sha" = "$ZASTAVA_MIHOMO_SHA256" ] || { echo "::error::Final mihomo SHA-256 mismatch: $actual_sha != $ZASTAVA_MIHOMO_SHA256"; exit 1; }
+
+      - name: Cleanup temporary macOS signing & tunnel files
+        if: ${{ always() && matrix.platform == 'macos-latest' }}
+        shell: bash
+        run: |
+          if [ -n "${APPLE_KEYCHAIN_PATH:-}" ]; then
+            security delete-keychain "$APPLE_KEYCHAIN_PATH" >/dev/null 2>&1 || true
+          fi
+          rm -rf "$GITHUB_WORKSPACE/.ci-macos-tunnel-resources" "$RUNNER_TEMP/macos-release-upload" "$RUNNER_TEMP/zastava-dmg-stage"
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/tauri-macos-resources.json" "$RUNNER_TEMP/apple-signing-cert.p12"
 
       - name: Verify zastava.exe signature survived bundling
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: powershell
         run: |
           $sig = Get-AuthenticodeSignature "src-tauri/target/release/zastava.exe"
           Write-Host "Post-bundle zastava.exe signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
           if ($sig.Status -ne 'Valid') { throw "Post-bundle zastava.exe signature was invalidated during bundling: $($sig.Status)" }
 
-      # Bug #9: опциональная подпись Authenticode через SignPath.io OSS (активируется после верификации проекта).
-      # 1) Загружаем Windows-инсталляторы как workflow artifact (без него SignPath падает).
+      # --- Post-bundle Windows installers: SignPath.io OSS ---
       - name: Upload Windows installers for SignPath
         id: upload-windows-installers
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-installers
@@ -184,9 +709,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # 2) Отправляем артефакт в SignPath.io и скачиваем подписанные бинарники в signed-windows-installers/.
       - name: Sign Windows installers via SignPath.io OSS
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -197,10 +721,102 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: signed-windows-installers
 
-      # 3) Подменяем локальные бандлы подписанными, переподписываем minisign (.sig) и обновляем ассеты в draft-релизе.
-      #    `latest.json` собирается централизованно в `finalize-release` после завершения обеих платформ (без гонки).
-      - name: Re-sign minisign & refresh Windows draft assets after SignPath
-        if: ${{ matrix.platform == 'windows-latest' && vars.SIGNPATH_ENABLED == 'true' }}
+      - name: Install signed Windows installers from SignPath
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bundles=(src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi)
+          [ ${#bundles[@]} -gt 0 ] || { echo "No Windows installer bundles found"; exit 1; }
+          for f in "${bundles[@]}"; do
+            base="$(basename "$f")"
+            signed="$(find signed-windows-installers -type f -name "$base" | head -n 1)"
+            [ -n "$signed" ] || { echo "Missing SignPath signed artifact for $base"; exit 1; }
+            cp -f "$signed" "$f"
+          done
+
+      # --- Post-bundle Windows installers: Microsoft Azure Artifact Signing ---
+      - name: Sign Windows installers via Azure Artifact Signing
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME || secrets.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE || secrets.AZURE_SIGNING_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}\src-tauri\target\release\bundle
+          files-folder-filter: exe,msi
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # --- Post-bundle Windows installers: SSL.com eSigner ---
+      - name: Stage Windows installers for eSigner
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'esigner' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          in_dir="$RUNNER_TEMP/esigner-installers-in"
+          out_dir="$RUNNER_TEMP/esigner-installers-out"
+          rm -rf "$in_dir" "$out_dir"
+          mkdir -p "$in_dir" "$out_dir"
+          bundles=(src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi)
+          [ ${#bundles[@]} -gt 0 ] || { echo "No Windows installer bundles found"; exit 1; }
+          for f in "${bundles[@]}"; do
+            cp -f "$f" "$in_dir/"
+          done
+
+      - name: Sign Windows installers via SSL.com eSigner
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'esigner' }}
+        uses: sslcom/esigner-codesign@develop
+        with:
+          command: batch_sign
+          username: ${{ secrets.ESIGNER_USERNAME || vars.ESIGNER_USERNAME }}
+          password: ${{ secrets.ESIGNER_PASSWORD }}
+          credential_id: ${{ secrets.ESIGNER_CREDENTIAL_ID || vars.ESIGNER_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          dir_path: ${{ runner.temp }}/esigner-installers-in
+          output_path: ${{ runner.temp }}/esigner-installers-out
+          clean_logs: true
+
+      - name: Install signed Windows installers from eSigner
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'esigner' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          out_dir="$RUNNER_TEMP/esigner-installers-out"
+          bundles=(src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi)
+          [ ${#bundles[@]} -gt 0 ] || { echo "No Windows installer bundles found"; exit 1; }
+          for f in "${bundles[@]}"; do
+            base="$(basename "$f")"
+            signed="$out_dir/$base"
+            [ -f "$signed" ] || { echo "Missing eSigner signed artifact for $base"; exit 1; }
+            cp -f "$signed" "$f"
+          done
+
+      # --- Shared post-signing verification, minisign re-sign & draft asset refresh ---
+      - name: Verify Windows installers Authenticode signatures
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundles = @()
+          $bundles += Get-ChildItem -Path "src-tauri\target\release\bundle\nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          $bundles += Get-ChildItem -Path "src-tauri\target\release\bundle\msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+          if ($bundles.Count -eq 0) { throw "No Windows installer bundles found for signature verification." }
+          foreach ($b in $bundles) {
+            $sig = Get-AuthenticodeSignature $b.FullName
+            Write-Host "Installer $($b.Name) signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { throw "Installer $($b.Name) signature is not Valid: $($sig.Status)" }
+          }
+
+      # После Authenticode-подписи переподписываем minisign (.sig) и обновляем ассеты в draft-релизе.
+      # `latest.json` собирается централизованно в `finalize-release` после завершения обеих платформ (без гонки).
+      - name: Re-sign minisign & refresh Windows draft assets after signing
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -217,10 +833,6 @@ jobs:
           bundles=("$nsis_dir"/*.exe "$msi_dir"/*.msi)
           [ ${#bundles[@]} -gt 0 ] || { echo "No Windows installer bundles found"; exit 1; }
           for f in "${bundles[@]}"; do
-            base="$(basename "$f")"
-            signed="$(find signed-windows-installers -type f -name "$base" | head -n 1)"
-            [ -n "$signed" ] || { echo "Missing signed artifact for $base"; exit 1; }
-            cp -f "$signed" "$f"
             pnpm tauri signer sign "$f"
           done
           if [ "$IS_TAG" = "true" ]; then
@@ -235,14 +847,14 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: powershell
         env:
-          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+          WINDOWS_SIGNING_ENABLED: ${{ steps.win_sign_cfg.outputs.enabled }}
         run: |
           $ErrorActionPreference = 'Stop'
           $conf = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
           $ver = $conf.version
           $exePath = "src-tauri/target/release/zastava.exe"
           if (-not (Test-Path $exePath)) { throw "Missing $exePath" }
-          if ($env:SIGNPATH_ENABLED -eq 'true') {
+          if ($env:WINDOWS_SIGNING_ENABLED -eq 'true') {
             $sig = Get-AuthenticodeSignature $exePath
             if ($sig.Status -ne 'Valid') { throw "Portable zastava.exe signature is not Valid: $($sig.Status)" }
           }
@@ -250,10 +862,22 @@ jobs:
           Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
           Copy-Item $exePath (Join-Path $stageDir "zastava.exe")
+          $tunnelDir = Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources"
+          foreach ($dep in @("mihomo.exe", "wintun.dll")) {
+            $depPath = Join-Path $tunnelDir $dep
+            if (-not (Test-Path $depPath)) { throw "Missing tunnel dependency: $depPath" }
+            Copy-Item $depPath (Join-Path $stageDir $dep)
+          }
+          $licSrc = Join-Path $tunnelDir "THIRD_PARTY_LICENSES\mihomo-GPLv3.txt"
+          if (-not (Test-Path $licSrc)) { throw "Missing license notice: $licSrc" }
+          $licDstDir = Join-Path $stageDir "THIRD_PARTY_LICENSES"
+          New-Item -ItemType Directory -Force -Path $licDstDir | Out-Null
+          Copy-Item $licSrc (Join-Path $licDstDir "mihomo-GPLv3.txt")
           @"
           Zastava $ver (Windows x64 Portable)
           Repository: https://github.com/$($env:GITHUB_REPOSITORY)
           License: MIT
+          Bundled mihomo sidecar: GPLv3 — see THIRD_PARTY_LICENSES\mihomo-GPLv3.txt (https://github.com/MetaCubeX/mihomo).
 
           Run zastava.exe directly. User data and logs are stored in %APPDATA% / %LOCALAPPDATA%.
           For automatic in-app updates and rollback, use Zastava_${ver}_x64-setup.exe.
@@ -321,7 +945,11 @@ jobs:
           if ($sigExit -ne 0 -or $sigOut -match '0x80508023') {
             Write-Host "::warning::MpCmdRun -SignatureUpdate failed or Defender service is disabled on runner (exit=$sigExit). Subsequent scans may report hr=0x80508023 or skip."
           }
-          $targets = @("src-tauri\target\release\zastava.exe")
+          $targets = @(
+            "src-tauri\target\release\zastava.exe",
+            (Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources\mihomo.exe"),
+            (Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources\wintun.dll")
+          )
           if (Test-Path "src-tauri\target\release\bundle") {
             $targets += Get-ChildItem -Path "src-tauri\target\release\bundle" -Include "*.exe", "*.msi" -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           }
@@ -342,6 +970,12 @@ jobs:
               }
             }
           }
+
+      - name: Cleanup Windows workspace tunnel resources
+        if: ${{ always() && matrix.platform == 'windows-latest' }}
+        shell: powershell
+        run: |
+          Remove-Item -Recurse -Force (Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources") -ErrorAction SilentlyContinue
 
       # Bug #9: SLSA Build Provenance Attestation для всех артефактов релиза (.dmg, .tar.gz, .exe, .msi).
       - name: Attest build provenance (macOS)

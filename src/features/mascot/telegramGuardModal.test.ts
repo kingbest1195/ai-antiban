@@ -89,7 +89,8 @@ describe("Mascot Telegram radio badge & TelegramGuardModal", () => {
 
     expect(offHtml).toContain("za-tg-radio");
     expect(offHtml).not.toContain("za-tg-radio--on");
-    expect(offHtml).toContain("Ты ушёл, а я на связи, если что");
+    expect(offHtml).toContain("Рация в Telegram");
+    expect(offHtml).not.toContain("Ты ушёл, а я на связи");
     expect(offHtml).not.toContain("za-dot--danger");
     expect(offHtml).not.toContain("za-count--danger");
     expect(offHtml).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);

@@ -7,4 +7,5 @@ export * from "./profiles";
 export * from "./routes";
 export * from "./sos";
 export * from "./state";
+export * from "./tunnel";
 export * from "./updater";

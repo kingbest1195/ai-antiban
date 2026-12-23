@@ -73,19 +73,22 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-win--compact .za-counter b { font-size: 17px; line-height: 22px; }
 
 .za-feed { display: flex; flex-direction: column; margin-top: 12px; }
-.za-win:not(.za-win--compact) .za-feed { min-height: calc(var(--za-feed-rows, 6) * 33px); }
-.za-ev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.za-grid2--feed { align-items: start; }
+.za-quota__runway-stack { display: flex; flex-direction: column; gap: 4px; align-items: stretch; width: 100%; max-width: 100%; min-width: 0; flex: 1 1 100%; }
+.za-quota__runway-hint { font-size: 11.5px; line-height: 15px; color: var(--ink-3); }
+.za-ev { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
 .za-ev:first-child { border-top: 0; }
-.za-ev__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.za-ev__dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink-3); }
 .za-ev__dot--ok { background: var(--brand); }
 .za-ev__dot--danger { background: var(--danger); }
 .za-ev__dot--warn { background: var(--warn); }
-.za-ev__host { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.za-ev__meta { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.za-ev__host { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; color: var(--ink); min-width: 84px; flex: 1 1 84px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.za-ev__meta { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .za-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
 .za-feed__foot { margin-top: auto; padding-top: 10px; display: flex; gap: 8px; }
-.za-win--compact .za-ev { grid-template-columns: auto minmax(0, 1fr); row-gap: 0; }
-.za-win--compact .za-ev__meta { grid-column: 2; }
+.za-win--compact .za-ev { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 0; }
+.za-win--compact .za-ev__host { min-width: 0; }
+.za-win--compact .za-ev__meta { grid-column: 2; text-align: left; }
 
 /* ---------- предложения (Подключение) и гайды ---------- */
 .za-offers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -188,8 +191,14 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-share__v { font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .za-share__v--brand { color: var(--brand-text); }
 .za-share__hint { font-size: 11.5px; line-height: 16px; color: var(--ink-2); }
-.za-share__tools { display: flex; flex-direction: column; gap: 7px; }
+.za-share__tools { display: flex; flex-direction: column; gap: 6px; }
 .za-share__tool-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+.za-share__tool-btn { width: 100%; padding: 4px 6px; margin: 0 -6px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 0.15s var(--ease), border-color 0.15s var(--ease); }
+.za-share__tool-btn:hover { background: var(--bg-2); }
+.za-share__tool-btn[aria-pressed="true"] { background: var(--bg-2); border-color: var(--line-strong); }
+.za-share__tool-detail { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--bg-2); font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.za-share__tool-detail-title { font-weight: 600; color: var(--ink); }
+.za-share__tool-stats { display: flex; flex-wrap: wrap; gap: 6px; }
 .za-share__tool-name { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .za-share__tool-track { height: 6px; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
 .za-share__tool-fill { height: 100%; border-radius: 999px; background: var(--ink-3); }
@@ -197,10 +206,16 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-share__tool-pct { font-size: 12px; color: var(--ink-2); text-align: right; }
 .za-share__tool-pct--top { color: var(--brand-text); font-weight: 600; }
 .za-share__rhythm { display: flex; flex-direction: column; gap: 6px; }
-.za-bars { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
-.za-bars i { flex: 1; border-radius: 2px 2px 0 0; background: var(--bg-3); transition: height 0.5s var(--ease-out); }
-.za-bars i.on { background: var(--brand); }
+.za-share__rhythm-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.za-bars__callout { padding: 4px 8px; border-radius: var(--radius-sm); background: var(--bg-2); font-size: 12px; line-height: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.za-bars { display: flex; align-items: flex-end; gap: 2px; height: 48px; }
+.za-bars__btn { flex: 1; height: 100%; padding: 0; border: 0; background: transparent; display: flex; align-items: flex-end; cursor: pointer; }
+.za-bars__bar { display: block; width: 100%; border-radius: 2px 2px 0 0; background: var(--bg-3); transition: height 0.35s var(--ease-out), background 0.15s var(--ease); }
+.za-bars__btn:hover .za-bars__bar { background: var(--ink-3); }
+.za-bars__bar.on { background: var(--brand); }
+.za-bars__btn[aria-pressed="true"] .za-bars__bar { background: var(--brand-text); box-shadow: 0 0 0 1px var(--brand); }
 .za-bars__axis { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+.za-bars__axis--week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
 .za-share__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
 /* 16:9 превью: метрики в левой колонке — плоский список «подпись · значение», без узких 3-колоночных ячеек и двойной линии над футером. */
 .za-share--wide .za-share__metrics3 { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; }

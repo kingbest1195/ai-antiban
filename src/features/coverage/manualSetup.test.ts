@@ -97,7 +97,7 @@ describe("buildManualSetup: общее", () => {
   it("ни при каких ключах шагов больше пяти", () => {
     const all: ManualStepKey[] = ["enable_protection", "set_pac_url", "set_http_proxy", "set_env_proxy", "restart_app", "reopen_terminal", "jetbrains_proxy_settings"];
     for (const id of ["jetbrains", "browsers", "vscode", "claude-code", "node-cli", "claude-desktop"]) {
-      for (const category of ["browser", "desktop", "ide", "cli"] as const) {
+      for (const category of ["browser", "desktop", "ide", "cli", "terminal"] as const) {
         for (const mode of ["ai_only", "global_terminal"] as const) {
           expect(buildManualSetup(app(id, category, all), snap(mode)).steps.length).toBeLessThanOrEqual(MAX_STEPS);
         }

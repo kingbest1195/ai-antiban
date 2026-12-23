@@ -38,7 +38,7 @@ export function CommunityV4Section({
               icon="shield"
               tone={isGuardian ? "warn" : "neutral"}
               title="Поддержать проект"
-              sub="Цель — сертификат Apple, чтобы Mac не пугал при запуске · Застава всегда бесплатна"
+              sub="✓ Цель #1 (Apple) собрана · Цель #2: подпись Windows · Застава всегда бесплатна"
               trail={
                 <div className="zs-settings__badges">
                   {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}

@@ -31,6 +31,21 @@ export interface AgentHygieneV4CardProps {
   onToast?: ShowToast;
 }
 
+function pluralRisks(n: number): string {
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${n} рисков`;
+  if (mod10 === 1) return `${n} риск`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} риска`;
+  return `${n} рисков`;
+}
+
+function shortenPath(rawPath: string, maxSegments = 3): string {
+  const parts = rawPath.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (parts.length <= maxSegments) return rawPath;
+  return parts.slice(-maxSegments).join("/");
+}
+
 interface LastFixBanner {
   summary: string;
   backupIds: string[];
@@ -228,7 +243,6 @@ export function AgentHygieneV4Card({
 
   const hiddenWarningsCount = report ? report.hookFindings.length - visibleHookFindings.length : 0;
   const overallTone = report ? severityToTone(computeEffectiveSeverity(report, visibleHookFindings)) : "neutral";
-  const badgeTone = overallTone === "ok" ? "ok" : overallTone === "warn" ? "warn" : "danger";
   const hooksTone =
     actionableHooks.length === 0
       ? "ok"
@@ -284,7 +298,7 @@ export function AgentHygieneV4Card({
             >
               {tamperEntries.map((entry) => (
                 <p key={entry.path} className="zs-hygiene__tamper-line">
-                  <code>{entry.path}</code>: {entry.riskLabel ? `${entry.riskLabel} — ` : ""}
+                  <code title={entry.path}>{shortenPath(entry.path)}</code>: {entry.riskLabel ? `${entry.riskLabel} — ` : ""}
                   {entry.message}
                 </p>
               ))}
@@ -352,7 +366,7 @@ export function AgentHygieneV4Card({
               }
               trail={
                 <Badge tone={hooksTone} icon={actionableHooks.length === 0 ? "check" : "alert"}>
-                  {actionableHooks.length === 0 ? "Чисто" : `${actionableHooks.length}`}
+                  {actionableHooks.length === 0 ? "Чисто" : pluralRisks(actionableHooks.length)}
                 </Badge>
               }
             />
@@ -371,7 +385,7 @@ export function AgentHygieneV4Card({
                   tone={report.unicodeFindings.length === 0 ? "ok" : "danger"}
                   icon={report.unicodeFindings.length === 0 ? "check" : "alert"}
                 >
-                  {report.unicodeFindings.length === 0 ? "Чисто" : `${report.unicodeFindings.length}`}
+                  {report.unicodeFindings.length === 0 ? "Чисто" : pluralRisks(report.unicodeFindings.length)}
                 </Badge>
               }
             />
@@ -417,9 +431,13 @@ export function AgentHygieneV4Card({
                 <ul className="zs-hygiene__pin-list">
                   {pinSummaryRows.map(({ path, entry }) => (
                     <li key={path} className="zs-hygiene__pin-item">
-                      <code className="zs-hygiene__path">{path}</code>
+                      <code className="zs-hygiene__path" title={path}>
+                        {shortenPath(path)}
+                      </code>
                       {entry && (
-                        <Badge tone={entry.tamperDetected ? "danger" : "ok"}>{pinStatusLabel(entry.status)}</Badge>
+                        <Badge tone={entry.tamperDetected ? "danger" : "ok"} icon={entry.tamperDetected ? "alert" : "check"}>
+                          {pinStatusLabel(entry.status)}
+                        </Badge>
                       )}
                     </li>
                   ))}
@@ -431,7 +449,6 @@ export function AgentHygieneV4Card({
           <AgentHygieneDetails
             hookFindings={visibleHookFindings}
             unicodeFindings={report.unicodeFindings}
-            overallTone={badgeTone}
             detailsOpen={detailsOpen}
             onToggleDetails={() => {
               userToggledDetailsRef.current = true;

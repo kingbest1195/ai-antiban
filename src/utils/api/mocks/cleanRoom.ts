@@ -269,6 +269,7 @@ export function mockStartCleanProfileWarmup(profileId: string): CleanRoomProfile
 export function mockLaunchCleanBrowser(
   profileId: string,
   targetUrl?: string,
+  openPreflightTab?: boolean,
 ): LaunchCleanBrowserResult {
   const cr = ensureCleanRoomState();
   const profile = findProfileOrThrow(cr, profileId);
@@ -284,12 +285,20 @@ export function mockLaunchCleanBrowser(
   profile.last_exit_country = exit.country;
   cr.active_profile_id = profile.id;
 
+  const aliasPort = 41200 + (cr.profiles.indexOf(profile) % 500);
+  const trimmedTarget = targetUrl?.trim();
+  const resolvedUrl = openPreflightTab
+    ? `http://127.0.0.1:${aliasPort}/zastava-preflight?profile=${encodeURIComponent(profile.id)}${
+        trimmedTarget?.startsWith("https://") ? `&target=${encodeURIComponent(trimmedTarget)}` : ""
+      }`
+    : (targetUrl ?? null);
+
   return {
     profile_id: profile.id,
     browser_engine: profile.browser_engine,
     pid: 42000 + (cr.profiles.indexOf(profile) % 1000),
-    alias_port: 41200 + (cr.profiles.indexOf(profile) % 500),
-    target_url: targetUrl ?? null,
+    alias_port: aliasPort,
+    target_url: resolvedUrl,
     tz_applied: exit.timezone,
     profile_dir: `~/.zastava/clean-profiles/${profile.id}`,
   };

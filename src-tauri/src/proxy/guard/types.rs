@@ -298,6 +298,10 @@ pub(super) struct Inner {
     pub(super) transient_pinned_reaudit_streak: u32,
     /// Earliest instant for the next re-audit after repeated transient pinned errors.
     pub(super) transient_pinned_backoff_until: Option<tokio::time::Instant>,
+    /// Timestamp of the most recent `regular_probe_offline` gate freeze / tunnel abort.
+    pub(super) last_regular_probe_offline_at: Option<Instant>,
+    /// Total `regular_probe_offline` freeze/abort transitions recorded on this guard.
+    pub(super) regular_probe_offline_events: u64,
 }
 
 impl Inner {

@@ -50,6 +50,7 @@ pub fn request_app_quit(app: &tauri::AppHandle, source: &str) {
 /// with live `app://shutdown-progress` events, then exits the application (`app.exit(0)`).
 pub fn confirm_app_shutdown_now(app: &tauri::AppHandle, mode: &str) {
     crate::startup::note_shutdown(app);
+    crate::tunnel::set_active_mixed_port(None);
     crate::tray::hide_tray_popover_cmd(app);
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();

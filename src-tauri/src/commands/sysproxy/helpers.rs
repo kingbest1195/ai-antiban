@@ -14,6 +14,13 @@ pub(super) const PARTIAL_RESTORE_TEXT: &str = "Часть системных н�
 pub(super) const TEMP_DNS_DEFERRED_TEXT: &str = "TEMP_DNS_DEFERRED:Системный прокси (OS PAC) остаётся \
 активным, пока VPN удерживает временный DNS. Он отключится после отключения VPN или при следующем запуске Заставы.";
 
+/// Prefix returned when turning protection off stopped Zastava routing, but macOS requested
+/// administrator authorization to clear the system proxy on a protected network interface.
+pub(super) const DISABLE_ADMIN_AUTH_PREFIX: &str = "DISABLE_ADMIN_AUTH:";
+pub(super) const DISABLE_ADMIN_AUTH_MESSAGE: &str = "Защита остановлена, но macOS запрашивает \
+пароль администратора для снятия системного прокси на защищённом интерфейсе. Снять его можно \
+с паролем или при выходе из Заставы.";
+
 fn extract_safe_telemetry_tz(tel: &auditor::NetworkTelemetry) -> Option<String> {
     if is_sanctioned_or_blocked_country(&tel.country_code) {
         return None;
@@ -129,6 +136,9 @@ pub(super) async fn enable_sysproxy_with(
     if let Some(err) = report.error {
         crate::diagnostics::record("cmd:cli_follow_up", &err);
     }
+    proxy_manager
+        .coverage
+        .sync_cli_protection_enabled(report.enabled);
     proxy_manager.coverage.invalidate_facts();
     Ok(true)
 }

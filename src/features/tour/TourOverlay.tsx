@@ -168,12 +168,19 @@ export function TourOverlay({
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
     const onResizeOrScroll = () => updatePosition();
-    const scrollEl = overlayRef.current?.closest(".za-main")?.querySelector(".za-scroll");
+    const mainEl = overlayRef.current?.closest?.(".za-main");
+    const scrollEl = mainEl?.querySelector?.(".za-scroll");
     window.addEventListener("resize", onResizeOrScroll);
     scrollEl?.addEventListener("scroll", onResizeOrScroll, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && mainEl) {
+      ro = new ResizeObserver(onResizeOrScroll);
+      ro.observe(mainEl);
+    }
     return () => {
       window.removeEventListener("resize", onResizeOrScroll);
       scrollEl?.removeEventListener("scroll", onResizeOrScroll);
+      ro?.disconnect();
     };
   }, [open, updatePosition]);
 

@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import type { AppStateData, ProviderId, RiskReport } from "../../types";
 import { Badge, Button, ExpandRow, Row } from "../../ui";
 import { overview as copy, providers as providerCopy, status as words } from "../../shared/copy/ru";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { maskIpsInText } from "../../shared/lib/format";
+import type { ExplainTargetProps } from "../mascot";
 import { failedChecks } from "../checks/checksModel";
 import { needsForceConfirm } from "./useOverviewModel";
 import type { ServiceModel } from "./useOverviewModel";
@@ -18,6 +20,7 @@ interface ServiceRowProps {
   defaultOpen?: boolean;
   onFix: (provider: ProviderId) => void;
   onAllow: (service: ServiceModel, report: RiskReport | undefined, blockedByUser: boolean) => void;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 export function ServiceRow({
@@ -30,6 +33,7 @@ export function ServiceRow({
   defaultOpen = false,
   onFix,
   onAllow,
+  getExplainProps,
 }: ServiceRowProps) {
   const [open, setOpen] = useState(defaultOpen || blockedByUser || service.status === "critical");
   const meta = providerCopy[service.id];
@@ -154,7 +158,17 @@ export function ServiceRow({
             {copy.service.fix}
           </Button>
         )}
-        <Button variant="quiet" size="sm" disabled={verifying} onClick={() => onAllow(service, report, blockedByUser)}>
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={verifying}
+          onClick={() => onAllow(service, report, blockedByUser)}
+          {...(!blockedByUser && status !== "warn"
+            ? getExplainProps
+              ? getExplainProps("forceAllow")
+              : { "data-explain": "forceAllow" as const }
+            : {})}
+        >
           {blockedByUser
             ? copy.service.unblock
             : status === "warn"

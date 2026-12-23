@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import {
   Activity,
   ArrowRight,
+  Bug,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -32,6 +33,7 @@ export const ICONS = {
   alert: TriangleAlert,
   arrow: ArrowRight,
   back: ChevronLeft,
+  bug: Bug,
   check: Check,
   chev: ChevronRight,
   copy: Copy,

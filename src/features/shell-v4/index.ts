@@ -4,13 +4,11 @@ export {
   ALL_12_SECTIONS,
   FOOTER_NAV_SECTIONS,
   MAIN_NAV_SECTIONS,
-  NAV_STEP_COMPACT_PX,
-  NAV_STEP_FULL_PX,
   SIDEBAR_HOVER_LEAVE_MS,
+  SIDEBAR_NAV_GROUPS,
   createSidebarHoverController,
-  getNavIndicatorY,
 } from "./sidebarModel";
-export type { SidebarHoverController, SidebarHoverKey } from "./sidebarModel";
+export type { SidebarHoverController, SidebarHoverKey, SidebarNavGroup } from "./sidebarModel";
 export { Topbar } from "./Topbar";
 export type { TopbarProps } from "./Topbar";
 export { CommandPalette, buildCommandPaletteItems } from "./CommandPalette";

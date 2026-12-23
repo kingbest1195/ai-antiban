@@ -2,57 +2,40 @@ import { useState } from "react";
 import { Button, Icon, Sheet } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import { completeOnboardingV3 } from "../../utils/api/state";
-import { V4_TARIFFS_COPY, type V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
-import { openExternal } from "../../utils/opener";
+import type { V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
 import { requestConnectKeyFocus } from "../supporter/useV33DeepLinks";
 import "./popups.css";
 import "./welcome.css";
 
 export interface WelcomeScenario {
-  id: string;
+  id: "connect-key" | "own-vpn" | "get-zastava-vpn";
   section: V4SectionKey;
   icon: "shield" | "globe" | "key" | "zap";
   title: string;
   text: string;
-  externalUrl?: string;
 }
 
 const WELCOME_SCENARIOS: WelcomeScenario[] = [
   {
-    id: "protect-existing",
-    section: "apps",
-    icon: "shield",
-    title: "Защитить уже работающий Claude или Antigravity",
-    text: "Проверим программы, включим тишину телеметрии и подстрахуем VPN от обрыва",
-  },
-  {
-    id: "clean-room",
-    section: "cleanroom",
-    icon: "globe",
-    title: "Создать новый аккаунт без следов и банов",
-    text: "Отдельная чистая комната браузера, проверка карты и 72-часовой прогрев",
-  },
-  {
     id: "connect-key",
     section: "connect",
     icon: "key",
-    title: "Подключить свой VPN или ключ Прокси для ИИ",
-    text: "Добавьте ключ из Telegram-бота (10–12 стран на выбор) или подключите свой VPN за 1 минуту",
+    title: "У меня есть ключ или подписка",
+    text: "Вставьте ссылку из VPN-бота, VLESS или прокси — отдельный Happ больше не нужен",
   },
   {
-    id: "setup-code",
-    section: "connect",
-    icon: "key",
-    title: "У меня есть код настройки",
-    text: "Введите код ZSTV-XXXX-XXXX — применим готовые маршруты и защиту без паролей и доступа к компьютеру",
+    id: "own-vpn",
+    section: "overview",
+    icon: "shield",
+    title: "Я работаю через свой VPN",
+    text: "Happ, Amnezia или Outline — Застава подстрахует от обрывов и смены IP",
   },
   {
-    id: "turnkey-setup",
+    id: "get-zastava-vpn",
     section: "connect",
     icon: "zap",
-    title: "Настроить под ключ с мастером (4 990 ₽)",
-    text: "45 минут созвон под ваши задачи + личный домашний IP (без соседей) и уведомления в Telegram на месяц + один код настройки без паролей и доступа к экрану",
-    externalUrl: V4_TARIFFS_COPY.deepLinks.conciergeSetup,
+    title: "Получить VPN Заставы · 5 дней бесплатно",
+    text: "Готовый чистый сервер для ИИ без настройки",
   },
 ];
 
@@ -70,18 +53,21 @@ export interface WelcomeSheetProps {
   onSelectSection?: (section: V4SectionKey) => void;
   /** Колбэк после сохранения `onboarding_v3_done`. */
   onCompleted?: () => void;
+  /** Включает режим работы поверх своего VPN при выборе второго пути. */
+  onUseOwnVpn?: () => Promise<void> | void;
   /** Закрывает окно и запускает короткий интерактивный тур по интерфейсу v4 с «Обзора». */
   onStartTour?: () => void;
-  /** Вызывается при выборе «Осмотрюсь сам», чтобы не показывать тур поверх «Обзора» сразу. */
+  /** Вызывается при выборе «Закрыть, разберусь сам», чтобы не показывать тур поверх «Обзора» сразу. */
   onExploreSelf?: () => void;
 }
 
-/** Приветственный экран «Добро пожаловать» с 4 сценариями, памяткой по трею и кнопкой тура v4. */
+/** Приветственный экран «Добро пожаловать» с 3 понятными путями, памяткой по трею и кнопкой тура v4. */
 export function WelcomeSheet({
   open,
   onClose,
   onSelectSection,
   onCompleted,
+  onUseOwnVpn,
   onStartTour,
   onExploreSelf,
 }: WelcomeSheetProps) {
@@ -92,11 +78,15 @@ export function WelcomeSheet({
     startTour?: boolean;
     exploreSelf?: boolean;
     focusSetupCode?: boolean;
+    useOwnVpn?: boolean;
   } = {}) => {
     if (saving) return;
     setSaving(true);
     try {
       await completeOnboardingV3();
+      if (options.useOwnVpn) {
+        await onUseOwnVpn?.();
+      }
       onCompleted?.();
       if (options.startTour) {
         onSelectSection?.("overview");
@@ -127,7 +117,7 @@ export function WelcomeSheet({
         <div>
           <h2 className="za-hero__title">Привет, я Застава</h2>
           <p className="za-lead">
-            Защищаю ваши ИИ-аккаунты поверх любого VPN и не даю запросам уйти без прикрытия. С чего начнём?
+            Защищаю ваши ИИ-аккаунты поверх любого VPN и не даю запросам уйти без прикрытия. Как вы хотите подключиться?
           </p>
         </div>
       </div>
@@ -141,10 +131,11 @@ export function WelcomeSheet({
               className="za-scn"
               disabled={saving}
               onClick={() => {
-                if (scn.externalUrl) {
-                  void openExternal(scn.externalUrl);
-                }
-                void finish({ section: scn.section, focusSetupCode: scn.id === "setup-code" });
+                void finish({
+                  section: scn.section,
+                  focusSetupCode: scn.id === "connect-key",
+                  useOwnVpn: scn.id === "own-vpn",
+                });
               }}
             >
               <span className="zs-row__icon">
@@ -176,11 +167,11 @@ export function WelcomeSheet({
 
       <div className="za-welcome__actions">
         <Button
-          variant="primary"
+          variant="secondary"
           disabled={saving}
           onClick={() => void finish({ startTour: true })}
         >
-          Короткий тур по интерфейсу
+          Пройти короткий тур по Заставе
         </Button>
         <Button
           variant="quiet"
@@ -188,7 +179,7 @@ export function WelcomeSheet({
           disabled={saving}
           onClick={() => void finish({ exploreSelf: true })}
         >
-          Осмотрюсь сам
+          Закрыть, разберусь сам
         </Button>
       </div>
     </Sheet>

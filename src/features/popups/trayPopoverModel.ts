@@ -3,6 +3,12 @@ import { countryName, normalizeCountryCode } from "../../shared/lib/country";
 import { countChecks, resolveEffectiveCheckCounts } from "../checks/checksModel";
 import { formatTzCity, type TrayPopoverState } from "../../utils/api/trayPopover";
 import type { QuotaDisplayMode } from "../../utils/api/quotaCockpit";
+export {
+  buildTrayQuotaItems,
+  resolveTrayConnectionMeta,
+  type TrayConnectionMeta,
+  type TrayQuotaItem,
+} from "./trayQuotaModel";
 
 export const TRAY_CLOSE_HINT = "Крестик ✕ сворачивает в трей";
 export const TRAY_QUIT_LABEL = "Выйти и отключить защиту";
@@ -118,7 +124,9 @@ export function resolveTrayStatusMeta(
     formatTrayCountryLabel(trayState?.ai_exit_country) ||
     "ключ Заставы";
   const otherPart =
-    vpnConnected || trayState?.direct_exit_label === "Через ваш VPN"
+    vpnConnected ||
+    trayState?.direct_exit_label === "Ваш VPN" ||
+    trayState?.direct_exit_label === "Через ваш VPN"
       ? "через ваш VPN"
       : "напрямую";
 
@@ -129,7 +137,9 @@ export function resolveTrayStatusMeta(
     sub = `ИИ: ${aiPart} · Остальное: ${otherPart}`;
   } else if (
     vpnConnected ||
+    trayState?.ai_exit_label === "Ваш VPN" ||
     trayState?.ai_exit_label === "Через ваш VPN" ||
+    trayState?.direct_exit_label === "Ваш VPN" ||
     trayState?.direct_exit_label === "Через ваш VPN"
   ) {
     sub = "Весь трафик: через ваш VPN";

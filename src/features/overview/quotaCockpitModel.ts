@@ -323,9 +323,9 @@ function buildAntigravityRow(
 
   const windows: QuotaBarWindow[] = [];
   pushOrcaAgWindow(windows, ag.orcaGemini5h, "ag-gem-5h", "Gemini 5ч", "Gemini · 5ч", mode, nowSec, 0);
-  pushOrcaAgWindow(windows, ag.orcaGemini7d, "ag-gem-7d", "Нед", "Gemini · Нед", mode, nowSec, 0);
+  pushOrcaAgWindow(windows, ag.orcaGemini7d, "ag-gem-7d", "Gemini · Нед", "Gemini · Нед", mode, nowSec, 0);
   pushOrcaAgWindow(windows, ag.orcaThirdParty5h, "ag-3p-5h", "Claude/GPT 5ч", "Claude/GPT · 5ч", mode, nowSec, 1);
-  pushOrcaAgWindow(windows, ag.orcaThirdParty7d, "ag-3p-7d", "Нед", "Claude/GPT · Нед", mode, nowSec, 1);
+  pushOrcaAgWindow(windows, ag.orcaThirdParty7d, "ag-3p-7d", "Claude/GPT · Нед", "Claude/GPT · Нед", mode, nowSec, 1);
 
   let statusBadge: string | null = null;
   let badgeTone: QuotaBadgeTone = "ok";

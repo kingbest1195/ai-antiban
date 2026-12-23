@@ -79,6 +79,24 @@ impl ProxyServer {
         port: u16,
         gateway_port: u16,
     ) -> Result<UpstreamStream, std::io::Error> {
+        if let Some(addr) = crate::tunnel::active_mixed_port_addr()
+            && addr.port() != gateway_port
+        {
+            return crate::proxy::upstream::connect_via_mixed_port(
+                addr,
+                host,
+                port,
+                Duration::from_secs(CHAINED_CONNECT_TIMEOUT_SECS),
+                gateway_port,
+            )
+            .await;
+        }
+        if crate::tunnel::profile_store::is_tunnel_fail_closed() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                "tunnel is in fail-closed state; direct fallback refused",
+            ));
+        }
         self.connect_via_chained_or_direct(host, port, gateway_port, false)
             .await
     }

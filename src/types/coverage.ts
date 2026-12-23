@@ -1,4 +1,4 @@
-export type AppCoverageCategory = "browser" | "desktop" | "ide" | "cli";
+export type AppCoverageCategory = "browser" | "desktop" | "ide" | "cli" | "terminal";
 /** confirmed — был ИИ-запрос через шлюз; configured — настроено, ждём первый запрос; unknown — проверить нечем; off — не настроено. */
 export type AppCoverageStatus = "confirmed" | "configured" | "unknown" | "off" | "not_installed";
 
@@ -35,6 +35,10 @@ export interface AppCoverageItem {
   detail: string;
   /** Приложение запущено, но через шлюз от него ничего нет: запросы, похоже, идут мимо Заставы (Antigravity 2.x). */
   bypass_suspected?: boolean;
+  /** Запущен ли процесс приложения прямо сейчас (`#[serde(default)]` от шлюза). */
+  running?: boolean;
+  /** Подсказка, если приложение запущено без настроек прокси и его нужно перезапустить. */
+  needs_reopen_hint?: string | null;
 }
 
 /** Итог «Перезапустить Antigravity с защитой»: значения совпадают с `RestartOutcome` шлюза (snake_case). */
@@ -62,6 +66,21 @@ export interface VpnConflictInfo {
   browser_pac_policy_active: boolean;
 }
 
+/**
+ * Диагностика совместимости с Windows VPN-клиентами (`vpn_conflict.rs` / `coverage/types.rs`).
+ * Поля и имена snake_case фиксируют контракт для бэкенда Rust.
+ */
+export interface WindowsVpnAdvisory {
+  /** Имена активных виртуальных VPN-адаптеров Windows (например, WireGuard, AmneziaVPN, Outline). */
+  adapters?: string[];
+  /** Запущена ли фоновая служба Outline (`OutlineService`), перехватывающая системный прокси. */
+  outline_service_running?: boolean;
+  /** Приостановлено ли автовосстановление WinINet из-за активного VPN-адаптера. */
+  wininet_heal_suspended?: boolean;
+  /** Готовая короткая сводка от шлюза на русском (если передана бэкендом). */
+  summary?: string | null;
+}
+
 export interface CoverageSnapshot {
   sysproxy_enabled: boolean;
   cli_protection_enabled: boolean;
@@ -85,6 +104,10 @@ export interface CoverageSnapshot {
   browsers_needing_restart?: string[];
   /** Активный конфликт стороннего VPN, перехватывающего `scutil --proxy`. */
   third_party_vpn_conflict?: VpnConflictInfo | null;
+  /** Диагностика совместимости с Windows VPN-клиентами (`vpn_conflict.rs` / `coverage/types.rs`). */
+  windows_vpn_advisory?: WindowsVpnAdvisory | null;
+  /** Мягкая подсказка переключиться в режим совместимости / split tunnel или Core Tunnel при сбое Direct под VPN. */
+  direct_vpn_compat_hint?: boolean;
 }
 
 export interface RelaunchBrowsersResult {

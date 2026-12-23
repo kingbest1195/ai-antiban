@@ -22,6 +22,7 @@ export * from "./api/startupProof";
 export * from "./api/state";
 export * from "./api/sysproxy";
 export * from "./api/trayPopover";
+export * from "./api/tunnel";
 export * from "./api/updater";
 
 export {

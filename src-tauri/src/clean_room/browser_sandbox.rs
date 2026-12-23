@@ -27,6 +27,37 @@ pub fn clean_profile_dir(app_data_dir: &Path, profile_id: &CleanProfileId) -> Pa
         .join(profile_id.as_str())
 }
 
+fn percent_encode_query(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        let keep =
+            matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+/// Validates an optional `https://` target URL and builds the local preflight verification URL.
+pub fn build_preflight_url(alias_port: u16, profile_id: &str, target_url: Option<&str>) -> String {
+    let mut url = format!(
+        "http://127.0.0.1:{alias_port}/zastava-preflight?profile={}",
+        percent_encode_query(profile_id)
+    );
+    if let Some(raw) = target_url.map(str::trim).filter(|u| {
+        u.starts_with("https://")
+            && !u.chars().any(|c| c.is_control() || c.is_whitespace())
+            && u.len() > 8
+    }) {
+        url.push_str("&target=");
+        url.push_str(&percent_encode_query(raw));
+    }
+    url
+}
+
 /// Builds the mandatory hardened Chromium launch flags without overriding browser UI language.
 /// Explicitly omits `--disable-features=WebRtcHideLocalIpsWithMdns` so mDNS local-IP hiding
 /// remains enabled.

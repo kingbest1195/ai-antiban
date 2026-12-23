@@ -51,6 +51,9 @@ describe("ClaudeV4Screen & ClaudePrivacyV4Card", () => {
     expect(html).toContain('data-explain="silence"');
     expect(html).toContain('data-explain="strict"');
     expect(html).toContain('data-explain="clean"');
+    expect(html).toContain('data-explain="claudeMultiAccount"');
+    expect(html).toContain("Что переключает и очищает Застава");
+    expect(html).toContain("Claude Code CLI + Keychain");
     // Bug #6: data-explain="strict" ONLY on "Максимальный", never wrapping "Безопасный"
     expect(html).not.toContain('class="zs-claude-v4__seg-wrap" data-explain="strict"');
     expect(html).toMatch(/<button[^>]*data-explain="strict"[^>]*>Максимальный<\/button>/);

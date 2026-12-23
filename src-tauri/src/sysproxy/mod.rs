@@ -77,9 +77,10 @@ mod state;
 pub use admin_auth::register_admin_auth_required_hook;
 pub use orchestrator::{
     clear_third_party_vpn_conflict, enable_sysproxy, enable_sysproxy_privileged,
-    is_browser_pac_policy_active, is_os_pac_deferred, is_sysproxy_active, reapply_browser_policies,
-    recover_ownership_on_start, refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode,
-    set_data_dir, third_party_vpn_conflict,
+    is_browser_pac_policy_active, is_os_pac_deferred, is_sysproxy_active,
+    is_wininet_heal_suspended, reapply_browser_policies, recover_ownership_on_start,
+    refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode, set_data_dir,
+    third_party_vpn_conflict,
 };
 
 /// Resets self-heal rewrite cooldowns on OS wake so post-sleep reconfiguration is never suppressed.

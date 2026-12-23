@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Badge, Button, Card, cx } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
+import { openExternal } from "../../utils/opener";
 import { Rich } from "./Rich";
 
 export interface GuidesV4SmsCardProps {
@@ -41,7 +42,9 @@ export function GuidesV4SmsCard({
               >
                 <div className="guides-sms__tier-head">
                   <Badge tone={item.tone}>{item.badge}</Badge>
-                  <span className="zs-row__title">{item.title}</span>
+                  <span className="zs-row__title">
+                    <Rich text={item.title} />
+                  </span>
                 </div>
                 <p className="zs-row__sub guides-sms__text">
                   <Rich text={item.text} />
@@ -54,6 +57,20 @@ export function GuidesV4SmsCard({
                       </li>
                     ))}
                   </ul>
+                )}
+                {"links" in item && item.links && item.links.length > 0 && (
+                  <div className="zs-guides-v4__actions zs-guides-v4__actions--row">
+                    {item.links.map((link) => (
+                      <Button
+                        key={link.url}
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openExternal(link.url)}
+                      >
+                        {link.label}
+                      </Button>
+                    ))}
+                  </div>
                 )}
               </div>
             ))}

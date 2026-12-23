@@ -19,7 +19,7 @@ export type V4SectionKey =
 
 export const V4_SECTION_TITLES: Record<V4SectionKey, string> = {
   overview: "Обзор",
-  apps: "Программы и сервисы",
+  apps: "Программы",
   claude: "Claude",
   antigravity: "Antigravity",
   connect: "Подключение",
@@ -73,6 +73,9 @@ export const V4_SHELL_COPY = {
   searchTipText: "любое действие по слову",
   refreshBtn: "Обновить",
   refreshBusyBtn: "Проверяем…",
+  bugReportBtn: "Нашли баг?",
+  tourBtn: "Тур",
+  tourAria: "Интерактивный тур по Заставе",
   supportBtn: "Поддержать",
   supportAria: "Поддержать проект",
   githubBtn: "GitHub",
@@ -80,11 +83,11 @@ export const V4_SHELL_COPY = {
   freeClientFooterNote: "Застава бесплатна",
   localRuntimeNote: "Работает локально",
   compactFooterNote: "Бесплатно · локально",
-  defaultVersion: "4.3.0",
+  defaultVersion: "5.0.0",
   settingsFreeNoteTitle: "Застава всегда бесплатна",
   settingsFreeNoteText: "Вся защита открыта без подписок — денег за клиент не берём. Работает локально: чаты не читаются, трафик не уходит на наши серверы.",
   supportFreeNoteTitle: "Застава всегда бесплатна",
-  supportFreeNoteText: "Вся защита открыта без подписок. Донаты идут на сертификат разработчика Apple — 10 000 ₽ в год, — чтобы Mac не пугал надписью «неизвестный разработчик».",
+  supportFreeNoteText: "Вся защита открыта без подписок. Цель #1 (Apple Developer) собрана — сейчас открыта Цель #2: сертификат подписи Windows (15 000 ₽).",
   hints: {
     yourVpn: "Ваш VPN",
     warmup: "Прогрев",
@@ -128,7 +131,8 @@ export const V4_PALETTE_COPY = {
     fixTimezone: { title: "Исправить часовой пояс", where: "Проверки" },
     sosBan: { title: "Claude заблокировал аккаунт", where: "Помощь" },
     checkUpdates: { title: "Проверить обновления", where: "Настройки" },
-    tour: { title: "Пройти тур по интерфейсу", where: "Обучение" },
+    tour: { title: "Запустить интерактивный тур", where: "Обучение" },
+    bugReport: { title: "Нашли баг / отправить диагностику", where: "Поддержка" },
     support: { title: "Поддержать проект", where: "Сообщество" },
   },
 } as const;
@@ -146,7 +150,8 @@ export const V4_TARIFFS_COPY = {
     zastavaPro: "https://t.me/zastava_app_bot?start=zastava_pro",
     antigravityUnlock: "https://t.me/zastava_app_bot?start=antigravity_unlock",
     conciergeSetup: "https://t.me/zastava_app_bot?start=concierge_setup",
-    supportGoal1: "https://t.me/zastava_app_bot?start=support_goal1",
+    supportGoal2: "https://t.me/zastava_app_bot?start=support_goal2",
+    supportGoal1: "https://t.me/zastava_app_bot?start=support_goal2",
     giftCreate: "https://t.me/zastava_app_bot?start=gift_create",
   },
   proxyForAi: {

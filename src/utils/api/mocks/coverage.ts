@@ -57,6 +57,22 @@ export function currentMockRestartOutcome(): RestartOutcome {
   return v === "not_closed" ? "not_closed" : v === "permission" ? "needs_automation_permission" : v === "failed" ? "launch_failed" : "restarted";
 }
 
+/** Сценарий активных приложений в моке Обзора: ?mockActiveApps=empty|single|many|override. */
+export type MockActiveAppsScenario = "default" | "empty" | "single" | "many" | "override";
+let mockActiveAppsScenario: MockActiveAppsScenario = "default";
+
+export function setMockActiveAppsScenario(scenario: MockActiveAppsScenario): void {
+  mockActiveAppsScenario = scenario;
+}
+
+export function currentMockActiveAppsScenario(): MockActiveAppsScenario {
+  if (mockActiveAppsScenario !== "default" || typeof window === "undefined") return mockActiveAppsScenario;
+  const fromUrl = new URLSearchParams(window.location.search).get("mockActiveApps");
+  return fromUrl === "empty" || fromUrl === "single" || fromUrl === "many" || fromUrl === "override"
+    ? fromUrl
+    : "default";
+}
+
 /** Мок снимка покрытия: порт шлюза не 8899, статусы и шаги по правилам шлюза; «Проверить снова» продвигает их. */
 export function mockCoverageSnapshot(): CoverageSnapshot {
   const now = Date.now();
@@ -64,10 +80,14 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
   const sys = mockFlags.sysproxyActive;
   const cli = mockFlags.cliProtection;
   const globalMode = mockFlags.cliMode === "global_terminal";
+  const activeAppsScenario = currentMockActiveAppsScenario();
   type Spec = Pick<AppCoverageItem, "id" | "name" | "category" | "status" | "detail"> & {
     ai?: number;
     ago?: number;
     steps?: ManualStepKey[];
+    running?: boolean;
+    bypass?: boolean;
+    reopen?: string | null;
   };
   const app = (s: Spec): AppCoverageItem => ({
     id: s.id,
@@ -81,16 +101,47 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
     last_seen_ms: s.ai ? now - (s.ago ?? 120_000) : null,
     manual_steps: s.steps ?? [],
     detail: s.detail,
+    ...(s.bypass ? { bypass_suspected: true } : {}),
+    running: s.running ?? false,
+    ...(s.reopen !== undefined ? { needs_reopen_hint: s.reopen } : {}),
   });
-  const apps: AppCoverageItem[] = [
+  let apps: AppCoverageItem[];
+  if (activeAppsScenario === "empty") {
+    apps = [
+      app({ id: "browsers", name: "Браузеры", category: "browser", status: sys ? "confirmed" : "off", ai: sys ? 42 : 0, ago: 45_000, detail: sys ? "Был ИИ-запрос через шлюз" : "Защищённый маршрут выключен", running: false }),
+      app({ id: "claude-desktop", name: "Claude Desktop", category: "desktop", status: "confirmed", ai: 18, ago: 240_000, detail: "Был ИИ-запрос через шлюз", running: false }),
+      app({ id: "cursor", name: "Cursor", category: "ide", status: "confirmed", ai: 27, ago: 60_000, detail: "Был ИИ-запрос через шлюз", running: false }),
+      app({ id: "terminal", name: "Terminal", category: "terminal", status: cli ? "configured" : "off", detail: cli ? "Прокси записан в профиль оболочки" : "Защита терминала выключена", running: false }),
+      app({ id: "windsurf", name: "Windsurf", category: "ide", status: "not_installed", detail: "Не установлено", running: false }),
+    ];
+  } else if (activeAppsScenario === "single") {
+    apps = [
+      app({ id: "browsers", name: "Браузеры", category: "browser", status: sys ? "confirmed" : "off", ai: sys ? 42 : 0, ago: 45_000, detail: sys ? "Был ИИ-запрос через шлюз" : "Защищённый маршрут выключен", running: false }),
+      app({ id: "claude-desktop", name: "Claude Desktop", category: "desktop", status: "confirmed", ai: 18, ago: 120_000, detail: "Был ИИ-запрос через шлюз", running: true }),
+      app({ id: "cursor", name: "Cursor", category: "ide", status: "configured", detail: "Настройки прокси найдены", running: false }),
+      app({ id: "terminal", name: "Terminal", category: "terminal", status: cli ? "configured" : "off", detail: "Прокси записан в профиль оболочки", running: false }),
+    ];
+  } else if (activeAppsScenario === "many") {
+    apps = [
+      app({ id: "cursor", name: "Cursor", category: "ide", status: "confirmed", ai: 27, ago: 60_000, detail: "Был ИИ-запрос через шлюз", running: true }),
+      app({ id: "codex-desktop", name: "Codex Desktop", category: "desktop", status: "confirmed", ai: 14, ago: 30_000, detail: "Был ИИ-запрос через шлюз", running: true }),
+      app({ id: "iterm2", name: "iTerm2", category: "terminal", status: "confirmed", ai: 6, ago: 90_000, detail: "Был ИИ-запрос через шлюз", running: true }),
+      app({ id: "warp", name: "Warp", category: "terminal", status: "configured", detail: "Ожидаем первый запрос через шлюз", running: true }),
+      app({ id: "browsers", name: "Google Chrome", category: "browser", status: "configured", detail: "Браузер открыт без защищённого маршрута Заставы", steps: ["restart_app"], running: true, reopen: "Chrome запущен до включения защиты — перезапустите браузер" }),
+      app({ id: "terminal", name: "Terminal", category: "terminal", status: "configured", detail: "Прокси записан в профиль оболочки", steps: ["reopen_terminal"], running: true, reopen: "Терминал открыт до включения защиты — перезапустите окно" }),
+      app({ id: "claude-desktop", name: "Claude Desktop", category: "desktop", status: "off", detail: "Запросы, похоже, идут мимо Заставы", steps: ["enable_protection"], running: true, bypass: true }),
+      app({ id: "windsurf", name: "Windsurf", category: "ide", status: "not_installed", detail: "Не установлено", running: false }),
+    ];
+  } else {
+    apps = [
     sys
-      ? app({ id: "browsers", name: "Браузеры", category: "browser", status: "confirmed", ai: 42, ago: 45_000, detail: "Был ИИ-запрос через шлюз" })
-      : app({ id: "browsers", name: "Браузеры", category: "browser", status: "off", detail: "Системный PAC выключен", steps: ["enable_protection"] }),
-    app({ id: "claude-desktop", name: "Claude Desktop", category: "desktop", status: "confirmed", ai: 18, ago: 240_000, detail: "Был ИИ-запрос через шлюз" }),
+      ? app({ id: "browsers", name: "Браузеры", category: "browser", status: "confirmed", ai: 42, ago: 45_000, detail: "Был ИИ-запрос через шлюз", running: true })
+      : app({ id: "browsers", name: "Браузеры", category: "browser", status: "off", detail: "Защищённый маршрут выключен", steps: ["enable_protection"] }),
+    app({ id: "claude-desktop", name: "Claude Desktop", category: "desktop", status: "confirmed", ai: 18, ago: 240_000, detail: "Был ИИ-запрос через шлюз", running: true }),
     sys
-      ? app({ id: "chatgpt-desktop", name: "ChatGPT Desktop", category: "desktop", status: "configured", detail: "Системный PAC включён, ждём первый запрос" })
-      : app({ id: "chatgpt-desktop", name: "ChatGPT Desktop", category: "desktop", status: "off", detail: "Системный PAC выключен", steps: ["enable_protection"] }),
-    app({ id: "cursor", name: "Cursor", category: "ide", status: "confirmed", ai: 27, ago: 60_000, detail: "Был ИИ-запрос через шлюз" }),
+      ? app({ id: "chatgpt-desktop", name: "ChatGPT Desktop", category: "desktop", status: "configured", detail: "Режим совместимости включён, ждём первый запрос" })
+      : app({ id: "chatgpt-desktop", name: "ChatGPT Desktop", category: "desktop", status: "off", detail: "Защищённый маршрут выключен", steps: ["enable_protection"] }),
+    app({ id: "cursor", name: "Cursor", category: "ide", status: "confirmed", ai: 27, ago: 60_000, detail: "Был ИИ-запрос через шлюз", running: true }),
     cli
       ? app({ id: "vscode", name: "VS Code", category: "ide", status: "configured", detail: "http.proxy в settings.json указывает на шлюз" })
       : app({ id: "vscode", name: "VS Code", category: "ide", status: "off", detail: "Защита редакторов выключена", steps: ["enable_protection", "set_http_proxy"] }),
@@ -116,7 +167,8 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
           steps: globalMode ? ["enable_protection", "set_env_proxy"] : ["set_env_proxy"],
         }),
     app({ id: "windsurf", name: "Windsurf", category: "ide", status: "not_installed", detail: "Не установлено" }),
-  ];
+    ];
+  }
   const antigravity = currentMockAntigravityScenario();
   if (antigravity !== "none") {
     const base = { id: "antigravity", name: "Antigravity", category: "ide" as const };
@@ -131,7 +183,7 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
               ...base,
               status,
               detail: sys
-                ? "Интерфейс следует системному PAC, а агент нет: запустите приложение с переменными прокси"
+                ? "Интерфейс использует защищённый маршрут, а агент нет: запустите приложение с переменными прокси"
                 : "Antigravity не использует прокси Заставы: агент может ходить напрямую",
               steps,
             });
@@ -142,6 +194,10 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
     mockFlags.thirdPartyVpnConflict ||
     (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("mockVpnConflict") : null) ||
     (vpn === "overrides" ? "V2BOX Pro" : null);
+  const winVpnMock =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mockWinVpn") === "1";
+  const directVpnHintMock =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mockDirectVpnHint") === "1";
   return {
     sysproxy_enabled: sys,
     cli_protection_enabled: cli,
@@ -166,5 +222,14 @@ export function mockCoverageSnapshot(): CoverageSnapshot {
           browser_pac_policy_active: sys ? vpn === "effective" || mockPacPolicyApplied : false,
         }
       : null,
+    windows_vpn_advisory: winVpnMock
+      ? {
+          adapters: ["Outline", "AmneziaWG"],
+          outline_service_running: true,
+          wininet_heal_suspended: true,
+          summary: null,
+        }
+      : null,
+    direct_vpn_compat_hint: directVpnHintMock,
   };
 }

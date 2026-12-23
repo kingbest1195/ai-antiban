@@ -29,6 +29,7 @@ export interface SosV4ScreenProps {
   onNavigateToSmsGuide?: () => void;
   onNavigateToBunker?: () => void;
   onBackupCreated?: () => void;
+  onOpenBugReport?: () => void;
   onToast?: ShowToast;
 }
 
@@ -42,6 +43,7 @@ export function SosV4Screen({
   onNavigateToSmsGuide,
   onNavigateToBunker,
   onBackupCreated,
+  onOpenBugReport,
   onToast,
 }: SosV4ScreenProps) {
   const [branch, setBranch] = useState<SosBranchId>(initialBranch);
@@ -55,6 +57,7 @@ export function SosV4Screen({
     <div className="za-page">
       <Segmented<SosBranchId>
         aria-label="Что случилось"
+        className="zs-sos__tabs"
         options={SOS_V4_TABS}
         value={branch}
         onChange={setBranch}
@@ -90,7 +93,9 @@ export function SosV4Screen({
         />
       )}
 
-      <Gemini403Card onToast={onToast} />
+      {(branch === "persona" || branch === "banned") && (
+        <Gemini403Card onToast={onToast} />
+      )}
       <Card>
         <div className="zs-sos__diag-bar">
           <div className="zs-sos__diag-copy">
@@ -101,18 +106,23 @@ export function SosV4Screen({
             variant="secondary"
             size="sm"
             icon="shield"
-            onClick={() => setBugModalOpen(true)}
+            onClick={() => {
+              if (onOpenBugReport) onOpenBugReport();
+              else setBugModalOpen(true);
+            }}
           >
             {copy.supportReport.btn}
           </Button>
         </div>
       </Card>
       <TurnkeyHelpCard />
-      <BugReportV4Modal
-        open={bugModalOpen}
-        onClose={() => setBugModalOpen(false)}
-        onToast={onToast}
-      />
+      {!onOpenBugReport && (
+        <BugReportV4Modal
+          open={bugModalOpen}
+          onClose={() => setBugModalOpen(false)}
+          onToast={onToast}
+        />
+      )}
     </div>
   );
 }

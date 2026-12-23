@@ -1,9 +1,8 @@
 //! Fast read-only detection of active 3rd-party system VPNs when a Zastava route is unreachable.
 
 use crate::routing::{Route, RouteDownReason};
-
-#[cfg(any(target_os = "windows", test))]
 use crate::win_native::network::AdapterInfo;
+use serde::{Deserialize, Serialize};
 
 const POST_AUTH_CONNECT_MARKERS: &[&str] = &[
     "SOCKS5 connect failed:",
@@ -56,12 +55,25 @@ pub(super) fn should_check_vpn_conflict(
         && is_entry_connect_phase_failure(detail)
 }
 
-#[cfg(any(target_os = "windows", test))]
-pub(crate) const IF_TYPE_TUNNEL: u32 = 131;
-#[cfg(any(target_os = "windows", test))]
+/// Diagnostic advisory for Windows third-party VPN clients (`Zero-LOLBin` native probe).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowsVpnAdvisory {
+    #[serde(default)]
+    pub adapters: Vec<String>,
+    #[serde(default)]
+    pub outline_service_running: bool,
+    #[serde(default)]
+    pub wininet_heal_suspended: bool,
+    #[serde(default)]
+    pub summary: Option<String>,
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub const IF_TYPE_TUNNEL: u32 = 131;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 const WINDOWS_VPN_MARKERS: &[&str] = &[
     "wintun",
     "wireguard",
@@ -69,6 +81,7 @@ const WINDOWS_VPN_MARKERS: &[&str] = &[
     "openvpn",
     "amnezia",
     "happ",
+    "hiddify",
     "sing-box",
     "clash",
     "xray",
@@ -80,7 +93,7 @@ const WINDOWS_VPN_MARKERS: &[&str] = &[
     "outline",
 ];
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 const WINDOWS_NOISY_ADAPTER_MARKERS: &[&str] = &[
     "vethernet",
     "hyper-v",
@@ -115,7 +128,7 @@ pub(crate) fn classify_macos_vpn_conflict(names: &[String], temp_dns: bool) -> O
     None
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
     let fields = [
         adapter.friendly_name.to_ascii_lowercase(),
@@ -127,9 +140,9 @@ fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
         .any(|f| WINDOWS_NOISY_ADAPTER_MARKERS.iter().any(|m| f.contains(m)))
 }
 
-/// Pure classifier over Windows `GetAdaptersAddresses` output so unit tests run on any OS.
-#[cfg(any(target_os = "windows", test))]
-pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<String> {
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn collect_windows_vpn_adapter_labels(adapters: &[AdapterInfo]) -> Vec<String> {
+    let mut labels = Vec::new();
     for adapter in adapters {
         if !adapter.is_up
             || adapter.if_type == IF_TYPE_SOFTWARE_LOOPBACK
@@ -150,7 +163,7 @@ pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<St
                 .iter()
                 .any(|f| WINDOWS_VPN_MARKERS.iter().any(|m| f.contains(m)));
         if is_vpn {
-            let label = if !friendly.is_empty() {
+            let raw_label = if !friendly.is_empty() {
                 friendly
             } else if !desc.is_empty() {
                 desc
@@ -159,10 +172,85 @@ pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<St
             } else {
                 "VPN adapter"
             };
-            return Some(label.chars().take(120).collect());
+            let label: String = raw_label.chars().take(120).collect();
+            if !labels
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&label))
+            {
+                labels.push(label);
+            }
         }
     }
-    None
+    labels
+}
+
+/// Pure classifier over Windows `GetAdaptersAddresses` output so unit tests run on any OS.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<String> {
+    collect_windows_vpn_adapter_labels(adapters)
+        .into_iter()
+        .next()
+}
+
+/// Pure classifier building [`WindowsVpnAdvisory`] from active Windows adapters, `OutlineService`
+/// SCM state, and WinINet self-heal suspension status (testable on any OS).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn classify_windows_vpn_advisory(
+    adapters: &[AdapterInfo],
+    outline_service_running: bool,
+    wininet_heal_suspended: bool,
+) -> Option<WindowsVpnAdvisory> {
+    let vpn_adapters = collect_windows_vpn_adapter_labels(adapters);
+    if vpn_adapters.is_empty() && !outline_service_running && !wininet_heal_suspended {
+        return None;
+    }
+    let who = if !vpn_adapters.is_empty() {
+        vpn_adapters.join(", ")
+    } else if outline_service_running {
+        "Outline".to_string()
+    } else {
+        "сторонний VPN".to_string()
+    };
+    let summary = if wininet_heal_suspended {
+        format!(
+            "Активный VPN ({who}) управляет системным прокси — автовосстановление временно приостановлено; надёжнее «Через ваш VPN» или Core Tunnel."
+        )
+    } else if outline_service_running {
+        format!(
+            "Запущена служба Outline ({who}) — она может перехватывать системный прокси; при сбоях выберите «Через ваш VPN» или Core Tunnel."
+        )
+    } else {
+        format!(
+            "Активный адаптер VPN ({who}) может перебивать системный прокси — надёжнее «Через ваш VPN» или Core Tunnel."
+        )
+    };
+    Some(WindowsVpnAdvisory {
+        adapters: vpn_adapters,
+        outline_service_running,
+        wininet_heal_suspended,
+        summary: Some(summary),
+    })
+}
+
+/// Read-only `Zero-LOLBin` native Win32 detector for active Windows VPN adapters, `OutlineService`,
+/// and suspended WinINet self-heal. Returns `None` on non-Windows platforms.
+pub(crate) fn detect_windows_vpn_advisory() -> Option<WindowsVpnAdvisory> {
+    #[cfg(target_os = "windows")]
+    {
+        if !crate::sysproxy::os_effects_enabled() {
+            return None;
+        }
+        let adapters = crate::win_native::network::get_adapters_addresses().unwrap_or_default();
+        let outline_service_running =
+            crate::win_native::service::query_service_status("OutlineService")
+                .is_ok_and(|s| s.exists && s.running);
+        let wininet_heal_suspended = crate::sysproxy::is_wininet_heal_suspended();
+        classify_windows_vpn_advisory(&adapters, outline_service_running, wininet_heal_suspended)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
 }
 
 /// Performs a fast read-only check for an active 3rd-party system VPN on the current OS.

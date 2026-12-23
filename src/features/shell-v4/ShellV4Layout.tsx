@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ExplainContextState, ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
 import { MascotSayBubble, TelegramGuardModal, useGuardBridge, useMascotExplain } from "../mascot";
 import type { UseMascotExplainResult } from "../mascot";
+import { BugReportV4Modal } from "../popups/BugReportV4Modal";
 import { CommandPalette } from "./CommandPalette";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
@@ -87,6 +88,7 @@ export interface ShellV4LayoutProps {
   quickActions?: readonly ShellV4QuickAction[];
   onRefresh?: () => void;
   refreshing?: boolean;
+  onOpenBugReport?: () => void;
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
   onCheckUpdates?: () => void;
@@ -97,6 +99,7 @@ export interface ShellV4LayoutProps {
   onToast?: ShowToast;
   onRefreshState?: () => Promise<unknown> | void;
   openTelegramModalSeq?: number;
+  modalOpen?: boolean;
   tourOpen?: boolean;
   tourOverlay?: ReactNode;
   onStartTour?: () => void;
@@ -119,6 +122,7 @@ export function ShellV4Layout({
   quickActions,
   onRefresh,
   refreshing = false,
+  onOpenBugReport,
   onOpenSupport,
   onOpenGithub,
   onCheckUpdates,
@@ -129,6 +133,7 @@ export function ShellV4Layout({
   onToast,
   onRefreshState,
   openTelegramModalSeq = 0,
+  modalOpen = false,
   tourOpen = false,
   tourOverlay,
   onStartTour,
@@ -138,20 +143,27 @@ export function ShellV4Layout({
   const isCompact = useCompactMode(compact);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tgModalOpen, setTgModalOpen] = useState(false);
+  const [internalBugOpen, setInternalBugOpen] = useState(false);
+  const [compactBubbleTop, setCompactBubbleTop] = useState<number>(62);
+  const mainRef = useRef<HTMLElement | null>(null);
   const { status: tgStatus } = useGuardBridge();
+
+  const anyModalOpen = Boolean(
+    tourOpen || paletteOpen || tgModalOpen || modalOpen || (!onOpenBugReport && internalBugOpen),
+  );
 
   const explain = useMascotExplain({
     protectionOn: status.protectionOn,
     guardian: status.guardian,
-    suppressed: tourOpen,
+    suppressed: anyModalOpen,
     ...explainContext,
   });
 
   useEffect(() => {
-    if (tourOpen) {
+    if (anyModalOpen) {
       explain.clearExplain();
     }
-  }, [tourOpen, explain.clearExplain]);
+  }, [anyModalOpen, explain.clearExplain]);
 
   useEffect(() => {
     if (openTelegramModalSeq > 0) {
@@ -159,9 +171,30 @@ export function ShellV4Layout({
     }
   }, [openTelegramModalSeq]);
 
+  useEffect(() => {
+    if (!isCompact || typeof ResizeObserver === "undefined") {
+      setCompactBubbleTop(62);
+      return;
+    }
+    const header = mainRef.current?.querySelector<HTMLElement>(".za-top");
+    if (!header) return;
+    const syncTop = () => {
+      const h = header.getBoundingClientRect().height;
+      setCompactBubbleTop(h > 0 ? Math.max(62, Math.ceil(h) + 8) : 62);
+    };
+    syncTop();
+    const ro = new ResizeObserver(syncTop);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, [isCompact]);
+
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const togglePalette = useCallback(() => setPaletteOpen((prev) => !prev), []);
+  const handleOpenBugReport = useCallback(() => {
+    if (onOpenBugReport) onOpenBugReport();
+    else setInternalBugOpen(true);
+  }, [onOpenBugReport]);
 
   const winClass = ["za-win", isCompact ? "za-win--compact" : "", className ?? ""]
     .filter(Boolean)
@@ -187,19 +220,26 @@ export function ShellV4Layout({
           status={status}
         />
 
-        <main className="za-main">
+        <main ref={mainRef} className="za-main">
           <Topbar
             section={section}
             status={status}
             isCompact={isCompact}
             onRefresh={onRefresh}
             refreshing={refreshing}
+            onOpenBugReport={handleOpenBugReport}
+            onStartTour={onStartTour}
+            getExplainProps={explain.getExplainProps}
           />
           <div className="za-scroll">{children}</div>
           {tourOverlay}
         </main>
 
-        <MascotSayBubble entry={tourOpen ? null : explain.entry} compact={isCompact} />
+        <MascotSayBubble
+          entry={anyModalOpen ? null : explain.entry}
+          compact={isCompact}
+          topOffset={isCompact ? compactBubbleTop : undefined}
+        />
 
         <TelegramGuardModal
           open={tgModalOpen}
@@ -209,6 +249,14 @@ export function ShellV4Layout({
           onStateUpdated={onRefreshState}
         />
 
+        {!onOpenBugReport && (
+          <BugReportV4Modal
+            open={internalBugOpen}
+            onClose={() => setInternalBugOpen(false)}
+            onToast={onToast}
+          />
+        )}
+
         <CommandPalette
           open={paletteOpen}
           onClose={closePalette}
@@ -216,6 +264,7 @@ export function ShellV4Layout({
           onNavigate={onSelectSection}
           quickActions={quickActions}
           onRecheck={onRefresh}
+          onOpenBugReport={handleOpenBugReport}
           onOpenSupport={onOpenSupport}
           onCheckUpdates={onCheckUpdates}
           onOpenGuide={onOpenGuide}

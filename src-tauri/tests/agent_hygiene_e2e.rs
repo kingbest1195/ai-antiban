@@ -47,10 +47,45 @@ impl MockGuardServer {
             while !stop_c.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        let mut buf = [0u8; 8192];
-                        let n = stream.read(&mut buf).unwrap_or(0);
-                        let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut raw = Vec::with_capacity(2048);
+                        let mut chunk = [0u8; 2048];
+                        let mut expected_len: Option<usize> = None;
+                        loop {
+                            match stream.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    raw.extend_from_slice(&chunk[..n]);
+                                    if expected_len.is_none()
+                                        && let Some(pos) =
+                                            raw.windows(4).position(|w| w == b"\r\n\r\n")
+                                    {
+                                        let headers = String::from_utf8_lossy(&raw[..pos]);
+                                        let content_len = headers
+                                            .lines()
+                                            .find_map(|line| {
+                                                let (k, v) = line.split_once(':')?;
+                                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                                    v.trim().parse::<usize>().ok()
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .unwrap_or(0);
+                                        expected_len = Some(pos + 4 + content_len);
+                                    }
+                                    if let Some(total) = expected_len
+                                        && raw.len() >= total
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                                Err(_) => break,
+                            }
+                        }
+                        let req = String::from_utf8_lossy(&raw);
                         if let Some(body) = req.split("\r\n\r\n").nth(1) {
                             bodies_c.lock().unwrap().push(body.to_string());
                         }

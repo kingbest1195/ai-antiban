@@ -187,7 +187,7 @@ impl std::fmt::Debug for Route {
             .field("tier", &self.tier)
             .field("quota_gb", &self.quota_gb)
             .field("issued_at", &self.issued_at)
-            .field("sub_url", &self.sub_url)
+            .field("sub_url", &self.sub_url.as_ref().map(|_| "***"))
             .field("grace_extended", &self.grace_extended)
             .field("entries", &self.entries)
             .field("raw_key", &"***")

@@ -17,6 +17,7 @@ import { humanizeErrorText } from "../errors";
 import type { ShowToast } from "./useToasts";
 
 export const ADMIN_AUTH_PREFIX = "ADMIN_AUTH_REQUIRED:";
+export const DISABLE_ADMIN_AUTH_PREFIX = "DISABLE_ADMIN_AUTH:";
 export const TEMP_DNS_DEFERRED_PREFIX = "TEMP_DNS_DEFERRED:";
 export const TEMP_DNS_DEFERRED_TOAST_TITLE = "Системный прокси ещё активен";
 export const BROWSER_RUNNING_WARNING_TITLE = "Закройте открытый браузер";
@@ -65,6 +66,15 @@ export function parseAdminAuthError(err: unknown): string | null {
     err,
     ADMIN_AUTH_PREFIX,
     "Для включения системного прокси требуются права администратора macOS.",
+  );
+}
+
+/** Распознаёт запрос прав macOS при выключении системного прокси (`DISABLE_ADMIN_AUTH:`). */
+export function parseDisableAdminAuthError(err: unknown): string | null {
+  return parsePrefixedError(
+    err,
+    DISABLE_ADMIN_AUTH_PREFIX,
+    "Защита остановлена, но система просит права администратора для снятия прокси.",
   );
 }
 
@@ -206,6 +216,11 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
         showToast(TEMP_DNS_DEFERRED_TOAST_TITLE, deferredMsg, "warning");
         return;
       }
+      if (parseDisableAdminAuthError(err) !== null) {
+        setAdminAuthMessage(null);
+        showToast(t.guard.error, humanizeErrorText(err), "warning");
+        return;
+      }
       const adminMsg = parseAdminAuthError(err);
       if (adminMsg !== null) {
         setAdminAuthMessage(adminMsg);
@@ -325,6 +340,11 @@ export function useProtectionToggles({ sysproxyActive, setSysproxyActive, showTo
             setSysproxyActive(false);
             setAdminAuthMessage(null);
             return { deferred: deferredMsg };
+          }
+          if (parseDisableAdminAuthError(err) !== null) {
+            setAdminAuthMessage(null);
+            showToast(t.guard.error, humanizeErrorText(err), "warning");
+            return false;
           }
           showToast(t.guard.error, humanizeErrorText(err), "error");
           return false;

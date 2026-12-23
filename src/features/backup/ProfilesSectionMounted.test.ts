@@ -119,11 +119,16 @@ vi.mock("../../utils/opener", () => ({
 const apiMock = vi.hoisted(() => ({
   safeLogoutClaude: vi.fn(async () => ({
     closed_processes: 2,
-    cleared_items: ["Cookies"],
+    cleared_items: [
+      "Cookies",
+      ".claude/.credentials.json",
+      "Keychain (Claude Code-credentials)",
+    ],
     preserved_device_id: true,
     cooldown_until: Math.floor(Date.now() / 1000) + 14400,
     cooldown_secs: 14400,
     running_browsers: ["Safari", "Google Chrome"],
+    running_ides: ["Cursor", "Visual Studio Code"],
   })),
 }));
 
@@ -303,6 +308,10 @@ describe("ProfilesSection mounted — hideIpMode", () => {
     );
     expect(summaryHtml).toContain("Safari");
     expect(summaryHtml).toContain("Google Chrome");
+    expect(summaryHtml).toContain("Keychain");
+    expect(summaryHtml).toContain("Claude Code CLI");
+    expect(summaryHtml).toContain("Cursor");
+    expect(summaryHtml).toContain("Visual Studio Code");
     expect(summaryHtml).toContain("Открыть claude.ai");
     expect(summaryHtml).toContain("4:00:00");
 

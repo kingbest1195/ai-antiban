@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Zastava Packet Tunnel</string>
+	<key>CFBundleExecutable</key>
+	<string>ZastavaPacketTunnel</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.zastava.desktop.packet-tunnel</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>ZastavaPacketTunnel</string>
+	<key>CFBundlePackageType</key>
+	<string>SYSX</string>
+	<key>CFBundleShortVersionString</key>
+	<string>4.3.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>NEMachServiceName</key>
+	<string>$(TeamIdentifierPrefix)io.zastava.desktop.packet-tunnel</string>
+	<key>NSExtensionPointIdentifier</key>
+	<string>com.apple.networkextension.packet-tunnel</string>
+	<key>NSExtensionPrincipalClass</key>
+	<string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>Zastava uses a NetworkExtension packet tunnel to route protected AI traffic through its local gateway.</string>
+	<key>NetworkExtension</key>
+	<dict>
+		<key>NEMachServiceName</key>
+		<string>$(TeamIdentifierPrefix)io.zastava.desktop.packet-tunnel</string>
+		<key>NEProviderClasses</key>
+		<dict>
+			<key>com.apple.networkextension.packet-tunnel</key>
+			<string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

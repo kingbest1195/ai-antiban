@@ -33,6 +33,9 @@ pub mod support;
 pub mod supporter;
 pub mod sysproxy;
 pub mod tray_window;
+pub mod tunnel;
+pub mod tunnel_import;
+pub mod tunnel_lifecycle;
 pub mod updates;
 pub mod upstream;
 

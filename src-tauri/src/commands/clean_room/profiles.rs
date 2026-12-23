@@ -328,9 +328,11 @@ pub async fn prepare_clean_browser_launch_with_env<E: DetectorEnv>(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn launch_clean_browser(
     profile_id: String,
     target_url: Option<String>,
+    open_preflight_tab: Option<bool>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     auditor: tauri::State<'_, Auditor>,
@@ -347,11 +349,25 @@ pub async fn launch_clean_browser(
         &proxy_mgr,
     ))
     .await?;
+    let _ = crate::commands::tunnel::reset_ai_tunnel_connections_core(
+        crate::commands::tunnel::global_tunnel_runtime_for(Some(&app)),
+    )
+    .await;
     let (engine, exe_path) = resolve_browser_executable(&profile.browser_engine)?;
     let tz_for_spawn = resolve_target_tz_for_spawn(
         cfg!(any(target_os = "macos", target_os = "windows")),
         audit.exit_timezone.as_deref(),
     );
+
+    let effective_url = if open_preflight_tab == Some(true) && alias_port != 0 {
+        Some(crate::clean_room::browser_sandbox::build_preflight_url(
+            alias_port,
+            id.as_str(),
+            target_url.as_deref(),
+        ))
+    } else {
+        target_url.clone()
+    };
 
     let use_cdp_tz_fallback = state.get_data().await.v42.clean_room.use_cdp_tz_fallback;
     let result = launch_hardened_sandbox_with_config(
@@ -361,7 +377,7 @@ pub async fn launch_clean_browser(
         &engine,
         &exe_path,
         alias_port,
-        target_url.as_deref(),
+        effective_url.as_deref(),
         tz_for_spawn.as_deref(),
         audit.exit_country.as_deref(),
         audit.os_tz_matches_exit,

@@ -216,4 +216,43 @@ describe("useProtectionToggles ADMIN_AUTH_REQUIRED", () => {
       "warning",
     );
   });
+
+  it("F0.1: при DISABLE_ADMIN_AUTH в disableSysproxy и handleToggleSysproxy не вызывает toggleSysproxyPrivileged", async () => {
+    apiMocks.toggleSysproxy.mockRejectedValue(
+      new Error("DISABLE_ADMIN_AUTH:Система просит пароль для снятия прокси на защищённом интерфейсе."),
+    );
+    const showToast = vi.fn();
+    const setSysproxyActive = vi.fn();
+    let api!: ReturnType<typeof useProtectionToggles>;
+
+    hookRt.mount(() => {
+      hookRt.beginRender();
+      api = useProtectionToggles({
+        sysproxyActive: true,
+        setSysproxyActive,
+        showToast,
+        startupPending: false,
+      });
+    });
+
+    const ok = await api.protection.disableSysproxy();
+    expect(ok).toBe(false);
+    expect(apiMocks.toggleSysproxyPrivileged).not.toHaveBeenCalled();
+    expect(api.protection.adminAuthMessage).toBeNull();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const [, desc1, tone1, action1] = showToast.mock.calls[0];
+    expect(desc1).toContain("Нужны права для снятия прокси");
+    expect(tone1).toBe("warning");
+    expect(action1).toBeUndefined();
+
+    showToast.mockClear();
+    await api.handleToggleSysproxy();
+    expect(apiMocks.toggleSysproxyPrivileged).not.toHaveBeenCalled();
+    expect(api.protection.adminAuthMessage).toBeNull();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const [, desc2, tone2, action2] = showToast.mock.calls[0];
+    expect(desc2).toContain("Нужны права для снятия прокси");
+    expect(tone2).toBe("warning");
+    expect(action2).toBeUndefined();
+  });
 });

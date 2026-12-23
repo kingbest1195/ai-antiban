@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Banner, Button, Card, Icon, Skeleton } from "../../ui";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
+import type { ExplainTargetProps } from "../mascot";
+import { useShellV4Explain } from "../shell-v4";
 import {
   getAntigravityReanimatorStatus,
   reanimateAntigravity,
@@ -15,11 +18,13 @@ import "./antigravity.css";
 export interface AntigravityReanimatorCardProps {
   initialReanimatorReport?: AntigravityReanimatorReport | null;
   onToast?: ShowToast;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 function stepClass(status: AntigravityVectorStatus): string {
   if (status === "ok") return "za-step za-step--ok";
   if (status === "warning") return "za-step za-step--warn";
+  if (status === "critical") return "za-step za-step--danger";
   return "za-step za-step--todo";
 }
 
@@ -77,7 +82,7 @@ function normalizeFourVectors(report: AntigravityReanimatorReport): AntigravityV
     status: cacheCount > 0 ? "warning" : "ok",
     summary:
       cacheCount > 0
-        ? `Найдены старые файлы сессии Antigravity (${cacheCount}) — Google может помнить прежнюю страну. Нажмите «Реанимировать», чтобы безопасно их сбросить.`
+        ? `Найдены старые файлы сессии Antigravity (${cacheCount}) — Google может помнить прежнюю страну. Нажмите «Сбросить кэш и починить», чтобы безопасно их сбросить.`
         : "Зависших файлов и старого кэша страны не найдено.",
   };
 
@@ -110,11 +115,17 @@ function normalizeFourVectors(report: AntigravityReanimatorReport): AntigravityV
   return [ipv6Vector, cacheVector, cloudcodeVector, riskVector];
 }
 
-/** Карточка 4-векторного Реаниматора Antigravity / Neon 1-Click (F3). */
+/** Карточка 4-векторного восстановления Antigravity (F3). */
 export function AntigravityReanimatorCard({
   initialReanimatorReport = null,
   onToast,
+  getExplainProps,
 }: AntigravityReanimatorCardProps) {
+  const shellExplain = useShellV4Explain();
+  const resolvedExplainProps = getExplainProps ?? shellExplain?.getExplainProps;
+  const reanimateExplain = resolvedExplainProps
+    ? resolvedExplainProps("antigravityReanimate")
+    : { "data-explain": "antigravityReanimate" as const };
   const [report, setReport] = useState<AntigravityReanimatorReport | null>(initialReanimatorReport);
   const [loading, setLoading] = useState(!initialReanimatorReport);
   const [running, setRunning] = useState(false);
@@ -150,14 +161,14 @@ export function AntigravityReanimatorCard({
       const res = await reanimateAntigravity();
       setResult(res);
       onToast?.(
-        res.success ? "Antigravity реанимирован" : "Реанимация завершена с замечаниями",
+        res.success ? "Antigravity восстановлен" : "Восстановление завершено с замечаниями",
         res.message,
         res.success ? "success" : "warning",
       );
       void loadReanimator();
     } catch (err) {
       onToast?.(
-        "Не удалось реанимировать Antigravity",
+        "Не удалось восстановить Antigravity",
         humanizeErrorText(err),
         "error",
       );
@@ -177,7 +188,7 @@ export function AntigravityReanimatorCard({
 
   return (
     <Card
-      title="Реаниматор Antigravity / Neon (1 клик)"
+      title="Восстановление Antigravity"
       data-testid="antigravity-reanimator-card"
       aside={
         <div className="za-reanimator__head-actions">
@@ -198,7 +209,7 @@ export function AntigravityReanimatorCard({
             size="sm"
             iconOnly
             icon="refresh"
-            aria-label="Обновить 4-векторную диагностику реаниматора"
+            aria-label="Обновить диагностику восстановления Antigravity"
             disabled={loading || running}
             onClick={() => void loadReanimator()}
           />
@@ -206,8 +217,9 @@ export function AntigravityReanimatorCard({
       }
     >
       <p className="za-lead">
-        Быстрая проверка перед запуском: проверяет IPv6, старые файлы сессии и кэш страны,
-        доступность серверов Antigravity и стабильность региона для Google-аккаунта.
+        <strong>Когда нажимать:</strong> Нажимайте, если Antigravity зависает, выдаёт ошибку 400/403
+        или помнит старую страну. Ваши проекты, чаты, настройки и расширения не трогаются —
+        сбрасывается только старый кэш региона (с резервной копией).
       </p>
 
       {loading && !report ? (
@@ -235,7 +247,7 @@ export function AntigravityReanimatorCard({
                 <span className="za-step__mark">
                   {v.status === "ok" ? (
                     <Icon name="check" />
-                  ) : v.status === "warning" ? (
+                  ) : v.status === "warning" || v.status === "critical" ? (
                     <Icon name="alert" />
                   ) : (
                     idx + 1
@@ -260,21 +272,17 @@ export function AntigravityReanimatorCard({
           className="za-reanimator__cta"
           disabled={running}
           onClick={() => void handleReanimate()}
+          {...reanimateExplain}
         >
-          {running ? "Реанимируем…" : "Реанимировать Antigravity (1 клик)"}
+          {running ? "Восстанавливаем…" : "Сбросить кэш и починить"}
         </Button>
       </div>
-
-      <p className="za-reanimator__guarantee">
-        Бережно: сохраняет все ваши настройки, проекты, расширения и инструкции. Сбрасывает только
-        зависшие процессы и старый кэш региона (с резервной копией).
-      </p>
 
       {result && (
         <Banner
           tone={result.success ? "ok" : "warn"}
           icon={result.success ? "check" : "alert"}
-          title={result.success ? "Реанимация выполнена" : "Реанимация выполнена с предупреждениями"}
+          title={result.success ? "Восстановление выполнено" : "Восстановление выполнено с предупреждениями"}
           className="za-reanimator__banner"
         >
           <p>{result.message}</p>

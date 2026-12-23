@@ -1,0 +1,263 @@
+//! Deterministic, YAML-injection-proof `mihomo` configuration compiler (`Layer 2`).
+//!
+//! All configuration documents are constructed strictly as structured `serde_json::Value` trees
+//! and emitted as canonical JSON (valid YAML 1.2 for `mihomo`), eliminating string-interpolation
+//! YAML injection vectors in proxy names, paths, SNIs, or custom domains.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+
+use serde_json::{Map, Value, json};
+
+use super::compile_mihomo_proxies::node_to_mihomo_proxy;
+use super::compile_mihomo_rules::{build_dns_block, build_rules, build_tun_block};
+use super::parser::ParsedProxyNode;
+use crate::routing::DIRECT_ROUTE_ID;
+use crate::state::{AppStateData, CoreTunnelMode, FailoverPolicy};
+
+/// Inputs for compiling a `mihomo` runtime configuration.
+#[derive(Debug, Clone)]
+pub struct MihomoCompileOptions {
+    pub mixed_port: u16,
+    pub controller_port: u16,
+    pub controller_secret: String,
+    pub mode: CoreTunnelMode,
+    pub tun_enabled: bool,
+    pub tun_stack: String,
+    pub failover_policy: FailoverPolicy,
+    /// Maps index in `nodes` -> loopback address from `OutlinePrefixForwarder`.
+    pub outline_loopbacks: BTreeMap<usize, SocketAddr>,
+    /// Resolved upstream IPs for Outline forwarders, bypassed in TUN mode before `MATCH`.
+    pub outline_upstream_ips: Vec<IpAddr>,
+    pub custom_ai_domains: Vec<String>,
+    pub creator_preset_enabled: bool,
+    pub proxy_github_oauth: bool,
+    pub proxy_x_oauth: bool,
+    pub proxy_perplexity: bool,
+    pub provider_routes: HashMap<String, String>,
+    pub disabled_providers: HashSet<String>,
+}
+
+/// Alias matching `spec-v5.0.0.md` naming for compiler inputs.
+pub type CompileInputs = MihomoCompileOptions;
+
+impl Default for MihomoCompileOptions {
+    fn default() -> Self {
+        Self {
+            mixed_port: 18080,
+            controller_port: 19090,
+            controller_secret: String::new(),
+            mode: CoreTunnelMode::SmartAiTunnel,
+            tun_enabled: false,
+            tun_stack: "system".to_string(),
+            failover_policy: FailoverPolicy::AutoFallback,
+            outline_loopbacks: BTreeMap::new(),
+            outline_upstream_ips: Vec::new(),
+            custom_ai_domains: Vec::new(),
+            creator_preset_enabled: false,
+            proxy_github_oauth: false,
+            proxy_x_oauth: false,
+            proxy_perplexity: false,
+            provider_routes: HashMap::new(),
+            disabled_providers: HashSet::new(),
+        }
+    }
+}
+
+impl MihomoCompileOptions {
+    /// Populates routing toggles, custom domains, provider routes, and mode from `AppStateData`.
+    pub fn apply_app_state(&mut self, data: &AppStateData) {
+        self.mode = data.v50.tunnel_mode;
+        self.failover_policy = data.v50.failover_policy;
+        self.custom_ai_domains = data.custom_ai_domains.clone();
+        self.creator_preset_enabled = data.v43.creator_preset_enabled;
+        self.proxy_github_oauth = data.proxy_github_oauth;
+        self.proxy_x_oauth = data.proxy_x_oauth;
+        self.proxy_perplexity = data.v4.proxy_perplexity;
+        self.provider_routes = data.provider_routes.clone();
+        self.disabled_providers = data.disabled_providers.clone();
+    }
+}
+
+/// Output of `compile_mihomo`: structured JSON tree + canonical YAML 1.2 string.
+#[derive(Debug, Clone)]
+pub struct CompiledMihomoConfig {
+    pub value: Value,
+    pub yaml: String,
+    pub proxy_names: Vec<String>,
+}
+
+/// Compiles normalized upstream nodes and tunnel policy into a deterministic, injection-proof
+/// `mihomo` configuration.
+pub fn compile_mihomo(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+) -> CompiledMihomoConfig {
+    let mut used_names = HashSet::new();
+    let mut proxy_names = Vec::with_capacity(nodes.len());
+    let mut compiled_nodes: Vec<(String, Option<&str>)> = Vec::with_capacity(nodes.len());
+    let mut proxies = Vec::with_capacity(nodes.len());
+
+    for (idx, node) in nodes.iter().enumerate() {
+        let unique_name = deduplicate_name(&node.name, &mut used_names);
+        if let Some(proxy_obj) = node_to_mihomo_proxy(
+            node,
+            &unique_name,
+            opts.outline_loopbacks.get(&idx).copied(),
+        ) {
+            proxy_names.push(unique_name.clone());
+            compiled_nodes.push((
+                unique_name,
+                node.zastava_route.as_ref().map(|r| r.id.as_str()),
+            ));
+            proxies.push(proxy_obj);
+        }
+    }
+
+    let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
+    let rules = build_rules(nodes, opts);
+    let dns = build_dns_block();
+    let tun = build_tun_block(opts);
+
+    let mut root = Map::new();
+    root.insert("mixed-port".to_string(), json!(opts.mixed_port));
+    root.insert("allow-lan".to_string(), json!(false));
+    root.insert("mode".to_string(), json!("rule"));
+    root.insert("log-level".to_string(), json!("warning"));
+    root.insert(
+        "external-controller".to_string(),
+        json!(format!("127.0.0.1:{}", opts.controller_port)),
+    );
+    if !opts.controller_secret.is_empty() {
+        root.insert("secret".to_string(), json!(opts.controller_secret));
+    }
+    root.insert("dns".to_string(), dns);
+    root.insert("tun".to_string(), tun);
+    root.insert("proxies".to_string(), Value::Array(proxies));
+    root.insert("proxy-groups".to_string(), Value::Array(proxy_groups));
+    root.insert("rules".to_string(), Value::Array(rules));
+
+    let value = Value::Object(root);
+    let yaml = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
+    CompiledMihomoConfig {
+        value,
+        yaml,
+        proxy_names,
+    }
+}
+
+fn deduplicate_name(base: &str, used: &mut HashSet<String>) -> String {
+    let trimmed = if base.trim().is_empty() { "node" } else { base };
+    if used.insert(trimmed.to_string()) {
+        return trimmed.to_string();
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{trimmed} #{n}");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn build_proxy_groups(
+    proxy_names: &[String],
+    compiled_nodes: &[(String, Option<&str>)],
+    opts: &MihomoCompileOptions,
+) -> Vec<Value> {
+    let group_members: Vec<Value> = if proxy_names.is_empty() {
+        vec![json!("DIRECT")]
+    } else {
+        proxy_names.iter().map(|n| json!(n)).collect()
+    };
+
+    let main_group = match opts.failover_policy {
+        FailoverPolicy::AutoFallback => json!({
+            "name": "ZASTAVA_PROXY",
+            "type": "url-test",
+            "proxies": group_members,
+            "url": "https://www.gstatic.com/generate_204",
+            "interval": 300,
+            "tolerance": 150
+        }),
+        FailoverPolicy::Manual => json!({
+            "name": "ZASTAVA_PROXY",
+            "type": "select",
+            "proxies": group_members
+        }),
+    };
+
+    let disabled_norm: HashSet<String> = opts
+        .disabled_providers
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+    let routes_norm: HashMap<String, &str> = opts
+        .provider_routes
+        .iter()
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
+        .collect();
+
+    let mut groups = vec![main_group];
+    for (provider_key, group_name) in [
+        ("anthropic", "ANTHROPIC"),
+        ("openai", "OPENAI"),
+        ("gemini", "GEMINI"),
+        ("antigravity", "ANTIGRAVITY"),
+    ] {
+        let members = provider_group_members(
+            provider_key,
+            proxy_names,
+            compiled_nodes,
+            &disabled_norm,
+            &routes_norm,
+        );
+        groups.push(json!({
+            "name": group_name,
+            "type": "select",
+            "proxies": members
+        }));
+    }
+    groups
+}
+
+fn provider_group_members(
+    provider_key: &str,
+    proxy_names: &[String],
+    compiled_nodes: &[(String, Option<&str>)],
+    disabled_norm: &HashSet<String>,
+    routes_norm: &HashMap<String, &str>,
+) -> Vec<Value> {
+    let route_val = routes_norm.get(provider_key).copied().unwrap_or("");
+    if disabled_norm.contains(provider_key)
+        || route_val == DIRECT_ROUTE_ID
+        || route_val.eq_ignore_ascii_case("direct")
+    {
+        return vec![json!("DIRECT")];
+    }
+
+    let matched_proxy = (!route_val.is_empty())
+        .then(|| {
+            compiled_nodes
+                .iter()
+                .find(|(name, route_id)| {
+                    name == route_val || route_id.is_some_and(|rid| rid == route_val)
+                })
+                .map(|(name, _)| name.as_str())
+        })
+        .flatten();
+
+    let mut ordered: Vec<String> = Vec::with_capacity(proxy_names.len() + 2);
+    if let Some(first) = matched_proxy {
+        ordered.push(first.to_string());
+    }
+    ordered.push("ZASTAVA_PROXY".to_string());
+    for name in proxy_names {
+        if !ordered.iter().any(|existing| existing == name) {
+            ordered.push(name.clone());
+        }
+    }
+    ordered.push("DIRECT".to_string());
+    ordered.into_iter().map(Value::String).collect()
+}
