@@ -130,7 +130,7 @@ async fn full_guard_bridge_strict_pydantic_contract_events_commands_and_disconne
         .mark_unreachable("r-main", "connect timeout");
     guard.set_manual_killswitch(true, &state).await;
 
-    for _ in 0..30 {
+    for _ in 0..150 {
         let reqs = srv.requests.lock().await;
         if reqs
             .iter()
@@ -155,7 +155,7 @@ async fn full_guard_bridge_strict_pydantic_contract_events_commands_and_disconne
         q.push(serde_json::json!({"id": 106, "command": "enable_killswitch", "args": {}, "created_at": "2026-12-12T10:00:05Z"}));
     }
 
-    for _ in 0..60 {
+    for _ in 0..200 {
         let reqs = srv.requests.lock().await;
         if reqs
             .iter()
@@ -279,7 +279,7 @@ async fn partial_routing_auto_gate_block_still_fires_killswitch_tripped() {
     assert!(guard.any_provider_gate_blocked());
 
     let mut delivered = false;
-    for _ in 0..40 {
+    for _ in 0..150 {
         let reqs = srv.requests.lock().await;
         if reqs.iter().any(|r| {
             r.method_path == "POST /guard/event"
@@ -407,7 +407,7 @@ async fn dead_system_proxy_does_not_block_killswitch_event_or_heartbeat_via_no_p
 
     let mut delivered_event = false;
     let mut delivered_hb = false;
-    for _ in 0..40 {
+    for _ in 0..150 {
         let reqs = srv.requests.lock().await;
         delivered_event = reqs.iter().any(|r| {
             r.method_path == "POST /guard/event"

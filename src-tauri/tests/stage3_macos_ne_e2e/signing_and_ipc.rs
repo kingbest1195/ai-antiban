@@ -1,9 +1,20 @@
+#[cfg(unix)]
+use super::unix_e2e::spawn_mock_clash_version_server;
 use super::*;
+#[cfg(unix)]
+use std::sync::Mutex;
+#[cfg(unix)]
+use std::time::Duration;
 use zastava_lib::commands::tunnel::resolve_default_sidecar_dir_from;
+use zastava_lib::tunnel::TunnelError;
+#[cfg(unix)]
 use zastava_lib::tunnel::macos_ne_ipc::{ZastavaNeHostController, resolve_ne_host_path};
+#[cfg(unix)]
 use zastava_lib::tunnel::macos_signing_gate::{MACOS_APP_BUNDLE_ID, MACOS_SYSEXT_BUNDLE_ID};
+#[cfg(unix)]
 use zastava_lib::tunnel::{
-    MacOsNeController, NeControlRequest, NeStartParams, TunnelError, UnixSocketNeController,
+    MacOsNeController, NeControlRequest, NeControlResponse, NeStartParams, TunnelActiveBackend,
+    UnixSocketNeController,
 };
 
 #[tokio::test]
