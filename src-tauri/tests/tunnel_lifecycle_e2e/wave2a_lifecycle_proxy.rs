@@ -47,6 +47,8 @@ impl Drop for MixedPortGuard {
 
 #[tokio::test]
 async fn e2e_profile_store_atomic_0600_and_restart_hydration() {
+    let _lock = MIXED_PORT_GLOBAL_TEST_LOCK.lock().await;
+    let _guard = MixedPortGuard;
     let dir = tempdir().unwrap();
     let rt_dir = dir.path().join("tunnel");
     let state = AppState::new_in_memory();

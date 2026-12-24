@@ -232,6 +232,10 @@ fn sample_xhttp_node(name: &str, exit_ip: Option<&str>) -> ParsedProxyNode {
 
 #[tokio::test]
 async fn e2e_mode_switch_triggers_put_configs_force_without_stop() {
+    let _lock = wave2a_lifecycle_proxy::MIXED_PORT_GLOBAL_TEST_LOCK
+        .lock()
+        .await;
+    let _guard = wave2a_lifecycle_proxy::MixedPortGuard;
     let secret = "session-secret-xyz";
     let server = MockClashServer::start(secret, json!({"connections": []}), json!({})).await;
     let client = ClashApiClient::from_loopback_port(server.addr.port(), secret).unwrap();

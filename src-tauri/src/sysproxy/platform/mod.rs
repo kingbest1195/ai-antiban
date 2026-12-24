@@ -13,6 +13,7 @@ mod cmd_timeout;
 mod diagnostics;
 mod dns;
 mod macos;
+mod primary_iface;
 mod real;
 mod temp_dns_cache;
 mod tmutil;
@@ -40,6 +41,7 @@ pub use macos::{
     is_virtual_tunnel_device, parse_autoproxy, parse_bypass_domains, parse_nc_list,
     parse_scutil_proxy, parse_service_order, parse_webproxy,
 };
+pub use primary_iface::detect_primary_physical_interface;
 pub use real::{RealPlatform, invalidate_temp_dns_cache};
 pub use tmutil::{
     TMUTIL_MARKER_FILE, is_path_excluded, mark_tmutil_excluded, run_tmutil_exclusion_blocking,

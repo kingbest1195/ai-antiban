@@ -52,6 +52,10 @@ async fn e2e_per_session_random_controller_secret_and_ephemeral_ports() {
 
 #[tokio::test]
 async fn e2e_import_tunnel_profile_dispatches_https_and_happ_to_ssrf_and_keeps_honest_stopped() {
+    let _lock = super::wave2a_lifecycle_proxy::MIXED_PORT_GLOBAL_TEST_LOCK
+        .lock()
+        .await;
+    let _guard = super::wave2a_lifecycle_proxy::MixedPortGuard;
     let dir = tempdir().unwrap();
     let state = AppState::new_in_memory();
     let runtime = TunnelRuntime::new_in_dir(dir.path().to_path_buf());
