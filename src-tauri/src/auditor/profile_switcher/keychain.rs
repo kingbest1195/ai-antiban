@@ -17,6 +17,7 @@ struct KeychainSnapshotEnvelope {
     data_b64: String,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn encode_keychain_payload(account: Option<&str>, data: &[u8]) -> Vec<u8> {
     let clean_acct = account.map(str::trim).filter(|s| !s.is_empty());
     if let Some(acct) = clean_acct {

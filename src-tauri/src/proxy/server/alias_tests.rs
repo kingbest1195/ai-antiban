@@ -187,6 +187,9 @@ async fn gemini_clean_room_alias_attributes_non_ai_route_failure_to_gemini() {
 #[tokio::test]
 async fn direct_clean_room_alias_bypasses_active_mixed_port_and_fails_closed_on_bad_chained_proxy()
 {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
     use crate::auditor::Auditor;
     use crate::proxy::hold_queue::HoldQueue;
     use std::sync::Arc;

@@ -124,6 +124,9 @@ async fn engage_killswitch(env: &Env, on: bool) {
 
 #[tokio::test]
 async fn manual_killswitch_allows_non_ai_transit_while_blocking_ai_and_payment_hosts() {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
     crate::tunnel::profile_store::set_tunnel_fail_closed(false);
     let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;
@@ -166,6 +169,9 @@ async fn manual_killswitch_allows_non_ai_transit_while_blocking_ai_and_payment_h
 
 #[tokio::test]
 async fn manual_killswitch_keeps_non_ai_transit_running_and_cuts_payment_streams() {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
     crate::tunnel::profile_store::set_tunnel_fail_closed(false);
     let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;
@@ -220,6 +226,9 @@ async fn manual_killswitch_keeps_non_ai_transit_running_and_cuts_payment_streams
 
 #[tokio::test]
 async fn automatic_freeze_does_not_cut_transit_or_payment_but_manual_switch_cuts_payment() {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
     crate::tunnel::profile_store::set_tunnel_fail_closed(false);
     let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;

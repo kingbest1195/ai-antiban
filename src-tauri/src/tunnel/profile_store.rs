@@ -160,6 +160,12 @@ pub async fn record_sidecar_sha256(state: &AppState, sha256: &str) -> Result<(),
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) fn tunnel_global_test_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 static ACTIVE_MIXED_PORT: AtomicU16 = AtomicU16::new(0);
 static TUNNEL_FAIL_CLOSED: AtomicBool = AtomicBool::new(false);
 static ACTIVE_TUNNEL_NODE: RwLock<Option<String>> = RwLock::new(None);

@@ -110,6 +110,9 @@ async fn did_wake_allows_tunnel_resume_while_pending_or_grace_but_blocks_killswi
 
 #[tokio::test]
 async fn will_sleep_then_did_wake_resumes_mixed_port_sidecar_and_opens_pending_gates() {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

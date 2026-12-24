@@ -311,7 +311,7 @@ async fn guard_emits_throttled_tls_mitm_event_and_keeps_trusted_session_open() {
 
     // 1) No trusted baseline yet -> full TLS-MITM holds Gate::Pending fail-closed without tunnel abort.
     let abort_rx = guard.subscribe_tunnel_abort();
-    let outcome1 = guard.probe_ip_outcome().await;
+    let outcome1 = guard.probe_ip_outcome_with_proxy(None).await;
     assert!(outcome1.is_tls_mitm_only());
     crate::proxy::guard::probe_mitm::record_last_probe_outcome(&guard, outcome1);
     guard
@@ -342,7 +342,7 @@ async fn guard_emits_throttled_tls_mitm_event_and_keeps_trusted_session_open() {
         });
     }
     for _ in 0..3 {
-        let out = guard.probe_ip_outcome().await;
+        let out = guard.probe_ip_outcome_with_proxy(None).await;
         crate::proxy::guard::probe_mitm::record_last_probe_outcome(&guard, out);
         guard
             .apply_regular_probe_unlocked(&env, None, &fp, false)
