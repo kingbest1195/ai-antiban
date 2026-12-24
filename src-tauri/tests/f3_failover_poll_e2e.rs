@@ -297,6 +297,7 @@ async fn e2e_poller_transitions_primary_backup_primary_without_spam_and_stops_cl
     let events_cb = Arc::clone(&events);
     let mgr = MihomoSidecarManager::new(bin_path, dir.path().join("rt"))
         .with_expected_sha256(sha)
+        .with_readiness_check_for_test(false)
         .with_poll_interval(Duration::from_millis(20))
         .with_status_callback(Arc::new(move |st| {
             events_cb.lock().unwrap().push(st);
@@ -391,6 +392,7 @@ async fn e2e_poller_cancels_on_drop_and_on_unexpected_exit() {
 
     let mgr = MihomoSidecarManager::new(bin_sleep, dir.path().join("rt-drop"))
         .with_expected_sha256(sha_sleep)
+        .with_readiness_check_for_test(false)
         .with_poll_interval(Duration::from_millis(20));
     let cfg = TunnelConfig {
         nodes: sample_nodes(),
@@ -423,6 +425,7 @@ async fn e2e_poller_cancels_on_drop_and_on_unexpected_exit() {
     let crash_cb = Arc::clone(&crash_events);
     let mgr_crash = MihomoSidecarManager::new(bin_crash, dir.path().join("rt-crash"))
         .with_expected_sha256(sha_crash)
+        .with_readiness_check_for_test(false)
         .with_poll_interval(Duration::from_millis(20))
         .with_status_callback(Arc::new(move |st| {
             crash_cb.lock().unwrap().push(st);

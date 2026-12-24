@@ -50,6 +50,14 @@ const PATTERN_RULES: PatternRule[] = [
     patterns: [/route key has expired/i, /срок действия ключа истёк/i],
   },
   {
+    code: "TUNNEL_APPROVAL_REQUIRED",
+    patterns: [/ApprovalRequired/i, /needsApproval/i, /(?:^|\D)-413\b/, /\bprovisioning\b/i],
+  },
+  {
+    code: "TUNNEL_SYSTEM_UNAVAILABLE",
+    patterns: [/zastava-ne-host/i, /\bSIGKILL\b/i, /exit signal:\s*9\b/i],
+  },
+  {
     code: "UPSTREAM_TIMEOUT",
     patterns: [/chained proxy connect timed out/i, /timed out/i, /\bETIMEDOUT\b/i],
   },

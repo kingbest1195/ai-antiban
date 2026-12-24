@@ -1,4 +1,5 @@
 import { bunkerCopy } from "../../shared/copy/ru/bunker";
+import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4RouteGroups";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import type {
   AppCoverageItem,
@@ -11,6 +12,7 @@ import type {
   ProviderId,
   RoutesSnapshot,
 } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
 import type { ClaudeTelemetryStatus } from "../../utils/api/claudeTelemetry";
 
 export type AiEcosystemId = "claude" | "openai" | "gemini_antigravity" | "codex_cursor";
@@ -30,6 +32,7 @@ export interface AccountsHealthInput {
   claudeProfiles: ClaudeProfileListResponse | null;
   osTz: OsTzSyncStatus | null;
   claudeTelemetry: ClaudeTelemetryStatus | null;
+  tunnelStatus?: TunnelStatusDto | null;
 }
 
 export interface AiEcosystemHealthRow {
@@ -56,8 +59,41 @@ function makeRow(
 
 function resolveRoute(provider: ProviderId, input: AccountsHealthInput) {
   const disabled = Boolean(input.state?.disabled_providers?.includes(provider));
-  const sysproxyOn = input.coverage?.sysproxy_enabled ?? true;
+  const tunnelActive = isTunnelStatusActive(input.tunnelStatus);
+  const sysproxyOn = (input.coverage?.sysproxy_enabled ?? true) || tunnelActive;
   if (disabled) return { label: "Отключён", broken: false, disabled: true, sysproxyOn };
+
+  if (tunnelActive) {
+    const nodeOverride = input.tunnelStatus?.provider_nodes?.[provider]?.trim() || null;
+    if (nodeOverride) {
+      const node = findTunnelNodeDetails(input.tunnelStatus, nodeOverride);
+      const text = node?.countryCode
+        ? formatCountryWithCode(node.countryCode)
+        : node?.displayName || nodeOverride;
+      return { label: text, broken: false, disabled: false, sysproxyOn: true };
+    }
+    const explicitLegacy = input.routesSnapshot?.provider_routes?.[provider];
+    if (explicitLegacy === "__direct__" || explicitLegacy === "direct") {
+      return { label: "Ваш VPN", broken: false, disabled: false, sysproxyOn: true };
+    }
+    if (explicitLegacy) {
+      const legacyRoute = input.routesSnapshot?.routes.find((r) => r.id === explicitLegacy);
+      if (legacyRoute) {
+        const broken = !legacyRoute.enabled || legacyRoute.status !== "active";
+        const cc = legacyRoute.health?.observed_country ?? legacyRoute.country;
+        const text = cc ? formatCountryWithCode(cc) : legacyRoute.label;
+        return { label: broken ? `${text} (сбой)` : text, broken, disabled: false, sysproxyOn: true };
+      }
+    }
+    const activeNode = findTunnelNodeDetails(input.tunnelStatus);
+    if (activeNode) {
+      const text = activeNode.countryCode
+        ? formatCountryWithCode(activeNode.countryCode)
+        : activeNode.displayName;
+      return { label: text, broken: false, disabled: false, sysproxyOn: true };
+    }
+  }
+
   const effectiveId = input.routesSnapshot?.effective?.[provider];
   const route = effectiveId ? input.routesSnapshot?.routes.find((r) => r.id === effectiveId) : undefined;
   if (route) {

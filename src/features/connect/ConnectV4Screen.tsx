@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppStateData, ProviderId, RouteView, RoutesSnapshot } from "../../types";
 import type { TunnelStatusDto } from "../../types/tunnel";
-import { getTunnelStatus, stopTunnel } from "../../utils/api";
+import { getThirdPartyVpnConflict, getTunnelStatus, stopTunnel } from "../../utils/api";
 import { Button, Banner } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
@@ -59,6 +59,7 @@ export function ConnectV4Screen({
   });
 
   const [tunnelStatus, setTunnelStatus] = useState<TunnelStatusDto | null>(initialTunnelStatus);
+  const [vpnConflict, setVpnConflict] = useState<string | null>(null);
   const smartInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -70,6 +71,18 @@ export function ConnectV4Screen({
       setTunnelStatus(initialTunnelStatus);
     }
   }, [initialTunnelStatus]);
+
+  useEffect(() => {
+    let active = true;
+    getThirdPartyVpnConflict()
+      .then((info) => {
+        if (active) setVpnConflict(info?.vpn_name?.trim() || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tunnelStatus?.state, tunnelStatus?.tunnel_mode]);
 
   const handleSwitchToUserVpn = async () => {
     await c.handleSwitchToUserVpn();
@@ -200,6 +213,7 @@ export function ConnectV4Screen({
           onTogglePrimaryRoute={(routeId, enabled) => c.handleToggleRoute(routeId, enabled)}
           onToggleLegacyUpstream={() => c.handleLegacyToggle()}
           isUsingExternalVpn={isUsingExternalVpn}
+          thirdPartyVpnConflict={vpnConflict}
         />
       </div>
 

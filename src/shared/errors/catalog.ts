@@ -174,6 +174,21 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     description: "Активный VPN удерживает настройки. Они восстановятся позже автоматически.",
     actionKind: "none",
   },
+  TUNNEL_APPROVAL_REQUIRED: {
+    code: "TUNNEL_APPROVAL_REQUIRED",
+    level: 2,
+    title: "Нужно одобрение системного туннеля",
+    description: "Разрешите сетевое расширение в системных настройках безопасности и повторите.",
+    actionKind: "none",
+  },
+  TUNNEL_SYSTEM_UNAVAILABLE: {
+    code: "TUNNEL_SYSTEM_UNAVAILABLE",
+    level: 2,
+    title: "Системный туннель не запустился",
+    description: "Защита ИИ продолжает работать через локальный шлюз без системного туннеля.",
+    actionLabel: "Повторить",
+    actionKind: "retry",
+  },
   UNKNOWN_ERROR: {
     code: "UNKNOWN_ERROR",
     level: 1,

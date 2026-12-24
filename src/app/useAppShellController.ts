@@ -39,8 +39,10 @@ import {
 } from "../utils/api";
 import { isTauri } from "../utils/api/client";
 import { getAntigravityShieldStatus } from "../utils/api/antigravityShield";
+import { scanAgentHygiene, type AgentHygieneReport } from "../utils/api/agentHygiene";
 import { getBunkerStatus } from "../utils/api/bunker";
 import { getClaudeTelemetryStatus } from "../utils/api/claudeTelemetry";
+import { runPreflightGuard, type PreflightReport } from "../utils/api/preflight";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
@@ -85,8 +87,11 @@ export function useAppShellController() {
   const [claudeSilenceOn, setClaudeSilenceOn] = useState<boolean | undefined>(undefined);
   const [antigravityConfigured, setAntigravityConfigured] = useState<boolean | undefined>(undefined);
   const [bunkerLastBackupAt, setBunkerLastBackupAt] = useState<number | null>(null);
+  const [agentHygieneReport, setAgentHygieneReport] = useState<AgentHygieneReport | null>(null);
+  const [preflightReport, setPreflightReport] = useState<PreflightReport | null>(null);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
+  const preflightWarmedRef = useRef(false);
   const coworkGuard = useCoworkGuardWatcher();
   const stats = useGatewayStats(section === "overview" || nav.currentRoute.page === "home" || nav.currentRoute.page === "stats");
   const gw = useGatewayState({ showToast, dismissByPrefix, refreshGatewayStats: stats.refreshGatewayStats });
@@ -296,12 +301,15 @@ export function useAppShellController() {
       })
       .catch(() => {});
     getBunkerStatus()
-      .then((b) => {
-        if (!cancelled) {
-          setBunkerLastBackupAt(b.settings.last_backup_at ?? b.latest_snapshot?.created_at ?? null);
-        }
-      })
+      .then((b) => { if (!cancelled) setBunkerLastBackupAt(b.settings.last_backup_at ?? b.latest_snapshot?.created_at ?? null); })
       .catch(() => {});
+    scanAgentHygiene()
+      .then((h) => { if (!cancelled) setAgentHygieneReport(h); })
+      .catch(() => {});
+    if (!preflightWarmedRef.current) {
+      preflightWarmedRef.current = true;
+      runPreflightGuard("claude", false, false).then((p) => { if (!cancelled) setPreflightReport(p); }).catch(() => {});
+    }
     return () => {
       cancelled = true;
     };
@@ -481,6 +489,7 @@ export function useAppShellController() {
     routeUnavailableBanner, setRouteUnavailableBanner, shutdownProgress, profileRefreshKey,
     stats, gw, toggles, coworkGuard, personaRisk, whatsNewBusy, pinning, tz, updater,
     claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt, tunnelStatus,
+    agentHygieneReport, setAgentHygieneReport, preflightReport, setPreflightReport,
     hideIpMode, intercept, backup, version, menuItems, v33,
     handleToggleHideIp, handleConfirmDeepLink, handleCancelDeepLink, handleOpenSupport,
     handleOpenOsClock, handleAcknowledgeWhatsNew, handleRestartOnboardingFromWhatsNew,

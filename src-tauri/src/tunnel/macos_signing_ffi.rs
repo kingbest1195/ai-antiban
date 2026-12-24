@@ -258,6 +258,17 @@ pub(super) fn probe_host_bundles(bundle_hint_dir: &Path) -> MacOsSigningProbe {
         .as_deref()
         .map(|p| inspect_path(p, false))
         .unwrap_or_default();
+    let dylib_path = app_bundle
+        .as_ref()
+        .map(|p| p.join("Contents/Frameworks/libzastava_ne_host.dylib"));
+    let ne_host_dylib_present = dylib_path
+        .as_ref()
+        .is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()));
+    let dylib = dylib_path
+        .as_deref()
+        .filter(|_| ne_host_dylib_present)
+        .map(|p| inspect_path(p, false))
+        .unwrap_or_default();
     MacOsSigningProbe {
         in_applications: app_bundle
             .as_deref()
@@ -268,6 +279,7 @@ pub(super) fn probe_host_bundles(bundle_hint_dir: &Path) -> MacOsSigningProbe {
         sysext_provision_profile_present: sysext_bundle
             .as_ref()
             .is_some_and(|p| p.join("Contents/embedded.provisionprofile").is_file()),
+        ne_host_dylib_present,
         app_bundle_path: app_bundle,
         sysext_bundle_path: sysext_bundle,
         app_signature_valid: app.signature_valid,
@@ -279,6 +291,9 @@ pub(super) fn probe_host_bundles(bundle_hint_dir: &Path) -> MacOsSigningProbe {
         sysext_is_adhoc: sxt.is_adhoc,
         sysext_team_id: sxt.team_id,
         sysext_has_packet_tunnel_entitlement: sxt.has_packet_tunnel,
+        ne_host_dylib_signature_valid: dylib.signature_valid,
+        ne_host_dylib_is_adhoc: dylib.is_adhoc,
+        ne_host_dylib_team_id: dylib.team_id,
         ..Default::default()
     }
 }

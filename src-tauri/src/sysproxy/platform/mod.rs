@@ -44,8 +44,14 @@ pub use real::{RealPlatform, invalidate_temp_dns_cache};
 pub use tmutil::{
     TMUTIL_MARKER_FILE, is_path_excluded, mark_tmutil_excluded, run_tmutil_exclusion_blocking,
 };
+pub use tunnel_iface::classify_full_vpn_third_party_conflict;
+#[cfg(target_os = "macos")]
+pub use tunnel_iface::detect_non_zastava_utun_default_route;
 #[cfg(any(test, feature = "test-support"))]
-pub use tunnel_iface::{is_active_kernel_tunnel_candidate, is_active_physical_interface_addr};
+pub use tunnel_iface::{
+    is_active_kernel_tunnel_candidate, is_active_physical_interface_addr,
+    is_third_party_utun_candidate,
+};
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 pub(crate) use win_per_conn::is_wininet_self_write_recent;
 pub(crate) use win_per_conn_ffi::sweep_orphaned_wininet_per_conn;

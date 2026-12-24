@@ -4,5 +4,7 @@
 <dict>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Застава закрывает и заново открывает Antigravity, чтобы запустить его с адресом защиты. Ничего другого она не делает.</string>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>Застава использует системное расширение NetworkExtension для безопасной маршрутизации трафика без смены глобального прокси.</string>
 </dict>
 </plist>

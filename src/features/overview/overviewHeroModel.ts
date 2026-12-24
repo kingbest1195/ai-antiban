@@ -8,6 +8,7 @@ import type {
 } from "../../types";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4RouteGroups";
+import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import type { OverviewHeroSelectiveRoute } from "./OverviewHeroV4";
@@ -168,7 +169,9 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
 
   let selectiveRoute: OverviewHeroSelectiveRoute;
   if (tunnelActive) {
-    const isFullInternet = tunnelStatus?.tunnel_mode === "full_vpn_except_ru";
+    const isFullInternet =
+      tunnelStatus?.tunnel_mode === "full_vpn_except_ru" &&
+      !isTunnelSystemDegraded(tunnelStatus);
     const serverLabel =
       activeTunnelNode?.displayName ||
       tunnelStatus?.active_node?.trim() ||

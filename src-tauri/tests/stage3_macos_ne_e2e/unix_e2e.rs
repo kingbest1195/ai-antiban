@@ -13,6 +13,8 @@ use zastava_lib::tunnel::{NeControlResponse, TunnelActiveBackend};
 pub(super) struct MockClashGuard {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+    controller_port: u16,
+    mixed_port: u16,
 }
 
 impl Drop for MockClashGuard {
@@ -24,22 +26,88 @@ impl Drop for MockClashGuard {
     }
 }
 
-pub(super) fn spawn_mock_clash_version_server(port: u16, expected_secret: &str) -> MockClashGuard {
+pub(super) fn spawn_mock_mihomo_listeners(cfg: &TunnelConfig) -> MockClashGuard {
+    spawn_mock_clash_and_mixed_servers(
+        cfg.controller_port,
+        &cfg.controller_secret,
+        Some(cfg.mixed_port),
+    )
+}
+
+fn read_http_request(stream: &mut std::net::TcpStream) -> String {
+    let mut raw = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 2048];
+    let mut header_end: Option<usize> = None;
+    let mut content_len: usize = 0;
+    loop {
+        let n = stream.read(&mut chunk).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&chunk[..n]);
+        if header_end.is_none()
+            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+        {
+            let end = pos + 4;
+            header_end = Some(end);
+            let hdr = String::from_utf8_lossy(&raw[..end]);
+            for line in hdr.lines() {
+                if let Some((k, v)) = line.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+        }
+        if let Some(end) = header_end
+            && raw.len() >= end + content_len
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
+fn spawn_mock_clash_and_mixed_servers(
+    port: u16,
+    expected_secret: &str,
+    mixed_port: Option<u16>,
+) -> MockClashGuard {
+    spawn_mock_clash_with_put_capture(port, expected_secret, mixed_port, None)
+}
+
+fn spawn_mock_clash_with_put_capture(
+    port: u16,
+    expected_secret: &str,
+    mixed_port: Option<u16>,
+    put_bodies: Option<Arc<Mutex<Vec<String>>>>,
+) -> MockClashGuard {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
     let secret = expected_secret.to_string();
     let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let actual_ctrl_port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
+    let mixed_listener = mixed_port.map(|mp| {
+        let l = std::net::TcpListener::bind(("127.0.0.1", mp)).unwrap();
+        l.set_nonblocking(true).unwrap();
+        l
+    });
+    let actual_mixed_port = mixed_listener
+        .as_ref()
+        .map(|l| l.local_addr().unwrap().port())
+        .unwrap_or(0);
 
     let thread = std::thread::spawn(move || {
         while !stop_flag.load(Ordering::SeqCst) {
+            if let Some(ref ml) = mixed_listener {
+                let _ = ml.accept();
+            }
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                    let mut buf = [0u8; 2048];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let req = read_http_request(&mut stream);
                     let auth_ok = secret.is_empty()
                         || req.lines().any(|l| {
                             l.eq_ignore_ascii_case(&format!("authorization: Bearer {secret}"))
@@ -48,6 +116,11 @@ pub(super) fn spawn_mock_clash_version_server(port: u16, expected_secret: &str) 
                         let _ = stream
                             .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
                     } else if req.starts_with("PUT /configs") {
+                        if let Some(ref sink) = put_bodies
+                            && let Some((_, body)) = req.split_once("\r\n\r\n")
+                        {
+                            sink.lock().unwrap().push(body.to_string());
+                        }
                         let _ = stream
                             .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
                     } else {
@@ -66,6 +139,8 @@ pub(super) fn spawn_mock_clash_version_server(port: u16, expected_secret: &str) 
     MockClashGuard {
         stop,
         thread: Some(thread),
+        controller_port: actual_ctrl_port,
+        mixed_port: actual_mixed_port,
     }
 }
 
@@ -101,6 +176,7 @@ async fn e2e_1_unsigned_macos_runs_mixed_port_sidecar_without_calling_sysext() {
     );
 
     let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let _mock = spawn_mock_mihomo_listeners(&cfg);
     backend.start(&cfg).await.unwrap();
 
     assert!(
@@ -136,7 +212,7 @@ async fn e2e_2_signed_macos_auto_unlocks_apple_ne_tunnel_and_sets_tun_elevated()
     );
 
     let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
-    let _clash = spawn_mock_clash_version_server(cfg.controller_port, &cfg.controller_secret);
+    let _clash = spawn_mock_mihomo_listeners(&cfg);
 
     backend.start(&cfg).await.unwrap();
 
@@ -194,7 +270,7 @@ async fn e2e_3_approval_required_and_watchdog_drop_fallback_to_mixed_port_withou
         .with_readiness_timeout(Duration::from_secs(2));
 
     let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
-    let _clash = spawn_mock_clash_version_server(cfg.controller_port, &cfg.controller_secret);
+    let _clash = spawn_mock_mihomo_listeners(&cfg);
 
     backend.start(&cfg).await.unwrap();
 
@@ -257,7 +333,7 @@ async fn e2e_4_stop_and_pac_compat_clear_ne_and_quarantined_fail_closed() {
             .with_readiness_timeout(Duration::from_secs(2)),
     );
     let cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
-    let _clash = spawn_mock_clash_version_server(cfg.controller_port, &cfg.controller_secret);
+    let _clash = spawn_mock_mihomo_listeners(&cfg);
 
     // A. Stop from active AppleNeTunnel
     backend.start(&cfg).await.unwrap();
@@ -332,7 +408,7 @@ async fn e2e_6_excluded_cidrs_always_include_rfc1918_and_loopback_preventing_loo
         CoreTunnelMode::FullVpnExceptRu,
     ] {
         let cfg = sample_tunnel_config(mode);
-        let _clash = spawn_mock_clash_version_server(cfg.controller_port, &cfg.controller_secret);
+        let _clash = spawn_mock_mihomo_listeners(&cfg);
         backend.start(&cfg).await.unwrap();
         backend.stop().await.unwrap();
     }
@@ -361,4 +437,70 @@ async fn e2e_6_excluded_cidrs_always_include_rfc1918_and_loopback_preventing_loo
             );
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn e2e_7_reload_while_ne_active_retains_cached_primary_interface_preventing_loop() {
+    let dir = tempdir().unwrap();
+    let rt_dir = dir.path().join("tunnel");
+    let (_bin, sha) = create_dummy_mihomo(dir.path());
+    let ne_ctrl = Arc::new(FakeMacOsNeController::new().with_start_response(
+        NeControlResponse::Started {
+            utun_interface: "utun7".to_string(),
+        },
+    ));
+    let probed_iface = Arc::new(Mutex::new(Some("en0".to_string())));
+    let probe_ref = Arc::clone(&probed_iface);
+
+    let backend = AppleNeTunnelBackend::new(dir.path().to_path_buf(), rt_dir.clone())
+        .with_expected_sha256(sha)
+        .with_gate_probe(signed_gate())
+        .with_controller(ne_ctrl)
+        .with_primary_interface_probe(Arc::new(move || probe_ref.lock().unwrap().clone()))
+        .with_readiness_timeout(Duration::from_secs(2));
+
+    let mut cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
+    let put_bodies = Arc::new(Mutex::new(Vec::new()));
+    let clash = spawn_mock_clash_with_put_capture(
+        0,
+        &cfg.controller_secret,
+        Some(0),
+        Some(Arc::clone(&put_bodies)),
+    );
+    cfg.controller_port = clash.controller_port;
+    cfg.mixed_port = clash.mixed_port;
+
+    backend.start(&cfg).await.unwrap();
+    assert!(backend.status().await.unwrap().tun_elevated);
+    let initial_cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(rt_dir.join("mihomo-runtime.json")).unwrap())
+            .unwrap();
+    assert_eq!(initial_cfg["interface-name"], "en0");
+
+    // Simulate active utun holding default route so live re-detection returns None.
+    *probed_iface.lock().unwrap() = None;
+    backend.reload(&cfg).await.unwrap();
+    assert!(backend.status().await.unwrap().tun_elevated);
+
+    // Simulate Wi-Fi -> Ethernet interface switch while NE remains active.
+    *probed_iface.lock().unwrap() = Some("en5".to_string());
+    backend.reload(&cfg).await.unwrap();
+
+    // Subsequent reload when live probe returns None retains updated "en5".
+    *probed_iface.lock().unwrap() = None;
+    backend.reload(&cfg).await.unwrap();
+
+    let reloads: Vec<serde_json::Value> = put_bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(reloads.len(), 3);
+    assert_eq!(reloads[0]["interface-name"], "en0");
+    assert_eq!(reloads[1]["interface-name"], "en5");
+    assert_eq!(reloads[2]["interface-name"], "en5");
+
+    backend.stop().await.unwrap();
 }

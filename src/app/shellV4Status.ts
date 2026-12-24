@@ -1,8 +1,11 @@
+import { countActionableHygieneIssues } from "../features/checks/agentHygieneModel";
 import { buildChecks, buildPendingChecks, progressOf } from "../features/checks/checksModel";
 import { uncoveredAiApps } from "../features/coverage/coverageModel";
 import { PALETTE_INTENT_META_MAP } from "../features/shell-v4/searchIntents";
 import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "../features/shell-v4";
+import { isTunnelSystemDegraded } from "../features/tunnel/tunnelHelpers";
 import { formatCountryWithCode } from "../shared/lib/country";
+import type { AgentHygieneReport } from "../utils/api/agentHygiene";
 import type {
   AppStateData,
   CoverageSnapshot,
@@ -89,6 +92,7 @@ export interface BuildShellV4StatusInput {
   routesSnapshot?: RoutesSnapshot | null;
   reports?: Partial<Record<ProviderId, RiskReport>>;
   tunnelStatus?: TunnelStatusDto | null;
+  agentHygieneReport?: AgentHygieneReport | null;
 }
 
 /** Собирает сводный статус для `Sidebar` (бейдж маскота, индикаторы) и `Topbar`. */
@@ -113,6 +117,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     routesSnapshot,
     reports,
     tunnelStatus,
+    agentHygieneReport,
   } = input;
 
   let checksDone: number | undefined;
@@ -129,6 +134,11 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     const prog = progressOf(buildPendingChecks(partialAudit, state));
     checksDone = prog.done;
     checksTotal = prog.total;
+  }
+
+  const hygieneCounts = countActionableHygieneIssues(agentHygieneReport);
+  if (hygieneCounts.total > 0) {
+    attentionCount = (attentionCount ?? 0) + hygieneCounts.total;
   }
 
   const hasCountry = Boolean(currentCountry && currentCountry !== "--" && currentCountry !== "—");
@@ -158,6 +168,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
       : undefined;
 
   const tunnelActive = isTunnelStatusActive(tunnelStatus);
+  const tunnelDegraded = isTunnelSystemDegraded(tunnelStatus);
   const hasLegacyDefaultRoute = Boolean(
     routesSnapshot?.default_route_id && routesSnapshot.default_route_id !== "__direct__",
   );
@@ -168,8 +179,14 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
       : hasLegacyDefaultRoute
         ? "Ключ"
         : undefined;
-  const connectDot = tunnelActive ? ("ok" as const) : tunnelStatus?.state === "starting" ? ("warn" as const) : undefined;
-  const connectDotLive = tunnelActive;
+  const connectDot = tunnelDegraded
+    ? ("warn" as const)
+    : tunnelActive
+      ? ("ok" as const)
+      : tunnelStatus?.state === "starting"
+        ? ("warn" as const)
+        : undefined;
+  const connectDotLive = tunnelActive && !tunnelDegraded;
 
   return {
     protectionOn: sysproxyActive,
@@ -180,6 +197,8 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     checksPassed,
     checksTotal,
     attentionCount,
+    hygieneIssueCount: hygieneCounts.total,
+    hygieneCriticalCount: hygieneCounts.critical,
     guardian: isGuardian,
     version,
     updateAvailable: Boolean(updateInfo?.update_available),

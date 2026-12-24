@@ -208,6 +208,10 @@ pub struct TunnelConfig {
     pub custom_ai_domains: Vec<String>,
     pub mixed_port: u16,
     pub controller_port: u16,
+    #[serde(default)]
+    pub dns_port: Option<u16>,
+    #[serde(default)]
+    pub primary_interface: Option<String>,
     pub controller_secret: String,
     pub tun_enabled: bool,
     pub is_pro_allowed: bool,
@@ -244,6 +248,8 @@ impl Default for TunnelConfig {
             custom_ai_domains: Vec::new(),
             mixed_port: 18080,
             controller_port: 19090,
+            dns_port: None,
+            primary_interface: None,
             controller_secret: String::new(),
             tun_enabled: false,
             is_pro_allowed: false,
@@ -274,6 +280,8 @@ impl fmt::Debug for TunnelConfig {
             .field("custom_ai_domains", &self.custom_ai_domains)
             .field("mixed_port", &self.mixed_port)
             .field("controller_port", &self.controller_port)
+            .field("dns_port", &self.dns_port)
+            .field("primary_interface", &self.primary_interface)
             .field(
                 "controller_secret",
                 &if self.controller_secret.is_empty() {
@@ -358,6 +366,11 @@ pub trait TunnelBackend: Send + Sync {
                 "manual node selection is not supported by this backend".to_string(),
             ))
         })
+    }
+
+    /// Returns the active macOS `utun*` interface owned by this backend, if any.
+    fn active_utun_interface(&self) -> Option<String> {
+        None
     }
 
     /// Registers a status-change callback invoked when live tunnel status changes.

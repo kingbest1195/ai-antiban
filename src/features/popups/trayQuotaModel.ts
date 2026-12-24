@@ -2,6 +2,7 @@ import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
 import type { QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
 import type { TrayPopoverState } from "../../utils/api/trayPopover";
 import { formatResetDuration, resolveRemainingSecs } from "../overview/quotaCockpitModel";
+import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 
 export interface TrayConnectionMeta {
   hasProfile: boolean;
@@ -32,25 +33,28 @@ export function resolveTrayConnectionMeta(
   if (hasProfile && tunnelStatus) {
     const isRunning = tunnelStatus.state === "running";
     const isStarting = tunnelStatus.state === "starting";
+    const isDegraded = isTunnelSystemDegraded(tunnelStatus);
     const isError = tunnelStatus.state === "error" || tunnelStatus.state === "quarantined";
-    const statusText = isRunning
-      ? tunnelStatus.channel_status === "backup_stable"
-        ? "Запасной сервер"
-        : tunnelStatus.channel_status === "manual"
-          ? "Выбран вручную"
-          : "Основной сервер"
-      : isStarting
-        ? "Подключаем…"
-        : isError
-          ? "Нужна проверка"
-          : "Отключено";
+    const statusText = isDegraded
+      ? "Только ИИ · системный туннель не активен"
+      : isRunning
+        ? tunnelStatus.channel_status === "backup_stable"
+          ? "Запасной сервер"
+          : tunnelStatus.channel_status === "manual"
+            ? "Выбран вручную"
+            : "Основной сервер"
+        : isStarting
+          ? "Подключаем…"
+          : isError
+            ? "Нужна проверка"
+            : "Отключено";
 
     return {
       hasProfile: true,
       title: tunnelStatus.active_node?.trim() || tunnelStatus.profile_name?.trim() || "Подключение",
       statusText,
-      dotTone: isRunning ? "ok" : isStarting || isError ? "warn" : "muted",
-      pulse: isRunning,
+      dotTone: isDegraded ? "warn" : isRunning ? "ok" : isStarting || isError ? "warn" : "muted",
+      pulse: isRunning && !isDegraded,
       isRunning,
       isStarting,
       actionLabel: isRunning || isStarting ? "Отключить" : "Подключить",

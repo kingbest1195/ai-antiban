@@ -159,6 +159,7 @@ async fn e2e_windows_dns_journal_crash_rollback_and_watchdog_recovery() {
 
         let mgr = MihomoSidecarManager::new(crash_bin, rt_dir.clone())
             .with_expected_sha256(crash_sha)
+            .with_readiness_check_for_test(false)
             .with_dns_journal(journal.clone())
             .with_poll_interval(Duration::from_millis(50));
         mgr.start(&sample_tun_config(false)).await.unwrap();

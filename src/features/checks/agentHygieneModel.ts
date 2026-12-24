@@ -219,3 +219,25 @@ export function buildPinSummaryRows(
   );
   return allPaths.map((path) => ({ path, entry: byPath.get(path) ?? null }));
 }
+
+/** Считает реальные actionable-риски (без скрытых/информационных заметок) для сайдбара. */
+export function countActionableHygieneIssues(
+  report: AgentHygieneReport | null | undefined,
+  trustedIds: readonly string[] = loadTrustedFindingIds(),
+): { total: number; critical: number } {
+  if (!report) return { total: 0, critical: 0 };
+  const trustedSet = new Set(trustedIds);
+  const visibleHooks = report.hookFindings.filter(
+    (f) => f.severity === "critical" || !trustedSet.has(f.id),
+  );
+  const { actionable } = splitActionableAndInfoHooks(visibleHooks);
+  const critical =
+    actionable.filter((f) => f.severity === "critical").length +
+    report.unicodeFindings.filter((u) => u.severity === "critical").length +
+    (report.tamperDetected ? 1 : 0);
+  const total =
+    actionable.length +
+    report.unicodeFindings.length +
+    (report.tamperDetected ? 1 : 0);
+  return { total, critical };
+}

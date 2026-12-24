@@ -26,6 +26,10 @@ pub struct MacOsSigningProbe {
     pub sysext_is_adhoc: bool,
     pub sysext_team_id: Option<String>,
     pub sysext_has_packet_tunnel_entitlement: bool,
+    pub ne_host_dylib_present: bool,
+    pub ne_host_dylib_signature_valid: bool,
+    pub ne_host_dylib_is_adhoc: bool,
+    pub ne_host_dylib_team_id: Option<String>,
     pub sidecar_verified: bool,
     pub sidecar_error: Option<String>,
 }
@@ -35,6 +39,7 @@ pub enum MacOsGateBlockReason {
     SigningPending,
     NotInApplications,
     SysextMissing,
+    NeHostDylibMissing,
     ProvisioningProfileMissing,
     EntitlementsMissing,
     TeamIdMismatch,
@@ -97,6 +102,25 @@ pub fn evaluate_macos_signing_probe(probe: &MacOsSigningProbe) -> MacOsSigningGa
             MacOsGateBlockReason::TeamIdMismatch,
             format!(
                 "macOS: несовпадение Apple Team ID приложения ({app_team}) и System Extension ({sysext_team})"
+            ),
+        );
+    }
+    if !probe.ne_host_dylib_present {
+        return locked(
+            MacOsGateBlockReason::NeHostDylibMissing,
+            "macOS: отсутствует библиотека libzastava_ne_host.dylib в Contents/Frameworks",
+        );
+    }
+    let Some(dylib_team) = norm_team(&probe.ne_host_dylib_team_id)
+        .filter(|_| probe.ne_host_dylib_signature_valid && !probe.ne_host_dylib_is_adhoc)
+    else {
+        return locked(MacOsGateBlockReason::SigningPending, PENDING);
+    };
+    if app_team != dylib_team {
+        return locked(
+            MacOsGateBlockReason::TeamIdMismatch,
+            format!(
+                "macOS: несовпадение Apple Team ID приложения ({app_team}) и libzastava_ne_host.dylib ({dylib_team})"
             ),
         );
     }
@@ -240,6 +264,9 @@ mod tests {
             sysext_signature_valid: true,
             sysext_team_id: Some("TEAM123456".into()),
             sysext_has_packet_tunnel_entitlement: true,
+            ne_host_dylib_present: true,
+            ne_host_dylib_signature_valid: true,
+            ne_host_dylib_team_id: Some("TEAM123456".into()),
             sidecar_verified: true,
             ..Default::default()
         }
@@ -257,7 +284,54 @@ mod tests {
                 ),
             }
         );
-        let check = |mutate: fn(&mut MacOsSigningProbe), expected: MacOsGateBlockReason| {
+        use MacOsGateBlockReason as R;
+        type Case = (fn(&mut MacOsSigningProbe), MacOsGateBlockReason);
+        let cases: [Case; 16] = [
+            (|p| p.app_is_adhoc = true, R::SigningPending),
+            (|p| p.app_signature_valid = false, R::SigningPending),
+            (|p| p.app_team_id = Some("  ".into()), R::SigningPending),
+            (|p| p.sysext_is_adhoc = true, R::SigningPending),
+            (|p| p.in_applications = false, R::NotInApplications),
+            (|p| p.sysext_bundle_path = None, R::SysextMissing),
+            (|p| p.ne_host_dylib_present = false, R::NeHostDylibMissing),
+            (
+                |p| p.ne_host_dylib_signature_valid = false,
+                R::SigningPending,
+            ),
+            (|p| p.ne_host_dylib_is_adhoc = true, R::SigningPending),
+            (
+                |p| p.ne_host_dylib_team_id = Some("OTHER99999".into()),
+                R::TeamIdMismatch,
+            ),
+            (
+                |p| p.sysext_team_id = Some("OTHER99999".into()),
+                R::TeamIdMismatch,
+            ),
+            (
+                |p| p.app_provision_profile_present = false,
+                R::ProvisioningProfileMissing,
+            ),
+            (
+                |p| p.sysext_provision_profile_present = false,
+                R::ProvisioningProfileMissing,
+            ),
+            (
+                |p| p.app_has_sysext_install_entitlement = false,
+                R::EntitlementsMissing,
+            ),
+            (
+                |p| p.sysext_has_packet_tunnel_entitlement = false,
+                R::EntitlementsMissing,
+            ),
+            (
+                |p| {
+                    p.sidecar_verified = false;
+                    p.sidecar_error = Some("bad sha".into());
+                },
+                R::SidecarIntegrity("bad sha".into()),
+            ),
+        ];
+        for (mutate, expected) in cases {
             let mut p = valid_probe();
             mutate(&mut p);
             match evaluate_macos_signing_probe(&p) {
@@ -270,58 +344,7 @@ mod tests {
                 }
                 other => panic!("expected Locked({expected:?}), got {other:?}"),
             }
-        };
-        check(
-            |p| p.app_is_adhoc = true,
-            MacOsGateBlockReason::SigningPending,
-        );
-        check(
-            |p| p.app_signature_valid = false,
-            MacOsGateBlockReason::SigningPending,
-        );
-        check(
-            |p| p.app_team_id = Some("  ".into()),
-            MacOsGateBlockReason::SigningPending,
-        );
-        check(
-            |p| p.sysext_is_adhoc = true,
-            MacOsGateBlockReason::SigningPending,
-        );
-        check(
-            |p| p.in_applications = false,
-            MacOsGateBlockReason::NotInApplications,
-        );
-        check(
-            |p| p.sysext_bundle_path = None,
-            MacOsGateBlockReason::SysextMissing,
-        );
-        check(
-            |p| p.sysext_team_id = Some("OTHER99999".into()),
-            MacOsGateBlockReason::TeamIdMismatch,
-        );
-        check(
-            |p| p.app_provision_profile_present = false,
-            MacOsGateBlockReason::ProvisioningProfileMissing,
-        );
-        check(
-            |p| p.sysext_provision_profile_present = false,
-            MacOsGateBlockReason::ProvisioningProfileMissing,
-        );
-        check(
-            |p| p.app_has_sysext_install_entitlement = false,
-            MacOsGateBlockReason::EntitlementsMissing,
-        );
-        check(
-            |p| p.sysext_has_packet_tunnel_entitlement = false,
-            MacOsGateBlockReason::EntitlementsMissing,
-        );
-        check(
-            |p| {
-                p.sidecar_verified = false;
-                p.sidecar_error = Some("bad sha".into());
-            },
-            MacOsGateBlockReason::SidecarIntegrity("bad sha".into()),
-        );
+        }
     }
 
     #[test]

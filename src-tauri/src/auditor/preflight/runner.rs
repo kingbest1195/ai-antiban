@@ -51,16 +51,26 @@ pub async fn run_preflight_guard_with_env(
     let matrix = Arc::new(auditor.rules.provider_matrix.read().await.clone());
     let asns = Arc::new(auditor.rules.dangerous_asns.read().await.clone());
     let sysproxy_on = env.is_sysproxy_active();
-    let via_key = matches!(&selection, RouteSelection::Route(r) if r.check_usable(now).is_ok());
+    let tunnel_active = env.is_tunnel_active();
+    let via_key = tunnel_active
+        || matches!(&selection, RouteSelection::Route(r) if r.check_usable(now).is_ok());
 
-    let tel_fut = async {
-        tokio::time::timeout(
+    let tel_and_tz_fut = async {
+        let tel_opt = tokio::time::timeout(
             STEP_TIMEOUT,
             auditor.resolve_for_selection(pid, state, &selection, false),
         )
         .await
         .ok()
-        .and_then(Result::ok)
+        .and_then(Result::ok);
+        let exit_tz = tel_opt.as_ref().and_then(|t| t.timezone.clone());
+        let tz_status = tokio::time::timeout(
+            Duration::from_millis(1200),
+            env.get_tz_status_bounded(data_dir, exit_tz.as_deref()),
+        )
+        .await
+        .unwrap_or_else(|_| Err("Превышено время чтения часового пояса ОС.".to_string()));
+        (tel_opt, tz_status)
     };
     let stun_fut = tokio::time::timeout(
         STEP_TIMEOUT,
@@ -81,19 +91,46 @@ pub async fn run_preflight_guard_with_env(
         data.split_tunnel_mode,
         via_key,
     );
+    let has_chained = env.has_chained_proxy();
+    let vpn_fut = async {
+        if has_chained {
+            None
+        } else {
+            env.detect_third_party_vpn_bounded().await
+        }
+    };
+    let autostart_fut = async {
+        if target == PreflightTargetAi::Claude {
+            Some(env.inspect_claude_autostart_bounded().await)
+        } else {
+            None
+        }
+    };
 
-    let (tel_opt, stun_res, dns_res, ipv6_res) =
+    let ((tel_opt, tz_status), stun_res, dns_res, ipv6_res, vpn_conflict, claude_autostart) =
         match tokio::time::timeout(Duration::from_millis(PREFLIGHT_TIMEOUT_MS), async {
-            tokio::join!(tel_fut, stun_fut, dns_fut, ipv6_fut)
+            tokio::join!(
+                tel_and_tz_fut,
+                stun_fut,
+                dns_fut,
+                ipv6_fut,
+                vpn_fut,
+                autostart_fut
+            )
         })
         .await
         {
             Ok(tuple) => tuple,
             Err(_) => (
-                None,
+                (
+                    None,
+                    Err("Превышено время чтения часового пояса ОС.".to_string()),
+                ),
                 Ok(Vec::new()),
                 timeout_check("DNS"),
                 timeout_check("IPv6"),
+                None,
+                None,
             ),
         };
 
@@ -105,24 +142,27 @@ pub async fn run_preflight_guard_with_env(
     let exit_tz = tel_opt.as_ref().and_then(|t| t.timezone.clone());
     let geo = (!exit_cc.is_empty()).then(|| evaluate_provider_geo(&matrix, pid, &exit_cc));
 
-    let tz_status = env.get_tz_status(data_dir, exit_tz.as_deref());
     let locale_res =
         evaluate_locale_env_hygiene_with(&*auditor.env.system, data.effective_sync_tz().as_deref());
-    let vpn_conflict = if env.has_chained_proxy() {
-        None
-    } else {
-        env.detect_third_party_vpn()
-    };
-    let claude_status =
-        env.inspect_claude_privacy(data_dir, &data.v4.claude_telemetry, sysproxy_on, now);
-    let claude_autostart =
-        (target == PreflightTargetAi::Claude).then(|| env.inspect_claude_autostart());
+    let claude_status = env.inspect_claude_privacy(
+        data_dir,
+        &data.v4.claude_telemetry,
+        sysproxy_on || tunnel_active,
+        now,
+    );
 
     let geo_ok = geo.as_ref().is_some_and(|g| g.status.is_ok());
     let mut steps = vec![
-        build_step1(target, sysproxy_on, &selection, geo.as_ref(), &exit_cc),
-        build_step2(
+        build_step1(
+            target,
             sysproxy_on,
+            tunnel_active,
+            &selection,
+            geo.as_ref(),
+            &exit_cc,
+        ),
+        build_step2(
+            sysproxy_on || tunnel_active,
             via_key,
             &dns_res,
             &ipv6_res,

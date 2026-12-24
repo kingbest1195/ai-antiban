@@ -155,6 +155,7 @@ export function AppShell() {
     routesSnapshot: gw.routesSnapshot,
     reports: gw.reports,
     tunnelStatus: ctrl.tunnelStatus,
+    agentHygieneReport: ctrl.agentHygieneReport,
   });
 
   const quickActions = useMemo(
@@ -333,6 +334,7 @@ export function AppShell() {
           <div hidden={section !== "accounts"}>
             <AccountsRiskV4Screen
               initialReport={personaRisk}
+              tunnelStatus={ctrl.tunnelStatus}
               backup={backup}
               visible={section === "accounts"}
               refreshKey={personaRisk?.evaluated_at ?? 0}
@@ -398,6 +400,10 @@ export function AppShell() {
               rechecking={gw.refreshing}
               dataAgeMinutes={gw.dataAgeMinutes}
               onDismissHint={handleDismissHint}
+              initialPreflightReport={ctrl.preflightReport}
+              onPreflightReportChange={ctrl.setPreflightReport}
+              initialHygieneReport={ctrl.agentHygieneReport}
+              onHygieneReportChange={ctrl.setAgentHygieneReport}
             />
           </div>
         )}

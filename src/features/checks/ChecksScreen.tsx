@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AppStateData, CoverageSnapshot, OsTzSyncStatus, PartialAudit, ProviderId, RiskReport } from "../../types";
+import type { AgentHygieneReport } from "../../utils/api/agentHygiene";
+import type { PreflightReport } from "../../utils/api/preflight";
 import { Badge, Banner, Button, Card, EmptyState, ExpandRow, HintCard, Row, Rows, Section, Segmented, cx } from "../../ui";
 import type { Tone } from "../../ui";
 import { checks as copy, providers as providerCopy, status as words } from "../../shared/copy/ru";
@@ -61,6 +63,10 @@ export interface ChecksScreenProps {
   osTzError?: string | null;
   onSyncOsTimezone?: () => Promise<unknown> | void;
   onRestoreOsTimezone?: () => Promise<unknown> | void;
+  initialPreflightReport?: PreflightReport | null;
+  onPreflightReportChange?: (report: PreflightReport) => void;
+  initialHygieneReport?: AgentHygieneReport | null;
+  onHygieneReportChange?: (report: AgentHygieneReport) => void;
 }
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");

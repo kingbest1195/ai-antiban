@@ -112,7 +112,12 @@ describe("Wave 3A: Overview, Topbar и Sidebar sync с активным встр
     const htmlFull = renderToStaticMarkup(
       createElement(OverviewV4Screen, {
         ...baseOverviewProps,
-        initialTunnelStatus: { ...ACTIVE_ZVIP_TUNNEL, tunnel_mode: "full_vpn_except_ru" },
+        initialTunnelStatus: {
+          ...ACTIVE_ZVIP_TUNNEL,
+          tunnel_mode: "full_vpn_except_ru",
+          active_backend: "tun_gated",
+          tun_elevated: true,
+        },
       }),
     );
     expect(htmlFull).toContain("Весь интернет");

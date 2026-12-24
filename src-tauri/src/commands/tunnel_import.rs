@@ -334,7 +334,7 @@ pub async fn build_tunnel_config(
         .map(|m| m.node)
         .collect();
     let pro_access = resolve_pro_access_from_state(&data.v43.pro_entitlement, now_unix_secs());
-    let (mixed_port, controller_port) = runtime.session_ports();
+    let (mixed_port, controller_port, dns_port) = runtime.session_ports();
     let tun_enabled = data.v50.transport_mode == CoreTunnelTransportMode::Auto
         && runtime.backend().capabilities().supports_tun
         && !runtime.is_tun_uac_declined();
@@ -360,6 +360,8 @@ pub async fn build_tunnel_config(
         custom_ai_domains: data.custom_ai_domains.clone(),
         mixed_port,
         controller_port,
+        dns_port: Some(dns_port),
+        primary_interface: None,
         controller_secret: runtime.controller_secret.clone(),
         tun_enabled,
         is_pro_allowed: pro_access.is_pro_allowed(),

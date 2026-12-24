@@ -24,6 +24,8 @@ export type ErrorCode =
   | "ALLOW_AUDIT_PENDING"
   | "SYSPROXY_DISABLE_ADMIN_AUTH"
   | "SYSPROXY_PARTIAL_RESTORE"
+  | "TUNNEL_APPROVAL_REQUIRED"
+  | "TUNNEL_SYSTEM_UNAVAILABLE"
   | "UNKNOWN_ERROR";
 
 export type ErrorActionKind = "retry" | "open_routes" | "elevate_password" | "none";

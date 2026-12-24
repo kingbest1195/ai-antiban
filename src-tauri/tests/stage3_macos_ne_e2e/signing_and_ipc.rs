@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use super::unix_e2e::spawn_mock_clash_version_server;
 use super::*;
 #[cfg(unix)]
 use std::sync::Mutex;
@@ -8,7 +6,10 @@ use std::time::Duration;
 use zastava_lib::commands::tunnel::resolve_default_sidecar_dir_from;
 use zastava_lib::tunnel::TunnelError;
 #[cfg(unix)]
-use zastava_lib::tunnel::macos_ne_ipc::{ZastavaNeHostController, resolve_ne_host_path};
+use zastava_lib::tunnel::macos_ne_ipc::{
+    InProcessNeHostController, NE_HOST_DYLIB_EXEC_PATH, ZastavaNeHostController,
+    resolve_ne_host_dylib_path, resolve_ne_host_path,
+};
 #[cfg(unix)]
 use zastava_lib::tunnel::macos_signing_gate::{MACOS_APP_BUNDLE_ID, MACOS_SYSEXT_BUNDLE_ID};
 #[cfg(unix)]
@@ -134,6 +135,7 @@ async fn e2e_7_unix_socket_ne_controller_roundtrip_token_auth_and_timeout_safety
     let start_resp = controller
         .start_ne(NeStartParams {
             mixed_port: 18080,
+            dns_port: None,
             tunnel_mode: "smart_ai_tunnel".to_string(),
             excluded_cidrs: vec!["127.0.0.0/8".to_string(), "10.0.0.0/8".to_string()],
             dns_servers: vec!["1.1.1.1".to_string()],
@@ -225,7 +227,7 @@ async fn e2e_8_zastava_ne_host_controller_bundle_id_reload_watchdog_and_fallback
         .with_gate_probe(signed_gate())
         .with_readiness_timeout(Duration::from_secs(2));
     let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
-    let _clash = spawn_mock_clash_version_server(cfg.controller_port, &cfg.controller_secret);
+    let _clash = super::unix_e2e::spawn_mock_mihomo_listeners(&cfg);
     missing_backend.start(&cfg).await.unwrap();
     let fb = missing_backend.status().await.unwrap();
     assert_eq!(fb.active_backend, TunnelActiveBackend::MixedPortSidecar);
@@ -239,7 +241,7 @@ async fn e2e_8_zastava_ne_host_controller_bundle_id_reload_watchdog_and_fallback
     assert_eq!(resolve_ne_host_path(&res_dir), host_bin);
     let host_ctrl = ZastavaNeHostController::for_exe_dir(&res_dir);
     assert!(matches!(
-        host_ctrl.start_ne(NeStartParams { mixed_port: 18080, tunnel_mode: "smart_ai_tunnel".into(), excluded_cidrs: vec![], dns_servers: vec![], mtu: 1500 }).await.unwrap(),
+        host_ctrl.start_ne(NeStartParams { mixed_port: 18080, dns_port: None, tunnel_mode: "smart_ai_tunnel".into(), excluded_cidrs: vec![], dns_servers: vec![], mtu: 1500 }).await.unwrap(),
         NeControlResponse::Started { ref utun_interface } if utun_interface == "utun12"
     ));
     assert_eq!(
@@ -288,4 +290,126 @@ async fn e2e_8_zastava_ne_host_controller_bundle_id_reload_watchdog_and_fallback
     wb.reload_config(&cfg).await.unwrap();
     assert!(!wb.status().await.unwrap().tun_elevated);
     wb.stop().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn e2e_9_in_process_ne_host_controller_dlopen_dlsym_roundtrip_and_safety() {
+    use std::process::Command;
+
+    let dir = tempdir().unwrap();
+    let contents = dir.path().join("Zastava.app/Contents");
+    let res_dir = contents.join("Resources");
+    let fw_dir = contents.join("Frameworks");
+    fs::create_dir_all(&res_dir).unwrap();
+    fs::create_dir_all(&fw_dir).unwrap();
+
+    // 1. Missing dylib and @executable_path default safely report Unavailable without hanging
+    let default_ctrl = InProcessNeHostController::default();
+    assert_eq!(
+        default_ctrl.dylib_path().to_string_lossy(),
+        NE_HOST_DYLIB_EXEC_PATH
+    );
+    assert!(default_ctrl.status_ne().await.unwrap().is_unavailable());
+    assert!(
+        InProcessNeHostController::new(dir.path().join("missing.dylib"))
+            .status_ne()
+            .await
+            .unwrap()
+            .is_unavailable()
+    );
+
+    // 2. Compile a mock C dylib exporting exact C-ABI and resolve via Contents/Frameworks/
+    let c_src = dir.path().join("mock_ne_host.c");
+    let dylib_path = fw_dir.join("libzastava_ne_host.dylib");
+    fs::write(
+        &c_src,
+        r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+char* zastava_ne_request_json(const char* request_json, uint32_t timeout_ms) {
+    (void)timeout_ms;
+    const char* reply = "{\"type\":\"error\",\"code\":\"invalid\",\"message\":\"unknown\"}";
+    if (request_json && strstr(request_json, "\"type\":\"start\"")) {
+        reply = "{\"type\":\"started\",\"utun_interface\":\"utun15\"}";
+    } else if (request_json && strstr(request_json, "\"type\":\"status\"")) {
+        reply = "{\"type\":\"status\",\"running\":true,\"utun_interface\":\"utun15\",\"approval_required\":false}";
+    } else if (request_json && strstr(request_json, "\"type\":\"stop\"")) {
+        reply = "{\"type\":\"stopped\"}";
+    }
+    size_t len = strlen(reply);
+    char* out = (char*)malloc(len + 1);
+    if (out) memcpy(out, reply, len + 1);
+    return out;
+}
+void zastava_ne_free_string(char* ptr) { free(ptr); }
+"#,
+    )
+    .unwrap();
+    let status = Command::new("cc")
+        .arg("-shared")
+        .arg("-fPIC")
+        .arg(&c_src)
+        .arg("-o")
+        .arg(&dylib_path)
+        .status()
+        .expect("cc must be available to compile test dylib");
+    assert!(status.success(), "mock C dylib failed to compile");
+
+    assert_eq!(resolve_ne_host_dylib_path(&res_dir), dylib_path);
+    let ctrl =
+        InProcessNeHostController::for_exe_dir(&res_dir).with_timeout(Duration::from_secs(2));
+    assert!(matches!(
+        ctrl.start_ne(NeStartParams {
+            mixed_port: 18080,
+            dns_port: None,
+            tunnel_mode: "smart_ai_tunnel".into(),
+            excluded_cidrs: vec![],
+            dns_servers: vec![],
+            mtu: 1500,
+        })
+        .await
+        .unwrap(),
+        NeControlResponse::Started { ref utun_interface } if utun_interface == "utun15"
+    ));
+    assert_eq!(
+        ctrl.status_ne().await.unwrap(),
+        NeControlResponse::Status {
+            running: true,
+            utun_interface: Some("utun15".into()),
+            approval_required: false,
+        }
+    );
+    assert_eq!(ctrl.stop_ne().await.unwrap(), NeControlResponse::Stopped);
+
+    // 3. Symlinked dylib is refused; dylib missing C-ABI symbols returns Unavailable cleanly
+    let sym = dir.path().join("sym.dylib");
+    std::os::unix::fs::symlink(&dylib_path, &sym).unwrap();
+    assert!(
+        InProcessNeHostController::new(sym)
+            .status_ne()
+            .await
+            .is_err()
+    );
+
+    let empty_c = dir.path().join("empty_ne_host.c");
+    let empty_dylib = dir.path().join("libempty_ne_host.dylib");
+    fs::write(&empty_c, "int dummy_symbol(void) { return 42; }\n").unwrap();
+    let empty_status = Command::new("cc")
+        .arg("-shared")
+        .arg("-fPIC")
+        .arg(&empty_c)
+        .arg("-o")
+        .arg(&empty_dylib)
+        .status()
+        .unwrap();
+    assert!(empty_status.success());
+    assert!(
+        InProcessNeHostController::new(empty_dylib)
+            .status_ne()
+            .await
+            .unwrap()
+            .is_unavailable()
+    );
 }

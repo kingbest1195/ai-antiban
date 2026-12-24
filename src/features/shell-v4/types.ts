@@ -33,6 +33,8 @@ export interface ShellV4Status {
   checksPassed?: number;
   checksTotal?: number;
   attentionCount?: number;
+  hygieneIssueCount?: number;
+  hygieneCriticalCount?: number;
   claudeSilenceOn?: boolean;
   antigravityConfigured?: boolean;
   uncoveredAppsCount?: number;

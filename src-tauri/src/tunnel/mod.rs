@@ -64,7 +64,9 @@ pub use integrity::{
     EMBEDDED_MIHOMO_SHA256, EMBEDDED_WINTUN_SHA256, SidecarIntegrityReport, SidecarManifestEntry,
     normalize_sha256_hex, sha256_file_hex, verify_file_sha256, verify_sidecar_integrity,
 };
-pub use macos_ne_backend::{AppleNeTunnelBackend, build_ne_excluded_cidrs};
+pub use macos_ne_backend::{
+    AppleNeTunnelBackend, build_ne_excluded_cidrs, build_ne_excluded_cidrs_with_resolved,
+};
 pub use macos_ne_ipc::{
     DEFAULT_NE_IPC_TIMEOUT, MacOsNeController, NE_CONTROL_SECRET_FILE, NE_CONTROL_SOCK_FILE,
     NeControlRequest, NeControlResponse, NeStartParams, UnixSocketNeController,

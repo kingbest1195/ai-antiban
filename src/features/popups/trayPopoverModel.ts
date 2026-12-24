@@ -2,6 +2,7 @@ import type { ProviderId, RiskReport } from "../../types";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import { countryName, normalizeCountryCode } from "../../shared/lib/country";
 import { countChecks, resolveEffectiveCheckCounts } from "../checks/checksModel";
+import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { formatTzCity, type TrayPopoverState } from "../../utils/api/trayPopover";
 import type { QuotaDisplayMode } from "../../utils/api/quotaCockpit";
 export {
@@ -137,8 +138,9 @@ export function resolveTrayStatusMeta(
     tunnelStatus?.state === "running" ||
     (tunnelStatus?.state as string | undefined) === "degraded_to_mixed_port";
   if (isV50TunnelActive) {
-    sub =
-      tunnelStatus?.tunnel_mode === "full_vpn_except_ru"
+    sub = isTunnelSystemDegraded(tunnelStatus)
+      ? "Защита ИИ работает"
+      : tunnelStatus?.tunnel_mode === "full_vpn_except_ru"
         ? "Весь интернет: через выбранный сервер"
         : "ИИ-трафик: через выбранный сервер";
   } else if (keyProviders.length > 0) {

@@ -136,7 +136,9 @@ async fn e2e_sidecar_abort_if_fail_closed_keeps_tunnel_fail_closed_atomic() {
     std::fs::set_permissions(&bin, perms).unwrap();
     let sha = sha256_file_hex(&bin).unwrap();
 
-    let mgr = MihomoSidecarManager::new(bin, dir.path().join("rt")).with_expected_sha256(sha);
+    let mgr = MihomoSidecarManager::new(bin, dir.path().join("rt"))
+        .with_expected_sha256(sha)
+        .with_readiness_check_for_test(false);
     let emitted: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
     let emitted_c = Arc::clone(&emitted);
     mgr.set_status_callback(Arc::new(move |st| {
@@ -346,11 +348,8 @@ async fn e2e_macos_ne_background_watchdog_detects_drop_without_status_poll() {
         .local_addr()
         .unwrap()
         .port();
-    let mixed_port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let _mixed_listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mixed_port = _mixed_listener.local_addr().unwrap().port();
     let stop_srv = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop_srv_c = Arc::clone(&stop_srv);
     let listener = std::net::TcpListener::bind(("127.0.0.1", ctrl_port)).unwrap();

@@ -234,6 +234,7 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
       <TrayConnectionCard
         meta={connMeta}
         tunnelStatus={tunnelStatus}
+        thirdPartyVpnConflict={c.state.third_party_vpn_conflict?.vpn_name ?? null}
         osPlatform={osPlatform}
         busy={tunnelBusy}
         onToggleTunnel={() => void handleToggleTunnel()}

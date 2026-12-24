@@ -5,11 +5,13 @@ import type { ClaudeBackup, ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { PersonaRiskFixTarget, PersonaRiskReport, PersonaSelfCheck } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
 import {
   fetchAppState,
   getCoverageSnapshot,
   getOsTimezoneSyncStatus,
   getRoutesSnapshot,
+  getTunnelStatus,
   listCleanProfiles,
   listClaudeProfiles,
 } from "../../utils/api";
@@ -35,6 +37,7 @@ import "./checks.css";
 export interface AccountsRiskV4ScreenProps {
   initialReport?: PersonaRiskReport | null;
   initialHealthData?: AccountsHealthInput | null;
+  tunnelStatus?: TunnelStatusDto | null;
   backup?: ClaudeBackup;
   visible?: boolean;
   refreshKey?: number;
@@ -99,6 +102,7 @@ const okValue = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "ful
 export function AccountsRiskV4Screen({
   initialReport = null,
   initialHealthData = null,
+  tunnelStatus = null,
   backup,
   visible = true,
   refreshKey = 0,
@@ -142,7 +146,7 @@ export function AccountsRiskV4Screen({
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
     try {
-      const [stateR, routesR, covR, cleanR, claudeProfR, tzR, claudeTelR] = await Promise.allSettled([
+      const [stateR, routesR, covR, cleanR, claudeProfR, tzR, claudeTelR, tunnelR] = await Promise.allSettled([
         fetchAppState(),
         getRoutesSnapshot(),
         getCoverageSnapshot(),
@@ -150,6 +154,7 @@ export function AccountsRiskV4Screen({
         listClaudeProfiles(),
         getOsTimezoneSyncStatus(),
         getClaudeTelemetryStatus(),
+        getTunnelStatus(),
       ]);
       setHealthData({
         state: okValue(stateR),
@@ -159,11 +164,12 @@ export function AccountsRiskV4Screen({
         claudeProfiles: okValue(claudeProfR),
         osTz: okValue(tzR),
         claudeTelemetry: okValue(claudeTelR),
+        tunnelStatus: tunnelStatus ?? okValue(tunnelR),
       });
     } finally {
       setHealthLoading(false);
     }
-  }, []);
+  }, [tunnelStatus]);
 
   useEffect(() => {
     if (!visible) return;
@@ -224,7 +230,10 @@ export function AccountsRiskV4Screen({
     }
   };
 
-  const healthRows = healthData ? buildAccountsHealthMatrix(healthData) : [];
+  const effectiveHealthData = healthData
+    ? { ...healthData, tunnelStatus: tunnelStatus ?? healthData.tunnelStatus ?? null }
+    : null;
+  const healthRows = effectiveHealthData ? buildAccountsHealthMatrix(effectiveHealthData) : [];
 
   return (
     <div className="za-page" data-testid="accounts-risk-v4-screen">

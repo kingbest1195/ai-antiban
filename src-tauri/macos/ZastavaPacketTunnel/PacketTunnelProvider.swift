@@ -7,13 +7,18 @@ private let kBundleIdentifier = "io.zastava.desktop.packet-tunnel"
 private let kDefaultMtu = 1500
 private let kSidecarWatchdogIntervalSec: TimeInterval = 2.0
 
-// MARK: - Wire Contract (mirrors src-tauri/src/tunnel/macos_ne_ipc.rs)
+// MARK: - Wire Contract (mirrors src-tauri/src/tunnel/macos_ne_ipc_wire.rs)
 
 private struct NeStartConfig: Equatable {
     let mixedPort: UInt16
+    let dnsPort: UInt16
     let tunnelMode: String
     let excludedCidrs: [String]
     let mtu: UInt16
+
+    var usesL3Tun: Bool {
+        tunnelMode == "full_vpn_except_ru" && dnsPort > 0
+    }
 }
 
 private enum NeControlRequest {
@@ -38,12 +43,15 @@ private enum NeControlRequest {
             guard portVal > 0, portVal <= Int(UInt16.max) else {
                 throw NeIpcError.invalidRequest("invalid mixed_port")
             }
+            let dnsVal = (obj["dns_port"] as? NSNumber)?.intValue ?? 0
+            let dnsPort = (dnsVal > 0 && dnsVal <= Int(UInt16.max)) ? UInt16(dnsVal) : 0
             let tunnelMode = (obj["tunnel_mode"] as? String) ?? "smart_ai_tunnel"
             let excludedCidrs = (obj["excluded_cidrs"] as? [String]) ?? []
             let mtuVal = (obj["mtu"] as? NSNumber)?.intValue ?? kDefaultMtu
             let mtu = (mtuVal > 0 && mtuVal <= Int(UInt16.max)) ? UInt16(mtuVal) : UInt16(kDefaultMtu)
             let cfg = NeStartConfig(
                 mixedPort: UInt16(portVal),
+                dnsPort: dnsPort,
                 tunnelMode: tunnelMode,
                 excludedCidrs: excludedCidrs,
                 mtu: mtu
@@ -106,6 +114,16 @@ private func ipv4MaskString(prefixLength: Int) -> String? {
     return "\(b1).\(b2).\(b3).\(b4)"
 }
 
+private func parseIPv6Route(_ cidr: String) -> NEIPv6Route? {
+    let parts = cidr.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/", maxSplits: 1)
+    let addr = String(parts[0])
+    var sin6 = in6_addr()
+    guard inet_pton(AF_INET6, addr, &sin6) == 1 else { return nil }
+    let prefix = parts.count == 2 ? Int(parts[1]) ?? -1 : 128
+    guard prefix >= 0 && prefix <= 128 else { return nil }
+    return NEIPv6Route(destinationAddress: addr, networkPrefixLength: NSNumber(value: prefix))
+}
+
 private func parseIPv4Route(_ cidr: String) -> NEIPv4Route? {
     let parts = cidr.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/", maxSplits: 1)
     let addr = String(parts[0])
@@ -137,7 +155,7 @@ private func detectActiveUtunInterface() -> String {
             var addr = sinPtr.pointee.sin_addr
             if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
                 let ip = String(cString: buf)
-                if ip == "198.18.0.1" {
+                if ip == "198.19.0.1" || ip == "198.18.0.1" {
                     return name
                 }
             }
@@ -173,6 +191,78 @@ private func isLoopbackPortReachable(port: UInt16) -> Bool {
     return rc == 0
 }
 
+// MARK: - L3 Tun2Socks Relay Box
+
+private final class TunRelayBox: @unchecked Sendable {
+    private let pushLock = NSLock()
+    private let stateLock = NSLock()
+    let writeQueue = DispatchQueue(label: "\(kBundleIdentifier).packet-write")
+    weak var provider: PacketTunnelProvider?
+    private var tunHandle: UnsafeMutableRawPointer?
+    private var stopped = false
+
+    init(provider: PacketTunnelProvider) {
+        self.provider = provider
+    }
+
+    var isStopped: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return stopped
+    }
+
+    func setHandle(_ handle: UnsafeMutableRawPointer) {
+        pushLock.lock()
+        tunHandle = handle
+        pushLock.unlock()
+    }
+
+    func pushPacket(_ data: Data, family: Int32) {
+        guard !isStopped else { return }
+        pushLock.lock()
+        let handle = tunHandle
+        if let handle {
+            data.withUnsafeBytes { raw in
+                if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
+                    zastava_tun_push_packet(handle, base, data.count, family)
+                }
+            }
+        }
+        pushLock.unlock()
+    }
+
+    func enqueueWrite(data: Data, proto: NSNumber) {
+        guard !isStopped else { return }
+        writeQueue.async { [weak self] in
+            guard let self, !self.isStopped, let flow = self.provider?.packetFlow else { return }
+            flow.writePackets([data], withProtocols: [proto])
+        }
+    }
+
+    func stopAndDrain() {
+        stateLock.lock()
+        stopped = true
+        stateLock.unlock()
+
+        pushLock.lock()
+        let handle = tunHandle
+        tunHandle = nil
+        pushLock.unlock()
+
+        if let handle {
+            zastava_tun_stop(handle)
+        }
+    }
+}
+
+private let zastavaTunWriteCallback: ZastavaTunWriteCallback = { ctx, dataPtr, len, family in
+    guard let ctx, let dataPtr, len > 0 else { return }
+    let box = Unmanaged<TunRelayBox>.fromOpaque(ctx).takeUnretainedValue()
+    let pkt = Data(bytes: dataPtr, count: len)
+    let protoFamily = family == 10 ? Int32(AF_INET6) : family
+    box.enqueueWrite(data: pkt, proto: NSNumber(value: protoFamily))
+}
+
 // MARK: - NEPacketTunnelProvider
 
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
@@ -181,123 +271,58 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var isTunnelRunning = false
     private var currentUtun: String?
     private var watchdogTimer: DispatchSourceTimer?
+    private var tunBox: TunRelayBox?
+    private var tunBoxOpaque: UnsafeMutableRawPointer?
 
-    private static let fullVpnExceptionList: [String] = [
-        "localhost",
-        "127.0.0.1",
-        "::1",
-        "*.local",
+    private static let mandatoryExcludedCidrs: [String] = [
         "127.0.0.0/8",
         "10.0.0.0/8",
         "172.16.0.0/12",
         "192.168.0.0/16",
         "169.254.0.0/16",
-        "10.*",
-        "192.168.*",
-        "*.ru",
-        "ru",
-        "*.рф",
-        "рф",
-        "*.xn--p1ai",
-        "xn--p1ai",
-        "*.su",
-        "su",
+    ]
+
+    private static let mandatoryExcludedV6Cidrs: [String] = [
+        "::1/128",
+        "fe80::/10",
+        "fc00::/7",
+    ]
+
+    private static let fullVpnExceptionList: [String] = [
+        "localhost", "127.0.0.1", "::1", "*.local",
+        "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+        "10.*", "192.168.*", "*.ru", "ru", "*.рф", "рф", "*.xn--p1ai", "xn--p1ai", "*.su", "su",
     ]
 
     private static let smartAiMatchDomains: [String] = [
-        "anthropic.com",
-        "claude.ai",
-        "claude.com",
-        "claudeusercontent.com",
-        "console.anthropic.com",
-        "statsig.anthropic.com",
-        "clau.de",
-        "openai.com",
-        "chatgpt.com",
-        "chat.com",
-        "oaistatic.com",
-        "oaiusercontent.com",
-        "auth0.openai.com",
-        "platform.openai.com",
-        "chat.openai.com",
-        "sora.com",
-        "generativelanguage.googleapis.com",
-        "aistudio.google.com",
-        "gemini.google.com",
-        "makersuite.google.com",
-        "aiplatform.googleapis.com",
-        "ai.google.dev",
-        "daily-cloudcode-pa.googleapis.com",
-        "cloudcode-pa.googleapis.com",
-        "cloudaicompanion.googleapis.com",
-        "antigravity.google",
-        "antigravity.google.com",
-        "cursor.sh",
-        "cursor.com",
-        "cursorapi.com",
-        "cursor-cdn.com",
-        "perplexity.ai",
-        "pplx.ai",
-        "githubcopilot.com",
-        "api.githubcopilot.com",
-        "copilot.microsoft.com",
-        "copilot.cloud.microsoft",
-        "officecopilot.microsoft.com",
-        "copilot-proxy.githubusercontent.com",
-        "copilot-telemetry.githubusercontent.com",
-        "windsurf.com",
-        "codeium.com",
-        "codeiumdata.com",
-        "supermaven.com",
-        "deepseek.com",
-        "grok.com",
-        "x.ai",
-        "mistral.ai",
-        "openrouter.ai",
-        "poe.com",
-        "midjourney.com",
-        "higgsfield.ai",
-        "suno.com",
-        "suno.ai",
-        "runwayml.com",
-        "klingai.com",
-        "workos.com",
-        "authkit.com",
-        "stripe.com",
-        "js.stripe.com",
-        "api.stripe.com",
-        "checkout.stripe.com",
-        "billing.stripe.com",
-        "m.stripe.com",
-        "m.stripe.network",
-        "r.stripe.com",
-        "q.stripe.com",
-        "hooks.stripe.com",
-        "link.com",
-        "b.stripecdn.com",
-        "withpersona.com",
-        "inquiry.withpersona.com",
-        "challenges.cloudflare.com",
-        "hcaptcha.com",
-        "js.hcaptcha.com",
-        "newassets.hcaptcha.com",
-        "arkoselabs.com",
-        "pay.google.com",
-        "payments.google.com",
-        "paddle.com",
-        "stripe.network",
-        "stripecdn.com",
-        "funcaptcha.com",
-        "recaptcha.net",
-        "lemonsqueezy.com",
-        "veriff.com",
-        "veriff.me",
-        "sumsub.com",
-        "onfido.com",
+        "anthropic.com", "claude.ai", "claude.com", "claudeusercontent.com",
+        "console.anthropic.com", "statsig.anthropic.com", "clau.de",
+        "openai.com", "chatgpt.com", "chat.com", "oaistatic.com", "oaiusercontent.com",
+        "auth0.openai.com", "platform.openai.com", "chat.openai.com", "sora.com",
+        "generativelanguage.googleapis.com", "aistudio.google.com", "gemini.google.com",
+        "makersuite.google.com", "aiplatform.googleapis.com", "ai.google.dev",
+        "daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com",
+        "cloudaicompanion.googleapis.com", "antigravity.google", "antigravity.google.com",
+        "cursor.sh", "cursor.com", "cursorapi.com", "cursor-cdn.com",
+        "perplexity.ai", "pplx.ai", "githubcopilot.com", "api.githubcopilot.com",
+        "copilot.microsoft.com", "copilot.cloud.microsoft", "officecopilot.microsoft.com",
+        "copilot-proxy.githubusercontent.com", "copilot-telemetry.githubusercontent.com",
+        "windsurf.com", "codeium.com", "codeiumdata.com", "supermaven.com",
+        "deepseek.com", "grok.com", "x.ai", "mistral.ai", "openrouter.ai", "poe.com",
+        "midjourney.com", "higgsfield.ai", "suno.com", "suno.ai", "runwayml.com", "klingai.com",
+        "workos.com", "authkit.com", "stripe.com", "js.stripe.com", "api.stripe.com",
+        "checkout.stripe.com", "billing.stripe.com", "m.stripe.com", "m.stripe.network",
+        "r.stripe.com", "q.stripe.com", "hooks.stripe.com", "link.com", "b.stripecdn.com",
+        "withpersona.com", "inquiry.withpersona.com", "challenges.cloudflare.com",
+        "hcaptcha.com", "js.hcaptcha.com", "newassets.hcaptcha.com", "arkoselabs.com",
+        "pay.google.com", "payments.google.com", "paddle.com", "stripe.network",
+        "stripecdn.com", "funcaptcha.com", "recaptcha.net", "lemonsqueezy.com",
+        "veriff.com", "veriff.me", "sumsub.com", "onfido.com",
     ]
 
     deinit {
         stopSidecarWatchdog()
+        stopTun2Socks()
     }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -334,6 +359,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         stopSidecarWatchdog()
+        stopTun2Socks()
         stateQueue.sync {
             self.isTunnelRunning = false
             self.currentUtun = nil
@@ -394,6 +420,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
         case .stop:
             stopSidecarWatchdog()
+            stopTun2Socks()
             stateQueue.sync {
                 self.isTunnelRunning = false
                 self.currentUtun = nil
@@ -428,16 +455,64 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         guard let portObj = options["mixed_port"] as? NSNumber else { return nil }
         let port = portObj.intValue
         guard port > 0, port <= Int(UInt16.max) else { return nil }
+        let dnsVal = (options["dns_port"] as? NSNumber)?.intValue ?? 0
+        let dnsPort = (dnsVal > 0 && dnsVal <= Int(UInt16.max)) ? UInt16(dnsVal) : 0
         let mode = (options["tunnel_mode"] as? String) ?? "smart_ai_tunnel"
         let excluded = (options["excluded_cidrs"] as? [String]) ?? []
         let mtuVal = (options["mtu"] as? NSNumber)?.intValue ?? kDefaultMtu
         let mtu = (mtuVal > 0 && mtuVal <= Int(UInt16.max)) ? UInt16(mtuVal) : UInt16(kDefaultMtu)
-        return NeStartConfig(mixedPort: UInt16(port), tunnelMode: mode, excludedCidrs: excluded, mtu: mtu)
+        return NeStartConfig(mixedPort: UInt16(port), dnsPort: dnsPort, tunnelMode: mode, excludedCidrs: excluded, mtu: mtu)
+    }
+
+    private func buildExcludedRoutes(from cidrs: [String]) -> [NEIPv4Route] {
+        var routes: [NEIPv4Route] = []
+        var seen = Set<String>()
+        for cidr in Self.mandatoryExcludedCidrs + cidrs {
+            guard let route = parseIPv4Route(cidr) else { continue }
+            let key = "\(route.destinationAddress)/\(route.destinationSubnetMask)"
+            if seen.insert(key).inserted {
+                routes.append(route)
+            }
+        }
+        return routes
+    }
+
+    private func buildExcludedV6Routes(from cidrs: [String]) -> [NEIPv6Route] {
+        var routes: [NEIPv6Route] = []
+        var seen = Set<String>()
+        for cidr in Self.mandatoryExcludedV6Cidrs + cidrs {
+            guard let route = parseIPv6Route(cidr) else { continue }
+            let key = "\(route.destinationAddress.lowercased())/\(route.destinationNetworkPrefixLength.intValue)"
+            if seen.insert(key).inserted {
+                routes.append(route)
+            }
+        }
+        return routes
     }
 
     private func buildNetworkSettings(for config: NeStartConfig) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         settings.mtu = NSNumber(value: config.mtu)
+        let excludedV4 = buildExcludedRoutes(from: config.excludedCidrs)
+
+        if config.usesL3Tun {
+            // L3 packetFlow + mihomo FakeIP DNS captures 100% TCP/UDP/DNS without double-proxying.
+            settings.proxySettings = nil
+            let ipv4 = NEIPv4Settings(addresses: ["198.19.0.1"], subnetMasks: ["255.255.255.252"])
+            ipv4.includedRoutes = [NEIPv4Route.default()]
+            ipv4.excludedRoutes = excludedV4
+            settings.ipv4Settings = ipv4
+
+            let ipv6 = NEIPv6Settings(addresses: ["fd00:198:19::1"], networkPrefixLengths: [126])
+            ipv6.includedRoutes = [NEIPv6Route.default()]
+            ipv6.excludedRoutes = buildExcludedV6Routes(from: config.excludedCidrs)
+            settings.ipv6Settings = ipv6
+
+            let dns = NEDNSSettings(servers: ["198.19.0.2"])
+            dns.matchDomains = [""]
+            settings.dnsSettings = dns
+            return settings
+        }
 
         let proxy = NEProxySettings()
         let loopbackServer = NEProxyServer(address: "127.0.0.1", port: Int(config.mixedPort))
@@ -456,11 +531,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
         settings.proxySettings = proxy
 
-        // Non-blackhole virtual tunnel interface address/route: never capture 0.0.0.0/0, ::/0, or system DNS.
-        var excludedV4 = config.excludedCidrs.compactMap(parseIPv4Route)
-        if excludedV4.isEmpty {
-            excludedV4 = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"].compactMap(parseIPv4Route)
-        }
+        // Non-blackhole virtual tunnel interface address/route for Smart AI Proxy mode.
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "198.18.0.1", subnetMask: "255.255.255.255")]
         ipv4.excludedRoutes = excludedV4
@@ -469,10 +540,59 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         return settings
     }
 
+    private func startTun2Socks(config: NeStartConfig) -> Bool {
+        let box = TunRelayBox(provider: self)
+        let opaque = Unmanaged.passRetained(box).toOpaque()
+        guard let handle = zastava_tun_start(
+            config.mixedPort,
+            config.dnsPort,
+            config.mtu,
+            zastavaTunWriteCallback,
+            opaque
+        ) else {
+            Unmanaged<TunRelayBox>.fromOpaque(opaque).release()
+            return false
+        }
+        box.setHandle(handle)
+        stateQueue.sync {
+            self.tunBox = box
+            self.tunBoxOpaque = opaque
+        }
+        pumpPacketFlow(box: box)
+        return true
+    }
+
+    private func stopTun2Socks() {
+        let (box, opaque): (TunRelayBox?, UnsafeMutableRawPointer?) = stateQueue.sync {
+            let b = self.tunBox
+            let o = self.tunBoxOpaque
+            self.tunBox = nil
+            self.tunBoxOpaque = nil
+            return (b, o)
+        }
+        box?.stopAndDrain()
+        if let opaque {
+            Unmanaged<TunRelayBox>.fromOpaque(opaque).release()
+        }
+    }
+
+    private func pumpPacketFlow(box: TunRelayBox) {
+        guard !box.isStopped else { return }
+        packetFlow.readPackets { [weak self, weak box] packets, protocols in
+            guard let self, let box, !box.isStopped else { return }
+            let count = min(packets.count, protocols.count)
+            for idx in 0..<count {
+                box.pushPacket(packets[idx], family: protocols[idx].int32Value)
+            }
+            self.pumpPacketFlow(box: box)
+        }
+    }
+
     private func applyTunnelConfiguration(
         _ config: NeStartConfig,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
+        stopTun2Socks()
         let settings = buildNetworkSettings(for: config)
         setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else {
@@ -486,6 +606,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     self.activeConfig = nil
                 }
                 completion(.failure(error))
+                return
+            }
+            if config.usesL3Tun && !self.startTun2Socks(config: config) {
+                self.stateQueue.sync {
+                    self.isTunnelRunning = false
+                    self.currentUtun = nil
+                    self.activeConfig = nil
+                }
+                completion(.failure(NSError(
+                    domain: kBundleIdentifier,
+                    code: 500,
+                    userInfo: [NSLocalizedDescriptionKey: "failed to initialize zastava_tun2socks engine"]
+                )))
                 return
             }
             let utun = detectActiveUtunInterface()
@@ -526,9 +659,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         NSLog("ZastavaPacketTunnel fail-closed: %@", reason)
         watchdogTimer?.cancel()
         watchdogTimer = nil
+        let (box, opaque) = (tunBox, tunBoxOpaque)
+        tunBox = nil
+        tunBoxOpaque = nil
         isTunnelRunning = false
         currentUtun = nil
         activeConfig = nil
+        DispatchQueue.global(qos: .utility).async {
+            box?.stopAndDrain()
+            if let opaque {
+                Unmanaged<TunRelayBox>.fromOpaque(opaque).release()
+            }
+        }
         setTunnelNetworkSettings(nil) { [weak self] _ in
             let err = NSError(
                 domain: kBundleIdentifier,

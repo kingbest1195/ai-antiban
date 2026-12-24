@@ -133,7 +133,7 @@ describe("Wave 4A: /sub/ перехват, ZSTV-PRO и режим ключа", (
 });
 
 describe("Wave 4A: CoverageAppRow UDP/QUIC и ProgramsCustomRulesCard AI-Креатор", () => {
-  it("CoverageAppRow честно помечает ChatGPT Desktop, Codex Desktop и Antigravity подсказкой про UDP/QUIC и Happ до v5.0.0", () => {
+  it("CoverageAppRow честно помечает ChatGPT Desktop, Codex Desktop и Antigravity подсказкой про UDP/QUIC и режим «Покрыть весь интернет»", () => {
     const snap: CoverageSnapshot = {
       sysproxy_enabled: true,
       cli_protection_enabled: true,
@@ -177,8 +177,9 @@ describe("Wave 4A: CoverageAppRow UDP/QUIC и ProgramsCustomRulesCard AI-Кре�
         }),
       );
       expect(html).toContain("UDP/QUIC");
-      expect(html).toContain("v5.0.0");
+      expect(html).toContain("Покрыть весь интернет");
       expect(html).toContain("Через ваш VPN / Happ");
+      expect(html).not.toContain("v5.0.0");
     }
   });
 
@@ -439,17 +440,10 @@ describe("Wave 4A: Раздельный статус в TrayPopover и OverviewH
     expect(userVpnHtml).toContain('title="very-long-subdomain.cloudcode-pa.googleapis.com"');
 
     const agRoute: RouteView = {
-      id: "p_us_ag",
-      label: "США AG",
-      country: "US",
-      exit_ip: "185.212.102.40",
-      enabled: true,
-      added_at: 1,
+      id: "p_us_ag", label: "США AG", country: "US", exit_ip: "185.212.102.40",
+      enabled: true, added_at: 1,
       entries: [{ proto: "https", host: "entry.example", port: 443, has_password: false }],
-      status: "active",
-      is_default: false,
-      bound_providers: ["antigravity", "gemini"],
-      is_profile_route: false,
+      status: "active", is_default: false, bound_providers: ["antigravity", "gemini"], is_profile_route: false,
     };
     const hybridHtml = renderToStaticMarkup(
       createElement(OverviewV4Screen, {
@@ -458,12 +452,7 @@ describe("Wave 4A: Раздельный статус в TrayPopover и OverviewH
           routes: [agRoute],
           provider_routes: { gemini: agRoute.id, antigravity: agRoute.id },
           default_route_id: "__direct__",
-          effective: {
-            anthropic: "__direct__",
-            openai: "__direct__",
-            gemini: agRoute.id,
-            antigravity: agRoute.id,
-          },
+          effective: { anthropic: "__direct__", openai: "__direct__", gemini: agRoute.id, antigravity: agRoute.id },
           dangling: [],
         },
         coverageSnapshot: {

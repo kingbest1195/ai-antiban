@@ -23,6 +23,15 @@ export function isSingleSurfaceError(status: TunnelStatusDto): boolean {
   return isQuarantineOrIntegrityIssue(status) || status.state === "error";
 }
 
+export function isTunnelSystemDegraded(status: TunnelStatusDto | null | undefined): boolean {
+  return Boolean(
+    status &&
+      status.state === "running" &&
+      status.tunnel_mode === "full_vpn_except_ru" &&
+      (!status.tun_elevated || status.active_backend !== "tun_gated"),
+  );
+}
+
 export function resolveChannelBadge(
   channel: TunnelChannelStatus,
 ): ChannelBadgeMeta {
@@ -98,6 +107,18 @@ export function humanizeTunnelError(err: unknown, fallback = copy.controls.actio
   }
   if (raw.includes("Сначала импортируйте профиль")) {
     return copy.controls.startMissingProfile;
+  }
+  if (/ApprovalRequired|needsApproval/i.test(raw)) {
+    return "Требуется разовое одобрение системного туннеля в Системных настройках macOS → Конфиденциальность и безопасность.";
+  }
+  if (/(?:^|\D)-413\b|\bprovisioning\b/i.test(raw)) {
+    return "Системный компонент ещё не подписан или не одобрен системой. Сейчас работает защита только для ИИ.";
+  }
+  if (/zastava-ne-host|SIGKILL|exit signal:\s*9\b/i.test(raw)) {
+    return "Системный туннель не запустился или был остановлен системой. Защита ИИ продолжает работать через локальный шлюз.";
+  }
+  if (/timed out|\bETIMEDOUT\b/i.test(raw)) {
+    return "Не удалось дождаться ответа системного туннеля. Проверьте разрешения системы или повторите запуск.";
   }
   return raw;
 }

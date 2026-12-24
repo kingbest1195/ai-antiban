@@ -661,7 +661,9 @@ async fn free_user_sidecar_start_compiles_select_group_even_with_auto_fallback_p
     let sha = sha256_file_hex(&bin).unwrap();
 
     let rt_dir = dir.path().join("rt");
-    let mgr = MihomoSidecarManager::new(bin, rt_dir.clone()).with_expected_sha256(sha);
+    let mgr = MihomoSidecarManager::new(bin, rt_dir.clone())
+        .with_expected_sha256(sha)
+        .with_readiness_check_for_test(false);
     let prof = parse_profile(
         "vless://11111111-2222-3333-4444-555555555555@185.10.10.1:443?type=tcp&security=reality&pbk=PBK#N1\ntrojan://pw@185.10.10.2:443#N2",
     )

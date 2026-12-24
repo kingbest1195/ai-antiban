@@ -234,6 +234,23 @@ export function useCoreTunnelCard({
     } finally { setBusyLifecycle(false); }
   };
 
+  const handleRetryTunnel = async () => {
+    if (busyLifecycle || status.state === "starting") return;
+    setBusyLifecycle(true);
+    setActionError(null);
+    setSoftPrompt(null);
+    try {
+      await runGuarded(
+        (allowRepin) => startTunnel(allowRepin),
+        () => onToast?.(copy.controls.startedTitle, undefined, "info"),
+      );
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      setActionError(msg);
+      onToast?.(copy.title, msg, "error");
+    } finally { setBusyLifecycle(false); }
+  };
+
   const handleFailoverChange = async (policy: FailoverPolicy) => {
     if (busyFailover || status.failover_policy === policy) return;
     setBusyFailover(true);
@@ -456,7 +473,7 @@ export function useCoreTunnelCard({
     busyProfileId, busyDeleteKey, busyTransport, resetting, supportOpen, setSupportOpen,
     pinConflict, busyRepin, confirmStrictRepin, cancelStrictRepin,
     resolvedInputRef, inputId, supportPanelId, focusInputSoon,
-    handleToggleLifecycle, handleFailoverChange, handleSelectNode, handleSelectNodeInProfile,
+    handleToggleLifecycle, handleRetryTunnel, handleFailoverChange, handleSelectNode, handleSelectNodeInProfile,
     handlePingNodes, handlePingProfile, handleRefreshSubscription, handleRefreshProfile,
     handleDeleteProfile, handleDeleteNode, handleModeSelect, handleTransportChange,
     handlePasteFromClipboard, handleImport, handleSwitchToUserVpn, handleResetConnections,

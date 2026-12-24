@@ -1,0 +1,32 @@
+[package]
+name = "zastava-tun2socks"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lightweight MIT/0BSD L3 TUN-to-SOCKS5 staticlib for ZastavaPacketTunnel"
+
+[lib]
+name = "zastava_tun2socks"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+smoltcp = { version = "0.14.0", default-features = false, features = [
+    "std",
+    "async",
+    "medium-ip",
+    "proto-ipv4",
+    "proto-ipv6",
+    "proto-ipv4-fragmentation",
+    "fragmentation-buffer-size-4096",
+    "reassembly-buffer-size-4096",
+    "socket-tcp",
+    "auto-icmp-echo-reply",
+] }
+tokio = { version = "1", features = [
+    "rt",
+    "net",
+    "io-util",
+    "sync",
+    "time",
+    "macros",
+] }

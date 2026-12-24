@@ -155,6 +155,9 @@ export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHove
   const paused = on && !!status.aiPaused;
   const busy = on && !!status.checksRunning;
   const attn = status.attentionCount ?? 0;
+  const hygieneIssues = status.hygieneIssueCount ?? 0;
+  const hygieneCritical = status.hygieneCriticalCount ?? 0;
+  const effectiveAttn = Math.max(attn, hygieneIssues);
   const passed = status.checksPassed ?? 13;
   const total = status.checksTotal ?? 13;
 
@@ -174,16 +177,24 @@ export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHove
   } else if (busy) {
     state = "scanning";
     says = V4_MASCOT_COPY.scanning;
-  } else if (attn > 0) {
+  } else if (effectiveAttn > 0 || hygieneCritical > 0) {
     state = "warmup";
-    says = attn === 1 ? V4_MASCOT_COPY.oneAdvice : V4_MASCOT_COPY.manyAdvice(attn);
+    says = effectiveAttn <= 1 ? V4_MASCOT_COPY.oneAdvice : V4_MASCOT_COPY.manyAdvice(effectiveAttn);
   }
 
   if (hovered && on && !alert) reactions.push("look");
   if (talking) reactions.push("talk");
 
   const badgeText = !on ? "—" : busy ? `${status.checksDone ?? 0}/${status.checksTotal ?? 14}` : `${passed}/${total}`;
-  const badgeTone: MascotBadgeTone = !on ? "danger" : busy ? "run" : passed < total ? "warn" : "ok";
+  const badgeTone: MascotBadgeTone = !on
+    ? "danger"
+    : busy
+      ? "run"
+      : hygieneCritical > 0
+        ? "danger"
+        : passed < total || hygieneIssues > 0
+          ? "warn"
+          : "ok";
 
   return { state, says, reactions, badgeText, badgeTone };
 }
@@ -229,8 +240,9 @@ export function resolveNavMeta(id: ShellV4SectionId, status: ShellV4Status, isCo
   } else if (id === "bunker") {
     hint = status.bunkerLastTime ?? "";
   } else if (id === "checks") {
-    count = checksIssueCount;
-    if (!status.checksRunning && passed === total) dot = "ok";
+    const hygieneIssues = status.hygieneIssueCount ?? 0;
+    count = checksIssueCount + hygieneIssues;
+    if (!status.checksRunning && passed === total && hygieneIssues === 0) dot = "ok";
   } else if (id === "settings") {
     if (status.updateAvailable) {
       dot = "warn";

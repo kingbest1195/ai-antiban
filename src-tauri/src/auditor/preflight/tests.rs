@@ -20,7 +20,7 @@ use crate::routing::parse_route_key;
 use crate::state::{AppState, ClaudeTelemetryProfile, ClaudeTelemetryState};
 use crate::sysproxy::fs::RealFs;
 
-struct FakeTzPlatform {
+pub(super) struct FakeTzPlatform {
     tz: Mutex<String>,
 }
 
@@ -68,17 +68,17 @@ impl EnvBackend for NoopEnvBackend {
     }
 }
 
-struct FakePreflightEnv {
-    sysproxy_on: Mutex<bool>,
-    vpn_conflict: Option<String>,
-    tz_platform: FakeTzPlatform,
-    claude_settings_path: PathBuf,
-    journal_path: PathBuf,
-    claude_autostart: Mutex<ClaudeAutostartStatus>,
+pub(super) struct FakePreflightEnv {
+    pub(super) sysproxy_on: Mutex<bool>,
+    pub(super) vpn_conflict: Option<String>,
+    pub(super) tz_platform: FakeTzPlatform,
+    pub(super) claude_settings_path: PathBuf,
+    pub(super) journal_path: PathBuf,
+    pub(super) claude_autostart: Mutex<ClaudeAutostartStatus>,
 }
 
 impl FakePreflightEnv {
-    fn new(home: &Path, data_dir: &Path, vpn_conflict: Option<&str>) -> Self {
+    pub(super) fn new(home: &Path, data_dir: &Path, vpn_conflict: Option<&str>) -> Self {
         Self {
             sysproxy_on: Mutex::new(false),
             vpn_conflict: vpn_conflict.map(str::to_string),
@@ -227,7 +227,7 @@ impl PreflightEnv for FakePreflightEnv {
     }
 }
 
-async fn clean_us_auditor() -> Auditor {
+pub(super) async fn clean_us_auditor() -> Auditor {
     let mut sys = FakeSystem::healthy();
     sys.timezone = Ok("America/New_York".into());
     sys.local_offset = Some(-18000);

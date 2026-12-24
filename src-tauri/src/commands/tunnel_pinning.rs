@@ -236,6 +236,67 @@ pub(in super::super) async fn check_or_apply_strict_pin(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+type VpnConflictCacheEntry = (std::time::Instant, Option<String>, Option<String>);
+
+#[cfg(target_os = "macos")]
+static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<Option<VpnConflictCacheEntry>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+const THIRD_PARTY_VPN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
+
+pub(in super::super) async fn detect_full_vpn_third_party_conflict(
+    _zastava_utun: Option<String>,
+) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::sysproxy::os_effects_enabled() {
+            return None;
+        }
+        if let Some((cached_at, cached_utun, cached_res)) = THIRD_PARTY_VPN_CONFLICT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            && cached_utun == &_zastava_utun
+            && cached_at.elapsed() < THIRD_PARTY_VPN_CACHE_TTL
+        {
+            return cached_res.clone();
+        }
+        let utun_key = _zastava_utun.clone();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_millis(800),
+            tokio::task::spawn_blocking(move || {
+                let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
+                    &crate::sysproxy::platform::RealPlatform,
+                );
+                let non_zastava_utun =
+                    crate::sysproxy::platform::detect_non_zastava_utun_default_route(
+                        _zastava_utun.as_deref(),
+                    );
+                crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
+                    &names,
+                    temp_dns,
+                    non_zastava_utun.as_deref(),
+                )
+            }),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+        *THIRD_PARTY_VPN_CONFLICT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            Some((std::time::Instant::now(), utun_key, res.clone()));
+        res
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 pub(in super::super) fn format_tunnel_error_ru(err: &TunnelError) -> String {
     match err {
         TunnelError::FailClosedActive(reason) => {

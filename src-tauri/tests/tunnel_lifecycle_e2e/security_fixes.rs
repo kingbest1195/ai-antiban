@@ -117,7 +117,9 @@ async fn e2e_sidecar_reload_stops_active_child_when_fail_closed_engages() {
 
     let sha = sha256_file_hex(&bin_path).unwrap();
     let rt_dir = dir.path().join("rt");
-    let mgr = MihomoSidecarManager::new(bin_path, rt_dir.clone()).with_expected_sha256(sha);
+    let mgr = MihomoSidecarManager::new(bin_path, rt_dir.clone())
+        .with_expected_sha256(sha)
+        .with_readiness_check_for_test(false);
 
     let server = MockClashServer::start("sec-123", json!({"connections": []}), json!({})).await;
     let cfg = TunnelConfig {

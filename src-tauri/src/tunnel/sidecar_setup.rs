@@ -76,6 +76,8 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
         &MihomoCompileOptions {
             mixed_port: cfg.mixed_port,
             controller_port: cfg.controller_port,
+            dns_port: cfg.dns_port,
+            primary_interface: cfg.primary_interface.clone(),
             controller_secret: cfg.controller_secret.clone(),
             mode: cfg.mode,
             tun_enabled,

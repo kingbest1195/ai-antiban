@@ -559,7 +559,7 @@ jobs:
           [ -n "$dmg_path" ] && [ -f "$dmg_path" ] || { echo "::error::Missing .dmg bundle"; exit 1; }
           [ -n "$tar_path" ] && [ -f "$tar_path" ] || { echo "::error::Missing updater .tar.gz bundle"; exit 1; }
 
-          # 1. Optional sysext provisioning profile & build universal NEPacketTunnelProvider .systemextension + zastava-ne-host
+          # 1. Optional sysext provisioning profile & build universal NEPacketTunnelProvider .systemextension + libzastava_ne_host.dylib
           sysext_args=(--build --sign "$ZASTAVA_APPLE_SIGNING_IDENTITY" --app-bundle "$app_path")
           if [ -n "${APPLE_PROVISIONING_PROFILE_SYSEXT_B64:-}" ]; then
             sysext_profile_path="$RUNNER_TEMP/zastava-sysext.provisionprofile"
@@ -581,6 +581,7 @@ jobs:
           fi
 
           # 3. True inside-out signing WITHOUT --deep (never re-sign Contents/Resources/mihomo)
+          [ -f "$app_path/Contents/Frameworks/libzastava_ne_host.dylib" ] || { echo "::error::Missing Contents/Frameworks/libzastava_ne_host.dylib"; exit 1; }
           for nested_dir in "$app_path/Contents/Frameworks" "$app_path/Contents/PlugIns"; do
             if [ -d "$nested_dir" ]; then
               find "$nested_dir" -type f \( -name "*.dylib" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
@@ -588,18 +589,18 @@ jobs:
               done
             fi
           done
+          codesign -v --strict "$app_path/Contents/Frameworks/libzastava_ne_host.dylib"
 
           sysext_path="$app_path/Contents/Library/SystemExtensions/io.zastava.desktop.packet-tunnel.systemextension"
           codesign --verify --strict --verbose=2 "$sysext_path"
 
-          [ -x "$app_path/Contents/MacOS/zastava-ne-host" ] || { echo "::error::Missing Contents/MacOS/zastava-ne-host"; exit 1; }
+          [ ! -e "$app_path/Contents/MacOS/zastava-ne-host" ] || { echo "::error::Unexpected Contents/MacOS/zastava-ne-host in bundle (must use libzastava_ne_host.dylib)"; exit 1; }
           for bin in "$app_path/Contents/MacOS"/*; do
             [ -f "$bin" ] || continue
             codesign --force --options runtime --timestamp \
               --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \
               -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$bin"
           done
-          codesign --verify --strict --verbose=2 "$app_path/Contents/MacOS/zastava-ne-host"
 
           codesign --force --options runtime --timestamp \
             --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \

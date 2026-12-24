@@ -18,17 +18,22 @@ import { TunnelChannelPill } from "./TunnelChannelPill";
 import { TunnelModeSelector, type TunnelOsPlatform } from "./TunnelModeSelector";
 import { TunnelQuarantineSurface } from "./TunnelQuarantineSurface";
 import { TunnelRouteControls } from "./TunnelRouteControls";
+import { TunnelStatusBanners } from "./TunnelStatusBanners";
 import { TunnelTransportBox } from "./TunnelTransportBox";
 import {
   collectSupportDetails,
   detectTunnelPlatform,
+  humanizeTunnelError,
   isQuarantineOrIntegrityIssue,
   isSingleSurfaceError,
+  isTunnelSystemDegraded,
 } from "./tunnelHelpers";
 import { type CoreTunnelController, useCoreTunnelCard } from "./useCoreTunnelCard";
 import "./coreTunnel.css";
 
 const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
+const DEGRADED_BANNER_COVERED_ERROR_RE =
+  /ApprovalRequired|needsApproval|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|system[-_\s]?tunnel|системн\w*\s+туннел/i;
 
 export interface CoreTunnelCardProps {
   controller?: CoreTunnelController;
@@ -46,6 +51,7 @@ export interface CoreTunnelCardProps {
   onTogglePrimaryRoute?: (routeId: string, enabled: boolean) => Promise<void> | void;
   onToggleLegacyUpstream?: () => Promise<void> | void;
   isUsingExternalVpn?: boolean;
+  thirdPartyVpnConflict?: string | null;
   osPlatform?: TunnelOsPlatform;
   smartInputRef?: RefObject<HTMLInputElement | null>;
 }
@@ -81,43 +87,52 @@ function resolveHeroDisplayMeta(
   upstream: UpstreamProxyConfig | null,
   isUsingExternalVpn: boolean,
 ): HeroDisplayMeta {
-  const isTunnelRunning = status.state === "running";
-  const isTunnelStarting = status.state === "starting";
+    const isTunnelRunning = status.state === "running";
+    const isTunnelStarting = status.state === "starting";
+    const systemDegraded = isTunnelSystemDegraded(status);
 
-  if (hasProfile) {
-    const summary = findSelectedSummaryNode(status);
-    const rich =
-      status.nodes?.find((n) => n.name === status.active_node) ??
-      status.nodes?.[0] ??
-      null;
-    const rawName =
-      summary?.display_name ||
-      rich?.name ||
-      status.active_node ||
-      status.profile_name ||
-      copy.title;
-    const countryCode = summary?.country_code ?? rich?.country_code ?? null;
-    const flag = countryFlag(countryCode);
-    const protocolPill = (summary?.protocol || rich?.protocol || "").trim() || null;
-    const latencyMs = summary?.latency_ms ?? rich?.delay_ms ?? null;
-    const countryPill = countryCode ? formatCountryWithCode(countryCode) : null;
-    return {
-      title: rawName,
-      flag: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? flag : "",
-      protocolPill,
-      countryPill,
-      latencyMs: typeof latencyMs === "number" ? Math.round(latencyMs) : null,
-      isConnected: isTunnelRunning,
-      isStarting: isTunnelStarting,
-      statusLabel: isTunnelRunning
-        ? "Подключено"
-        : isTunnelStarting
-          ? "Подключаем…"
-          : "Готово",
-      dotTone: isTunnelRunning ? "ok" : isTunnelStarting ? "warn" : "neutral",
-      hasActionTarget: true,
-    };
-  }
+    if (hasProfile) {
+      const summary = findSelectedSummaryNode(status);
+      const rich =
+        status.nodes?.find((n) => n.name === status.active_node) ??
+        status.nodes?.[0] ??
+        null;
+      const rawName =
+        summary?.display_name ||
+        rich?.name ||
+        status.active_node ||
+        status.profile_name ||
+        copy.title;
+      const countryCode = summary?.country_code ?? rich?.country_code ?? null;
+      const flag = countryFlag(countryCode);
+      const protocolPill = (summary?.protocol || rich?.protocol || "").trim() || null;
+      const latencyMs = summary?.latency_ms ?? rich?.delay_ms ?? null;
+      const countryPill = countryCode ? formatCountryWithCode(countryCode) : null;
+      return {
+        title: rawName,
+        flag: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? flag : "",
+        protocolPill,
+        countryPill,
+        latencyMs: typeof latencyMs === "number" ? Math.round(latencyMs) : null,
+        isConnected: isTunnelRunning,
+        isStarting: isTunnelStarting,
+        statusLabel: systemDegraded
+          ? "Только ИИ · системный туннель не активен"
+          : isTunnelRunning
+            ? "Подключено"
+            : isTunnelStarting
+              ? "Подключаем…"
+              : "Готово",
+        dotTone: systemDegraded
+          ? "warn"
+          : isTunnelRunning
+            ? "ok"
+            : isTunnelStarting
+              ? "warn"
+              : "neutral",
+        hasActionTarget: true,
+      };
+    }
 
   const primaryRoute =
     routes.find((r) => r.is_default && r.enabled) ??
@@ -192,6 +207,7 @@ export function CoreTunnelHero({
   onTogglePrimaryRoute,
   onToggleLegacyUpstream,
   isUsingExternalVpn = false,
+  thirdPartyVpnConflict = null,
   osPlatform = detectTunnelPlatform(),
 }: {
   c: CoreTunnelController;
@@ -202,6 +218,7 @@ export function CoreTunnelHero({
   onTogglePrimaryRoute?: (routeId: string, enabled: boolean) => Promise<void> | void;
   onToggleLegacyUpstream?: () => Promise<void> | void;
   isUsingExternalVpn?: boolean;
+  thirdPartyVpnConflict?: string | null;
   osPlatform?: TunnelOsPlatform;
 }) {
   const { status, imported } = c;
@@ -254,7 +271,14 @@ export function CoreTunnelHero({
       : (status.nodes?.map((n) => n.name) ?? []);
   const activeProfileName = (status.profile_name?.trim() || imported?.name?.trim()) || null;
   const displayProfileName = activeProfileName ?? (c.hasProfile ? "Подключённый профиль" : null);
-  const visibleError = c.actionError ?? status.last_error;
+  const rawVisibleError = c.actionError ?? status.last_error;
+  const systemDegraded = isTunnelSystemDegraded(status);
+  const suppressDegradedError =
+    systemDegraded &&
+    rawVisibleError != null &&
+    DEGRADED_BANNER_COVERED_ERROR_RE.test(rawVisibleError);
+  const visibleError =
+    rawVisibleError && !suppressDegradedError ? humanizeTunnelError(rawVisibleError) : null;
 
   const hero = resolveHeroDisplayMeta(status, c.hasProfile, routes, upstream, isUsingExternalVpn);
   const primaryLegacyRoute =
@@ -371,10 +395,19 @@ export function CoreTunnelHero({
             </p>
           )}
 
+          <TunnelStatusBanners
+            status={status}
+            osPlatform={osPlatform}
+            thirdPartyVpnConflict={thirdPartyVpnConflict}
+            retrying={c.busyLifecycle}
+            onRetryTunnel={() => void c.handleRetryTunnel()}
+          />
+
           <TunnelModeSelector
             value={status.tunnel_mode}
             disabled={c.busyMode}
             tunAvailable={status.tun_available}
+            systemDegraded={systemDegraded}
             osPlatform={osPlatform}
             signingGateReason={status.signing_gate_reason}
             onSelect={(modeKey) => void c.handleModeSelect(modeKey)}
@@ -434,6 +467,7 @@ export function CoreTunnelCard(props: CoreTunnelCardProps) {
       onTogglePrimaryRoute={props.onTogglePrimaryRoute}
       onToggleLegacyUpstream={props.onToggleLegacyUpstream}
       isUsingExternalVpn={props.isUsingExternalVpn}
+      thirdPartyVpnConflict={props.thirdPartyVpnConflict}
       osPlatform={props.osPlatform ?? detectTunnelPlatform()}
     />
   );

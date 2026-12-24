@@ -30,13 +30,15 @@ fn step(
 pub(super) fn build_step1(
     target: PreflightTargetAi,
     sysproxy_on: bool,
+    tunnel_active: bool,
     selection: &RouteSelection,
     geo: Option<&CheckResult>,
     exit_cc: &str,
 ) -> PreflightStepResult {
-    let routed = matches!(selection, RouteSelection::Route(_));
+    let routed = tunnel_active || matches!(selection, RouteSelection::Route(_));
+    let connection_on = sysproxy_on || tunnel_active;
     let geo_ok = geo.is_some_and(|g| g.status.is_ok());
-    let (status, summary, hint) = match (sysproxy_on, geo, routed) {
+    let (status, summary, hint) = match (connection_on, geo, routed) {
         (true, Some(g), _) if g.status.is_ok() => (
             PreflightStepStatus::Ok,
             format!(
@@ -57,6 +59,22 @@ pub(super) fn build_step1(
                 target.display_name()
             ),
             Some("Привяжите рабочий зарубежный ключ.".to_string()),
+        ),
+        (_, Some(g), true) if g.status.is_critical() => (
+            PreflightStepStatus::Blocked,
+            format!(
+                "Текущая страна ({exit_cc}) блокируется {} — выберите другой сервер.",
+                target.display_name()
+            ),
+            Some("Выберите зарубежный сервер в разделе «Подключение».".to_string()),
+        ),
+        (true, None, true) if tunnel_active => (
+            PreflightStepStatus::Ok,
+            format!(
+                "{} работает через активное встроенное подключение.",
+                target.display_name()
+            ),
+            None,
         ),
         (_, None, _) if !routed => (
             PreflightStepStatus::Warning,

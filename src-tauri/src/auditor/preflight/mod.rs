@@ -5,7 +5,10 @@ pub mod autofix;
 pub mod runner;
 mod steps;
 
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
+use std::time::Duration;
 
 use crate::auditor::Auditor;
 use crate::claude_telemetry::{self, ClaudeTelemetryApplyReport, ClaudeTelemetryStatus};
@@ -26,6 +29,9 @@ pub use runner::run_preflight_guard_with_env;
 /// Injectable OS/env seam for deterministic E2E testing of Pre-Flight Guard & Rollback.
 pub trait PreflightEnv: Send + Sync {
     fn is_sysproxy_active(&self) -> bool;
+    fn is_tunnel_active(&self) -> bool {
+        false
+    }
     fn enable_sysproxy(&self, pac_url: &str) -> Result<(), String>;
     fn disable_sysproxy(&self) -> Result<(), String>;
     fn detect_third_party_vpn(&self) -> Option<String>;
@@ -58,13 +64,54 @@ pub trait PreflightEnv: Send + Sync {
     fn inspect_claude_autostart(&self) -> ClaudeAutostartStatus;
     fn disable_claude_autostart(&self) -> Result<Option<ClaudeAutostartRollback>, String>;
     fn restore_claude_autostart(&self, rollback: &ClaudeAutostartRollback) -> Result<(), String>;
+
+    fn get_tz_status_bounded<'a>(
+        &'a self,
+        data_dir: &'a Path,
+        target_iana: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<OsTzSyncStatus, String>> + Send + 'a>> {
+        Box::pin(std::future::ready(
+            self.get_tz_status(data_dir, target_iana),
+        ))
+    }
+
+    fn detect_third_party_vpn_bounded(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+        Box::pin(std::future::ready(self.detect_third_party_vpn()))
+    }
+
+    fn inspect_claude_autostart_bounded(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = ClaudeAutostartStatus> + Send + '_>> {
+        Box::pin(std::future::ready(self.inspect_claude_autostart()))
+    }
 }
 
 pub struct RealPreflightEnv;
 
+const OS_PROBE_TIMEOUT: Duration = Duration::from_millis(1200);
+
+fn fallback_claude_autostart_status() -> ClaudeAutostartStatus {
+    ClaudeAutostartStatus {
+        installed: false,
+        platform: crate::autostart::current_platform_name().to_string(),
+        enabled: None,
+        policy_locked: false,
+        source: None,
+        startup_proof: None,
+        can_disable_one_click: false,
+        detail: Some("Проверка автозапуска Claude не успела завершиться вовремя.".to_string()),
+    }
+}
+
 impl PreflightEnv for RealPreflightEnv {
     fn is_sysproxy_active(&self) -> bool {
         crate::sysproxy::is_sysproxy_active()
+    }
+
+    fn is_tunnel_active(&self) -> bool {
+        crate::tunnel::active_mixed_port_addr().is_some()
     }
 
     fn enable_sysproxy(&self, pac_url: &str) -> Result<(), String> {
@@ -178,6 +225,59 @@ impl PreflightEnv for RealPreflightEnv {
         }
         restore_claude_autostart_with(&RealClaudeOsBackend, rollback, None).map(|_| ())
     }
+
+    fn get_tz_status_bounded<'a>(
+        &'a self,
+        data_dir: &'a Path,
+        target_iana: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<OsTzSyncStatus, String>> + Send + 'a>> {
+        let dir = data_dir.to_path_buf();
+        let target = target_iana.map(str::to_string);
+        Box::pin(async move {
+            match tokio::time::timeout(
+                OS_PROBE_TIMEOUT,
+                tokio::task::spawn_blocking(move || {
+                    os_tz::get_os_timezone_sync_status_for_target(&dir, target.as_deref())
+                }),
+            )
+            .await
+            {
+                Ok(Ok(res)) => res,
+                Ok(Err(e)) => Err(format!("Ошибка фоновой проверки пояса: {e}")),
+                Err(_) => Err("Превышено время чтения часового пояса ОС.".to_string()),
+            }
+        })
+    }
+
+    fn detect_third_party_vpn_bounded(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+        Box::pin(async move {
+            tokio::time::timeout(
+                OS_PROBE_TIMEOUT,
+                tokio::task::spawn_blocking(|| RealPreflightEnv.detect_third_party_vpn()),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+        })
+    }
+
+    fn inspect_claude_autostart_bounded(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = ClaudeAutostartStatus> + Send + '_>> {
+        Box::pin(async move {
+            tokio::time::timeout(
+                OS_PROBE_TIMEOUT,
+                tokio::task::spawn_blocking(claude_autostart::get_claude_autostart_status),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_else(fallback_claude_autostart_status)
+        })
+    }
 }
 
 /// Runs the 5-step Pre-Flight Guard check (and safe auto-fixes when `auto_fix == true`).
@@ -220,3 +320,5 @@ pub fn rollback_file_path(data_dir: &Path) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_v50;

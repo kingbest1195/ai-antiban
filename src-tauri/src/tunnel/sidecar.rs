@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tokio::process::Command;
+use tokio::net::TcpStream;
+use tokio::process::{Child, Command};
 
 pub use super::backend::fail_closed_snapshot_from;
 use super::backend::{
@@ -16,7 +17,9 @@ use super::backend::{
 use super::clash_api::ClashApiClient;
 use super::failover::prepare_sidecar_setup;
 use super::integrity::{SidecarManifestEntry, sha256_file_hex, verify_sidecar_integrity};
-use super::sidecar_core::{SidecarCore, SidecarProcessHandle};
+use super::sidecar_core::{
+    SidecarCore, SidecarProcessHandle, build_probe_client, probe_controller_version,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use super::sidecar_ops::capabilities_hash_compute_count;
 pub(super) use super::sidecar_ops::verify_file_sha256_cached;
@@ -32,12 +35,15 @@ pub use super::wintun_helper_cli::{
 };
 use crate::state::CoreTunnelTransportMode;
 
+const DEFAULT_SIDECAR_READINESS_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Manages an isolated external `mihomo` child process via direct `tokio::process::Command`,
 /// SHA-256 verification, loopback Clash REST API control, and live failover polling.
 pub struct MihomoSidecarManager {
     binary_path: PathBuf,
     expected_sha256: Option<String>,
     optional_wintun: Option<(PathBuf, String)>,
+    readiness_timeout: Duration,
     core: SidecarCore,
 }
 
@@ -48,8 +54,28 @@ impl MihomoSidecarManager {
             binary_path,
             expected_sha256: None,
             optional_wintun: None,
+            readiness_timeout: DEFAULT_SIDECAR_READINESS_TIMEOUT,
             core: SidecarCore::new(runtime_dir, dns_journal),
         }
+    }
+
+    pub fn set_readiness_timeout(&mut self, timeout: Duration) {
+        self.readiness_timeout = timeout;
+    }
+
+    pub fn with_readiness_timeout(mut self, timeout: Duration) -> Self {
+        self.readiness_timeout = timeout;
+        self
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_readiness_check_for_test(mut self, enabled: bool) -> Self {
+        self.readiness_timeout = if enabled {
+            DEFAULT_SIDECAR_READINESS_TIMEOUT
+        } else {
+            Duration::ZERO
+        };
+        self
     }
 
     pub fn set_expected_sha256(&mut self, sha256: impl Into<String>) {
@@ -165,7 +191,25 @@ impl MihomoSidecarManager {
         .kill_on_drop(true);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x0800_0000);
-        let child = cmd.spawn()?;
+        let mut child = cmd.spawn()?;
+        if self.readiness_timeout > Duration::ZERO
+            && let Err(err) = Self::wait_for_sidecar_ready(
+                &mut child,
+                cfg.controller_port,
+                &cfg.controller_secret,
+                cfg.mixed_port,
+                self.readiness_timeout,
+            )
+            .await
+        {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            for fwd in setup.forwarders {
+                fwd.shutdown().await;
+            }
+            let _ = tokio::fs::remove_file(&config_path).await;
+            return Err(err);
+        }
         self.core
             .activate_running(
                 cfg,
@@ -177,6 +221,52 @@ impl MihomoSidecarManager {
             )
             .await;
         Ok(())
+    }
+
+    async fn wait_for_sidecar_ready(
+        child: &mut Child,
+        controller_port: u16,
+        controller_secret: &str,
+        mixed_port: u16,
+        timeout: Duration,
+    ) -> Result<(), TunnelError> {
+        let client = build_probe_client(Duration::from_millis(400)).ok_or_else(|| {
+            TunnelError::ClashApiError("failed to initialize readiness probe client".to_string())
+        })?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    return Err(TunnelError::ProcessExited(format!(
+                        "mihomo sidecar exited before listeners became ready ({status})"
+                    )));
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    return Err(TunnelError::ProcessExited(format!(
+                        "mihomo sidecar status check failed: {err}"
+                    )));
+                }
+            }
+            let ctrl_ready =
+                probe_controller_version(&client, controller_port, controller_secret).await;
+            let mixed_ready = ctrl_ready
+                && tokio::time::timeout(
+                    Duration::from_millis(250),
+                    TcpStream::connect(("127.0.0.1", mixed_port)),
+                )
+                .await
+                .is_ok_and(|res| res.is_ok());
+            if ctrl_ready && mixed_ready {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(TunnelError::ClashApiError(format!(
+                    "mihomo controller/mixed listeners on 127.0.0.1:{controller_port}/{mixed_port} did not become ready in time"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
     }
 
     async fn reload_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {

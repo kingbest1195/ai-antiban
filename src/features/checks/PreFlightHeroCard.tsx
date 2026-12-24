@@ -24,6 +24,7 @@ import { PreFlightClaudeAutostartBanner } from "./PreFlightClaudeAutostartBanner
 export interface PreFlightHeroCardProps {
   onToast?: ShowToast;
   onPreflightDone?: (report: PreflightReport) => void;
+  onPreflightReport?: (report: PreflightReport) => void;
   initialReport?: PreflightReport | null;
   initialClaudeAutostart?: ClaudeAutostartStatus | null;
 }
@@ -106,6 +107,7 @@ function stepBadge(status: PreflightStepStatus, hasReport: boolean): string | nu
 export function PreFlightHeroCard({
   onToast,
   onPreflightDone,
+  onPreflightReport,
   initialReport = null,
   initialClaudeAutostart,
 }: PreFlightHeroCardProps) {
@@ -153,17 +155,23 @@ export function PreFlightHeroCard({
         const next = await runPreflightGuard(nextTarget, false, false);
         setReport(next);
         setCanRollback(next.can_rollback);
+        onPreflightReport?.(next);
       } catch {
         // Фоновая автопроверка не мешает экрану при старте.
       } finally {
         setChecking(false);
       }
     },
-    [],
+    [onPreflightReport],
   );
 
   useEffect(() => {
-    if (initialReport && target === initialReport.target) return;
+    if (initialReport && initialReport.target === target) {
+      setReport((prev) => prev ?? initialReport);
+      setCanRollback((prev) => prev || Boolean(initialReport.can_rollback));
+      setChecking(false);
+      return;
+    }
     let active = true;
     setChecking(true);
     runPreflightGuard(target, false, false)
@@ -171,6 +179,7 @@ export function PreFlightHeroCard({
         if (!active) return;
         setReport(next);
         setCanRollback(next.can_rollback);
+        onPreflightReport?.(next);
       })
       .catch(() => {})
       .finally(() => {
@@ -179,7 +188,7 @@ export function PreFlightHeroCard({
     return () => {
       active = false;
     };
-  }, [initialReport, target]);
+  }, [initialReport, onPreflightReport, target]);
 
   const targetLabel = TARGET_OPTIONS.find((item) => item.id === target)?.label ?? "Claude";
   const steps = report?.steps ?? DEFAULT_STEPS;
@@ -198,6 +207,7 @@ export function PreFlightHeroCard({
       const next = await runPreflightGuard(target, true, true);
       setReport(next);
       setCanRollback(next.can_rollback);
+      onPreflightReport?.(next);
       onPreflightDone?.(next);
       if (next.green_light) {
         onToast?.(
@@ -217,7 +227,7 @@ export function PreFlightHeroCard({
     } finally {
       setFixing(false);
     }
-  }, [busy, target, targetLabel, onPreflightDone, onToast]);
+  }, [busy, target, targetLabel, onPreflightDone, onPreflightReport, onToast]);
 
   const handleRollback = useCallback(async () => {
     if (rollingBack) return;

@@ -1,5 +1,5 @@
-//! Native start times of the *main* process of AI desktop apps (ChatGPT / Claude / Cursor /
-//! Antigravity / VSCode) for "Startup Proof": did the app start after Zastava enabled protection?
+//! Native start times of the *main* process of AI desktop apps (ChatGPT / Claude / Codex /
+//! Cursor / Antigravity / VSCode) for "Startup Proof": did the app start after Zastava enabled protection?
 //!
 //! - macOS: `libproc` (`proc_listallpids` + `proc_pidpath` + `proc_pidinfo(PROC_PIDTBSDINFO)`),
 //!   no `ps`/shell spawn. Only `<App>.app/Contents/MacOS/<Exe>` counts (e.g.
@@ -17,47 +17,73 @@
 /// Descriptor of one supported AI desktop app for process start probing.
 struct AiAppSpec {
     name: &'static str,
-    mac_bundle: &'static str,
-    mac_exe: &'static str,
+    mac_bundles: &'static [&'static str],
     win_exe: &'static str,
 }
 
+const fn app_spec(
+    name: &'static str,
+    mac_bundles: &'static [&'static str],
+    win_exe: &'static str,
+) -> AiAppSpec {
+    AiAppSpec {
+        name,
+        mac_bundles,
+        win_exe,
+    }
+}
+
 /// Supported AI desktop apps in canonical output order.
-const AI_APPS: [AiAppSpec; 5] = [
-    AiAppSpec {
-        name: "ChatGPT",
-        mac_bundle: "ChatGPT.app",
-        mac_exe: "ChatGPT",
-        win_exe: "chatgpt.exe",
-    },
-    AiAppSpec {
-        name: "Claude",
-        mac_bundle: "Claude.app",
-        mac_exe: "Claude",
-        win_exe: "claude.exe",
-    },
-    AiAppSpec {
-        name: "Cursor",
-        mac_bundle: "Cursor.app",
-        mac_exe: "Cursor",
-        win_exe: "cursor.exe",
-    },
-    AiAppSpec {
-        name: "Antigravity",
-        mac_bundle: "Antigravity.app",
-        mac_exe: "Antigravity",
-        win_exe: "antigravity.exe",
-    },
-    AiAppSpec {
-        name: "VSCode",
-        mac_bundle: "Visual Studio Code.app",
-        mac_exe: "Electron",
-        win_exe: "code.exe",
-    },
+const AI_APPS: [AiAppSpec; 6] = [
+    app_spec("ChatGPT", &["chatgpt.app"], "chatgpt.exe"),
+    app_spec("Claude", &["claude.app"], "claude.exe"),
+    app_spec("Codex", &["codex.app"], "codex.exe"),
+    app_spec("Cursor", &["cursor.app"], "cursor.exe"),
+    app_spec("Antigravity", &["antigravity.app"], "antigravity.exe"),
+    app_spec(
+        "VSCode",
+        &[
+            "visual studio code.app",
+            "visual studio code - insiders.app",
+            "vscodium.app",
+        ],
+        "code.exe",
+    ),
 ];
 
-/// Windows directories where a same-named binary is a CLI, not the desktop app (e.g. Claude Code).
-const WINDOWS_CLI_DIRS: [&str; 4] = [".claude", ".local", "node_modules", "npm"];
+/// Path markers where a same-named binary is a CLI/helper, not the desktop app.
+const CLI_INSTALL_MARKERS: [&str; 15] = [
+    "/.claude/",
+    "/.codex/",
+    "/.local/",
+    "/node_modules/",
+    "/npm/",
+    "/nodejs/",
+    "/nvm/",
+    "/fnm/",
+    "/bun/",
+    "/cargo/",
+    "/scoop/",
+    "/homebrew/",
+    "/usr/local/bin/",
+    "/codex-cli/",
+    "/codex_cli/",
+];
+
+const WINDOWS_CLI_DIRS: [&str; 12] = [
+    ".claude",
+    ".codex",
+    ".local",
+    "node_modules",
+    "npm",
+    "nodejs",
+    "nvm",
+    "fnm",
+    "bun",
+    "cargo",
+    "scoop",
+    "homebrew",
+];
 
 /// Epoch-ms start of the main process of one running AI app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,24 +113,62 @@ pub fn filetime_to_epoch_ms(low: u32, high: u32) -> Option<u64> {
 /// app's MAIN process; Electron helpers, updaters and CLI tools of the same vendor return `None`.
 pub fn classify_ai_main_image(image: &str) -> Option<&'static str> {
     let norm = image.trim().replace('\\', "/");
+    if norm.is_empty() {
+        return None;
+    }
+    let norm_lower = norm.to_ascii_lowercase();
     let parts: Vec<&str> = norm.split('/').filter(|p| !p.is_empty()).collect();
     let file = *parts.last()?;
+    let lower = file.to_ascii_lowercase();
 
-    // macOS: `<Bundle>.app/Contents/MacOS/<Exe>`.
-    if let [.., bundle, "Contents", "MacOS", exe] = parts.as_slice() {
+    // macOS: `<Bundle>.app/Contents/MacOS/<Exe>`, ignoring nested helper/framework bundles.
+    if let [prefix @ .., bundle, "Contents", "MacOS", _exe] = parts.as_slice() {
+        let nested = prefix.iter().any(|seg| {
+            matches!(
+                seg.to_ascii_lowercase().as_str(),
+                "frameworks" | "helpers" | "plugins" | "library"
+            )
+        });
+        if nested {
+            return None;
+        }
+        let bundle_lower = bundle.to_ascii_lowercase();
         return AI_APPS
             .iter()
-            .find(|app| *bundle == app.mac_bundle && *exe == app.mac_exe)
+            .find(|app| app.mac_bundles.contains(&bundle_lower.as_str()))
             .map(|app| app.name);
     }
+    if norm_lower.contains(".app/contents/") {
+        return None;
+    }
 
-    // Windows: `<exe>` (any directory), except known CLI install locations.
-    let lower = file.to_ascii_lowercase();
-    let app = AI_APPS.iter().find(|app| lower == app.win_exe)?;
-    let in_cli_dir = parts[..parts.len() - 1]
+    let in_cli_dir = CLI_INSTALL_MARKERS.iter().any(|m| norm_lower.contains(m))
+        || parts[..parts.len() - 1]
+            .iter()
+            .any(|d| WINDOWS_CLI_DIRS.iter().any(|c| d.eq_ignore_ascii_case(c)));
+    if in_cli_dir {
+        return None;
+    }
+
+    // Windows MSIX Codex Desktop path vs CLI (consistent with running_apps.rs).
+    if (norm_lower.contains("windowsapps/openai.codex_")
+        || norm_lower.contains("openai.codex_")
+        || norm_lower.contains("codex desktop")
+        || norm_lower.contains("codex-desktop"))
+        && (lower == "codex.exe" || file == "Codex")
+    {
+        return Some("Codex");
+    }
+
+    // Desktop AI apps & IDEs on Windows: lowercase `codex.exe` outside Codex Desktop/MSIX is CLI.
+    if lower == "codex.exe" {
+        return (file.starts_with('C')).then_some("Codex");
+    }
+
+    AI_APPS
         .iter()
-        .any(|d| WINDOWS_CLI_DIRS.iter().any(|c| d.eq_ignore_ascii_case(c)));
-    (!in_cli_dir).then_some(app.name)
+        .find(|app| lower == app.win_exe)
+        .map(|app| app.name)
 }
 
 /// Classification result for a Windows AI app process via Parent-PID tree inspection.
@@ -239,6 +303,7 @@ pub fn short_name_for_label(label: &str) -> Option<&'static str> {
     match label {
         "Claude Desktop" => Some("Claude"),
         "ChatGPT Desktop" => Some("ChatGPT"),
+        "Codex" | "Codex Desktop" => Some("Codex"),
         "Cursor IDE" => Some("Cursor"),
         "Antigravity" => Some("Antigravity"),
         "VSCode" | "VS Code" | "Visual Studio Code" => Some("VSCode"),

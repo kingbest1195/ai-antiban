@@ -75,7 +75,7 @@ unsafe extern "C" {
         allocator: *const c_void,
         name: *const c_void,
         callout: Option<ScDynamicStoreCallBack>,
-        context: *mut ScDynamicStoreContext,
+        context: *mut c_void,
     ) -> *const c_void;
     fn SCDynamicStoreSetNotificationKeys(
         store: *const c_void,
@@ -167,7 +167,7 @@ unsafe fn register_sc_dynamic_store(
             ptr::null(),
             name,
             Some(sc_network_callback),
-            &mut sc_ctx as *mut ScDynamicStoreContext,
+            (&raw mut sc_ctx).cast(),
         )
     };
     unsafe { CFRelease(name) };

@@ -17,15 +17,18 @@ use super::backend::{
 };
 use super::integrity::EMBEDDED_MIHOMO_SHA256;
 use super::macos_ne_ipc::{
-    MacOsNeController, NeControlResponse, NeStartParams, ZastavaNeHostController,
+    InProcessNeHostController, MacOsNeController, NeControlResponse, NeStartParams,
 };
-pub use super::macos_ne_watchdog::build_ne_excluded_cidrs;
 use super::macos_ne_watchdog::{
-    NeActiveState, check_ne_watchdog_healthy, decorate_status_with, set_ne_fallback,
+    NeActiveState, check_ne_watchdog_healthy, decorate_status_with,
+    detect_primary_physical_interface, resolve_node_server_ips, sanitize_ne_fallback_message,
+    set_ne_fallback,
+};
+pub use super::macos_ne_watchdog::{
+    build_ne_excluded_cidrs, build_ne_excluded_cidrs_with_resolved,
 };
 use super::macos_signing_gate::{macos_tun_capabilities_in_dir, resolve_macos_sidecar_path};
 use super::sidecar::MihomoSidecarManager;
-use super::sidecar_core::{build_probe_client, probe_controller_version};
 use crate::state::{CoreTunnelMode, CoreTunnelTransportMode};
 
 const DEFAULT_NE_MTU: u16 = 1500;
@@ -38,6 +41,8 @@ pub struct AppleNeTunnelBackend {
     inner: Arc<MihomoSidecarManager>,
     controller: Arc<dyn MacOsNeController>,
     gate_probe: Arc<dyn Fn() -> TunnelCapabilities + Send + Sync>,
+    primary_iface_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    primary_iface_cache: Mutex<Option<String>>,
     ne_state: Arc<Mutex<NeActiveState>>,
     readiness_timeout: Duration,
     bg_watchdog_interval: Duration,
@@ -52,12 +57,14 @@ impl AppleNeTunnelBackend {
         if let Some(sha) = EMBEDDED_MIHOMO_SHA256 {
             inner = inner.with_expected_sha256(sha);
         }
-        let controller = Arc::new(ZastavaNeHostController::for_exe_dir(&sidecar_dir));
+        let controller = Arc::new(InProcessNeHostController::for_exe_dir(&sidecar_dir));
         let gate_dir = sidecar_dir;
         Self {
             inner: Arc::new(inner),
             controller,
             gate_probe: Arc::new(move || macos_tun_capabilities_in_dir(&gate_dir)),
+            primary_iface_probe: Arc::new(detect_primary_physical_interface),
+            primary_iface_cache: Mutex::new(None),
             ne_state: Arc::new(Mutex::new(NeActiveState::default())),
             readiness_timeout: DEFAULT_READINESS_TIMEOUT,
             bg_watchdog_interval: DEFAULT_NE_BG_WATCHDOG_INTERVAL,
@@ -99,8 +106,18 @@ impl AppleNeTunnelBackend {
         self.gate_probe = gate_probe;
         self
     }
+    pub fn with_primary_interface_probe(
+        mut self,
+        probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    ) -> Self {
+        self.primary_iface_probe = probe;
+        self
+    }
     pub fn with_readiness_timeout(mut self, timeout: Duration) -> Self {
         self.readiness_timeout = timeout;
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.set_readiness_timeout(timeout);
+        }
         self
     }
     pub fn with_status_callback(self, callback: TunnelStatusCallback) -> Self {
@@ -244,31 +261,21 @@ impl AppleNeTunnelBackend {
         }
     }
 
-    async fn wait_for_sidecar_readiness(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
-        let client = build_probe_client(Duration::from_millis(400)).ok_or_else(|| {
-            TunnelError::ClashApiError("failed to initialize readiness probe client".to_string())
-        })?;
-        let deadline = Instant::now() + self.readiness_timeout;
-        loop {
-            let st = self.inner.status().await?;
-            if st.state != TunnelLifecycleState::Running {
-                return Err(TunnelError::ProcessExited(st.last_error.unwrap_or_else(
-                    || "mihomo sidecar exited before controller ready".to_string(),
-                )));
-            }
-            if probe_controller_version(&client, cfg.controller_port, &cfg.controller_secret).await
-            {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                let _ = self.inner.stop().await;
-                return Err(TunnelError::ClashApiError(format!(
-                    "mihomo controller on 127.0.0.1:{} did not become ready in time",
-                    cfg.controller_port
-                )));
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+    fn resolve_primary_interface(
+        &self,
+        explicit: Option<String>,
+        fallback_cache: bool,
+    ) -> Option<String> {
+        let live = explicit.or_else(|| (self.primary_iface_probe)());
+        let mut cache = self
+            .primary_iface_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(iface) = live {
+            *cache = Some(iface.clone());
+            return Some(iface);
         }
+        if fallback_cache { cache.clone() } else { None }
     }
 
     async fn start_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
@@ -278,6 +285,10 @@ impl AppleNeTunnelBackend {
             self.clear_ne_state();
             let _ = self.controller.stop_ne().await;
             return self.inner.start(&sidecar_cfg).await;
+        }
+        if cfg!(target_os = "macos") && cfg.mode == CoreTunnelMode::FullVpnExceptRu {
+            sidecar_cfg.primary_interface =
+                self.resolve_primary_interface(sidecar_cfg.primary_interface.take(), true);
         }
         let caps = self.capabilities();
         self.clear_ne_state();
@@ -289,13 +300,16 @@ impl AppleNeTunnelBackend {
             );
             return Ok(());
         }
-        if self.readiness_timeout > Duration::ZERO {
-            self.wait_for_sidecar_readiness(cfg).await?;
-        }
+        let resolved_ips = if cfg.mode == CoreTunnelMode::FullVpnExceptRu {
+            resolve_node_server_ips(cfg).await
+        } else {
+            Vec::new()
+        };
         let params = NeStartParams {
             mixed_port: cfg.mixed_port,
+            dns_port: cfg.dns_port,
             tunnel_mode: tunnel_mode_wire_name(cfg.mode).to_string(),
-            excluded_cidrs: build_ne_excluded_cidrs(cfg),
+            excluded_cidrs: build_ne_excluded_cidrs_with_resolved(cfg, &resolved_ips),
             dns_servers: vec!["1.1.1.1".to_string(), "8.8.8.8".to_string()],
             mtu: DEFAULT_NE_MTU,
         };
@@ -324,14 +338,14 @@ impl AppleNeTunnelBackend {
                     "tunnel:ne",
                     &format!("NE approval required; fallback to MixedPortSidecar: {message}"),
                 );
-                set_ne_fallback(&self.ne_state, message);
+                set_ne_fallback(&self.ne_state, sanitize_ne_fallback_message(&message));
             }
             Ok(NeControlResponse::Error { code, message }) => {
                 crate::diagnostics::record(
                     "tunnel:ne",
                     &format!("NE error ({code}); fallback to MixedPortSidecar: {message}"),
                 );
-                set_ne_fallback(&self.ne_state, message);
+                set_ne_fallback(&self.ne_state, sanitize_ne_fallback_message(&message));
             }
             Ok(_) => {
                 crate::diagnostics::record(
@@ -344,16 +358,12 @@ impl AppleNeTunnelBackend {
                 );
             }
             Err(err) => {
+                let raw = err.to_string();
                 crate::diagnostics::record(
                     "tunnel:ne",
-                    &format!("NE start IPC error; fallback to MixedPortSidecar: {err}"),
+                    &format!("NE start IPC error; fallback to MixedPortSidecar: {raw}"),
                 );
-                set_ne_fallback(
-                    &self.ne_state,
-                    format!(
-                        "Системное расширение macOS временно недоступно ({err}); используется локальный шлюз"
-                    ),
-                );
+                set_ne_fallback(&self.ne_state, sanitize_ne_fallback_message(&raw));
             }
         }
         if let Ok(st) = self.inner.status().await {
@@ -365,6 +375,13 @@ impl AppleNeTunnelBackend {
     async fn reload_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
         let mut sidecar_cfg = cfg.clone();
         sidecar_cfg.tun_enabled = false;
+        if cfg!(target_os = "macos")
+            && cfg.mode == CoreTunnelMode::FullVpnExceptRu
+            && cfg.transport != CoreTunnelTransportMode::PacCompat
+        {
+            sidecar_cfg.primary_interface =
+                self.resolve_primary_interface(sidecar_cfg.primary_interface.take(), true);
+        }
         let res = self.inner.reload(&sidecar_cfg).await;
         if res.is_err()
             && self.inner.status().await?.state != TunnelLifecycleState::Running
@@ -383,6 +400,10 @@ impl AppleNeTunnelBackend {
         self.abort_ne_watchdog();
         let _ = self.controller.stop_ne().await;
         self.clear_ne_state();
+        *self
+            .primary_iface_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
         self.inner.stop().await
     }
 
@@ -451,6 +472,9 @@ impl TunnelBackend for AppleNeTunnelBackend {
         timeout_ms: u32,
     ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
         Box::pin(self.inner.test_node_delay(node, timeout_ms))
+    }
+    fn active_utun_interface(&self) -> Option<String> {
+        self.ne_utun_interface()
     }
     fn set_status_callback(&self, callback: TunnelStatusCallback) {
         AppleNeTunnelBackend::set_status_callback(self, callback);

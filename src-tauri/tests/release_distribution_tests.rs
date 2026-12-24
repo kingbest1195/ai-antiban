@@ -208,7 +208,12 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     assert!(inside_out_step.contains("scripts/build-macos-sysext.sh"));
     assert!(inside_out_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
     assert!(inside_out_step.contains("io.zastava.desktop.packet-tunnel.systemextension"));
-    assert!(inside_out_step.contains("Contents/MacOS/zastava-ne-host"));
+    assert!(inside_out_step.contains("Contents/Frameworks/libzastava_ne_host.dylib"));
+    assert!(inside_out_step.contains("[ ! -e \"$app_path/Contents/MacOS/zastava-ne-host\" ]"));
+    assert!(!inside_out_step.contains("[ -x \"$app_path/Contents/MacOS/zastava-ne-host\" ]"));
+    assert!(!inside_out_step.contains(
+        "codesign --verify --strict --verbose=2 \"$app_path/Contents/MacOS/zastava-ne-host\""
+    ));
     assert!(inside_out_step.contains("APPLE_PROVISIONING_PROFILE_APP_B64"));
     assert!(inside_out_step.contains("APPLE_PROVISIONING_PROFILE_SYSEXT_B64"));
     assert!(inside_out_step.contains("::warning::APPLE_PROVISIONING_PROFILE_APP_B64"));
@@ -239,6 +244,8 @@ fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract
     let app_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaApp.entitlements");
     let swift = include_str!("../macos/ZastavaPacketTunnel/PacketTunnelProvider.swift");
     let ne_host_swift = include_str!("../macos/ZastavaNeHost/main.swift");
+    let info_plist = include_str!("../Info.plist");
+    let build_sysext_sh = include_str!("../../scripts/build-macos-sysext.sh");
 
     assert!(plist.contains("io.zastava.desktop.packet-tunnel"));
     assert!(plist.contains("com.apple.networkextension.packet-tunnel"));
@@ -255,10 +262,30 @@ fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract
     assert!(swift.contains("NEPacketTunnelNetworkSettings"));
     assert!(swift.contains("NEProxySettings"));
     assert!(swift.contains("198.18.0.1"));
+    assert!(swift.contains("198.19.0.1"));
+    assert!(swift.contains("198.19.0.2"));
     assert!(swift.contains("handleAppMessage"));
     assert!(swift.contains("startTunnel"));
-    assert!(!swift.contains("NEIPv4Route.default()"));
-    assert!(!swift.contains("NEIPv6Route.default()"));
+    assert!(swift.contains("zastava_tun_start"));
+    assert!(swift.contains("zastava_tun_push_packet"));
+    assert!(swift.contains("zastava_tun_stop"));
+    assert!(swift.contains("usesL3Tun"));
+    assert!(swift.contains("tunnelMode == \"full_vpn_except_ru\" && dnsPort > 0"));
+    assert!(swift.contains("if config.usesL3Tun {"));
+    assert!(swift.contains("NEIPv4Route.default()"));
+    assert!(swift.contains("ipv4.excludedRoutes = excludedV4"));
+    assert!(swift.contains("127.0.0.0/8"));
+    assert!(swift.contains("10.0.0.0/8"));
+    assert!(swift.contains("172.16.0.0/12"));
+    assert!(swift.contains("192.168.0.0/16"));
+    assert!(swift.contains("169.254.0.0/16"));
+    assert!(swift.contains("NEIPv6Settings"));
+    assert!(swift.contains("fd00:198:19::1"));
+    assert!(swift.contains("NEIPv6Route.default()"));
+    assert!(swift.contains("ipv6.excludedRoutes = buildExcludedV6Routes"));
+    assert!(swift.contains("::1/128"));
+    assert!(swift.contains("fe80::/10"));
+    assert!(swift.contains("fc00::/7"));
     assert!(!swift.contains("ne-control.sock"));
     assert!(!swift.contains("homeDirectoryForCurrentUser"));
 
@@ -266,4 +293,17 @@ fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract
     assert!(ne_host_swift.contains("NETunnelProviderManager"));
     assert!(ne_host_swift.contains("sendProviderMessage"));
     assert!(ne_host_swift.contains("io.zastava.desktop.packet-tunnel"));
+    assert!(ne_host_swift.contains("zastava_ne_request_json"));
+    assert!(ne_host_swift.contains("zastava_ne_free_string"));
+    assert!(ne_host_swift.contains("NSLock"));
+    assert!(!ne_host_swift.contains("dispatchMain()"));
+    assert!(!ne_host_swift.contains("exit(0)"));
+
+    assert!(info_plist.contains("NSSystemExtensionUsageDescription"));
+    assert!(build_sysext_sh.contains("Contents/Frameworks/libzastava_ne_host.dylib"));
+    assert!(build_sysext_sh.contains("@rpath/libzastava_ne_host.dylib"));
+    assert!(
+        !build_sysext_sh
+            .contains("cp -f \"$HOST_BIN\" \"$APP_BUNDLE/Contents/MacOS/zastava-ne-host\"")
+    );
 }

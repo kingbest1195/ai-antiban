@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds universal (arm64 + x86_64) MIT Swift artifacts for macOS NetworkExtension:
 #   1. io.zastava.desktop.packet-tunnel.systemextension (NEPacketTunnelProvider)
-#   2. zastava-ne-host (OSSystemExtensionManager + NETunnelProviderManager CLI host)
+#   2. libzastava_ne_host.dylib (in-process OSSystemExtensionManager + NETunnelProviderManager dylib)
 #
 # Runs only when `--build` is passed or `APPLE_SIGNING_ENABLED=true`.
 # When Apple Developer ID signing is disabled (and `--build` is omitted), exits 0 cleanly.
@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC_DIR="$REPO_ROOT/src-tauri/macos/ZastavaPacketTunnel"
 HOST_SRC_DIR="$REPO_ROOT/src-tauri/macos/ZastavaNeHost"
+TUN2SOCKS_DIR="$REPO_ROOT/src-tauri/macos/zastava-tun2socks"
 
 FORCE_BUILD=false
 OUT_DIR=""
@@ -71,7 +72,9 @@ for req in \
   "$SRC_DIR/Info.plist" \
   "$SRC_DIR/ZastavaPacketTunnel.entitlements" \
   "$SRC_DIR/ZastavaApp.entitlements" \
-  "$HOST_SRC_DIR/main.swift"; do
+  "$HOST_SRC_DIR/main.swift" \
+  "$TUN2SOCKS_DIR/Cargo.toml" \
+  "$TUN2SOCKS_DIR/ZastavaTun2Socks.h"; do
   if [ ! -f "$req" ]; then
     echo "Missing required macOS NetworkExtension source file: $req" >&2
     exit 1
@@ -96,64 +99,100 @@ SWIFT_SOURCES=(
   "$SRC_DIR/PacketTunnelProvider.swift"
 )
 
-echo "Compiling ZastavaPacketTunnel (arm64-apple-macosx${DEPLOYMENT_TARGET})..."
-swiftc \
-  -O \
-  -module-name ZastavaPacketTunnel \
-  -target "arm64-apple-macosx${DEPLOYMENT_TARGET}" \
-  "${SWIFT_SOURCES[@]}" \
-  -framework Foundation \
-  -framework NetworkExtension \
-  -o "$WORK_DIR/ZastavaPacketTunnel-arm64"
+REQ_ARCH="${ARCHS:-}"
+case "$REQ_ARCH" in
+  arm64|aarch64)
+    TARGET_ARCHS=("arm64")
+    ;;
+  x86_64)
+    TARGET_ARCHS=("x86_64")
+    ;;
+  "")
+    TARGET_ARCHS=("arm64" "x86_64")
+    ;;
+  *)
+    echo "Unsupported ARCHS='$REQ_ARCH' (expected arm64, x86_64, or unset for universal)" >&2
+    exit 2
+    ;;
+esac
 
-echo "Compiling ZastavaPacketTunnel (x86_64-apple-macosx${DEPLOYMENT_TARGET})..."
-swiftc \
-  -O \
-  -module-name ZastavaPacketTunnel \
-  -target "x86_64-apple-macosx${DEPLOYMENT_TARGET}" \
-  "${SWIFT_SOURCES[@]}" \
-  -framework Foundation \
-  -framework NetworkExtension \
-  -o "$WORK_DIR/ZastavaPacketTunnel-x86_64"
+build_tun2socks_arch() {
+  local swift_arch="$1"
+  local rust_target
+  if [ "$swift_arch" = "arm64" ]; then
+    rust_target="aarch64-apple-darwin"
+  else
+    rust_target="x86_64-apple-darwin"
+  fi
+  echo "Building libzastava_tun2socks.a ($rust_target)..."
+  cargo build --release --manifest-path "$TUN2SOCKS_DIR/Cargo.toml" --target "$rust_target"
+  cp -f "$TUN2SOCKS_DIR/target/$rust_target/release/libzastava_tun2socks.a" \
+    "$WORK_DIR/libzastava_tun2socks-${swift_arch}.a"
+}
 
-echo "Creating universal ZastavaPacketTunnel Mach-O binary via lipo..."
-lipo -create \
-  "$WORK_DIR/ZastavaPacketTunnel-arm64" \
-  "$WORK_DIR/ZastavaPacketTunnel-x86_64" \
-  -output "$BUNDLE_DIR/Contents/MacOS/ZastavaPacketTunnel"
+TUN_LIBS=()
+for arch in "${TARGET_ARCHS[@]}"; do
+  build_tun2socks_arch "$arch"
+  TUN_LIBS+=("$WORK_DIR/libzastava_tun2socks-${arch}.a")
+done
+
+if [ "${#TUN_LIBS[@]}" -eq 2 ]; then
+  echo "Creating universal libzastava_tun2socks.a via lipo..."
+  lipo -create "${TUN_LIBS[@]}" -output "$WORK_DIR/libzastava_tun2socks.a"
+else
+  cp -f "${TUN_LIBS[0]}" "$WORK_DIR/libzastava_tun2socks.a"
+fi
+
+SYSEXT_BINS=()
+HOST_DYLIBS=()
+for arch in "${TARGET_ARCHS[@]}"; do
+  echo "Compiling ZastavaPacketTunnel (${arch}-apple-macosx${DEPLOYMENT_TARGET})..."
+  swiftc \
+    -O \
+    -module-name ZastavaPacketTunnel \
+    -target "${arch}-apple-macosx${DEPLOYMENT_TARGET}" \
+    -import-objc-header "$TUN2SOCKS_DIR/ZastavaTun2Socks.h" \
+    "${SWIFT_SOURCES[@]}" \
+    -L "$WORK_DIR" \
+    -lzastava_tun2socks \
+    -framework Foundation \
+    -framework NetworkExtension \
+    -o "$WORK_DIR/ZastavaPacketTunnel-${arch}"
+  SYSEXT_BINS+=("$WORK_DIR/ZastavaPacketTunnel-${arch}")
+
+  echo "Compiling libzastava_ne_host.dylib (${arch}-apple-macosx${DEPLOYMENT_TARGET})..."
+  swiftc \
+    -O \
+    -parse-as-library \
+    -emit-library \
+    -module-name ZastavaNeHost \
+    -target "${arch}-apple-macosx${DEPLOYMENT_TARGET}" \
+    -Xlinker -install_name -Xlinker "@rpath/libzastava_ne_host.dylib" \
+    "$HOST_SRC_DIR/main.swift" \
+    -framework Foundation \
+    -framework NetworkExtension \
+    -framework SystemExtensions \
+    -o "$WORK_DIR/libzastava_ne_host-${arch}.dylib"
+  HOST_DYLIBS+=("$WORK_DIR/libzastava_ne_host-${arch}.dylib")
+done
+
+if [ "${#SYSEXT_BINS[@]}" -eq 2 ]; then
+  echo "Creating universal ZastavaPacketTunnel Mach-O binary via lipo..."
+  lipo -create "${SYSEXT_BINS[@]}" -output "$BUNDLE_DIR/Contents/MacOS/ZastavaPacketTunnel"
+else
+  cp -f "${SYSEXT_BINS[0]}" "$BUNDLE_DIR/Contents/MacOS/ZastavaPacketTunnel"
+fi
 chmod 0755 "$BUNDLE_DIR/Contents/MacOS/ZastavaPacketTunnel"
 
-HOST_BIN="$OUT_DIR/zastava-ne-host"
-rm -f "$HOST_BIN"
-
-echo "Compiling ZastavaNeHost (arm64-apple-macosx${DEPLOYMENT_TARGET})..."
-swiftc \
-  -O \
-  -module-name ZastavaNeHost \
-  -target "arm64-apple-macosx${DEPLOYMENT_TARGET}" \
-  "$HOST_SRC_DIR/main.swift" \
-  -framework Foundation \
-  -framework NetworkExtension \
-  -framework SystemExtensions \
-  -o "$WORK_DIR/zastava-ne-host-arm64"
-
-echo "Compiling ZastavaNeHost (x86_64-apple-macosx${DEPLOYMENT_TARGET})..."
-swiftc \
-  -O \
-  -module-name ZastavaNeHost \
-  -target "x86_64-apple-macosx${DEPLOYMENT_TARGET}" \
-  "$HOST_SRC_DIR/main.swift" \
-  -framework Foundation \
-  -framework NetworkExtension \
-  -framework SystemExtensions \
-  -o "$WORK_DIR/zastava-ne-host-x86_64"
-
-echo "Creating universal zastava-ne-host Mach-O binary via lipo..."
-lipo -create \
-  "$WORK_DIR/zastava-ne-host-arm64" \
-  "$WORK_DIR/zastava-ne-host-x86_64" \
-  -output "$HOST_BIN"
-chmod 0755 "$HOST_BIN"
+HOST_DYLIB="$OUT_DIR/libzastava_ne_host.dylib"
+rm -f "$HOST_DYLIB"
+if [ "${#HOST_DYLIBS[@]}" -eq 2 ]; then
+  echo "Creating universal libzastava_ne_host.dylib Mach-O library via lipo..."
+  lipo -create "${HOST_DYLIBS[@]}" -output "$HOST_DYLIB"
+else
+  cp -f "${HOST_DYLIBS[0]}" "$HOST_DYLIB"
+fi
+chmod 0755 "$HOST_DYLIB"
 
 # Render Info.plist: resolve Xcode-style placeholders for direct swiftc bundling.
 TEAM_ID="${ZASTAVA_APPLE_TEAM_ID:-${APPLE_TEAM_ID:-}}"
@@ -186,13 +225,13 @@ fi
 
 if [ -n "$SIGN_IDENTITY" ]; then
   if [ "$SIGN_IDENTITY" = "-" ]; then
-    echo "Ad-hoc signing $BUNDLE_NAME and zastava-ne-host (local test mode, no restricted entitlements)..."
+    echo "Ad-hoc signing $BUNDLE_NAME and libzastava_ne_host.dylib (local test mode, no restricted entitlements)..."
     codesign --force -s - "$BUNDLE_DIR"
-    codesign --force -s - "$HOST_BIN"
+    codesign --force -s - "$HOST_DYLIB"
   else
-    echo "Developer ID signing $BUNDLE_NAME and zastava-ne-host with identity '$SIGN_IDENTITY'..."
+    echo "Developer ID signing $BUNDLE_NAME and libzastava_ne_host.dylib with identity '$SIGN_IDENTITY'..."
     codesign --force --options runtime --timestamp --entitlements "$SRC_DIR/ZastavaPacketTunnel.entitlements" -s "$SIGN_IDENTITY" "$BUNDLE_DIR"
-    codesign --force --options runtime --timestamp --entitlements "$SRC_DIR/ZastavaApp.entitlements" -s "$SIGN_IDENTITY" "$HOST_BIN"
+    codesign --force --options runtime --timestamp -s "$SIGN_IDENTITY" "$HOST_DYLIB"
   fi
 fi
 
@@ -207,11 +246,12 @@ if [ -n "$APP_BUNDLE" ]; then
   cp -R "$BUNDLE_DIR" "$DEST_DIR/$BUNDLE_NAME"
   echo "Installed $BUNDLE_NAME -> $DEST_DIR/$BUNDLE_NAME"
 
-  mkdir -p "$APP_BUNDLE/Contents/MacOS"
-  cp -f "$HOST_BIN" "$APP_BUNDLE/Contents/MacOS/zastava-ne-host"
-  chmod 0755 "$APP_BUNDLE/Contents/MacOS/zastava-ne-host"
-  echo "Installed zastava-ne-host -> $APP_BUNDLE/Contents/MacOS/zastava-ne-host"
+  rm -f "$APP_BUNDLE/Contents/MacOS/zastava-ne-host"
+  mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+  cp -f "$HOST_DYLIB" "$APP_BUNDLE/Contents/Frameworks/libzastava_ne_host.dylib"
+  chmod 0755 "$APP_BUNDLE/Contents/Frameworks/libzastava_ne_host.dylib"
+  echo "Installed libzastava_ne_host.dylib -> $APP_BUNDLE/Contents/Frameworks/libzastava_ne_host.dylib"
 fi
 
 echo "Built System Extension: $BUNDLE_DIR"
-echo "Built NE Host Helper: $HOST_BIN"
+echo "Built NE Host Dylib: $HOST_DYLIB"

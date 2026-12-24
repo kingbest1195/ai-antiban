@@ -88,6 +88,7 @@ export interface TunnelStatusDto {
   node_count: number;
   integrity_error: string | null;
   fail_closed_active: boolean;
+  third_party_vpn_conflict?: string | null;
   active_node?: string | null;
   available_nodes?: string[];
   last_error?: string | null;

@@ -132,7 +132,7 @@ describe("ProQuotaSection & SettingsV4Screen Pro/API keys", () => {
     expect(html).not.toContain('data-testid="settings-pro-api-keys"');
   });
 
-  it("показывает ProActive, opt-in password-поля DeepSeek/OpenRouter и маскированный keyHint без показа сохранённого ключа", () => {
+  it("показывает Pro активен, opt-in password-поля DeepSeek/OpenRouter и маскированный keyHint без показа сохранённого ключа", () => {
     const html = renderToStaticMarkup(
       createElement(ProQuotaSection, {
         initialProStatus: makeProStatus({
@@ -145,7 +145,8 @@ describe("ProQuotaSection & SettingsV4Screen Pro/API keys", () => {
       }),
     );
 
-    expect(html).toContain("ProActive");
+    expect(html).toContain("Pro активен");
+    expect(html).not.toContain("ProActive");
     expect(html).not.toContain("Активировать Pro");
     expect(html).toContain('data-testid="settings-pro-api-keys"');
     expect(html).toContain("DeepSeek");
@@ -155,7 +156,7 @@ describe("ProQuotaSection & SettingsV4Screen Pro/API keys", () => {
     expect(html).toContain('type="password"');
   });
 
-  it("показывает ProGrace 72ч при офлайн-льготе", () => {
+  it("показывает Офлайн-льгота 72ч при офлайн-льготе", () => {
     const html = renderToStaticMarkup(
       createElement(ProQuotaSection, {
         initialProStatus: makeProStatus({
@@ -173,7 +174,8 @@ describe("ProQuotaSection & SettingsV4Screen Pro/API keys", () => {
       }),
     );
 
-    expect(html).toContain("ProGrace 72ч");
+    expect(html).toContain("Офлайн-льгота 72ч");
+    expect(html).not.toContain("ProGrace 72ч");
     expect(html).toContain("Офлайн-льгота до 72ч");
   });
 

@@ -148,13 +148,18 @@ pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
     }
 }
 
-pub(super) fn build_dns_block() -> Value {
-    json!({
-        "enable": true,
-        "ipv6": false,
-        "enhanced-mode": "fake-ip",
-        "fake-ip-range": "198.18.0.1/16",
-        "fake-ip-filter": [
+pub(super) fn build_dns_block(dns_port: Option<u16>) -> Value {
+    let mut dns = serde_json::Map::new();
+    dns.insert("enable".to_string(), json!(true));
+    if let Some(port) = dns_port.filter(|&p| p > 0) {
+        dns.insert("listen".to_string(), json!(format!("127.0.0.1:{port}")));
+    }
+    dns.insert("ipv6".to_string(), json!(false));
+    dns.insert("enhanced-mode".to_string(), json!("fake-ip"));
+    dns.insert("fake-ip-range".to_string(), json!("198.18.0.1/16"));
+    dns.insert(
+        "fake-ip-filter".to_string(),
+        json!([
             "*.lan",
             "*.local",
             "*.ru",
@@ -169,14 +174,18 @@ pub(super) fn build_dns_block() -> Value {
             "+.gosuslugi.ru",
             "+.nalog.ru",
             "+.mos.ru"
-        ],
-        "nameserver": ["1.1.1.1", "8.8.8.8"],
-        "nameserver-policy": {
+        ]),
+    );
+    dns.insert("nameserver".to_string(), json!(["1.1.1.1", "8.8.8.8"]));
+    dns.insert(
+        "nameserver-policy".to_string(),
+        json!({
             "+.ru": "77.88.8.8",
             "+.su": "77.88.8.8",
             "+.xn--p1ai": "77.88.8.8"
-        }
-    })
+        }),
+    );
+    Value::Object(dns)
 }
 
 pub(super) fn build_rules(

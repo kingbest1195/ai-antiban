@@ -22,6 +22,8 @@ use crate::state::{AppStateData, CoreTunnelMode, FailoverPolicy, TunnelRoutingCo
 pub struct MihomoCompileOptions {
     pub mixed_port: u16,
     pub controller_port: u16,
+    pub dns_port: Option<u16>,
+    pub primary_interface: Option<String>,
     pub controller_secret: String,
     pub mode: CoreTunnelMode,
     pub tun_enabled: bool,
@@ -54,6 +56,8 @@ impl Default for MihomoCompileOptions {
         Self {
             mixed_port: 18080,
             controller_port: 19090,
+            dns_port: None,
+            primary_interface: None,
             controller_secret: String::new(),
             mode: CoreTunnelMode::SmartAiTunnel,
             tun_enabled: false,
@@ -135,11 +139,20 @@ pub fn compile_mihomo(
     let geo_avail = inspect_geo_dir(opts.geo_dir.as_deref());
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
     let rules = build_rules(nodes, opts, geo_avail);
-    let dns = build_dns_block();
+    let dns = build_dns_block(opts.dns_port);
     let tun = build_tun_block(opts);
 
     let mut root = Map::new();
     root.insert("mixed-port".to_string(), json!(opts.mixed_port));
+    if opts.mode == CoreTunnelMode::FullVpnExceptRu
+        && let Some(iface) = opts
+            .primary_interface
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        root.insert("interface-name".to_string(), json!(iface));
+    }
     root.insert("allow-lan".to_string(), json!(false));
     root.insert("mode".to_string(), json!("rule"));
     root.insert("log-level".to_string(), json!("warning"));

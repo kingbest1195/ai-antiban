@@ -6,8 +6,8 @@ import SystemExtensions
 
 private let kSysextBundleID = "io.zastava.desktop.packet-tunnel"
 private let kTunnelDescription = "Zastava"
-private let kMaxStdinBytes = 64 * 1024
-private let kHostTimeoutSeconds: TimeInterval = 15.0
+private let kMaxRequestBytes = 64 * 1024
+private let kDefaultHostTimeoutSeconds: TimeInterval = 15.0
 private let kTunnelStartWaitSeconds: TimeInterval = 8.0
 
 private enum HostResponse: Error {
@@ -51,40 +51,74 @@ private enum HostCommand {
     case status(rawData: Data)
 }
 
-private final class ResponseEmitter {
-    private var finished = false
+private final class RequestCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var completed = false
+    private var response: HostResponse?
+    private var rawJsonLine: String?
 
-    func emit(_ response: HostResponse) -> Never {
-        if !finished {
-            finished = true
-            print(response.jsonLine())
-            fflush(stdout)
-        }
-        exit(0)
+    func finish(_ response: HostResponse) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !completed else { return }
+        completed = true
+        self.response = response
+        semaphore.signal()
     }
 
-    func emitRawJsonLine(_ data: Data) -> Never {
-        if !finished {
-            finished = true
-            if let text = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-               !text.isEmpty,
-               (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
-            {
-                print(text)
-            } else {
-                print(HostResponse.error(code: "invalid_response", message: "invalid response from PacketTunnelProvider").jsonLine())
-            }
-            fflush(stdout)
+    func finishRawJsonLine(_ data: Data) {
+        let resolved: HostResponse?
+        let rawLine: String?
+        if let text = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty,
+           (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
+        {
+            resolved = nil
+            rawLine = text
+        } else {
+            resolved = .error(code: "invalid_response", message: "invalid response from PacketTunnelProvider")
+            rawLine = nil
         }
-        exit(0)
+
+        lock.lock()
+        defer { lock.unlock() }
+        guard !completed else { return }
+        completed = true
+        self.response = resolved
+        self.rawJsonLine = rawLine
+        semaphore.signal()
+    }
+
+    func wait(timeoutSeconds: TimeInterval) -> String {
+        let clamped = max(timeoutSeconds, 0.05)
+        let nanos = Int(min(clamped, 3600.0) * 1_000_000_000.0)
+        let waitResult = semaphore.wait(timeout: .now() + .nanoseconds(nanos))
+        lock.lock()
+        defer { lock.unlock() }
+        if waitResult == .timedOut && !completed {
+            completed = true
+            return HostResponse.error(
+                code: "timeout",
+                message: "ZastavaNeHost timed out waiting for NetworkExtension"
+            ).jsonLine()
+        }
+        if let rawJsonLine {
+            return rawJsonLine
+        }
+        if let response {
+            return response.jsonLine()
+        }
+        return HostResponse.error(
+            code: "timeout",
+            message: "ZastavaNeHost timed out waiting for NetworkExtension"
+        ).jsonLine()
     }
 }
 
-private let emitter = ResponseEmitter()
-private var activeDelegate: SysextActivationDelegate?
-
-private final class SysextActivationDelegate: NSObject, OSSystemExtensionRequestDelegate {
+private final class SysextActivationDelegate: NSObject, OSSystemExtensionRequestDelegate, @unchecked Sendable {
+    private let lock = NSLock()
     private var completed = false
     private let onComplete: (Result<Void, HostResponse>) -> Void
 
@@ -108,16 +142,11 @@ private final class SysextActivationDelegate: NSObject, OSSystemExtensionRequest
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         switch result {
-        case .completed:
-            finishOnce(.success(()))
+        case .completed: finishOnce(.success(()))
         case .willCompleteAfterReboot:
-            finishOnce(.failure(.approvalRequired(
-                message: "System Extension activation will complete after macOS reboot"
-            )))
+            finishOnce(.failure(.approvalRequired(message: "System Extension activation will complete after macOS reboot")))
         @unknown default:
-            finishOnce(.failure(.approvalRequired(
-                message: "System Extension requires user approval"
-            )))
+            finishOnce(.failure(.approvalRequired(message: "System Extension requires user approval")))
         }
     }
 
@@ -127,47 +156,48 @@ private final class SysextActivationDelegate: NSObject, OSSystemExtensionRequest
            let code = OSSystemExtensionError.Code(rawValue: nsErr.code),
            code == .authorizationRequired
         {
-            finishOnce(.failure(.approvalRequired(
-                message: "System Extension authorization required: \(error.localizedDescription)"
-            )))
+            finishOnce(.failure(.approvalRequired(message: "System Extension authorization required: \(error.localizedDescription)")))
             return
         }
-        finishOnce(.failure(.error(
-            code: "sysext_activation_failed",
-            message: error.localizedDescription
-        )))
+        finishOnce(.failure(.error(code: "sysext_activation_failed", message: error.localizedDescription)))
     }
 
     private func finishOnce(_ result: Result<Void, HostResponse>) {
-        guard !completed else { return }
-        completed = true
-        onComplete(result)
+        lock.lock()
+        let shouldComplete = !completed
+        if shouldComplete { completed = true }
+        lock.unlock()
+        if shouldComplete { onComplete(result) }
     }
 }
 
-private func readSingleLineRequest() -> Result<HostCommand, HostResponse> {
-    var buffer = Data()
-    while buffer.count <= kMaxStdinBytes {
-        let chunk = FileHandle.standardInput.availableData
-        if chunk.isEmpty { break }
-        if let nlIndex = chunk.firstIndex(of: 0x0A) {
-            buffer.append(chunk[..<nlIndex])
-            break
-        }
-        buffer.append(chunk)
+private final class DelegateRegistry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var delegates: [String: SysextActivationDelegate] = [:]
+
+    func insert(_ delegate: SysextActivationDelegate, for requestId: String) {
+        lock.lock()
+        delegates[requestId] = delegate
+        lock.unlock()
     }
 
-    guard buffer.count <= kMaxStdinBytes else {
+    func remove(for requestId: String) {
+        lock.lock()
+        delegates.removeValue(forKey: requestId)
+        lock.unlock()
+    }
+}
+
+private let delegateRegistry = DelegateRegistry()
+
+private func parseRequest(_ rawJson: String) -> Result<HostCommand, HostResponse> {
+    let line = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !line.isEmpty else {
+        return .failure(.error(code: "invalid_request", message: "empty request"))
+    }
+    guard let lineData = line.data(using: .utf8), lineData.count <= kMaxRequestBytes else {
         return .failure(.error(code: "invalid_request", message: "request exceeded 64 KiB limit"))
     }
-    guard let line = String(data: buffer, encoding: .utf8)?
-        .trimmingCharacters(in: .whitespacesAndNewlines),
-          !line.isEmpty,
-          let lineData = line.data(using: .utf8)
-    else {
-        return .failure(.error(code: "invalid_request", message: "empty stdin request"))
-    }
-
     guard let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
           let type = obj["type"] as? String
     else {
@@ -193,26 +223,35 @@ private func findZastavaManager(in managers: [NETunnelProviderManager]?) -> NETu
     }
 }
 
-private func activateSystemExtension(completion: @escaping (Result<Void, HostResponse>) -> Void) {
+private func activateSystemExtension(requestId: String, completion: @escaping (Result<Void, HostResponse>) -> Void) {
     let req = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: kSysextBundleID, queue: .main)
     let delegate = SysextActivationDelegate { result in
-        activeDelegate = nil
+        delegateRegistry.remove(for: requestId)
         completion(result)
     }
-    activeDelegate = delegate
+    delegateRegistry.insert(delegate, for: requestId)
     req.delegate = delegate
     OSSystemExtensionManager.shared.submitRequest(req)
 }
 
-private func handleStart(rawJson: String, rawData: Data, sessionToken: String) {
-    activateSystemExtension { sysextResult in
+private func handleStart(
+    requestId: String,
+    rawJson: String,
+    rawData: Data,
+    sessionToken: String,
+    timeoutSeconds: TimeInterval,
+    completion: RequestCompletion
+) {
+    activateSystemExtension(requestId: requestId) { sysextResult in
         if case let .failure(resp) = sysextResult {
-            emitter.emit(resp)
+            completion.finish(resp)
+            return
         }
 
         NETunnelProviderManager.loadAllFromPreferences { managers, loadError in
             if let loadError {
-                emitter.emit(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+                completion.finish(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+                return
             }
 
             let manager = findZastavaManager(in: managers) ?? NETunnelProviderManager()
@@ -229,20 +268,24 @@ private func handleStart(rawJson: String, rawData: Data, sessionToken: String) {
                     if nsErr.domain == NEVPNErrorDomain,
                        nsErr.code == NEVPNError.configurationDisabled.rawValue || nsErr.code == NEVPNError.configurationReadWriteFailed.rawValue
                     {
-                        emitter.emit(.approvalRequired(
+                        completion.finish(.approvalRequired(
                             message: "VPN configuration permission required: \(saveError.localizedDescription)"
                         ))
+                        return
                     }
-                    emitter.emit(.error(code: "ne_save_failed", message: saveError.localizedDescription))
+                    completion.finish(.error(code: "ne_save_failed", message: saveError.localizedDescription))
+                    return
                 }
 
                 manager.loadFromPreferences { reloadError in
                     if let reloadError {
-                        emitter.emit(.error(code: "ne_reload_failed", message: reloadError.localizedDescription))
+                        completion.finish(.error(code: "ne_reload_failed", message: reloadError.localizedDescription))
+                        return
                     }
 
                     guard let session = manager.connection as? NETunnelProviderSession else {
-                        emitter.emit(.error(code: "ne_session_unavailable", message: "NETunnelProviderSession unavailable"))
+                        completion.finish(.error(code: "ne_session_unavailable", message: "NETunnelProviderSession unavailable"))
+                        return
                     }
 
                     let status = session.status
@@ -250,13 +293,13 @@ private func handleStart(rawJson: String, rawData: Data, sessionToken: String) {
                         do {
                             try session.sendProviderMessage(rawData) { responseData in
                                 if let responseData {
-                                    emitter.emitRawJsonLine(responseData)
+                                    completion.finishRawJsonLine(responseData)
                                 } else {
-                                    emitter.emit(.started(utunInterface: "utun-ne"))
+                                    completion.finish(.started(utunInterface: "utun-ne"))
                                 }
                             }
                         } catch {
-                            emitter.emit(.error(code: "send_provider_message_failed", message: error.localizedDescription))
+                            completion.finish(.error(code: "send_provider_message_failed", message: error.localizedDescription))
                         }
                         return
                     }
@@ -264,21 +307,27 @@ private func handleStart(rawJson: String, rawData: Data, sessionToken: String) {
                     do {
                         try session.startVPNTunnel(options: ["request_json": rawJson as NSObject])
                     } catch {
-                        emitter.emit(.error(code: "tunnel_start_failed", message: error.localizedDescription))
+                        completion.finish(.error(code: "tunnel_start_failed", message: error.localizedDescription))
+                        return
                     }
 
-                    waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: Date().addingTimeInterval(kTunnelStartWaitSeconds))
+                    let waitBudget = min(kTunnelStartWaitSeconds, max(timeoutSeconds, 0.5))
+                    waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: Date().addingTimeInterval(waitBudget), completion: completion)
                 }
             }
         }
     }
 }
 
-private func waitForTunnelConnected(session: NETunnelProviderSession, sessionToken: String, deadline: Date) {
+private func waitForTunnelConnected(
+    session: NETunnelProviderSession,
+    sessionToken: String,
+    deadline: Date,
+    completion: RequestCompletion
+) {
     let status = session.status
     if status == .connected {
-        let statusPayload: [String: Any] = ["type": "status", "session_token": sessionToken]
-        if let reqData = try? JSONSerialization.data(withJSONObject: statusPayload) {
+        if let reqData = try? JSONSerialization.data(withJSONObject: ["type": "status", "session_token": sessionToken]) {
             do {
                 try session.sendProviderMessage(reqData) { responseData in
                     if let responseData,
@@ -286,51 +335,61 @@ private func waitForTunnelConnected(session: NETunnelProviderSession, sessionTok
                        let utun = obj["utun_interface"] as? String,
                        !utun.isEmpty
                     {
-                        emitter.emit(.started(utunInterface: utun))
+                        completion.finish(.started(utunInterface: utun))
                     } else {
-                        emitter.emit(.started(utunInterface: "utun-ne"))
+                        completion.finish(.started(utunInterface: "utun-ne"))
                     }
                 }
                 return
-            } catch {
-                // Fall back to default interface name if status probe fails immediately after connect.
-            }
+            } catch {}
         }
-        emitter.emit(.started(utunInterface: "utun-ne"))
+        completion.finish(.started(utunInterface: "utun-ne"))
+        return
     }
 
     if status == .disconnected || status == .invalid || Date() >= deadline {
-        emitter.emit(.error(
-            code: "tunnel_start_failed",
-            message: "Packet tunnel failed to reach connected state (status=\(status.rawValue))"
-        ))
+        completion.finish(.error(code: "tunnel_start_failed", message: "Packet tunnel failed to reach connected state (status=\(status.rawValue))"))
+        return
     }
 
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-        waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: deadline)
+        waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: deadline, completion: completion)
     }
 }
 
-private func handleStop(rawData: Data) {
+private func handleStop(rawData: Data, completion: RequestCompletion) {
     NETunnelProviderManager.loadAllFromPreferences { managers, loadError in
         if let loadError {
-            emitter.emit(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+            completion.finish(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+            return
         }
         guard let manager = findZastavaManager(in: managers) else {
-            emitter.emit(.stopped)
+            completion.finish(.stopped)
+            return
         }
         guard let session = manager.connection as? NETunnelProviderSession else {
             manager.connection.stopVPNTunnel()
-            emitter.emit(.stopped)
+            completion.finish(.stopped)
+            return
         }
 
         if session.status == .connected || session.status == .connecting || session.status == .reasserting {
-            var didReply = false
-            let finishStop = {
-                if !didReply {
-                    didReply = true
+            final class StopOnceGuard: @unchecked Sendable {
+                private let lock = NSLock()
+                private var fired = false
+                func claim() -> Bool {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    guard !fired else { return false }
+                    fired = true
+                    return true
+                }
+            }
+            let stopGuard = StopOnceGuard()
+            let finishStop: @Sendable () -> Void = {
+                if stopGuard.claim() {
                     session.stopVPNTunnel()
-                    emitter.emit(.stopped)
+                    completion.finish(.stopped)
                 }
             }
             do {
@@ -347,60 +406,81 @@ private func handleStop(rawData: Data) {
         }
 
         session.stopVPNTunnel()
-        emitter.emit(.stopped)
+        completion.finish(.stopped)
     }
 }
 
-private func handleStatus(rawData: Data) {
+private func handleStatus(rawData: Data, completion: RequestCompletion) {
     NETunnelProviderManager.loadAllFromPreferences { managers, loadError in
         if let loadError {
-            emitter.emit(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+            completion.finish(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+            return
         }
         guard let manager = findZastavaManager(in: managers),
               let session = manager.connection as? NETunnelProviderSession
         else {
-            emitter.emit(.status(running: false, utunInterface: nil, approvalRequired: false))
+            completion.finish(.status(running: false, utunInterface: nil, approvalRequired: false))
+            return
         }
 
         guard session.status == .connected else {
-            emitter.emit(.status(running: false, utunInterface: nil, approvalRequired: false))
+            completion.finish(.status(running: false, utunInterface: nil, approvalRequired: false))
+            return
         }
 
         do {
             try session.sendProviderMessage(rawData) { responseData in
                 if let responseData {
-                    emitter.emitRawJsonLine(responseData)
+                    completion.finishRawJsonLine(responseData)
                 } else {
-                    emitter.emit(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
+                    completion.finish(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
                 }
             }
         } catch {
-            emitter.emit(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
+            completion.finish(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
         }
     }
 }
 
-private let parsedCommand: HostCommand
-switch readSingleLineRequest() {
-case let .success(cmd):
-    parsedCommand = cmd
-case let .failure(errResp):
-    emitter.emit(errResp)
-}
-
-DispatchQueue.main.asyncAfter(deadline: .now() + kHostTimeoutSeconds) {
-    emitter.emit(.error(code: "timeout", message: "ZastavaNeHost timed out waiting for NetworkExtension"))
-}
-
-DispatchQueue.main.async {
-    switch parsedCommand {
-    case let .start(rawJson, rawData, sessionToken):
-        handleStart(rawJson: rawJson, rawData: rawData, sessionToken: sessionToken)
-    case let .stop(rawData):
-        handleStop(rawData: rawData)
-    case let .status(rawData):
-        handleStatus(rawData: rawData)
+@_cdecl("zastava_ne_request_json")
+public func zastava_ne_request_json(
+    _ requestJson: UnsafePointer<CChar>?,
+    _ timeoutMs: UInt32
+) -> UnsafeMutablePointer<CChar>? {
+    if Thread.isMainThread {
+        return strdup(HostResponse.error(code: "main_thread_blocked", message: "zastava_ne_request_json must not be called on the main thread").jsonLine())
     }
+    guard let requestJson else {
+        return strdup(HostResponse.error(code: "invalid_request", message: "null request_json pointer").jsonLine())
+    }
+
+    let rawJson = String(cString: requestJson)
+    let parsedCommand: HostCommand
+    switch parseRequest(rawJson) {
+    case let .success(cmd): parsedCommand = cmd
+    case let .failure(errResp): return strdup(errResp.jsonLine())
+    }
+
+    let timeoutSeconds = timeoutMs == 0 ? kDefaultHostTimeoutSeconds : TimeInterval(timeoutMs) / 1000.0
+    let requestId = UUID().uuidString
+    let completion = RequestCompletion()
+    defer { delegateRegistry.remove(for: requestId) }
+
+    DispatchQueue.main.async {
+        switch parsedCommand {
+        case let .start(json, rawData, sessionToken):
+            handleStart(requestId: requestId, rawJson: json, rawData: rawData, sessionToken: sessionToken, timeoutSeconds: timeoutSeconds, completion: completion)
+        case let .stop(rawData):
+            handleStop(rawData: rawData, completion: completion)
+        case let .status(rawData):
+            handleStatus(rawData: rawData, completion: completion)
+        }
+    }
+
+    return strdup(completion.wait(timeoutSeconds: timeoutSeconds))
 }
 
-dispatchMain()
+@_cdecl("zastava_ne_free_string")
+public func zastava_ne_free_string(_ ptr: UnsafeMutablePointer<CChar>?) {
+    if let ptr { Darwin.free(ptr) }
+}

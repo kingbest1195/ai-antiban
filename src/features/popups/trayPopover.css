@@ -119,9 +119,32 @@
 }
 
 .zp-conn__status {
-  font-size: 11.5px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink-3);
+}
+
+.zp-conn__status--warn {
+  color: var(--warn-text);
+  font-weight: 500;
+}
+
+.zp-conn__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.zp-conn__warn .zs-ic {
+  color: var(--warn-text);
+  flex: none;
+  margin-top: 1px;
 }
 
 .zp-conn__link {

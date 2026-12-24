@@ -43,6 +43,7 @@ pub fn ne_secret_path_for_socket(socket_path: &Path) -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeStartParams {
     pub mixed_port: u16,
+    pub dns_port: Option<u16>,
     pub tunnel_mode: String,
     pub excluded_cidrs: Vec<String>,
     pub dns_servers: Vec<String>,
@@ -56,6 +57,8 @@ pub enum NeControlRequest {
     Start {
         session_token: String,
         mixed_port: u16,
+        #[serde(default)]
+        dns_port: Option<u16>,
         tunnel_mode: String,
         excluded_cidrs: Vec<String>,
         dns_servers: Vec<String>,

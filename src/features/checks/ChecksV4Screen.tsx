@@ -69,6 +69,10 @@ export function ChecksV4Screen({
   osTzError: propOsTzError,
   onSyncOsTimezone,
   onRestoreOsTimezone,
+  initialPreflightReport = null,
+  onPreflightReportChange,
+  initialHygieneReport = null,
+  onHygieneReportChange,
   getExplainProps,
 }: ChecksV4ScreenProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -212,7 +216,12 @@ export function ChecksV4Screen({
 
   return (
     <div className="za-page">
-      <PreFlightHeroCard onToast={onToast} onPreflightDone={() => onRecheck?.()} />
+      <PreFlightHeroCard
+        initialReport={initialPreflightReport}
+        onPreflightReport={onPreflightReportChange}
+        onToast={onToast}
+        onPreflightDone={() => onRecheck?.()}
+      />
 
       <Card className={cx(checksBusy && "za-shimmer")} data-tour="checks-list">
         <div className="zs-card__head">
@@ -337,7 +346,11 @@ export function ChecksV4Screen({
         )}
       </Card>
 
-      <AgentHygieneV4Card onToast={onToast} />
+      <AgentHygieneV4Card
+        initialReport={initialHygieneReport}
+        onReportChange={onHygieneReportChange}
+        onToast={onToast}
+      />
 
       {showCoverage && (
         <CoverageSection

@@ -85,7 +85,7 @@ pub struct TunnelRuntime {
     pub(super) active_profile: RwLock<Option<ActiveTunnelProfile>>,
     pub(super) profiles: RwLock<Vec<TunnelProfile>>,
     pub(super) node_pings: RwLock<BTreeMap<String, (Option<u32>, bool)>>,
-    session_ports: OnceLock<(u16, u16)>,
+    session_ports: OnceLock<(u16, u16, u16)>,
     pub(super) controller_secret: String,
     runtime_dir: Option<PathBuf>,
     binary_path: Option<PathBuf>,
@@ -98,15 +98,16 @@ pub struct TunnelRuntime {
     app_handle: OnceLock<tauri::AppHandle>,
 }
 
-fn allocate_ephemeral_loopback_ports() -> (u16, u16) {
-    if let (Ok(l1), Ok(l2)) = (
+fn allocate_ephemeral_loopback_ports() -> (u16, u16, u16) {
+    if let (Ok(l1), Ok(l2), Ok(l3)) = (
         std::net::TcpListener::bind(("127.0.0.1", 0)),
         std::net::TcpListener::bind(("127.0.0.1", 0)),
-    ) && let (Ok(a1), Ok(a2)) = (l1.local_addr(), l2.local_addr())
+        std::net::UdpSocket::bind(("127.0.0.1", 0)),
+    ) && let (Ok(a1), Ok(a2), Ok(a3)) = (l1.local_addr(), l2.local_addr(), l3.local_addr())
     {
-        return (a1.port(), a2.port());
+        return (a1.port(), a2.port(), a3.port());
     }
-    (49152, 49153)
+    (49152, 49153, 49154)
 }
 
 /// Resolves the sidecar directory from `exe_dir`, checking `Contents/Resources/mihomo`
@@ -233,7 +234,7 @@ impl TunnelRuntime {
             .map(|p| (p.clone(), self.expected_sha256.clone()))
     }
 
-    pub(super) fn session_ports(&self) -> (u16, u16) {
+    pub(super) fn session_ports(&self) -> (u16, u16, u16) {
         *self
             .session_ports
             .get_or_init(allocate_ephemeral_loopback_ports)

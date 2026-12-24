@@ -71,24 +71,35 @@
   transform: translate(0, -50%) scale(1);
 }
 
-/* ---------- перетекание страницы и каскад ---------- */
+/* ---------- перетекание страницы и каскад (без opacity: 0 — защита от зависания WKWebView в фоне) ---------- */
 .za-page {
-  animation: za-flow 0.45s var(--ease-out);
+  opacity: 1;
+  animation: za-flow 0.36s var(--ease-out);
 }
 
 .za-page > * {
-  animation: za-flow 0.5s var(--ease-out) backwards;
+  opacity: 1;
+  animation: za-flow 0.4s var(--ease-out);
 }
 
-.za-page > *:nth-child(2) { animation-delay: 0.04s; }
-.za-page > *:nth-child(3) { animation-delay: 0.08s; }
-.za-page > *:nth-child(4) { animation-delay: 0.12s; }
-.za-page > *:nth-child(5) { animation-delay: 0.16s; }
-.za-page > *:nth-child(6) { animation-delay: 0.2s; }
+.za-page > *:nth-child(2) { animation-delay: 0.03s; }
+.za-page > *:nth-child(3) { animation-delay: 0.06s; }
+.za-page > *:nth-child(4) { animation-delay: 0.09s; }
+.za-page > *:nth-child(5) { animation-delay: 0.12s; }
+.za-page > *:nth-child(6) { animation-delay: 0.15s; }
 
 @keyframes za-flow {
-  from { opacity: 0; transform: translateY(10px); filter: blur(3px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { transform: translateY(8px); }
+  to { transform: none; }
+}
+
+.za-paused .za-page,
+.za-paused .za-page > *,
+[data-paused="true"] .za-page,
+[data-paused="true"] .za-page > * {
+  animation: none;
+  opacity: 1;
+  transform: none;
 }
 
 /* ---------- сегмент с ползунком ---------- */
@@ -292,8 +303,8 @@
 @media (prefers-reduced-motion: reduce) {
   .za-page,
   .za-page > * {
-    animation: za-fade 0.15s ease backwards !important;
-    animation-delay: 0s !important;
+    animation: none !important;
+    opacity: 1 !important;
     filter: none !important;
     transform: none !important;
   }

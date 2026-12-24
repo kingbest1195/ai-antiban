@@ -28,6 +28,7 @@ import "./agentHygiene.css";
 
 export interface AgentHygieneV4CardProps {
   initialReport?: AgentHygieneReport | null;
+  onReportChange?: (report: AgentHygieneReport) => void;
   onToast?: ShowToast;
 }
 
@@ -54,6 +55,7 @@ interface LastFixBanner {
 /** Карточка «Защита настроек ИИ» (F4) — проверка скриптов, скрытых символов и подмены файлов. */
 export function AgentHygieneV4Card({
   initialReport = null,
+  onReportChange,
   onToast,
 }: AgentHygieneV4CardProps) {
   const [report, setReport] = useState<AgentHygieneReport | null>(initialReport);
@@ -78,6 +80,7 @@ export function AgentHygieneV4Card({
       try {
         const next = await scanAgentHygiene();
         setReport(next);
+        onReportChange?.(next);
         if (!userToggledDetailsRef.current) {
           const trustedSet = new Set(loadTrustedFindingIds());
           const visibleHooks = next.hookFindings.filter(
@@ -94,11 +97,14 @@ export function AgentHygieneV4Card({
         setScanning(false);
       }
     },
-    [onToast],
+    [onReportChange, onToast],
   );
 
   useEffect(() => {
-    if (initialReport) return;
+    if (initialReport) {
+      setReport((prev) => prev ?? initialReport);
+      return;
+    }
     void runScan(false);
   }, [initialReport, runScan]);
 

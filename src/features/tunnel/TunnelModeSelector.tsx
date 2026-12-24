@@ -25,6 +25,7 @@ export interface TunnelModeSelectorProps {
   value: CoreTunnelMode;
   disabled: boolean;
   tunAvailable?: boolean;
+  systemDegraded?: boolean;
   osPlatform?: TunnelOsPlatform;
   signingGateReason?: string | null;
   onSelect: (mode: CoreTunnelMode) => void;
@@ -36,6 +37,7 @@ export function TunnelModeSelector({
   value,
   disabled,
   tunAvailable = false,
+  systemDegraded = false,
   osPlatform = detectTunnelPlatform(),
   signingGateReason = null,
   onSelect,
@@ -93,6 +95,14 @@ export function TunnelModeSelector({
                     data-testid="tunnel-mode-gate-badge"
                   >
                     {gateBadge}
+                  </Badge>
+                ) : systemDegraded && modeKey === "full_vpn_except_ru" ? (
+                  <Badge
+                    tone="warn"
+                    className="zt-mode__badge"
+                    data-testid="tunnel-mode-degraded-badge"
+                  >
+                    Только ИИ
                   </Badge>
                 ) : (
                   defaultBadge && (

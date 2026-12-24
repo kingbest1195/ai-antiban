@@ -28,8 +28,8 @@ function formatExpiryDate(unixSecs: number | null | undefined): string {
 }
 
 function resolveProBadge(pro: ProStatusView): { label: string; tone: "ok" | "warn" | "neutral"; icon?: "check" | "alert" } {
-  if (pro.access.kind === "pro_active") return { label: "ProActive", tone: "ok", icon: "check" };
-  if (pro.access.kind === "pro_grace") return { label: "ProGrace 72ч", tone: "warn", icon: "alert" };
+  if (pro.access.kind === "pro_active") return { label: "Pro активен", tone: "ok", icon: "check" };
+  if (pro.access.kind === "pro_grace") return { label: "Офлайн-льгота 72ч", tone: "warn", icon: "alert" };
   return { label: "Free Always", tone: "neutral" };
 }
 

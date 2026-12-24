@@ -1,14 +1,15 @@
 import { tunnel as copy } from "../../shared/copy/ru";
-import { Button, cx } from "../../ui";
+import { Button, Icon, cx } from "../../ui";
 import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
 import { TunnelChannelPill } from "../tunnel";
 import type { TunnelOsPlatform } from "../tunnel/TunnelModeSelector";
-import { detectTunnelPlatform } from "../tunnel/tunnelHelpers";
+import { detectTunnelPlatform, isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import type { TrayConnectionMeta } from "./trayQuotaModel";
 
 export interface TrayConnectionCardProps {
   meta: TrayConnectionMeta;
   tunnelStatus: TunnelStatusDto | null;
+  thirdPartyVpnConflict?: string | null;
   osPlatform?: TunnelOsPlatform;
   busy: boolean;
   onToggleTunnel: () => void;
@@ -20,6 +21,7 @@ export interface TrayConnectionCardProps {
 export function TrayConnectionCard({
   meta,
   tunnelStatus,
+  thirdPartyVpnConflict = null,
   osPlatform = detectTunnelPlatform(),
   busy,
   onToggleTunnel,
@@ -27,7 +29,12 @@ export function TrayConnectionCard({
   onOpenConnect,
 }: TrayConnectionCardProps) {
   const isRunning = tunnelStatus?.state === "running";
+  const isDegraded = isTunnelSystemDegraded(tunnelStatus);
   const fullModeGated = osPlatform === "macos" && !(tunnelStatus?.tun_available ?? false);
+  const vpnConflict =
+    tunnelStatus?.tunnel_mode === "full_vpn_except_ru"
+      ? (tunnelStatus.third_party_vpn_conflict ?? thirdPartyVpnConflict)?.trim() || null
+      : null;
   const dotClass = cx(
     "za-dot",
     meta.dotTone === "ok" && "za-dot--ok",
@@ -47,12 +54,17 @@ export function TrayConnectionCard({
               <span className="zp-conn__name" title={meta.title}>
                 {meta.title}
               </span>
-              {isRunning ? (
+              {isRunning && !isDegraded ? (
                 <span className="zp-tray__channel" data-testid="tray-tunnel-channel">
                   <TunnelChannelPill status={tunnelStatus} testId="tray-tunnel-channel-pill" />
                 </span>
               ) : (
-                <span className="zp-conn__status">{meta.statusText}</span>
+                <span
+                  className={cx("zp-conn__status", isDegraded && "zp-conn__status--warn")}
+                  data-testid={isDegraded ? "tray-tunnel-degraded-label" : undefined}
+                >
+                  {meta.statusText}
+                </span>
               )}
             </div>
             <Button
@@ -95,6 +107,18 @@ export function TrayConnectionCard({
               );
             })}
           </div>
+          {vpnConflict && (
+            <div
+              className="zp-conn__warn"
+              role="status"
+              data-testid="tray-vpn-conflict-banner"
+            >
+              <Icon name="alert" size={14} />
+              <span>
+                {`Активен ${vpnConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`}
+              </span>
+            </div>
+          )}
         </>
       ) : (
         <div className="zp-conn__top">

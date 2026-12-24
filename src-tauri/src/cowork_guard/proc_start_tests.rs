@@ -34,6 +34,15 @@ fn classifies_only_main_processes_on_macos() {
             "Antigravity",
         ),
         (
+            "/Applications/Antigravity.app/Contents/MacOS/Electron",
+            "Antigravity",
+        ),
+        ("/Applications/Codex.app/Contents/MacOS/Codex", "Codex"),
+        (
+            "/Users/a/Applications/Codex.app/Contents/MacOS/Electron",
+            "Codex",
+        ),
+        (
             "/Users/a/Applications/Claude.app/Contents/MacOS/Claude",
             "Claude",
         ),
@@ -59,10 +68,14 @@ fn classifies_only_main_processes_on_macos() {
         "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
         "/Applications/Visual Studio Code.app/Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler",
         "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+        "/Applications/Codex.app/Contents/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper",
+        "/Applications/Codex.app/Contents/Helpers/Codex",
         "/Applications/Other.app/Contents/MacOS/Electron",
         "/usr/local/bin/claude",
+        "/usr/local/bin/codex",
         "/Applications/Other.app/Contents/MacOS/Claude",
         "Claude",
+        "Codex",
         "",
     ] {
         assert_eq!(classify_ai_main_image(helper), None, "{helper}");
@@ -104,6 +117,19 @@ fn classifies_windows_exe_and_excludes_cli_dirs() {
     );
     assert_eq!(
         classify_ai_main_image(r"C:\Users\a\node_modules\.bin\code.exe"),
+        None
+    );
+    assert_eq!(
+        classify_ai_main_image(r"C:\Program Files\WindowsApps\OpenAI.Codex_1.0\app\Codex.exe"),
+        Some("Codex")
+    );
+    assert_eq!(
+        classify_ai_main_image(r"C:\Users\a\AppData\Local\Programs\Codex\Codex.exe"),
+        Some("Codex")
+    );
+    assert_eq!(classify_ai_main_image("codex.exe"), None);
+    assert_eq!(
+        classify_ai_main_image(r"C:\Users\a\.codex\bin\Codex.exe"),
         None
     );
     assert_eq!(classify_ai_main_image("chrome.exe"), None);
