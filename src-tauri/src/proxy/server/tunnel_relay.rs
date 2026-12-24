@@ -45,6 +45,7 @@ pub(super) async fn pump(
     .await
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub(super) async fn pump_with_drain(
     client: &mut TcpStream,
     target: &mut UpstreamStream,

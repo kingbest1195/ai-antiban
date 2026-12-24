@@ -361,6 +361,7 @@ fn toggle_tray_popover_on_main(
     #[cfg(target_os = "macos")]
     let _ = win.set_visible_on_all_workspaces(true);
     let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    crate::app::lifecycle::stamp_popover_shown();
     if let Err(err) = win.show() {
         crate::diagnostics::record(
             "tray:popover_show_fallback",
@@ -370,6 +371,7 @@ fn toggle_tray_popover_on_main(
         return false;
     }
     let _ = win.set_focus();
+    crate::app::lifecycle::stamp_popover_shown();
     let _ = app.emit("tray://popover-opened", ());
     true
 }
@@ -385,12 +387,40 @@ pub fn toggle_tray_popover_from_cmd(app: &tauri::AppHandle) -> Result<bool, Stri
         .map_err(|e| format!("Failed to toggle tray popover on main thread: {e}"))
 }
 
-/// Hides `tray-popover` immediately on blur and notes timestamp so tray icon click won't reopen it.
+/// Hides `tray-popover` on blur unless within the show/resize grace window; verifies after
+/// 80 ms on the main thread that the popover is still unfocused before hiding.
 pub fn hide_tray_popover_on_blur(app: &tauri::AppHandle) {
-    if let Ok(mut guard) = LAST_POPOVER_BLUR_HIDE_AT.lock() {
-        *guard = Some(Instant::now());
+    let (shown_at, resized_at) = crate::app::lifecycle::popover_timing_snapshot();
+    if crate::app::lifecycle::should_ignore_popover_blur(
+        crate::app::lifecycle::popover_now_epoch_ms(),
+        shown_at,
+        resized_at,
+    ) {
+        return;
     }
-    hide_tray_popover_cmd(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        super::with_tray_on_main(&handle, |app_on_main| {
+            let (shown_at, resized_at) = crate::app::lifecycle::popover_timing_snapshot();
+            if crate::app::lifecycle::should_ignore_popover_blur(
+                crate::app::lifecycle::popover_now_epoch_ms(),
+                shown_at,
+                resized_at,
+            ) {
+                return;
+            }
+            if let Some(win) = app_on_main.get_webview_window("tray-popover")
+                && win.is_visible().unwrap_or(false)
+                && !win.is_focused().unwrap_or(false)
+            {
+                if let Ok(mut guard) = LAST_POPOVER_BLUR_HIDE_AT.lock() {
+                    *guard = Some(Instant::now());
+                }
+                let _ = win.hide();
+            }
+        });
+    });
 }
 
 /// Hides `tray-popover` on the main thread.

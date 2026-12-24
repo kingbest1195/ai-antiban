@@ -1,4 +1,5 @@
 import type { ProviderId, RiskReport } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
 import { countryName, normalizeCountryCode } from "../../shared/lib/country";
 import { countChecks, resolveEffectiveCheckCounts } from "../checks/checksModel";
 import { formatTzCity, type TrayPopoverState } from "../../utils/api/trayPopover";
@@ -92,6 +93,7 @@ function formatTrayCountryLabel(code?: string | null): string {
 export function resolveTrayStatusMeta(
   statusKind: "off" | "alert" | "ok",
   stateOrTz: string | TrayPopoverState | null,
+  tunnelStatus?: TunnelStatusDto | null,
 ) {
   const trayState = typeof stateOrTz === "object" && stateOrTz !== null ? stateOrTz : null;
   const vpnConnected = Boolean(trayState?.vpn_connected);
@@ -131,7 +133,15 @@ export function resolveTrayStatusMeta(
       : "напрямую";
 
   let sub = "Шлюз контролирует запросы к ИИ";
-  if (keyProviders.length > 0) {
+  const isV50TunnelActive =
+    tunnelStatus?.state === "running" ||
+    (tunnelStatus?.state as string | undefined) === "degraded_to_mixed_port";
+  if (isV50TunnelActive) {
+    sub =
+      tunnelStatus?.tunnel_mode === "full_vpn_except_ru"
+        ? "Весь интернет: через выбранный сервер"
+        : "ИИ-трафик: через выбранный сервер";
+  } else if (keyProviders.length > 0) {
     sub = `${keyProviders.join(", ")}: ${aiPart} · Остальное: ${otherPart}`;
   } else if (trayState?.is_selective_ai_route || !isDirectDefault) {
     sub = `ИИ: ${aiPart} · Остальное: ${otherPart}`;

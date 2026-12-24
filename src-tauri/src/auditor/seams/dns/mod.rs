@@ -25,6 +25,7 @@ static DNS_DIAG_CACHE: LazyLock<Mutex<HashMap<String, Instant>>> =
 static LAST_SCUTIL_NAMESERVER_SIG: LazyLock<Mutex<String>> =
     LazyLock::new(|| Mutex::new(String::new()));
 
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 pub fn nameserver_signature(ips: &[IpAddr]) -> String {
     if ips.is_empty() {
         return "none".to_string();

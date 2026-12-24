@@ -52,7 +52,12 @@ pub use schema_v43::{
     OptInProviderKeyRef, ProEntitlementState, ProEntitlementStatus, ProviderQuotaSnapshot,
     QuotaApiKeysState, QuotaCockpitCacheState, V43State,
 };
-pub use schema_v50::{CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy, V50State};
+pub use schema_v50::{
+    CoreTunnelMode, CoreTunnelTransportMode, CustomRoutingRule, FailoverPolicy, GeoSourceConfig,
+    GeoSourcePreset, RoutingPresets, RoutingRuleAction, RoutingRuleType, TunnelRoutingConfig,
+    V50State, parse_network_port_pattern, sanitize_rule_remark, validate_custom_rule,
+    validate_geo_source_config,
+};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
 };

@@ -2,55 +2,56 @@
 //! and per-AI-provider node routing IPC commands for the v5.0 Core Tunnel Engine.
 
 use std::collections::{BTreeMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tokio::net::{TcpStream, lookup_host};
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 
 use super::super::AppContext;
 use super::super::tunnel_lifecycle::{TunnelStatusDto, get_tunnel_status_core};
 #[path = "tunnel_country.rs"]
 mod tunnel_country;
+use super::tunnel_library::persist_library_files;
+pub use super::tunnel_ping::{TunnelNodePingDto, ping_tunnel_nodes_core};
+use super::tunnel_pinning::format_tunnel_error_ru;
 use super::{
-    ActiveTunnelProfile, TunnelRuntime, build_tunnel_config, emit_status_changed_if_app,
-    global_tunnel_runtime_for, hydrate_profile_if_needed,
+    TunnelRuntime, build_tunnel_config, emit_status_changed_if_app, global_tunnel_runtime_for,
+    hydrate_profile_if_needed,
 };
-use crate::core::net_safety::{is_forbidden_ip, is_internal_hostname};
-use crate::licensing::ingest_pro_token_into_state;
+use crate::licensing::{ingest_pro_token_into_state, now_unix_secs};
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelTransportMode};
 use crate::tunnel::failover::{classify_node_tier, deduplicated_node_names};
 use crate::tunnel::{
-    ParsedProxyNode, ParsedUpstreamProfile, PersistedTunnelProfile, ProxyProtocol,
-    TunnelLifecycleState, fail_closed_snapshot_from, fetch_subscription_profile,
-    save_active_profile,
+    MergedLibraryNode, ParsedProxyNode, ParsedUpstreamProfile, ProxyProtocol, TunnelLifecycleState,
+    TunnelProfile, fail_closed_snapshot_from, fetch_subscription_profile, infer_profile_kind,
+    merge_library_nodes,
 };
 pub use tunnel_country::infer_country_code;
-
-const NODE_PING_TIMEOUT: Duration = Duration::from_millis(2_500);
-const NODE_PING_TIMEOUT_MS: u32 = 2_500;
-const MAX_CONCURRENT_PINGS: usize = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TunnelNodeDto {
     pub name: String,
+    #[serde(default)]
+    pub display_name: String,
     pub protocol: String,
     pub country_code: Option<String>,
+    #[serde(default)]
+    pub exit_ip: Option<String>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
     pub delay_ms: Option<u32>,
     pub alive: Option<bool>,
     pub is_backup: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct TunnelNodePingDto {
-    pub name: String,
-    pub delay_ms: Option<u32>,
-    pub alive: bool,
-    pub error: Option<String>,
+pub(crate) fn provider_group_name(provider: &str) -> Result<(&'static str, &'static str), String> {
+    match provider.trim().to_ascii_lowercase().as_str() {
+        "anthropic" => Ok(("anthropic", "ZASTAVA_ANTHROPIC")),
+        "openai" => Ok(("openai", "ZASTAVA_OPENAI")),
+        "gemini" => Ok(("gemini", "ZASTAVA_GEMINI")),
+        "antigravity" => Ok(("antigravity", "ZASTAVA_ANTIGRAVITY")),
+        other => Err(format!("Неизвестный AI-провайдер: {other}")),
+    }
 }
 
 pub(crate) fn format_protocol_label(proto: ProxyProtocol) -> &'static str {
@@ -67,6 +68,46 @@ pub(crate) fn format_protocol_label(proto: ProxyProtocol) -> &'static str {
     }
 }
 
+pub(crate) fn build_tunnel_node_dtos_from_merged(
+    merged: &[MergedLibraryNode],
+    pings: &BTreeMap<String, (Option<u32>, bool)>,
+) -> Vec<TunnelNodeDto> {
+    merged
+        .iter()
+        .map(|item| {
+            let (delay_ms, alive) = match pings.get(&item.unique_name) {
+                Some((d, a)) => (*d, Some(*a)),
+                None => (None, None),
+            };
+            let exit_ip = item
+                .node
+                .exit_ip
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .or_else(|| {
+                    item.node
+                        .zastava_route
+                        .as_ref()
+                        .and_then(|r| r.exit_ip.clone())
+                });
+            TunnelNodeDto {
+                country_code: infer_country_code(&item.display_name),
+                protocol: format_protocol_label(item.node.protocol).to_string(),
+                is_backup: classify_node_tier(&item.node).is_backup_tier(),
+                name: item.unique_name.clone(),
+                display_name: item.display_name.clone(),
+                exit_ip,
+                profile_id: Some(item.profile_id.clone()),
+                delay_ms,
+                alive,
+            }
+        })
+        .collect()
+}
+
+#[allow(dead_code)]
 pub(crate) fn build_tunnel_node_dtos(
     nodes: &[ParsedProxyNode],
     pings: &BTreeMap<String, (Option<u32>, bool)>,
@@ -84,6 +125,9 @@ pub(crate) fn build_tunnel_node_dtos(
                 country_code: infer_country_code(&name),
                 protocol: format_protocol_label(node.protocol).to_string(),
                 is_backup: classify_node_tier(node).is_backup_tier(),
+                display_name: name.clone(),
+                exit_ip: node.exit_ip.clone(),
+                profile_id: None,
                 name,
                 delay_ms,
                 alive,
@@ -92,154 +136,25 @@ pub(crate) fn build_tunnel_node_dtos(
         .collect()
 }
 
-pub(crate) fn provider_group_name(provider: &str) -> Result<(&'static str, &'static str), String> {
-    match provider.trim().to_ascii_lowercase().as_str() {
-        "anthropic" => Ok(("anthropic", "ZASTAVA_ANTHROPIC")),
-        "openai" => Ok(("openai", "ZASTAVA_OPENAI")),
-        "gemini" => Ok(("gemini", "ZASTAVA_GEMINI")),
-        "antigravity" => Ok(("antigravity", "ZASTAVA_ANTIGRAVITY")),
-        other => Err(format!("Неизвестный AI-провайдер: {other}")),
-    }
-}
-
-async fn probe_node_tcp_latency(server: &str, port: u16) -> Result<u32, String> {
-    let host = server.trim().trim_start_matches('[').trim_end_matches(']');
-    if host.is_empty() || port == 0 {
-        return Err("Некорректный адрес или порт узла.".to_string());
-    }
-    if is_internal_hostname(host) {
-        return Err("SSRF: запрещённый внутренний хост.".to_string());
-    }
-    let addr: SocketAddr = if let Ok(ip) = host.parse::<IpAddr>() {
-        if is_forbidden_ip(&ip) {
-            return Err("SSRF: запрещённый IP-адрес узла.".to_string());
-        }
-        SocketAddr::new(ip, port)
-    } else {
-        let resolved: Vec<SocketAddr> =
-            tokio::time::timeout(NODE_PING_TIMEOUT, lookup_host((host, port)))
-                .await
-                .map_err(|_| "Таймаут DNS-резолва узла.".to_string())?
-                .map_err(|_| "Не удалось разрешить DNS узла.".to_string())?
-                .collect();
-        if resolved.is_empty() {
-            return Err("DNS не вернул ни одного адреса.".to_string());
-        }
-        if resolved.iter().any(|a| is_forbidden_ip(&a.ip())) {
-            return Err("SSRF: домен узла разрешился в запрещённый IP.".to_string());
-        }
-        resolved[0]
-    };
-
-    let started = Instant::now();
-    let stream = tokio::time::timeout(NODE_PING_TIMEOUT, TcpStream::connect(addr))
-        .await
-        .map_err(|_| "Таймаут TCP-подключения (2.5s).".to_string())?
-        .map_err(|e| format!("Ошибка подключения: {e}"))?;
-    drop(stream);
-    let ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-    Ok(ms.max(1))
-}
-
-pub async fn ping_tunnel_nodes_core(
+pub(crate) async fn apply_refreshed_subscription_profile(
+    fetched: ParsedUpstreamProfile,
+    source_url: String,
     state: &AppState,
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
-) -> Result<Vec<TunnelNodePingDto>, String> {
-    hydrate_profile_if_needed(state, runtime).await;
-
-    let data = state.get_data().await;
-    let fc = fail_closed_snapshot_from(&data, guard);
-    let st = runtime
-        .backend()
-        .status()
-        .await
-        .map_err(|e| e.to_string())?;
-    if fc.is_blocked()
-        || st.fail_closed_active
-        || matches!(
-            st.state,
-            TunnelLifecycleState::Error | TunnelLifecycleState::Quarantined
-        )
-    {
-        return Err(fc
-            .block_reason()
-            .unwrap_or("Проверка узлов заблокирована политикой fail-closed.")
-            .to_string());
-    }
-
-    let targets: Vec<(String, String, u16)> = {
-        let guard_prof = runtime.active_profile.read().await;
-        let Some(prof) = guard_prof.as_ref() else {
-            return Ok(Vec::new());
-        };
-        if prof.nodes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let names = deduplicated_node_names(&prof.nodes);
-        prof.nodes
-            .iter()
-            .zip(names)
-            .map(|(n, name)| (name, n.server.clone(), n.port))
-            .collect()
+) -> Result<TunnelStatusDto, String> {
+    let active_id = {
+        let cur = state.get_data().await.v50.tunnel_profile_id;
+        let lib = runtime.effective_library(cur.as_deref()).await;
+        lib.active_profile()
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| format!("tun-{}", uuid::Uuid::new_v4().simple()))
     };
-
-    let is_running = st.state == TunnelLifecycleState::Running;
-    let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_PINGS));
-    let mut set = JoinSet::new();
-
-    for (idx, (name, server, port)) in targets.into_iter().enumerate() {
-        let permit = Arc::clone(&sem);
-        let backend = Arc::clone(runtime.backend());
-        set.spawn(async move {
-            let _guard = permit.acquire().await;
-            let res = if is_running {
-                backend
-                    .test_node_delay(&name, NODE_PING_TIMEOUT_MS)
-                    .await
-                    .map_err(|e| e.to_string())
-            } else {
-                probe_node_tcp_latency(&server, port).await
-            };
-            let dto = match res {
-                Ok(ms) => TunnelNodePingDto {
-                    name,
-                    delay_ms: Some(ms),
-                    alive: true,
-                    error: None,
-                },
-                Err(err) => TunnelNodePingDto {
-                    name,
-                    delay_ms: None,
-                    alive: false,
-                    error: Some(err),
-                },
-            };
-            (idx, dto)
-        });
-    }
-
-    let mut ordered: Vec<(usize, TunnelNodePingDto)> = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(item) = joined {
-            ordered.push(item);
-        }
-    }
-    ordered.sort_by_key(|(idx, _)| *idx);
-    let results: Vec<TunnelNodePingDto> = ordered.into_iter().map(|(_, dto)| dto).collect();
-
-    {
-        let mut cache = runtime.node_pings.write().await;
-        cache.clear();
-        for item in &results {
-            cache.insert(item.name.clone(), (item.delay_ms, item.alive));
-        }
-    }
-
-    Ok(results)
+    apply_refreshed_profile_for_id(&active_id, fetched, source_url, state, guard, runtime).await
 }
 
-pub(crate) async fn apply_refreshed_subscription_profile(
+pub(crate) async fn apply_refreshed_profile_for_id(
+    target_profile_id: &str,
     fetched: ParsedUpstreamProfile,
     source_url: String,
     state: &AppState,
@@ -254,26 +169,62 @@ pub(crate) async fn apply_refreshed_subscription_profile(
     }
 
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
-    let existing = runtime.active_profile.read().await.clone();
-    let id = existing
-        .as_ref()
-        .map(|p| p.id.clone())
-        .unwrap_or_else(|| format!("tun-{}", uuid::Uuid::new_v4().simple()));
+    let cur_id = state.get_data().await.v50.tunnel_profile_id;
+    let mut lib = runtime.effective_library(cur_id.as_deref()).await;
+    let existing_name = lib
+        .profiles
+        .iter()
+        .find(|p| p.id == target_profile_id)
+        .map(|p| p.name.clone());
     let name = fetched
         .profile_name
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
-        .or_else(|| existing.map(|p| p.name))
+        .or(existing_name)
         .unwrap_or_else(|| "Подписка".to_string());
+    let updated_at = now_unix_secs();
+    let kind = infer_profile_kind(Some(&source_url), fetched.nodes.len());
 
-    let valid_names: HashSet<String> = deduplicated_node_names(&fetched.nodes)
-        .into_iter()
-        .collect();
+    if let Some(existing) = lib.profiles.iter_mut().find(|p| p.id == target_profile_id) {
+        existing.name = name;
+        existing.kind = kind;
+        existing.nodes = fetched.nodes;
+        existing.source_url = Some(source_url);
+        existing.updated_at = updated_at;
+    } else {
+        lib.upsert_profile(TunnelProfile {
+            id: target_profile_id.to_string(),
+            name,
+            kind,
+            nodes: fetched.nodes,
+            source_url: Some(source_url),
+            updated_at,
+        });
+    }
+    if lib.active_profile_id.is_none() {
+        lib.active_profile_id = Some(target_profile_id.to_string());
+    }
+
+    persist_library_files(runtime, &lib).await?;
+    runtime.sync_runtime_library(&lib).await;
+
+    let merged = merge_library_nodes(&lib.profiles);
+    let valid_names: HashSet<String> = merged.iter().map(|m| m.unique_name.clone()).collect();
+    {
+        let mut pings = runtime.node_pings.write().await;
+        pings.retain(|k, _| valid_names.contains(k));
+        for item in merged.iter().filter(|m| m.profile_id == target_profile_id) {
+            pings.remove(&item.unique_name);
+        }
+    }
+
     {
         let mut w = state.write().await;
-        w.v50.tunnel_profile_id = Some(id.clone());
+        if w.v50.tunnel_profile_id.is_none() {
+            w.v50.tunnel_profile_id = lib.active_profile_id.clone();
+        }
         if let Some(ref sel) = w.v50.selected_tunnel_node
             && !valid_names.contains(sel)
         {
@@ -284,33 +235,19 @@ pub(crate) async fn apply_refreshed_subscription_profile(
             .retain(|_, node_name| valid_names.contains(node_name));
     }
     state.save_async().await.map_err(|e| e.to_string())?;
-
-    if let Some(dir) = runtime.runtime_dir_path() {
-        let persisted = PersistedTunnelProfile {
-            id: id.clone(),
-            name: name.clone(),
-            nodes: fetched.nodes.clone(),
-            source_url: Some(source_url.clone()),
-        };
-        tokio::task::spawn_blocking(move || save_active_profile(&dir, &persisted))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-    }
-
-    runtime.node_pings.write().await.clear();
-    *runtime.active_profile.write().await = Some(ActiveTunnelProfile {
-        id,
-        name,
-        nodes: fetched.nodes,
-        source_url: Some(source_url),
-    });
+    crate::diagnostics::record(
+        "tunnel:sub_refresh",
+        &format!(
+            "profile_id={target_profile_id} total_nodes={}",
+            valid_names.len()
+        ),
+    );
 
     let st = runtime
         .backend()
         .status()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_tunnel_error_ru(&e))?;
     let transport = state.get_data().await.v50.transport_mode;
     if st.state == TunnelLifecycleState::Running && transport != CoreTunnelTransportMode::PacCompat
     {
@@ -319,7 +256,7 @@ pub(crate) async fn apply_refreshed_subscription_profile(
             .backend()
             .reload(&cfg)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_tunnel_error_ru(&e))?;
     }
 
     get_tunnel_status_core(state, guard, runtime).await
@@ -377,19 +314,20 @@ pub async fn set_provider_tunnel_node_core(
         .backend()
         .status()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_tunnel_error_ru(&e))?;
     if let Some(ref wanted) = target_node {
-        let valid = match runtime.active_profile.read().await.as_ref() {
-            Some(prof) => deduplicated_node_names(&prof.nodes)
-                .into_iter()
-                .any(|n| n == *wanted),
-            None if st.state == TunnelLifecycleState::Running && !st.available_nodes.is_empty() => {
-                st.available_nodes.iter().any(|n| n == wanted)
-            }
-            None => return Err("Сначала импортируйте профиль туннеля.".to_string()),
+        let cur_id = state.get_data().await.v50.tunnel_profile_id;
+        let lib = runtime.effective_library(cur_id.as_deref()).await;
+        let merged = merge_library_nodes(&lib.profiles);
+        let valid = if !merged.is_empty() {
+            merged.iter().any(|m| m.unique_name == *wanted)
+        } else if st.state == TunnelLifecycleState::Running && !st.available_nodes.is_empty() {
+            st.available_nodes.iter().any(|n| n == wanted)
+        } else {
+            return Err("Сначала импортируйте профиль туннеля.".to_string());
         };
         if !valid {
-            return Err(format!("Узел '{wanted}' не найден в активном профиле."));
+            return Err(format!("Узел '{wanted}' не найден в библиотеке профилей."));
         }
     }
 

@@ -181,6 +181,10 @@ impl WinTunBackend {
             return Err(TunnelError::SigningGateBlocked(reason));
         }
         self.core.stop().await?;
+        super::geo_assets::sync_geo_assets_into_runtime_dir(
+            cfg.geo_dir.as_deref(),
+            &self.core.runtime_dir,
+        )?;
         let clash_api =
             ClashApiClient::from_loopback_port(cfg.controller_port, cfg.controller_secret.clone())?;
         let setup = prepare_sidecar_setup_with_tun(cfg, cfg.tun_enabled).await?;
@@ -271,6 +275,10 @@ impl WinTunBackend {
     async fn reload_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
         self.validate_ports(cfg).await?;
         let (_, currently_elevated) = self.core.running_clash_api().await?;
+        super::geo_assets::sync_geo_assets_into_runtime_dir(
+            cfg.geo_dir.as_deref(),
+            &self.core.runtime_dir,
+        )?;
         self.core
             .reload_with_tun(cfg, cfg.tun_enabled && currently_elevated)
             .await

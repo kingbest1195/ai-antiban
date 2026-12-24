@@ -2,9 +2,43 @@
 
 use crate::{os_tz, proxy, sysproxy};
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager};
 
 pub const QUIT_REQUESTED_EVENT: &str = "app://quit-requested";
+
+static LAST_POPOVER_SHOWN_AT: AtomicU64 = AtomicU64::new(0);
+static LAST_POPOVER_RESIZED_AT: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn popover_now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+pub(crate) fn stamp_popover_shown() {
+    LAST_POPOVER_SHOWN_AT.store(popover_now_epoch_ms(), Ordering::Release);
+}
+
+pub(crate) fn stamp_popover_resized() {
+    LAST_POPOVER_RESIZED_AT.store(popover_now_epoch_ms(), Ordering::Release);
+}
+
+pub(crate) fn popover_timing_snapshot() -> (u64, u64) {
+    (
+        LAST_POPOVER_SHOWN_AT.load(Ordering::Acquire),
+        LAST_POPOVER_RESIZED_AT.load(Ordering::Acquire),
+    )
+}
+
+/// Returns `true` when a `tray-popover` blur event arrived within 500 ms of show or
+/// 300 ms of resize/reposition, so transient macOS focus dips never collapse the popover.
+pub fn should_ignore_popover_blur(now_ms: u64, last_shown_ms: u64, last_resized_ms: u64) -> bool {
+    let recent_show = last_shown_ms > 0 && now_ms.saturating_sub(last_shown_ms) < 500;
+    let recent_resize = last_resized_ms > 0 && now_ms.saturating_sub(last_resized_ms) < 300;
+    recent_show || recent_resize
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct QuitRequestedPayload {
@@ -133,5 +167,22 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             crate::tray::hide_tray_popover_on_blur(window.app_handle());
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_ignore_popover_blur;
+
+    #[test]
+    fn should_ignore_popover_blur_respects_show_and_resize_windows() {
+        assert!(!should_ignore_popover_blur(1_000, 0, 0));
+        assert!(!should_ignore_popover_blur(100, 0, 0));
+        assert!(should_ignore_popover_blur(1_499, 1_000, 0));
+        assert!(!should_ignore_popover_blur(1_500, 1_000, 0));
+        assert!(should_ignore_popover_blur(2_299, 1_000, 2_000));
+        assert!(!should_ignore_popover_blur(2_300, 1_000, 2_000));
+        // Clock skew / concurrent stamp where now < stamp still safely ignores.
+        assert!(should_ignore_popover_blur(999, 1_000, 0));
     }
 }

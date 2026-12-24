@@ -167,6 +167,8 @@ pub struct Auditor {
     incomplete_logged: Arc<Mutex<HashMap<String, String>>>,
     /// Layer-3 protection state injected for Precondition 2 of `via_zastava_key` DNS evaluation.
     protection_flags: Arc<Mutex<AuditProtectionFlags>>,
+    /// Latest audit outcome per provider for bug-report and diagnostic bundle snapshots.
+    latest_reports: Arc<Mutex<HashMap<String, Result<RiskReport, String>>>>,
 }
 
 impl Default for Auditor {
@@ -186,7 +188,22 @@ impl Auditor {
             use_env_probe_for_direct: false,
             incomplete_logged: Arc::default(),
             protection_flags: Arc::default(),
+            latest_reports: Arc::default(),
         })
+    }
+
+    fn record_latest_report(&self, provider: ProviderId, res: &Result<RiskReport, String>) {
+        self.latest_reports
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(provider.as_str().to_string(), res.clone());
+    }
+
+    pub fn latest_reports_snapshot(&self) -> HashMap<String, Result<RiskReport, String>> {
+        self.latest_reports
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn set_protection_flags(&self, flags: AuditProtectionFlags) {
@@ -326,15 +343,18 @@ impl Auditor {
     ) -> Result<RiskReport, String> {
         let selection = state.route_selection(provider.as_str()).await;
         let protection = self.current_protection_flags();
-        self.evaluate_all_inner(
-            provider,
-            state,
-            &selection,
-            force_refresh_telemetry,
-            sink,
-            protection,
-        )
-        .await
+        let res = self
+            .evaluate_all_inner(
+                provider,
+                state,
+                &selection,
+                force_refresh_telemetry,
+                sink,
+                protection,
+            )
+            .await;
+        self.record_latest_report(provider, &res);
+        res
     }
 
     /// [`Self::evaluate_all`] with explicit Layer-3 protection flags for Precondition 2.
@@ -347,15 +367,18 @@ impl Auditor {
     ) -> Result<RiskReport, String> {
         self.set_protection_flags(protection);
         let selection = state.route_selection(provider.as_str()).await;
-        self.evaluate_all_inner(
-            provider,
-            state,
-            &selection,
-            force_refresh_telemetry,
-            None,
-            protection,
-        )
-        .await
+        let res = self
+            .evaluate_all_inner(
+                provider,
+                state,
+                &selection,
+                force_refresh_telemetry,
+                None,
+                protection,
+            )
+            .await;
+        self.record_latest_report(provider, &res);
+        res
     }
 
     /// [`Self::evaluate_all_progress`] with explicit Layer-3 protection flags for Precondition 2.
@@ -369,15 +392,18 @@ impl Auditor {
     ) -> Result<RiskReport, String> {
         self.set_protection_flags(protection);
         let selection = state.route_selection(provider.as_str()).await;
-        self.evaluate_all_inner(
-            provider,
-            state,
-            &selection,
-            force_refresh_telemetry,
-            sink,
-            protection,
-        )
-        .await
+        let res = self
+            .evaluate_all_inner(
+                provider,
+                state,
+                &selection,
+                force_refresh_telemetry,
+                sink,
+                protection,
+            )
+            .await;
+        self.record_latest_report(provider, &res);
+        res
     }
 
     /// [`Self::evaluate_all`] on an already taken route snapshot (see [`Self::resolve_for_selection`]).
@@ -389,15 +415,18 @@ impl Auditor {
         force_refresh_telemetry: bool,
     ) -> Result<RiskReport, String> {
         let protection = self.current_protection_flags();
-        self.evaluate_all_inner(
-            provider,
-            state,
-            selection,
-            force_refresh_telemetry,
-            None,
-            protection,
-        )
-        .await
+        let res = self
+            .evaluate_all_inner(
+                provider,
+                state,
+                selection,
+                force_refresh_telemetry,
+                None,
+                protection,
+            )
+            .await;
+        self.record_latest_report(provider, &res);
+        res
     }
 
     /// [`Self::evaluate_all_with`] with explicit Layer-3 protection flags for Precondition 2.
@@ -410,15 +439,18 @@ impl Auditor {
         protection: AuditProtectionFlags,
     ) -> Result<RiskReport, String> {
         self.set_protection_flags(protection);
-        self.evaluate_all_inner(
-            provider,
-            state,
-            selection,
-            force_refresh_telemetry,
-            None,
-            protection,
-        )
-        .await
+        let res = self
+            .evaluate_all_inner(
+                provider,
+                state,
+                selection,
+                force_refresh_telemetry,
+                None,
+                protection,
+            )
+            .await;
+        self.record_latest_report(provider, &res);
+        res
     }
 
     /// Writes a journal line when the set of checks that could not be performed changes

@@ -58,6 +58,18 @@ pub struct DiagnosticGatewayStats {
     pub uptime_seconds: u64,
 }
 
+/// Sanitized v5.0 core tunnel state summary (never includes raw credentials, tokens, or `source_url`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct DiagnosticV50Summary {
+    pub tunnel_mode: state::CoreTunnelMode,
+    pub failover_policy: state::FailoverPolicy,
+    pub tunnel_profile_id: Option<String>,
+    pub selected_tunnel_node: Option<String>,
+    #[serde(default)]
+    pub provider_tunnel_nodes: BTreeMap<String, String>,
+    pub active_mixed_port: Option<u16>,
+}
+
 /// Sanitized, shareable diagnostic report produced by `export_diagnostic_bundle_cmd`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DiagnosticBundle {
@@ -88,6 +100,14 @@ pub struct DiagnosticBundle {
     pub third_party_vpn_conflict: Option<sysproxy::VpnConflictInfo>,
     #[serde(default)]
     pub os_pac_effective: Option<bool>,
+    #[serde(default)]
+    pub v50_summary: DiagnosticV50Summary,
+    #[serde(default)]
+    pub pinned_ips: BTreeMap<String, String>,
+    #[serde(default)]
+    pub route_count: usize,
+    #[serde(default)]
+    pub default_route_id: Option<String>,
 }
 
 fn read_os_pac_effective_with(
@@ -384,7 +404,64 @@ pub(crate) fn build_sanitized_diagnostic_bundle_with_platform(
                 .collect(),
         third_party_vpn_conflict: sysproxy::third_party_vpn_conflict(),
         os_pac_effective: read_os_pac_effective_with(platform, gateway_port),
+        v50_summary: DiagnosticV50Summary {
+            tunnel_mode: data.v50.tunnel_mode,
+            failover_policy: data.v50.failover_policy,
+            tunnel_profile_id: data
+                .v50
+                .tunnel_profile_id
+                .as_deref()
+                .map(sanitize_diagnostic_text),
+            selected_tunnel_node: data
+                .v50
+                .selected_tunnel_node
+                .as_deref()
+                .map(sanitize_diagnostic_text),
+            provider_tunnel_nodes: data
+                .v50
+                .provider_tunnel_nodes
+                .iter()
+                .map(|(k, v)| (sanitize_diagnostic_text(k), sanitize_diagnostic_text(v)))
+                .collect(),
+            active_mixed_port: crate::tunnel::active_mixed_port_addr().map(|a| a.port()),
+        },
+        pinned_ips: collect_masked_pinned_ips(data),
+        route_count: data.routes.len(),
+        default_route_id: data
+            .default_route_id
+            .as_deref()
+            .map(sanitize_diagnostic_text),
     }
+}
+
+fn collect_masked_pinned_ips(data: &state::AppStateData) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (scope, ip) in &data.pinned_ips {
+        let masked = mask_ip_address(ip);
+        if !masked.is_empty() {
+            out.insert(sanitize_diagnostic_text(scope), masked);
+        }
+    }
+    if let Some(ip) = data.pinned_ip.as_deref()
+        && !out.contains_key("default")
+    {
+        let masked = mask_ip_address(ip);
+        if !masked.is_empty() {
+            out.insert("default".to_string(), masked);
+        }
+    }
+    for (scope, ips) in &data.pinned_ips_multi {
+        let clean_scope = sanitize_diagnostic_text(scope);
+        let masked: Vec<String> = ips
+            .iter()
+            .map(|ip| mask_ip_address(ip))
+            .filter(|m| !m.is_empty())
+            .collect();
+        if !masked.is_empty() && !out.contains_key(&clean_scope) {
+            out.insert(clean_scope, masked.join(", "));
+        }
+    }
+    out
 }
 
 pub fn extract_os_version_from_snapshot(lines: &[String]) -> Option<String> {

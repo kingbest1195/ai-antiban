@@ -368,7 +368,7 @@ impl NetworkGuard {
                 self.begin_changed_probe(env, t0, planned_fp, was_blocked)
                     .await;
             }
-            TickPlan::ProbeRegular(planned_fp) => {
+            TickPlan::ProbeRegular(mut planned_fp) => {
                 let Some(_regular_guard) =
                     RegularProbeInFlightGuard::try_enter(&self.regular_probe_in_flight)
                 else {
@@ -389,6 +389,13 @@ impl NetworkGuard {
                             if default_udp_route_changed(&planned_fp, &cur_fp)
                                 || is_default_udp_route_dropped(&cur_fp)
                             {
+                                if env.state.is_split_tunnel_mode().await {
+                                    // In split-tunnel mode, default UDP route movement is expected;
+                                    // keep `last_route_fp` current and let `ProbeRegular` finish.
+                                    planned_fp = cur_fp.clone();
+                                    self.inner.lock().await.last_route_fp = Some(cur_fp);
+                                    continue;
+                                }
                                 break None;
                             }
                         }

@@ -16,6 +16,7 @@ import {
   TRAY_QUIT_LABEL,
   buildTrayQuotaItems,
   resolveTrayConnectionMeta,
+  resolveTrayStatusMeta,
 } from "./trayPopoverModel";
 import { TrayConnectionCard } from "./TrayConnectionCard";
 import { TrayQuotaWidget } from "./TrayQuotaWidget";
@@ -137,6 +138,7 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
   const osPlatform = props.osPlatform ?? detectTunnelPlatform();
   const quotaSnapshot = props.quotaSnapshot !== undefined ? props.quotaSnapshot : liveQuota;
   const hasChannelPill = tunnelStatus?.state === "running";
+  const statusMeta = resolveTrayStatusMeta(c.statusKind, c.state, tunnelStatus);
   const connMeta = resolveTrayConnectionMeta(tunnelStatus, c.state);
   const quotaItems = buildTrayQuotaItems(quotaSnapshot, c.state.quota_summary);
 
@@ -199,7 +201,6 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
   return (
     <section
       ref={c.sectionRef}
-      key={c.openSeq}
       className={cx(
         "zp-win zp-win--tray zp-tray",
         hasChannelPill && "zp-win--tray-channel",
@@ -210,7 +211,7 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
     >
       <div className="zp-tray__head">
         <WatchdogMascot
-          state={c.statusMeta.mascot}
+          state={statusMeta.mascot}
           size={32}
           variant="v4"
           guardian={c.resolvedGuardian}
@@ -220,9 +221,9 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
         <div className="zp-tray__st">
           <div className="zp-tray__title-row">
             <span className={headDotClass} aria-hidden="true" data-testid="tray-head-dot" />
-            <b style={{ color: c.statusMeta.titleColor }}>{c.statusMeta.title}</b>
+            <b style={{ color: statusMeta.titleColor }}>{statusMeta.title}</b>
           </div>
-          <span>{c.statusMeta.sub}</span>
+          <span>{statusMeta.sub}</span>
         </div>
         <div className="zp-tray__switch-wrap" title="Включить или выключить общую защиту">
           <span className="zp-tray__switch-lbl" aria-hidden="true">Защита</span>
@@ -369,13 +370,13 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
         <Button
           size="sm"
           icon="power"
-          variant={c.statusMeta.stopVariant}
+          variant={statusMeta.stopVariant}
           disabled={c.busy}
           title={c.statusKind === "ok" ? "Стоп-кран: мгновенно остановить трафик к ИИ" : undefined}
           className={cx(c.statusKind === "ok" && "zs-btn--danger")}
           onClick={() => void c.handleStopOrResume()}
         >
-          {c.statusMeta.stopLabel}
+          {statusMeta.stopLabel}
         </Button>
       </div>
 

@@ -169,6 +169,7 @@ pub async fn pin_current_ip(
 ) -> Result<(), String> {
     global_audit_coalescer().invalidate_all();
     helpers::pin_ip_and_reaudit(&state, &guard, ip, provider).await?;
+    crate::commands::tunnel::reload_running_tunnel_if_active(&app).await;
     let _ = app.emit("network://changed", &());
     Ok(())
 }
@@ -184,6 +185,7 @@ pub async fn unpin_ip(
 ) -> Result<(), String> {
     global_audit_coalescer().invalidate_all();
     helpers::unpin_ip_and_reaudit(&state, &guard, provider).await?;
+    crate::commands::tunnel::reload_running_tunnel_if_active(&app).await;
     let _ = app.emit("network://changed", &());
     Ok(())
 }
@@ -204,6 +206,7 @@ pub async fn toggle_strict_pinning(
 ) -> Result<(), String> {
     global_audit_coalescer().invalidate_all();
     helpers::toggle_strict_pinning_and_reaudit(&state, &guard, enabled).await?;
+    crate::commands::tunnel::reload_running_tunnel_if_active(&app).await;
     let _ = app.emit("network://changed", &());
     Ok(())
 }

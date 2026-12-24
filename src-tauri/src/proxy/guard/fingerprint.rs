@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use super::fingerprint_os::{cached_interfaces_and_dns, format_stable_ip_for_fp};
 pub(super) use super::fingerprint_os::{default_udp_route_changed, is_default_udp_route_dropped};
-#[cfg(any(target_os = "windows", test, feature = "test-support"))]
+#[cfg(any(test, feature = "test-support"))]
 pub use super::fingerprint_win::format_windows_interfaces_signature;
 
 #[cfg(any(test, feature = "test-support"))]

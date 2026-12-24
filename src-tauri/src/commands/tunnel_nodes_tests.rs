@@ -186,6 +186,7 @@ async fn select_node_and_provider_node_work_stopped_and_running() {
     let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
         .lock()
         .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
     let secret = "w1b-test-sec";
     let (port, reqs) = spawn_mock_clash_delay_server(secret).await;
     let client = ClashApiClient::from_loopback_port(port, secret).unwrap();
@@ -407,6 +408,7 @@ async fn refresh_subscription_preserves_valid_selection_and_reloads_when_running
     let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
         .lock()
         .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
     let dir = tempdir().unwrap();
     let fake = Arc::new(FakeTunnelBackend::new());
     let runtime =
@@ -478,6 +480,7 @@ async fn provider_route_and_tunnel_node_are_mutually_exclusive_and_sync_clash() 
     let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
         .lock()
         .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
     let secret = "mutex-sec";
     let (port, reqs) = spawn_mock_clash_delay_server(secret).await;
     let client = ClashApiClient::from_loopback_port(port, secret).unwrap();

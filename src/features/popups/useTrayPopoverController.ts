@@ -225,7 +225,7 @@ export function useTrayPopoverController({
 
   const isStopped = state.manual_killswitch || state.paused;
   const isOn = state.protection_active;
-  const statusKind = !isOn ? "off" : isStopped ? "alert" : "ok";
+  const statusKind: "off" | "alert" | "ok" = !isOn ? "off" : isStopped ? "alert" : "ok";
 
   const statusMeta = useMemo(
     () => resolveTrayStatusMeta(statusKind, state),

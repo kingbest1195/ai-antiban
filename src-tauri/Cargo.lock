@@ -5690,7 +5690,7 @@ dependencies = [
 
 [[package]]
 name = "zastava"
-version = "5.0.0-1"
+version = "5.0.0-2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5699,6 +5699,7 @@ dependencies = [
  "iana-time-zone",
  "libc",
  "rcgen",
+ "regex",
  "reqwest 0.12.28",
  "ring",
  "serde",

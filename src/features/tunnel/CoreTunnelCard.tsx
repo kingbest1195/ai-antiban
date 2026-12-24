@@ -2,54 +2,209 @@ import type { RefObject } from "react";
 import type { ShowToast } from "../../shared/hooks";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { tunnel as copy } from "../../shared/copy/ru";
-import type { ExplainTargetProps } from "../mascot";
+import { countryFlag, formatCountryWithCode } from "../../shared/lib/country";
+import { resolveRouteCountry } from "../../shared/lib/routeDisplay";
+import { isAiProxyRoute, isVpnRoute } from "../../shared/lib/zastavaKey";
+import type { RouteView, UpstreamProxyConfig } from "../../types";
 import type {
   ImportedTunnelProfileDto,
-  TunnelNodeDto,
+  TunnelNodeSummaryDto,
   TunnelStatusDto,
 } from "../../types/tunnel";
-import { Badge, Banner, Button, Card, Collapse, Icon } from "../../ui";
-import type { TunnelSmartTarget } from "../connect/keyInputDetection";
+import { Badge, Button, Card, Collapse, Icon, cx } from "../../ui";
+import { StrictPinConflictModal } from "../connect/StrictPinConflictModal";
+import type { ExplainTargetProps } from "../mascot";
 import { TunnelChannelPill } from "./TunnelChannelPill";
 import { TunnelModeSelector, type TunnelOsPlatform } from "./TunnelModeSelector";
 import { TunnelQuarantineSurface } from "./TunnelQuarantineSurface";
 import { TunnelRouteControls } from "./TunnelRouteControls";
-import { TunnelServersList } from "./TunnelServersList";
 import { TunnelTransportBox } from "./TunnelTransportBox";
 import {
   collectSupportDetails,
   detectTunnelPlatform,
-  formatServerCountRu,
   isQuarantineOrIntegrityIssue,
   isSingleSurfaceError,
 } from "./tunnelHelpers";
-import { useCoreTunnelCard } from "./useCoreTunnelCard";
+import { type CoreTunnelController, useCoreTunnelCard } from "./useCoreTunnelCard";
 import "./coreTunnel.css";
 
+const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
+
 export interface CoreTunnelCardProps {
+  controller?: CoreTunnelController;
   initialStatus?: TunnelStatusDto;
   initialImported?: ImportedTunnelProfileDto | null;
+  routes?: RouteView[];
+  upstream?: UpstreamProxyConfig | null;
+  hideIpMode?: boolean;
   onStatusChange?: (status: TunnelStatusDto) => void;
   onStateSync?: () => Promise<unknown> | void;
   onToast?: ShowToast;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
-  onSubmitRouteOrPro?: (
-    raw: string,
-    target: string,
-  ) => Promise<{ ok: boolean; error?: string }>;
+  onSubmitRouteOrPro?: (raw: string, target: string) => Promise<{ ok: boolean; error?: string }>;
   onSwitchToUserVpn?: () => void | Promise<void>;
+  onTogglePrimaryRoute?: (routeId: string, enabled: boolean) => Promise<void> | void;
+  onToggleLegacyUpstream?: () => Promise<void> | void;
   isUsingExternalVpn?: boolean;
   osPlatform?: TunnelOsPlatform;
   smartInputRef?: RefObject<HTMLInputElement | null>;
 }
 
-/** Единое умное окно подключения ИИ-туннеля (DS v4, Zero AI-Slop). */
-export function CoreTunnelCard(props: CoreTunnelCardProps) {
-  const { getExplainProps, onSubmitRouteOrPro, onSwitchToUserVpn, isUsingExternalVpn } = props;
-  const osPlatform = props.osPlatform ?? detectTunnelPlatform();
-  const c = useCoreTunnelCard(props);
-  const { status, imported } = c;
+interface HeroDisplayMeta {
+  title: string;
+  flag: string;
+  protocolPill: string | null;
+  countryPill: string | null;
+  latencyMs: number | null;
+  isConnected: boolean;
+  isStarting: boolean;
+  statusLabel: string;
+  dotTone: "ok" | "warn" | "neutral";
+  hasActionTarget: boolean;
+}
 
+function findSelectedSummaryNode(status: TunnelStatusDto): TunnelNodeSummaryDto | null {
+  const active = status.active_node?.trim();
+  const all = status.profiles?.flatMap((p) => p.nodes) ?? [];
+  if (all.length === 0) return null;
+  if (active) {
+    const hit = all.find((n) => n.name === active || n.display_name === active);
+    if (hit) return hit;
+  }
+  return all[0] ?? null;
+}
+
+function resolveHeroDisplayMeta(
+  status: TunnelStatusDto,
+  hasProfile: boolean,
+  routes: RouteView[],
+  upstream: UpstreamProxyConfig | null,
+  isUsingExternalVpn: boolean,
+): HeroDisplayMeta {
+  const isTunnelRunning = status.state === "running";
+  const isTunnelStarting = status.state === "starting";
+
+  if (hasProfile) {
+    const summary = findSelectedSummaryNode(status);
+    const rich =
+      status.nodes?.find((n) => n.name === status.active_node) ??
+      status.nodes?.[0] ??
+      null;
+    const rawName =
+      summary?.display_name ||
+      rich?.name ||
+      status.active_node ||
+      status.profile_name ||
+      copy.title;
+    const countryCode = summary?.country_code ?? rich?.country_code ?? null;
+    const flag = countryFlag(countryCode);
+    const protocolPill = (summary?.protocol || rich?.protocol || "").trim() || null;
+    const latencyMs = summary?.latency_ms ?? rich?.delay_ms ?? null;
+    const countryPill = countryCode ? formatCountryWithCode(countryCode) : null;
+    return {
+      title: rawName,
+      flag: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? flag : "",
+      protocolPill,
+      countryPill,
+      latencyMs: typeof latencyMs === "number" ? Math.round(latencyMs) : null,
+      isConnected: isTunnelRunning,
+      isStarting: isTunnelStarting,
+      statusLabel: isTunnelRunning
+        ? "Подключено"
+        : isTunnelStarting
+          ? "Подключаем…"
+          : "Готово",
+      dotTone: isTunnelRunning ? "ok" : isTunnelStarting ? "warn" : "neutral",
+      hasActionTarget: true,
+    };
+  }
+
+  const primaryRoute =
+    routes.find((r) => r.is_default && r.enabled) ??
+    routes.find((r) => r.is_default) ??
+    routes.find((r) => r.enabled) ??
+    routes[0] ??
+    null;
+
+  if (primaryRoute) {
+    const cc = resolveRouteCountry(primaryRoute);
+    const typeLabel = isVpnRoute(primaryRoute.id)
+      ? "VPN Заставы"
+      : isAiProxyRoute(primaryRoute.id, primaryRoute.tier)
+        ? "Прокси для ИИ"
+        : "Сторонний прокси";
+    const latencyMs =
+      typeof primaryRoute.health?.latency_ms === "number"
+        ? Math.round(primaryRoute.health.latency_ms)
+        : null;
+    const title = primaryRoute.label?.trim() || typeLabel;
+    const flag = countryFlag(cc);
+    return {
+      title,
+      flag: flag && !LEADING_FLAG_RE.test(title) ? flag : "",
+      protocolPill: typeLabel,
+      countryPill: cc ? formatCountryWithCode(cc) : null,
+      latencyMs,
+      isConnected: primaryRoute.enabled,
+      isStarting: false,
+      statusLabel: primaryRoute.enabled ? "Подключено" : "Готово",
+      dotTone: primaryRoute.enabled ? "ok" : "neutral",
+      hasActionTarget: true,
+    };
+  }
+
+  if (upstream) {
+    return {
+      title: upstream.host || "Сторонний прокси",
+      flag: "",
+      protocolPill: "Прокси",
+      countryPill: null,
+      latencyMs: null,
+      isConnected: upstream.enabled,
+      isStarting: false,
+      statusLabel: upstream.enabled ? "Подключено" : "Готово",
+      dotTone: upstream.enabled ? "ok" : "neutral",
+      hasActionTarget: true,
+    };
+  }
+
+  return {
+    title: isUsingExternalVpn ? "Работает ваш VPN" : copy.title,
+    flag: "",
+    protocolPill: null,
+    countryPill: null,
+    latencyMs: null,
+    isConnected: false,
+    isStarting: false,
+    statusLabel: isUsingExternalVpn ? "Работает ваш VPN" : "Готово",
+    dotTone: isUsingExternalVpn ? "ok" : "neutral",
+    hasActionTarget: false,
+  };
+}
+
+/** Верхняя Hero-карточка управления подключением (v2box / Happ стиль). */
+export function CoreTunnelHero({
+  c,
+  routes = [],
+  upstream = null,
+  hideIpMode = false,
+  getExplainProps,
+  onTogglePrimaryRoute,
+  onToggleLegacyUpstream,
+  isUsingExternalVpn = false,
+  osPlatform = detectTunnelPlatform(),
+}: {
+  c: CoreTunnelController;
+  routes?: RouteView[];
+  upstream?: UpstreamProxyConfig | null;
+  hideIpMode?: boolean;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+  onTogglePrimaryRoute?: (routeId: string, enabled: boolean) => Promise<void> | void;
+  onToggleLegacyUpstream?: () => Promise<void> | void;
+  isUsingExternalVpn?: boolean;
+  osPlatform?: TunnelOsPlatform;
+}) {
+  const { status, imported } = c;
   const supportRows = collectSupportDetails(status, imported);
   const supportDisclosure = (
     <div>
@@ -93,278 +248,193 @@ export function CoreTunnelCard(props: CoreTunnelCardProps) {
     );
   }
 
-  const activeProfileName = (status.profile_name?.trim() || imported?.name?.trim()) || null;
-  const displayProfileName = activeProfileName ?? (c.hasProfile ? "Подключённый профиль" : null);
   const availableNodes =
     status.available_nodes && status.available_nodes.length > 0
       ? status.available_nodes
       : (status.nodes?.map((n) => n.name) ?? []);
-  const richNodes: TunnelNodeDto[] =
-    status.nodes && status.nodes.length > 0
-      ? status.nodes
-      : availableNodes.map((name) => ({
-          name,
-          protocol: "",
-          country_code: null,
-          delay_ms: null,
-          alive: null,
-          is_backup: false,
-        }));
-  const activeNodeCount =
-    status.node_count > 0 ? status.node_count : (imported?.node_count ?? richNodes.length);
-  const isRunning = status.state === "running";
-  const isStarting = status.state === "starting";
+  const activeProfileName = (status.profile_name?.trim() || imported?.name?.trim()) || null;
+  const displayProfileName = activeProfileName ?? (c.hasProfile ? "Подключённый профиль" : null);
   const visibleError = c.actionError ?? status.last_error;
-  const showImportBox =
-    !c.hasProfile ||
-    c.inputExpanded ||
-    c.rawInput.length > 0 ||
-    Boolean(c.importError) ||
-    Boolean(c.softPrompt) ||
-    c.showHappHint;
 
-  const toggleExplainAttrs = getExplainProps ? getExplainProps("tunnelToggle") : { "data-explain": "tunnelToggle" as const };
-  const importExplainAttrs = getExplainProps ? getExplainProps("tunnelImport") : { "data-explain": "tunnelImport" as const };
-  const toggleLabel = isStarting
+  const hero = resolveHeroDisplayMeta(status, c.hasProfile, routes, upstream, isUsingExternalVpn);
+  const primaryLegacyRoute =
+    !c.hasProfile
+      ? routes.find((r) => r.is_default && r.enabled) ??
+        routes.find((r) => r.is_default) ??
+        routes.find((r) => r.enabled) ??
+        routes[0] ??
+        null
+      : null;
+
+  const onHeroToggleClick = () => {
+    if (c.hasProfile) {
+      void c.handleToggleLifecycle();
+      return;
+    }
+    if (primaryLegacyRoute && onTogglePrimaryRoute) {
+      void c.handleToggleLifecycle(() =>
+        onTogglePrimaryRoute(primaryLegacyRoute.id, !primaryLegacyRoute.enabled),
+      );
+      return;
+    }
+    if (upstream && onToggleLegacyUpstream) {
+      void c.handleToggleLifecycle(() => onToggleLegacyUpstream());
+      return;
+    }
+    void c.handleToggleLifecycle();
+  };
+
+  const toggleExplainAttrs = getExplainProps
+    ? getExplainProps("tunnelToggle")
+    : { "data-explain": "tunnelToggle" as const };
+  const toggleLabel = hero.isStarting
     ? copy.controls.starting
     : c.busyLifecycle
-      ? isRunning ? copy.controls.stopping : copy.controls.starting
-      : isRunning ? copy.controls.stop : copy.controls.start;
+      ? hero.isConnected ? copy.controls.stopping : copy.controls.starting
+      : hero.isConnected ? copy.controls.stop : copy.controls.start;
+
+  const dotCls =
+    hero.dotTone === "ok"
+      ? "za-dot za-dot--ok za-dot--live"
+      : hero.dotTone === "warn"
+        ? "za-dot za-dot--warn"
+        : "za-dot za-dot--neutral";
 
   return (
-    <Card>
-      <div className="zt-card" data-testid="core-tunnel-card">
-        <div className="zt-head">
-          <div className="zt-head__title-wrap">
-            <span className="zs-row__icon zs-row__icon--ok"><Icon name="shield" /></span>
-            <div className="zt-head__text">
-              <p className="zs-card__title">{activeProfileName || copy.title}</p>
-              <p className="zs-row__sub">{copy.subtitle}</p>
+    <>
+      <Card>
+        <div className="zt-card" data-testid="core-tunnel-card">
+          <div className="zt-hero-head">
+            <div className="zt-hero-head__left">
+              <span className={cx("zt-hero-icon", hero.isConnected && "zt-hero-icon--active")}>
+                {hero.flag ? (
+                  <span className="zt-hero-icon__flag" aria-hidden="true">{hero.flag}</span>
+                ) : (
+                  <Icon name="shield" size={18} />
+                )}
+              </span>
+
+              <div className="zt-hero-head__info">
+                <div className="zt-hero-head__title-row">
+                  <p className="zt-hero-head__title" data-testid="core-tunnel-hero-server">
+                    {hero.title}
+                  </p>
+                  {hero.protocolPill && (
+                    <Badge tone="neutral" mono>{hero.protocolPill}</Badge>
+                  )}
+                  {hero.latencyMs !== null ? (
+                    <Badge tone={hero.latencyMs >= 200 ? "warn" : "ok"} mono>
+                      {copy.servers.pingMs(hero.latencyMs)}
+                    </Badge>
+                  ) : (
+                    hero.countryPill && <Badge tone="neutral">{hero.countryPill}</Badge>
+                  )}
+                </div>
+
+                <div className="zt-hero-head__status-row">
+                  <span className="zt-status-chip" data-testid="core-tunnel-hero-status">
+                    <span className={dotCls} aria-hidden="true" />
+                    <span>{hero.statusLabel}</span>
+                  </span>
+                  {status.state === "running" && (
+                    <TunnelChannelPill
+                      status={status}
+                      hasProfile={c.hasProfile}
+                      testId="core-tunnel-channel-badge"
+                    />
+                  )}
+                  {imported?.has_outline_prefix && (
+                    <Badge tone="info" icon="shield">{copy.import.outlinePrefixNote}</Badge>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="zt-head__badges">
-            <TunnelChannelPill
-              status={status}
-              showWhenProfileLoaded
-              hasProfile={c.hasProfile}
-              testId="core-tunnel-channel-badge"
-            />
-            {isUsingExternalVpn && !isRunning && !c.hasProfile && (
-              <Badge tone="info" icon="shield" data-testid="core-tunnel-external-vpn-badge">
-                {copy.externalVpnBadge}
-              </Badge>
-            )}
-            {c.hasProfile && (
+
+            <div className="zt-hero-head__actions">
               <Button
-                size="sm"
-                variant={isRunning || isStarting ? "danger" : "secondary"}
-                className={!(isRunning || isStarting) ? "zt-start-btn" : undefined}
+                variant={hero.isConnected || hero.isStarting ? "danger" : "primary"}
                 icon="power"
-                disabled={c.busyLifecycle || isStarting}
-                onClick={() => void c.handleToggleLifecycle()}
+                className="zt-hero-toggle"
+                disabled={c.busyLifecycle || hero.isStarting}
+                onClick={onHeroToggleClick}
                 data-testid="core-tunnel-toggle-btn"
                 {...toggleExplainAttrs}
               >
                 {toggleLabel}
               </Button>
-            )}
+            </div>
           </div>
+
+          {visibleError && (
+            <p className="zt-error" role="alert" data-testid="core-tunnel-last-error">
+              {visibleError}
+            </p>
+          )}
+
+          <TunnelModeSelector
+            value={status.tunnel_mode}
+            disabled={c.busyMode}
+            tunAvailable={status.tun_available}
+            osPlatform={osPlatform}
+            signingGateReason={status.signing_gate_reason}
+            onSelect={(modeKey) => void c.handleModeSelect(modeKey)}
+            getExplainProps={getExplainProps}
+          />
+
+          <TunnelTransportBox
+            transportMode={status.transport_mode}
+            tunAvailable={status.tun_available}
+            tunElevated={status.tun_elevated}
+            signingGateReason={status.signing_gate_reason}
+            osPlatform={osPlatform}
+            resetting={c.resetting}
+            onChangeTransport={(nextTransport) => void c.handleTransportChange(nextTransport)}
+            onResetConnections={() => void c.handleResetConnections()}
+            supportDisclosure={supportDisclosure}
+            getExplainProps={getExplainProps}
+          >
+            <TunnelRouteControls
+              hasProfile={c.hasProfile}
+              profileName={displayProfileName}
+              failoverPolicy={status.failover_policy}
+              availableNodes={availableNodes}
+              activeNode={status.active_node}
+              isRunning={status.state === "running"}
+              busyFailover={c.busyFailover}
+              busyNode={c.busyNode}
+              onChangeFailover={(policy) => void c.handleFailoverChange(policy)}
+              onSelectNode={(node) => void c.handleSelectNode(node)}
+              getExplainProps={getExplainProps}
+            />
+          </TunnelTransportBox>
         </div>
+      </Card>
 
-        {visibleError && (
-          <p className="zt-error" role="alert" data-testid="core-tunnel-last-error">
-            {visibleError}
-          </p>
-        )}
+      <StrictPinConflictModal
+        conflict={c.pinConflict}
+        hideIpMode={hideIpMode}
+        busy={c.busyRepin}
+        onCancel={c.cancelStrictRepin}
+        onConfirm={() => void c.confirmStrictRepin()}
+      />
+    </>
+  );
+}
 
-        {c.hasProfile && (
-          <div className="zt-profile-pill" data-testid="core-tunnel-profile-summary">
-            <div className="zt-profile-pill__meta">
-              <Icon name="check" size={14} />
-              <span>{copy.import.activeProfilePrefix} <b>{displayProfileName}</b></span>
-              {activeNodeCount > 0 && <Badge tone="ok">{formatServerCountRu(activeNodeCount)}</Badge>}
-              {imported?.has_outline_prefix && (
-                <Badge tone="info" icon="shield">{copy.import.outlinePrefixNote}</Badge>
-              )}
-            </div>
-            <Button size="sm" variant="quiet" onClick={c.handleToggleReplaceKey} data-testid="core-tunnel-replace-btn">
-              {showImportBox ? copy.import.cancelReplace : copy.import.replaceKey}
-            </Button>
-          </div>
-        )}
-
-        {showImportBox && (
-          <div className="zt-import-box" data-testid="core-tunnel-import-box">
-            <label className="zt-section-label" htmlFor={c.inputId}>{copy.import.label}</label>
-            <div className="zt-import zt-import__row">
-              <input
-                ref={c.resolvedInputRef}
-                id={c.inputId}
-                className="zt-import__input"
-                type="text"
-                value={c.rawInput}
-                placeholder={copy.import.placeholder}
-                aria-label={copy.import.fieldLabel}
-                aria-invalid={Boolean(c.importError) || undefined}
-                onChange={(e) => c.setRawInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                    e.preventDefault();
-                    void c.handleImport();
-                  }
-                }}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-              <div className="zt-import__actions">
-                <Button
-                  variant="secondary"
-                  className="zt-import__paste"
-                  disabled={c.importing}
-                  onClick={() => void c.handlePasteFromClipboard()}
-                  data-testid="core-tunnel-paste-btn"
-                >
-                  {copy.import.paste}
-                </Button>
-                <Button
-                  variant={c.hasProfile ? "secondary" : "primary"}
-                  className="zt-import__btn"
-                  disabled={c.importing}
-                  onClick={() => void c.handleImport()}
-                  data-testid="core-tunnel-import-btn"
-                  {...importExplainAttrs}
-                >
-                  {c.hasProfile
-                    ? (c.importing ? copy.import.submitting : copy.import.submit)
-                    : (c.importing ? copy.import.connectingKey : copy.import.connectKey)}
-                </Button>
-              </div>
-            </div>
-
-            {c.detected.badgeLabel && !c.showHappHint && (
-              <div className="zt-micro-hint" role="status" data-testid="core-tunnel-micro-hint">
-                <Badge tone="info">{c.detected.badgeLabel}</Badge>
-                {c.detected.hintText && <span className="zt-micro-hint__text">{c.detected.hintText}</span>}
-              </div>
-            )}
-
-            {Boolean(onSubmitRouteOrPro) && c.detected.supportsTarget && (
-              <div className="zt-targets-wrap" data-testid="core-tunnel-target-selector">
-                <span className="zt-targets__label">{copy.import.targetLabel}</span>
-                <div className="zt-targets" role="radiogroup" aria-label={copy.import.targetLabel}>
-                  {copy.import.targets.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={c.target === opt.value}
-                      className="zt-target"
-                      onClick={() => c.setTarget(opt.value as TunnelSmartTarget)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {c.showHappHint && (
-              <div data-testid="core-tunnel-happ-hint">
-                <Banner
-                  tone="info"
-                  title={copy.import.happEncryptedTitle}
-                  action={
-                    onSwitchToUserVpn ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={c.switchingToUserVpn}
-                        onClick={() => void c.handleSwitchToUserVpn()}
-                        data-testid="core-tunnel-happ-switch-btn"
-                      >
-                        {c.switchingToUserVpn ? copy.import.happSwitchingBtn : copy.import.happSwitchBtn}
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  {copy.import.happEncryptedBody}
-                </Banner>
-              </div>
-            )}
-
-            {c.softPrompt && !c.importError && (
-              <p className="zt-soft-prompt" role="status" data-testid="core-tunnel-soft-prompt">
-                {c.softPrompt}
-              </p>
-            )}
-            {c.clipboardHint && !c.importError && (
-              <p className="zt-soft-prompt" role="status" data-testid="core-tunnel-clipboard-hint">
-                {c.clipboardHint}
-              </p>
-            )}
-            {c.importError && !c.showHappHint && (
-              <p className="zt-error" role="alert" data-testid="core-tunnel-import-error">
-                {c.importError}
-              </p>
-            )}
-          </div>
-        )}
-
-        <TunnelServersList
-          hasProfile={c.hasProfile}
-          profileName={displayProfileName}
-          nodes={richNodes}
-          activeNode={status.active_node}
-          failoverPolicy={status.failover_policy}
-          isRunning={isRunning}
-          sourceUrlPresent={status.source_url_present}
-          busyNode={c.busyNode}
-          busyPing={c.busyPing}
-          busyRefresh={c.busyRefresh}
-          onSelectNode={(node) => void c.handleSelectNode(node)}
-          onPingNodes={() => void c.handlePingNodes()}
-          onRefreshSubscription={() => void c.handleRefreshSubscription()}
-          getExplainProps={getExplainProps}
-        />
-
-        <TunnelModeSelector
-          value={status.tunnel_mode}
-          disabled={c.busyMode}
-          tunAvailable={status.tun_available}
-          osPlatform={osPlatform}
-          signingGateReason={status.signing_gate_reason}
-          onSelect={(modeKey) => void c.handleModeSelect(modeKey)}
-          getExplainProps={getExplainProps}
-        />
-
-        <TunnelRouteControls
-          hasProfile={c.hasProfile}
-          profileName={displayProfileName}
-          failoverPolicy={status.failover_policy}
-          availableNodes={availableNodes}
-          activeNode={status.active_node}
-          isRunning={isRunning}
-          busyFailover={c.busyFailover}
-          busyNode={c.busyNode}
-          onChangeFailover={(policy) => void c.handleFailoverChange(policy)}
-          onSelectNode={(node) => void c.handleSelectNode(node)}
-          getExplainProps={getExplainProps}
-        />
-
-        <TunnelTransportBox
-          transportMode={status.transport_mode}
-          tunAvailable={status.tun_available}
-          tunElevated={status.tun_elevated}
-          signingGateReason={status.signing_gate_reason}
-          osPlatform={osPlatform}
-          resetting={c.resetting}
-          onChangeTransport={(nextTransport) => void c.handleTransportChange(nextTransport)}
-          onResetConnections={() => void c.handleResetConnections()}
-          supportDisclosure={supportDisclosure}
-          getExplainProps={getExplainProps}
-        />
-      </div>
-    </Card>
+/** Самостоятельная обёртка для случаев, когда контроллер не передан извне. */
+export function CoreTunnelCard(props: CoreTunnelCardProps) {
+  const internal = useCoreTunnelCard(props);
+  return (
+    <CoreTunnelHero
+      c={props.controller ?? internal}
+      routes={props.routes}
+      upstream={props.upstream}
+      hideIpMode={props.hideIpMode}
+      getExplainProps={props.getExplainProps}
+      onTogglePrimaryRoute={props.onTogglePrimaryRoute}
+      onToggleLegacyUpstream={props.onToggleLegacyUpstream}
+      isUsingExternalVpn={props.isUsingExternalVpn}
+      osPlatform={props.osPlatform ?? detectTunnelPlatform()}
+    />
   );
 }

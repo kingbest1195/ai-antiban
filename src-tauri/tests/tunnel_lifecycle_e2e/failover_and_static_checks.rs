@@ -28,6 +28,11 @@ use super::{
 
 #[tokio::test]
 async fn e2e_integrity_quarantine_fail_closed_and_crash_dns_rollback() {
+    let _lock = wave2a_lifecycle_proxy::MIXED_PORT_GLOBAL_TEST_LOCK
+        .lock()
+        .await;
+    let _guard = wave2a_lifecycle_proxy::MixedPortGuard;
+
     let dir = tempdir().unwrap();
     let missing_bin = dir.path().join("mihomo-missing");
     let runtime_dir = dir.path().join("rt");

@@ -1,16 +1,24 @@
 //! Windows-native adapter signature formatting and asymmetric `WIN_IFACE_DEBOUNCE`.
 //! Uses `win_native::network::AdapterInfo` (`GetAdaptersAddresses`) — strictly Zero-LOLBin.
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 use std::net::IpAddr;
+#[cfg(target_os = "windows")]
 use std::sync::{Mutex, OnceLock};
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 use super::fingerprint_os::{format_stable_ip_for_fp, sort_dedup_join};
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 use crate::win_native::network::AdapterInfo;
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 const WIN_IFACE_DEBOUNCE_WINDOW: Duration = Duration::from_millis(2000);
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 #[derive(Default)]
 pub struct WinIfaceDebounceState {
     last_udp_key: String,
@@ -18,14 +26,17 @@ pub struct WinIfaceDebounceState {
     candidate_non_default: Option<(String, Instant)>,
 }
 
+#[cfg(target_os = "windows")]
 static WIN_IFACE_DEBOUNCE: OnceLock<Mutex<WinIfaceDebounceState>> = OnceLock::new();
 
 pub(super) fn reset_win_iface_debounce() {
+    #[cfg(target_os = "windows")]
     if let Some(lock) = WIN_IFACE_DEBOUNCE.get() {
         *lock.lock().unwrap_or_else(|p| p.into_inner()) = WinIfaceDebounceState::default();
     }
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 pub(super) fn is_tunnel_interface_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.starts_with("utun")
@@ -53,6 +64,7 @@ pub(super) fn is_tunnel_interface_name(name: &str) -> bool {
         || lower.contains("v2ray")
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
     let fields = [
         adapter.friendly_name.to_ascii_lowercase(),
@@ -79,6 +91,7 @@ fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
         .any(|f| noisy_markers.iter().any(|m| f.contains(m)))
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn adapter_sig_name(adapter: &AdapterInfo) -> &str {
     let trimmed = adapter.adapter_name.trim();
     if trimmed.is_empty() {
@@ -88,6 +101,7 @@ fn adapter_sig_name(adapter: &AdapterInfo) -> &str {
     }
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn is_adapter_tunnel(adapter: &AdapterInfo, name: &str) -> bool {
     is_tunnel_interface_name(name)
         || is_tunnel_interface_name(&adapter.friendly_name)
@@ -96,6 +110,7 @@ fn is_adapter_tunnel(adapter: &AdapterInfo, name: &str) -> bool {
         || adapter.if_type == 131
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn valid_adapter_ip(raw: &str) -> Option<IpAddr> {
     let ip = raw.trim().parse::<IpAddr>().ok()?;
     if ip.is_loopback()
@@ -111,6 +126,7 @@ fn valid_adapter_ip(raw: &str) -> Option<IpAddr> {
 /// Formats Windows adapter signatures, masking IPv6 to `/64` for ALL adapters including tunnels
 /// (`happ`, `wintun`, `sing-box`, `if_type == 131`) so `/128` SLAAC/privacy rotation inside one
 /// `/64` never causes false route flaps.
+#[cfg(any(test, feature = "test-support"))]
 pub fn format_windows_interfaces_signature(adapters: &[AdapterInfo]) -> String {
     let mut entries: Vec<String> = Vec::new();
     for adapter in adapters {
@@ -135,6 +151,7 @@ pub fn format_windows_interfaces_signature(adapters: &[AdapterInfo]) -> String {
     sort_dedup_join(entries)
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn udp_flush_key(udp_sig: &str) -> String {
     let mut parts = udp_sig.split('|');
     if let (Some(cf), Some(dns), Some(_v6), None) =
@@ -147,6 +164,7 @@ fn udp_flush_key(udp_sig: &str) -> String {
     udp_sig.to_string()
 }
 
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 fn win_iface_or_v4_dropped(prev_str: &str, cur_entries: &[String]) -> bool {
     if prev_str.is_empty() {
         return false;
@@ -172,6 +190,7 @@ fn win_iface_or_v4_dropped(prev_str: &str, cur_entries: &[String]) -> bool {
 /// Asymmetric Windows interface debounce:
 /// - **0ms fail-closed** when default IPv4 changes/drops, an interface disappears, or a tunnel IPv4 drops.
 /// - **2000ms debounce** on non-default / IPv6-only tunnel additions or flips while IPv4 stays up.
+#[cfg(any(target_os = "windows", test, feature = "test-support"))]
 pub(super) fn stabilize_windows_interfaces_in(
     st: &mut WinIfaceDebounceState,
     adapters: &[AdapterInfo],

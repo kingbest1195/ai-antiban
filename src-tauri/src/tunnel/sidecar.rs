@@ -143,6 +143,10 @@ impl MihomoSidecarManager {
         }
         let clash_api =
             ClashApiClient::from_loopback_port(cfg.controller_port, cfg.controller_secret.clone())?;
+        super::geo_assets::sync_geo_assets_into_runtime_dir(
+            cfg.geo_dir.as_deref(),
+            &self.core.runtime_dir,
+        )?;
         let setup = prepare_sidecar_setup(cfg).await?;
         tokio::fs::create_dir_all(&self.core.runtime_dir).await?;
         let config_path = self.core.runtime_dir.join("mihomo-runtime.json");
@@ -184,6 +188,10 @@ impl MihomoSidecarManager {
                 "controller_secret must be non-empty".to_string(),
             ));
         }
+        super::geo_assets::sync_geo_assets_into_runtime_dir(
+            cfg.geo_dir.as_deref(),
+            &self.core.runtime_dir,
+        )?;
         self.core.reload_with_tun(cfg, false).await
     }
 }

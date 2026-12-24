@@ -36,6 +36,7 @@ pub mod tray_window;
 pub mod tunnel;
 pub mod tunnel_import;
 pub mod tunnel_lifecycle;
+pub mod tunnel_routing;
 pub mod updates;
 pub mod upstream;
 

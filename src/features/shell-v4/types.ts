@@ -45,6 +45,9 @@ export interface ShellV4Status {
   compactLocationLabel?: string;
   latencyMs?: number;
   routeGroups?: ShellV4RouteGroup[];
+  connectHint?: string;
+  connectDot?: NavDotTone;
+  connectDotLive?: boolean;
 }
 
 export interface ShellV4QuickAction {

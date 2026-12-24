@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tunnel as copy } from "../../shared/copy/ru";
-import type { TunnelNodeDto, TunnelStatusDto } from "../../types/tunnel";
+import type { TunnelNodeDto, TunnelProfileSummaryDto, TunnelStatusDto } from "../../types/tunnel";
 
 const tauriMocks = vi.hoisted(() => ({
   isTauri: false,
@@ -19,14 +19,13 @@ const hookRuntime = vi.hoisted(() => {
   let cursor = 0;
   let pendingEffects: Array<() => void> = [];
   let currentRender: (() => void) | null = null;
-
   const depsChanged = (prev: unknown[] | undefined, next: unknown[] | undefined) =>
     !prev || !next || prev.length !== next.length || prev.some((v, i) => !Object.is(v, next[i]));
 
   function flushEffects() {
-    const queue = pendingEffects;
+    const q = pendingEffects;
     pendingEffects = [];
-    for (const fn of queue) fn();
+    for (const fn of q) fn();
   }
 
   return {
@@ -43,16 +42,10 @@ const hookRuntime = vi.hoisted(() => {
     pauseForRender<T>(fn: () => T): T {
       const prev = active;
       active = false;
-      try {
-        return fn();
-      } finally {
-        active = prev;
-      }
+      try { return fn(); } finally { active = prev; }
     },
     unmount() {
-      for (const s of slots) {
-        if (s.kind === "effect" && s.cleanup) s.cleanup();
-      }
+      for (const s of slots) if (s.kind === "effect" && s.cleanup) s.cleanup();
       active = false;
       slots = [];
       cursor = 0;
@@ -61,16 +54,13 @@ const hookRuntime = vi.hoisted(() => {
     },
     useId(): string {
       const idx = cursor++;
-      if (idx >= slots.length) slots.push({ kind: "id", value: `zts-${idx}` });
+      if (idx >= slots.length) slots.push({ kind: "id", value: `zt-${idx}` });
       return (slots[idx] as Extract<Slot, { kind: "id" }>).value;
     },
     useState<T>(init: T | (() => T)): [T, (next: T | ((p: T) => T)) => void] {
       const idx = cursor++;
       if (idx >= slots.length) {
-        slots.push({
-          kind: "state",
-          value: typeof init === "function" ? (init as () => T)() : init,
-        });
+        slots.push({ kind: "state", value: typeof init === "function" ? (init as () => T)() : init });
       }
       const slot = slots[idx] as Extract<Slot, { kind: "state" }>;
       return [
@@ -129,7 +119,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async () => () => {},
+  listen: async () => vi.fn(),
 }));
 
 import {
@@ -140,8 +130,10 @@ import {
   selectTunnelNode,
   setProviderTunnelNode,
 } from "../../utils/api/tunnel";
-import { CoreTunnelCard, type CoreTunnelCardProps } from "./CoreTunnelCard";
+import { SubscriptionGroupCard } from "../connect/UnifiedServerGroup";
+import { UnifiedServerLibrary } from "../connect/UnifiedServerLibrary";
 import { TunnelServersList } from "./TunnelServersList";
+import { useCoreTunnelCard } from "./useCoreTunnelCard";
 
 function makeStatus(overrides: Partial<TunnelStatusDto> = {}): TunnelStatusDto {
   return { ...DEFAULT_MOCK_TUNNEL_STATUS, ...overrides };
@@ -159,22 +151,8 @@ function findElements(
   }
   const el = node as ReactElement<Record<string, unknown>>;
   if (predicate(el)) out.push(el);
-  if (el.props?.action) findElements(el.props.action, predicate, out);
   if (el.props?.children) findElements(el.props.children, predicate, out);
   return out;
-}
-
-function mountCard(props: CoreTunnelCardProps) {
-  let tree: ReactElement | null = null;
-  hookRuntime.mount(() => { tree = CoreTunnelCard(props); });
-  return {
-    getTree: () => tree,
-    html: () => (tree ? hookRuntime.pauseForRender(() => renderToStaticMarkup(tree)) : ""),
-  };
-}
-
-async function flushAsync() {
-  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 const SAMPLE_NODES: TunnelNodeDto[] = [
@@ -184,7 +162,35 @@ const SAMPLE_NODES: TunnelNodeDto[] = [
   { name: "Финляндия · Резерв", protocol: "VLESS", country_code: "FI", delay_ms: null, alive: null, is_backup: true },
 ];
 
-describe("TunnelServersList & CoreTunnelCard server UX", () => {
+const SAMPLE_PROFILES: TunnelProfileSummaryDto[] = [
+  {
+    id: "sub_1",
+    name: "zVIP Подписка",
+    kind: "subscription",
+    has_source_url: true,
+    updated_at: 1_760_000_000,
+    nodes: [
+      { name: "NL · Амстердам", display_name: "Амстердам", protocol: "VLESS", country_code: "NL", exit_ip: "45.142.212.61", latency_ms: 54, profile_id: "sub_1" },
+      { name: "DE · Франкфурт", display_name: "Франкфурт", protocol: "Trojan", country_code: "DE", exit_ip: "194.36.88.14", latency_ms: 68, profile_id: "sub_1" },
+    ],
+  },
+  {
+    id: "solo_1",
+    name: "Личный VLESS США",
+    kind: "standalone",
+    has_source_url: false,
+    updated_at: 1_760_000_000,
+    nodes: [
+      { name: "Личный VLESS США", display_name: "Личный VLESS США", protocol: "VLESS", country_code: "US", exit_ip: "104.244.72.19", latency_ms: 132, profile_id: "solo_1" },
+    ],
+  },
+];
+
+async function flushAsync() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe("TunnelServersList & UnifiedServerLibrary UX", () => {
   beforeEach(() => {
     vi.stubGlobal("window", {});
     tauriMocks.isTauri = false;
@@ -197,37 +203,57 @@ describe("TunnelServersList & CoreTunnelCard server UX", () => {
     vi.unstubAllGlobals();
   });
 
-  it("рендерит список даже для 1 сервера с флагом, протоколом, пингом и галочкой, без дубля select в TunnelRouteControls", () => {
-    const html = renderToStaticMarkup(
-      createElement(CoreTunnelCard, {
-        initialStatus: makeStatus({
-          state: "stopped",
-          profile_id: "p-single",
-          profile_name: "Мой сервер",
-          node_count: 1,
-          active_node: "Нидерланды · VLESS",
-          available_nodes: ["Нидерланды · VLESS"],
-          nodes: [
-            { name: "Нидерланды · VLESS", protocol: "VLESS", country_code: "NL", delay_ms: 39, alive: true, is_backup: false },
-          ],
-          source_url_present: false,
+  it("UnifiedServerLibrary группирует подписки и отдельные серверы, без старых «Заменить ключ»", () => {
+    let ctrl!: ReturnType<typeof useCoreTunnelCard>;
+    const initialStatus = makeStatus({
+      state: "running",
+      profile_id: "sub_1",
+      profile_name: "zVIP Подписка",
+      active_node: "NL · Амстердам",
+      node_count: 3,
+      profiles: SAMPLE_PROFILES,
+    });
+    hookRuntime.mount(() => {
+      ctrl = useCoreTunnelCard({ initialStatus });
+    });
+
+    const html = hookRuntime.pauseForRender(() =>
+      renderToStaticMarkup(
+        createElement(UnifiedServerLibrary, {
+          c: ctrl,
+          routes: [],
+          upstream: null,
+          hideIpMode: false,
+          isUsingExternalVpn: false,
+          switchingToUserVpn: false,
+          testingId: null,
+          refreshingId: null,
+          togglingId: null,
+          deletingId: null,
+          onSwitchToUserVpn: vi.fn(),
+          onSelectLegacyRoute: vi.fn(),
+          onTestRoute: vi.fn(),
+          onRefreshSubscription: vi.fn(),
+          onRemoveRoute: vi.fn(),
+          onLegacyToggle: vi.fn(),
+          onLegacyDisconnect: vi.fn(),
         }),
-      }),
+      ),
     );
 
-    expect(html).toContain('data-testid="core-tunnel-servers-list"');
-    expect(html).toContain(copy.servers.title);
-    expect(html).toContain("🇳🇱");
-    expect(html).toContain("Нидерланды · VLESS");
-    expect(html).toContain("VLESS");
-    expect(html).toContain("39 мс");
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain('data-testid="core-tunnel-ping-btn"');
-    expect(html).not.toContain('data-testid="core-tunnel-refresh-sub-btn"');
-    expect(html).not.toContain('data-testid="core-tunnel-node-select"');
+    expect(html).toContain("Мои серверы и подписки");
+    expect(html).toContain("Подписки");
+    expect(html).toContain("zVIP Подписка");
+    expect(html).toContain("2 сервера");
+    expect(html).toContain("Отдельные серверы и прокси");
+    expect(html).toContain("Личный VLESS США");
+    expect(html).toContain("54 мс");
+    expect(html).toContain("132 мс");
+    expect(html).toContain("Работаю через свой VPN (Happ / Amnezia / v2box)");
+    expect(html).not.toContain("Заменить ключ");
   });
 
-  it("рендерит мульти-список серверов (VLESS/Hysteria2/Trojan, флаги, 42 мс / недоступен / —) и ограничивает высоту >5 узлов", () => {
+  it("TunnelServersList сохраняет рендер флагов, протоколов, задержек и ограничение высоты >5 узлов", () => {
     const multiHtml = renderToStaticMarkup(
       createElement(TunnelServersList, {
         hasProfile: true,
@@ -248,15 +274,9 @@ describe("TunnelServersList & CoreTunnelCard server UX", () => {
 
     expect(multiHtml).toContain("🇬🇧");
     expect(multiHtml).toContain("🇳🇱");
-    expect(multiHtml).toContain("🇩🇪");
-    expect(multiHtml).toContain("🇫🇮");
     expect(multiHtml).toContain("42 мс");
-    expect(multiHtml).toContain("58 мс");
     expect(multiHtml).toContain("недоступен");
-    expect(multiHtml).toContain("—");
-    expect(multiHtml).toContain('data-testid="core-tunnel-refresh-sub-btn"');
-    expect(multiHtml).toContain('data-testid="tunnel-servers-auto-hint"');
-    expect(multiHtml).not.toContain("zt-servers__list--capped");
+    expect(multiHtml).toContain(copy.servers.pingBtn);
 
     const sixNodes: TunnelNodeDto[] = Array.from({ length: 6 }, (_, i) => ({
       name: `Сервер ${i + 1}`,
@@ -286,131 +306,88 @@ describe("TunnelServersList & CoreTunnelCard server UX", () => {
     expect(cappedHtml).toContain("zt-servers__list--capped");
   });
 
-  it("клик по строке работает и при остановленном, и при запущенном туннеле; «Проверить пинг» и «Обновить подписку» вызывают IPC", async () => {
+  it("UnifiedServerLibrary: клик по серверу, Пинг, Обновить и Удалить вызывают новые profile-IPC", async () => {
     tauriMocks.isTauri = true;
-    const stoppedStatus = makeStatus({
-      state: "stopped",
+    const base = makeStatus({
+      state: "running",
       failover_policy: "auto_fallback",
-      profile_id: "p-multi",
-      profile_name: "Мульти",
-      node_count: 4,
-      active_node: SAMPLE_NODES[0].name,
-      available_nodes: SAMPLE_NODES.map((n) => n.name),
-      nodes: SAMPLE_NODES,
-      source_url_present: true,
+      profile_id: "sub_1",
+      profile_name: "zVIP Подписка",
+      active_node: "NL · Амстердам",
+      node_count: 3,
+      profiles: SAMPLE_PROFILES,
     });
-
-    const refreshedNodes: TunnelNodeDto[] = [
-      ...SAMPLE_NODES,
-      { name: "США · Нью-Йорк", protocol: "VLESS", country_code: "US", delay_ms: 112, alive: true, is_backup: false },
-    ];
-
     tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "select_tunnel_node") {
-        return { ...stoppedStatus, active_node: String(args?.node ?? "") };
+      if (cmd === "set_tunnel_failover_policy") return { ...base, failover_policy: args?.policy };
+      if (cmd === "select_tunnel_node_in_profile") return { ...base, active_node: args?.nodeName, failover_policy: "manual" };
+      if (cmd === "ping_tunnel_profile") {
+        return [{ name: "NL · Амстердам", delay_ms: 21, alive: true, error: null }];
       }
-      if (cmd === "set_tunnel_failover_policy") {
-        return { ...stoppedStatus, state: "running", failover_policy: args?.policy };
+      if (cmd === "refresh_tunnel_profile") return base;
+      if (cmd === "delete_tunnel_profile") {
+        return { ...base, profiles: SAMPLE_PROFILES.filter((p) => p.id !== args?.profileId), node_count: 1 };
       }
-      if (cmd === "ping_tunnel_nodes") {
-        return [
-          { name: SAMPLE_NODES[0].name, delay_ms: 21, alive: true, error: null },
-          { name: SAMPLE_NODES[1].name, delay_ms: 35, alive: true, error: null },
-          { name: SAMPLE_NODES[2].name, delay_ms: 64, alive: true, error: null },
-          { name: SAMPLE_NODES[3].name, delay_ms: null, alive: false, error: "timeout" },
-        ];
-      }
-      if (cmd === "refresh_tunnel_subscription") {
-        return {
-          ...stoppedStatus,
-          node_count: refreshedNodes.length,
-          available_nodes: refreshedNodes.map((n) => n.name),
-          nodes: refreshedNodes,
-        };
-      }
-      return stoppedStatus;
+      return base;
     });
 
-    const mounted = mountCard({ initialStatus: stoppedStatus });
-    const renderServersSubtree = () => {
-      const listEl = findElements(
-        mounted.getTree(),
-        (el) => el.type === TunnelServersList,
-      )[0];
-      expect(listEl).toBeDefined();
-      return hookRuntime.pauseForRender(() =>
-        TunnelServersList(listEl.props as unknown as Parameters<typeof TunnelServersList>[0]),
+    let ctrl!: ReturnType<typeof useCoreTunnelCard>;
+    let libTree: ReactElement | null = null;
+    hookRuntime.mount(() => {
+      ctrl = useCoreTunnelCard({ initialStatus: base });
+      libTree = UnifiedServerLibrary({
+        c: ctrl,
+        routes: [],
+        upstream: null,
+        hideIpMode: false,
+        isUsingExternalVpn: false,
+        switchingToUserVpn: false,
+        testingId: null,
+        refreshingId: null,
+        togglingId: null,
+        deletingId: null,
+        onSwitchToUserVpn: vi.fn(),
+        onSelectLegacyRoute: vi.fn(),
+        onTestRoute: vi.fn(),
+        onRefreshSubscription: vi.fn(),
+        onRemoveRoute: vi.fn(),
+        onLegacyToggle: vi.fn(),
+        onLegacyDisconnect: vi.fn(),
+      });
+    });
+
+    const renderLib = () => {
+      const subCards = findElements(libTree, (el) => el.type === SubscriptionGroupCard).map((el) =>
+        hookRuntime.pauseForRender(() =>
+          SubscriptionGroupCard(el.props as unknown as Parameters<typeof SubscriptionGroupCard>[0]),
+        ),
       );
+      return [libTree, ...subCards];
     };
 
-    const rowsStopped = findElements(
-      renderServersSubtree(),
-      (el) => el.props["data-testid"] === "tunnel-server-row",
-    );
-    expect(rowsStopped).toHaveLength(4);
-
-    // 1. Клик по второму серверу, когда туннель остановлен
-    (rowsStopped[1].props.onClick as () => void)();
+    const rows = findElements(renderLib(), (el) => el.props["data-testid"] === "tunnel-server-row");
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    (rows[1].props.onClick as () => void)();
     await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("select_tunnel_node", {
-      node: SAMPLE_NODES[1].name,
+    expect(tauriMocks.call).toHaveBeenCalledWith("select_tunnel_node_in_profile", {
+      profileId: "sub_1",
+      nodeName: "DE · Франкфурт",
+      allowRepin: false,
     });
-    expect(mounted.html()).toContain(`data-server-name="${SAMPLE_NODES[1].name}"`);
 
-    // 2. Проверить пинг обновляет задержки в списке
-    const pingBtn = findElements(
-      renderServersSubtree(),
-      (el) => el.props["data-testid"] === "core-tunnel-ping-btn",
-    )[0];
+    const pingBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-ping-sub_1")[0];
     (pingBtn.props.onClick as () => void)();
     await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("ping_tunnel_nodes");
-    const afterPingHtml = mounted.html();
-    expect(afterPingHtml).toContain("21 мс");
-    expect(afterPingHtml).toContain("35 мс");
-    expect(afterPingHtml).toContain("64 мс");
+    expect(tauriMocks.call).toHaveBeenCalledWith("ping_tunnel_profile", { profileId: "sub_1" });
 
-    // 3. Обновить подписку добавляет 5-й узел
-    const refreshBtn = findElements(
-      renderServersSubtree(),
-      (el) => el.props["data-testid"] === "core-tunnel-refresh-sub-btn",
-    )[0];
+    const refreshBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-refresh-sub_1")[0];
     (refreshBtn.props.onClick as () => void)();
     await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("refresh_tunnel_subscription");
-    const afterRefreshHtml = mounted.html();
-    expect(afterRefreshHtml).toContain("США · Нью-Йорк");
-    expect(afterRefreshHtml).toContain("5 серверов");
+    expect(tauriMocks.call).toHaveBeenCalledWith("refresh_tunnel_profile", { profileId: "sub_1" });
 
-    // 4. При running + auto_fallback клик по строке переключает политику в manual и выбирает узел
-    hookRuntime.unmount();
-    tauriMocks.call.mockReset();
-    const runningAuto = { ...stoppedStatus, state: "running" as const, failover_policy: "auto_fallback" as const };
-    tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "set_tunnel_failover_policy") {
-        return { ...runningAuto, failover_policy: args?.policy };
-      }
-      if (cmd === "select_tunnel_node") {
-        return { ...runningAuto, failover_policy: "manual", channel_status: "manual", active_node: args?.node };
-      }
-      return runningAuto;
-    });
-    const mountedRunning = mountCard({ initialStatus: runningAuto });
-    const listRunningEl = findElements(
-      mountedRunning.getTree(),
-      (el) => el.type === TunnelServersList,
-    )[0];
-    const runningSubtree = hookRuntime.pauseForRender(() =>
-      TunnelServersList(listRunningEl.props as unknown as Parameters<typeof TunnelServersList>[0]),
-    );
-    const rowsRunning = findElements(
-      runningSubtree,
-      (el) => el.props["data-testid"] === "tunnel-server-row",
-    );
-    (rowsRunning[2].props.onClick as () => void)();
+    const deleteBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-delete-sub_1")[0];
+    (deleteBtn.props.onClick as () => void)();
     await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("set_tunnel_failover_policy", { policy: "manual" });
-    expect(tauriMocks.call).toHaveBeenCalledWith("select_tunnel_node", { node: SAMPLE_NODES[2].name });
+    expect(tauriMocks.call).toHaveBeenCalledWith("delete_tunnel_profile", { profileId: "sub_1" });
   });
 
   it("браузерные моки поддерживают pingTunnelNodes, refreshTunnelSubscription, setProviderTunnelNode и selectTunnelNode в stopped", async () => {

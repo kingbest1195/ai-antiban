@@ -6,14 +6,16 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
 use super::compile_mihomo_proxies::node_to_mihomo_proxy;
 use super::compile_mihomo_rules::{build_dns_block, build_rules, build_tun_block};
+use super::geo_assets::inspect_geo_dir;
 use super::parser::ParsedProxyNode;
 use crate::routing::DIRECT_ROUTE_ID;
-use crate::state::{AppStateData, CoreTunnelMode, FailoverPolicy};
+use crate::state::{AppStateData, CoreTunnelMode, FailoverPolicy, TunnelRoutingConfig};
 
 /// Inputs for compiling a `mihomo` runtime configuration.
 #[derive(Debug, Clone)]
@@ -40,6 +42,8 @@ pub struct MihomoCompileOptions {
     pub provider_nodes: BTreeMap<String, String>,
     pub claude_silence_enabled: bool,
     pub bypass_ips: Vec<String>,
+    pub routing_rules: TunnelRoutingConfig,
+    pub geo_dir: Option<PathBuf>,
 }
 
 /// Alias matching `spec-v5.0.0.md` naming for compiler inputs.
@@ -68,6 +72,8 @@ impl Default for MihomoCompileOptions {
             provider_nodes: BTreeMap::new(),
             claude_silence_enabled: true,
             bypass_ips: Vec::new(),
+            routing_rules: TunnelRoutingConfig::default(),
+            geo_dir: None,
         }
     }
 }
@@ -87,6 +93,7 @@ impl MihomoCompileOptions {
         self.selected_node = data.v50.selected_tunnel_node.clone();
         self.provider_nodes = data.v50.provider_tunnel_nodes.clone();
         self.bypass_ips = super::compile_mihomo_rules::collect_route_bypass_ips(&data.routes);
+        self.routing_rules = data.v50.routing_rules.clone();
     }
 }
 
@@ -125,8 +132,9 @@ pub fn compile_mihomo(
         }
     }
 
+    let geo_avail = inspect_geo_dir(opts.geo_dir.as_deref());
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
-    let rules = build_rules(nodes, opts);
+    let rules = build_rules(nodes, opts, geo_avail);
     let dns = build_dns_block();
     let tun = build_tun_block(opts);
 
@@ -135,6 +143,10 @@ pub fn compile_mihomo(
     root.insert("allow-lan".to_string(), json!(false));
     root.insert("mode".to_string(), json!("rule"));
     root.insert("log-level".to_string(), json!("warning"));
+    if geo_avail.geosite_available || geo_avail.geoip_available {
+        root.insert("geodata-mode".to_string(), json!(true));
+        root.insert("geodata-loader".to_string(), json!("memconservative"));
+    }
     root.insert(
         "external-controller".to_string(),
         json!(format!("127.0.0.1:{}", opts.controller_port)),

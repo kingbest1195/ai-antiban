@@ -161,6 +161,7 @@ fn collect_probe_outcome(cf_res: SingleProbeResult, ipify_res: SingleProbeResult
 
 /// Races `trace_url` (`1.1.1.1`) and `ipify_url` (`api.ipify.org`) concurrently while enforcing
 /// a 60s per-host cooldown on endpoints whose TLS certificate was issued by an untrusted CA.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn probe_ip_urls(
     client: &reqwest::Client,
     trace_url: &str,

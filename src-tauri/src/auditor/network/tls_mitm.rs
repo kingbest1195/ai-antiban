@@ -12,7 +12,9 @@ use tokio_rustls::rustls::{CertificateError, Error as RustlsError};
 
 use super::cascade_models::IpWhoIsResponse;
 use super::exit_probe::parse_cloudflare_trace;
-use super::resolver::{CacheKey, NetworkResolver, direct_chained_fingerprint};
+use super::resolver::NetworkResolver;
+#[cfg(any(test, feature = "test-support"))]
+use super::resolver::{CacheKey, direct_chained_fingerprint};
 use super::{NetworkTelemetry, REQUEST_TIMEOUT_MS, current_timestamp};
 use crate::auditor::seams::{HttpProbeOutcome, IpProbe};
 
@@ -119,6 +121,7 @@ impl HostMitmCooldown {
         map.retain(|k, _| !k.starts_with(prefix));
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn clear(&self) {
         let mut map = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         map.clear();

@@ -79,11 +79,12 @@ export function SystemV4Section({
       <div className="zs-card">
         <Rows>
           <Row
+            className="zs-row--wrap zs-settings__tz-row"
             icon="globe"
             title={copy.terminal.osTz.title}
             sub={tzSub}
             trail={
-              <div className="zs-settings__badges zs-settings__tz-actions">
+              <div className="zs-settings__tz-actions">
                 {osTzStatus?.synced ? (
                   <Button
                     size="sm"
@@ -104,8 +105,14 @@ export function SystemV4Section({
                   </Button>
                 )}
                 {onOpenOsClock && (
-                  <Button size="sm" variant="quiet" onClick={onOpenOsClock}>
-                    Открыть системные настройки времени ОС
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={onOpenOsClock}
+                    title="Открыть системные настройки времени ОС"
+                    data-explain="Открыть системные настройки времени ОС"
+                  >
+                    Настройки ОС
                   </Button>
                 )}
               </div>

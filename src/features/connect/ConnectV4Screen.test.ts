@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteView, RoutesSnapshot } from "../../types";
@@ -164,7 +164,6 @@ vi.mock("react", async () => {
   };
 });
 
-import { CoreTunnelCard } from "../tunnel";
 import { ConnectV4Showcase } from "./ConnectV4Showcase";
 import { ConnectV4Screen } from "./ConnectV4Screen";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
@@ -189,28 +188,12 @@ function makeRoute(overrides: Partial<RouteView> = {}): RouteView {
   };
 }
 
-function findElements(
-  node: unknown,
-  predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
-  out: Array<ReactElement<Record<string, unknown>>> = [],
-): Array<ReactElement<Record<string, unknown>>> {
-  if (!node || typeof node !== "object") return out;
-  if (Array.isArray(node)) {
-    for (const item of node) findElements(item, predicate, out);
-    return out;
-  }
-  const el = node as ReactElement<Record<string, unknown>>;
-  if (predicate(el)) out.push(el);
-  if (el.props?.children) findElements(el.props.children, predicate, out);
-  return out;
-}
-
 describe("ConnectV4Screen UX3B: единое окно подключения, развилка VPN, сворачивание и витрина", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("рендерит только 1 поле ввода (CoreTunnelCard), без ConnectV4KeyCard и connect_intro, и показывает бейдж «Сейчас: поверх вашего VPN» при отсутствии маршрутов", () => {
+  it("рендерит Hero-карточку, единую библиотеку серверов с 1 полем ввода, Правила маршрутизации и бейдж «Сейчас: поверх вашего VPN» при отсутствии маршрутов", () => {
     const emptySnapshot: RoutesSnapshot = {
       routes: [],
       default_route_id: null,
@@ -231,35 +214,19 @@ describe("ConnectV4Screen UX3B: единое окно подключения, р
     );
 
     expect(html).toContain('data-testid="core-tunnel-card"');
+    expect(html).toContain('data-testid="unified-server-library"');
+    expect(html).toContain("Мои серверы и подписки");
+    expect(html).toContain("Правила маршрутизации");
     expect(html).not.toContain("Уже есть ключ или код настройки");
     expect(html).not.toContain('data-hint-id="connect_intro"');
     expect(html).toContain('data-testid="connect-vpn-fork-strip"');
     expect(html).toContain("Сейчас: поверх вашего VPN");
-    expect(html).toContain("Застава страхует ваш Happ / Amnezia / Outline от обрывов и смены IP.");
+    expect(html).toContain("Работаю через свой VPN (Happ / Amnezia / v2box)");
     expect(html).not.toContain('data-testid="connect-switch-user-vpn-btn"');
     expect(html).toContain("Если нужен готовый чистый сервер");
-
-    // Проверяем переданные в CoreTunnelCard пропсы
-    const tree = hookRuntime.run(() =>
-      ConnectV4Screen({
-        state: null,
-        routesSnapshot: emptySnapshot,
-        currentIp: "95.165.10.22",
-        currentCountry: "RU",
-        onRefreshState: vi.fn(async () => {}),
-        onOpenGuide: vi.fn(),
-        onToast: vi.fn(),
-      }),
-    );
-    const coreCard = findElements(tree, (el) => el.type === CoreTunnelCard)[0];
-    expect(coreCard).toBeDefined();
-    expect(typeof coreCard.props.onSubmitRouteOrPro).toBe("function");
-    expect(typeof coreCard.props.onSwitchToUserVpn).toBe("function");
-    expect(coreCard.props.isUsingExternalVpn).toBe(true);
-    expect(coreCard.props.smartInputRef).toBeDefined();
   });
 
-  it("при активном маршруте показывает кнопку «Переключиться на ваш VPN» и кнопку «+ Добавить ключ или прокси» без дублирующей AddKeyForm", () => {
+  it("при активном маршруте показывает кнопку «Переключиться на ваш VPN» и unified server row без дублирующей AddKeyForm", () => {
     const activeRoute = makeRoute({ id: "r-1", enabled: true });
     const snapshot: RoutesSnapshot = {
       routes: [activeRoute],
@@ -283,8 +250,8 @@ describe("ConnectV4Screen UX3B: единое окно подключения, р
     expect(html).toContain('data-testid="connect-switch-user-vpn-btn"');
     expect(html).toContain("Переключиться на ваш VPN");
     expect(html).not.toContain("Сейчас: поверх вашего VPN");
-    expect(html).toContain('data-testid="route-list-add-btn"');
-    expect(html).toContain("+ Добавить ключ или прокси");
+    expect(html).toContain('data-testid="legacy-route-row-r-1"');
+    expect(html).toContain("Отдельные серверы и прокси");
     expect(html).not.toContain("Куда применить ключ");
   });
 
@@ -373,10 +340,9 @@ describe("ConnectV4Screen UX3B: единое окно подключения, р
     expect(singleCollapsedHtml).toContain("zc-provider-routes__title");
     expect(singleCollapsedHtml).not.toContain('class="zs-card__title"');
     expect(singleCollapsedHtml).toContain('aria-expanded="false"');
-    expect(singleCollapsedHtml).toContain("Через ваш VPN");
-    expect(singleCollapsedHtml).toContain("Основной добавленный сервер");
-    expect(singleCollapsedHtml).not.toContain("По умолчанию (как в «Подключении»)");
-    expect(singleCollapsedHtml).not.toContain("Через текущий VPN");
+    expect(singleCollapsedHtml).toContain("Через ваш VPN (напрямую)");
+    expect(singleCollapsedHtml).toContain("По умолчанию (как в Подключении)");
+    expect(singleCollapsedHtml).toContain('label="Отдельные серверы и прокси"');
     expect(singleCollapsedHtml).not.toContain("Ключ по умолчанию");
 
     const showcaseHtml = renderToStaticMarkup(

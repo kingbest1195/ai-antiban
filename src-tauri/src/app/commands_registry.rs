@@ -244,6 +244,18 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::tunnel::reset_ai_tunnel_connections,
         commands::tunnel::tunnel_nodes::ping_tunnel_nodes,
         commands::tunnel::tunnel_nodes::refresh_tunnel_subscription,
-        commands::tunnel::tunnel_nodes::set_provider_tunnel_node
+        commands::tunnel::tunnel_nodes::set_provider_tunnel_node,
+        commands::tunnel::tunnel_library::delete_tunnel_profile,
+        commands::tunnel::tunnel_library::delete_tunnel_node,
+        commands::tunnel::tunnel_library::refresh_tunnel_profile,
+        commands::tunnel::tunnel_library::ping_tunnel_profile,
+        commands::tunnel::tunnel_library::select_tunnel_node_in_profile,
+        commands::tunnel_routing::get_geo_assets_status,
+        commands::tunnel_routing::set_geo_source,
+        commands::tunnel_routing::download_geo_assets,
+        commands::tunnel_routing::import_local_geo_asset,
+        commands::tunnel_routing::get_routing_rules,
+        commands::tunnel_routing::save_routing_rules,
+        commands::tunnel_routing::import_routing_rules
     ]
 }

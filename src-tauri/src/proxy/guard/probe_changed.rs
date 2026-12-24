@@ -14,6 +14,34 @@ use super::policy::{
 use super::types::{Baseline, Env, Gate, NetworkGuard, PauseMode};
 
 impl NetworkGuard {
+    /// Cleans up any stale alert/holds and records the new fingerprint when a route move is
+    /// observed while `split_tunnel_mode` is enabled, without freezing gates or flashing a popup.
+    pub(super) async fn finish_split_tunnel_route_move_locked(
+        &self,
+        env: &Env,
+        inner: &mut super::types::Inner,
+        st: &crate::state::AppStateData,
+        new_fp: String,
+    ) {
+        let had_alert = inner.invalidate_alert().is_some()
+            || env
+                .hold_queue
+                .has_active_non_checkout_alerts_or_holds()
+                .await;
+        if had_alert {
+            self.restore_epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        let cancelled = env.hold_queue.cancel_all_superseded().await;
+        inner.last_route_fp = Some(new_fp);
+        inner.default_route_moved = false;
+        inner.handled_ip = None;
+        inner.needs_reaudit = false;
+        self.sync_gates_with_state_and_pending(st, None);
+        if had_alert || cancelled > 0 {
+            self.hide_popup(env);
+        }
+    }
+
     /// Handles `TickPlan::ProbeChanged(t0, planned_fp)` immediately with ZERO network waits:
     /// freezes non-blocked enabled unrouted providers, aborts active tunnels, emits
     /// `interceptor://risk-detected` (`phase: "detecting"`, `new_ip: None`) and shows the
@@ -38,6 +66,11 @@ impl NetworkGuard {
 
         let st = env.state.get_data().await;
         self.unblock_disabled_and_routed(env, &st).await;
+        if st.split_tunnel_mode {
+            self.finish_split_tunnel_route_move_locked(env, &mut inner, &st, planned_fp)
+                .await;
+            return;
+        }
         let enabled_unrouted = st.enabled_unrouted_providers();
         if enabled_unrouted.is_empty() {
             let had_alert = inner.invalidate_alert().is_some()

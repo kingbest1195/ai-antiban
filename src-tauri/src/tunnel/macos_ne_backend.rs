@@ -283,6 +283,10 @@ impl AppleNeTunnelBackend {
         self.clear_ne_state();
         self.inner.start(&sidecar_cfg).await?;
         if !caps.supports_tun {
+            crate::diagnostics::record(
+                "tunnel:ne",
+                "NE unavailable on signing gate; fallback to MixedPortSidecar",
+            );
             return Ok(());
         }
         if self.readiness_timeout > Duration::ZERO {
@@ -297,31 +301,60 @@ impl AppleNeTunnelBackend {
         };
         match self.controller.start_ne(params).await {
             Ok(NeControlResponse::Started { utun_interface }) => {
-                self.mark_ne_active(utun_interface)
+                crate::diagnostics::record(
+                    "tunnel:ne",
+                    &format!(
+                        "NE started on {utun_interface} (mode={})",
+                        tunnel_mode_wire_name(cfg.mode)
+                    ),
+                );
+                self.mark_ne_active(utun_interface);
             }
             Ok(NeControlResponse::Status {
                 running: true,
                 utun_interface,
                 ..
             }) => {
-                self.mark_ne_active(utun_interface.unwrap_or_else(|| "utun".to_string()));
+                let iface = utun_interface.unwrap_or_else(|| "utun".to_string());
+                crate::diagnostics::record("tunnel:ne", &format!("NE already active on {iface}"));
+                self.mark_ne_active(iface);
             }
-            Ok(
-                NeControlResponse::ApprovalRequired { message }
-                | NeControlResponse::Error { message, .. },
-            ) => {
+            Ok(NeControlResponse::ApprovalRequired { message }) => {
+                crate::diagnostics::record(
+                    "tunnel:ne",
+                    &format!("NE approval required; fallback to MixedPortSidecar: {message}"),
+                );
                 set_ne_fallback(&self.ne_state, message);
             }
-            Ok(_) => set_ne_fallback(
-                &self.ne_state,
-                "Системное расширение macOS не активировалось; используется локальный шлюз",
-            ),
-            Err(err) => set_ne_fallback(
-                &self.ne_state,
-                format!(
-                    "Системное расширение macOS временно недоступно ({err}); используется локальный шлюз"
-                ),
-            ),
+            Ok(NeControlResponse::Error { code, message }) => {
+                crate::diagnostics::record(
+                    "tunnel:ne",
+                    &format!("NE error ({code}); fallback to MixedPortSidecar: {message}"),
+                );
+                set_ne_fallback(&self.ne_state, message);
+            }
+            Ok(_) => {
+                crate::diagnostics::record(
+                    "tunnel:ne",
+                    "NE did not activate; fallback to MixedPortSidecar",
+                );
+                set_ne_fallback(
+                    &self.ne_state,
+                    "Системное расширение macOS не активировалось; используется локальный шлюз",
+                );
+            }
+            Err(err) => {
+                crate::diagnostics::record(
+                    "tunnel:ne",
+                    &format!("NE start IPC error; fallback to MixedPortSidecar: {err}"),
+                );
+                set_ne_fallback(
+                    &self.ne_state,
+                    format!(
+                        "Системное расширение macOS временно недоступно ({err}); используется локальный шлюз"
+                    ),
+                );
+            }
         }
         if let Ok(st) = self.inner.status().await {
             self.emit_status(decorate_status_with(&self.ne_state, st));

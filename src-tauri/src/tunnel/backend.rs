@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,7 +14,9 @@ use thiserror::Error;
 
 use super::parser::ParsedProxyNode;
 use crate::proxy::NetworkGuard;
-use crate::state::{AppStateData, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy};
+use crate::state::{
+    AppStateData, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy, TunnelRoutingConfig,
+};
 
 /// Boxed future alias used by [`TunnelBackend`] without extra proc-macro crate dependencies.
 pub type TunnelFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -223,6 +226,10 @@ pub struct TunnelConfig {
     pub claude_silence_enabled: bool,
     #[serde(default)]
     pub bypass_ips: Vec<String>,
+    #[serde(default)]
+    pub routing_rules: TunnelRoutingConfig,
+    #[serde(default)]
+    pub geo_dir: Option<PathBuf>,
 }
 
 impl Default for TunnelConfig {
@@ -249,6 +256,8 @@ impl Default for TunnelConfig {
             disabled_providers: Vec::new(),
             claude_silence_enabled: true,
             bypass_ips: Vec::new(),
+            routing_rules: TunnelRoutingConfig::default(),
+            geo_dir: None,
         }
     }
 }
@@ -284,6 +293,8 @@ impl fmt::Debug for TunnelConfig {
             .field("disabled_providers", &self.disabled_providers)
             .field("claude_silence_enabled", &self.claude_silence_enabled)
             .field("bypass_ips", &self.bypass_ips)
+            .field("routing_rules", &self.routing_rules)
+            .field("geo_dir", &self.geo_dir)
             .finish()
     }
 }

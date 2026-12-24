@@ -488,5 +488,8 @@ impl NetworkResolver {
 pub(super) fn direct_chained_fingerprint(chained: Option<&str>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     chained.hash(&mut h);
+    if crate::tunnel::active_mixed_port_addr().is_some() {
+        crate::tunnel::active_tunnel_node().hash(&mut h);
+    }
     h.finish()
 }

@@ -30,6 +30,7 @@ import { OverviewRouteBanners } from "./OverviewRouteBanners";
 import { QuotaCockpitV4Card } from "./QuotaCockpitV4Card";
 import type { QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
 import type { TunnelStatusDto } from "../../types/tunnel";
+import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4RouteGroups";
 import { useTunnelLiveStatus } from "../tunnel";
 import { buildOverviewAdviceItems } from "./overviewAdvice";
 import { buildOverviewHeroModel } from "./overviewHeroModel";
@@ -206,7 +207,10 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     adviceCardRef,
   });
 
-  const countryCode = activeReport?.telemetry?.country_code ?? null;
+  const activeTunnelNode = isTunnelStatusActive(tunnelStatus)
+    ? findTunnelNodeDetails(tunnelStatus)
+    : null;
+  const countryCode = activeTunnelNode?.countryCode || (activeReport?.telemetry?.country_code ?? null);
   const countryName = countryCode ? formatCountryWithCode(countryCode) : null;
 
   const disabledSet = new Set((state?.disabled_providers ?? []).map((p) => p.toLowerCase()));
@@ -258,6 +262,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     currentIp,
     countryName,
     hideIpMode,
+    tunnelStatus,
   });
   const thirdPartyVpnConflict =
     !killswitchFrozen && heroPresentation.isSelectiveRouteActive

@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   GuardPauseMode,
   GuardPauseStatus,
@@ -258,7 +259,6 @@ export async function hideAlertPopup(): Promise<void> {
   try {
     await tauriInvoke<void>("hide_alert_popup_cmd");
   } catch {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().hide().catch(() => {});
   }
 }

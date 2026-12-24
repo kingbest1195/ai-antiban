@@ -13,35 +13,63 @@ use tauri::{Emitter, Manager};
 use tokio::sync::RwLock;
 
 use super::AppContext;
+#[path = "tunnel_library.rs"]
+pub mod tunnel_library;
+#[cfg(test)]
+#[path = "tunnel_library_tests.rs"]
+mod tunnel_library_tests;
 #[path = "tunnel_nodes.rs"]
 pub mod tunnel_nodes;
 #[cfg(test)]
 #[path = "tunnel_nodes_tests.rs"]
 mod tunnel_nodes_tests;
+#[path = "tunnel_ping.rs"]
+pub mod tunnel_ping;
+#[path = "tunnel_pinning.rs"]
+pub(super) mod tunnel_pinning;
+#[path = "tunnel_suspend.rs"]
+mod tunnel_suspend;
 pub use super::tunnel_import::{
     ImportedTunnelProfileDto, build_tunnel_config, hydrate_profile_if_needed,
     import_tunnel_profile_core, init_tunnel_runtime_lazy,
 };
 pub use super::tunnel_lifecycle::{
-    TunnelStatusDto, emit_status_changed_if_app, get_tunnel_status_core, parse_failover_policy,
-    refresh_and_emit_status_for_app, reset_ai_tunnel_connections_core, resume_tunnel_if_eligible,
-    select_tunnel_node_core, set_tunnel_failover_policy_core, set_tunnel_mode_core,
-    set_tunnel_transport_mode_core, start_tunnel_core, stop_tunnel_core,
-    suspend_tunnel_for_fail_closed,
+    TunnelNodeSummaryDto, TunnelProfileSummaryDto, TunnelStatusDto, get_tunnel_status_core,
+    parse_failover_policy, reset_ai_tunnel_connections_core, select_tunnel_node_core,
+    select_tunnel_node_core_with_repin, set_tunnel_failover_policy_core, set_tunnel_mode_core,
+    set_tunnel_transport_mode_core, start_tunnel_core, start_tunnel_core_with_repin,
+    stop_tunnel_core,
 };
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode};
 pub use crate::tunnel::active_mixed_port_addr;
 use crate::tunnel::{
     AppleNeTunnelBackend, EMBEDDED_MIHOMO_SHA256, EMBEDDED_WINTUN_SHA256, MihomoSidecarManager,
-    ParsedProxyNode, TunnelBackend, WinTunBackend, platform_tun_capabilities_in_dir,
+    ParsedProxyNode, TunnelBackend, TunnelProfile, WinTunBackend, platform_tun_capabilities_in_dir,
     register_tunnel_runtime_hooks, set_active_mixed_port, set_active_tunnel_node,
     sync_active_mixed_port_from_status,
 };
-pub use tunnel_nodes::{
-    TunnelNodeDto, TunnelNodePingDto, ping_tunnel_nodes_core, refresh_tunnel_subscription_core,
-    set_provider_tunnel_node_core,
+pub use tunnel_library::{
+    delete_tunnel_node, delete_tunnel_node_core, delete_tunnel_profile, delete_tunnel_profile_core,
+    ping_tunnel_profile, ping_tunnel_profile_core, refresh_tunnel_profile,
+    refresh_tunnel_profile_core, select_tunnel_node_in_profile, select_tunnel_node_in_profile_core,
 };
+pub use tunnel_nodes::{
+    TunnelNodeDto, refresh_tunnel_subscription_core, set_provider_tunnel_node_core,
+};
+pub use tunnel_ping::{TunnelNodePingDto, ping_tunnel_nodes_core};
+pub use tunnel_suspend::{
+    emit_status_changed_if_app, refresh_and_emit_status_for_app, resume_tunnel_if_eligible,
+    suspend_tunnel_for_fail_closed,
+};
+
+pub(crate) async fn reload_running_tunnel_if_active(app: &tauri::AppHandle) {
+    tunnel_suspend::reload_running_tunnel_if_active(
+        app,
+        DEFAULT_TUNNEL_RUNTIME.get().map(|arc| arc.as_ref()),
+    )
+    .await;
+}
 
 #[derive(Clone)]
 pub struct ActiveTunnelProfile {
@@ -51,10 +79,11 @@ pub struct ActiveTunnelProfile {
     pub source_url: Option<String>,
 }
 
-/// In-memory Layer 3 runtime binding a `TunnelBackend` to the active parsed profile.
+/// In-memory Layer 3 runtime binding a `TunnelBackend` to the active parsed profile(s).
 pub struct TunnelRuntime {
     backend: Arc<dyn TunnelBackend>,
     pub(super) active_profile: RwLock<Option<ActiveTunnelProfile>>,
+    pub(super) profiles: RwLock<Vec<TunnelProfile>>,
     pub(super) node_pings: RwLock<BTreeMap<String, (Option<u32>, bool)>>,
     session_ports: OnceLock<(u16, u16)>,
     pub(super) controller_secret: String,
@@ -110,6 +139,7 @@ impl TunnelRuntime {
         Self {
             backend,
             active_profile: RwLock::new(None),
+            profiles: RwLock::new(Vec::new()),
             node_pings: RwLock::new(BTreeMap::new()),
             session_ports: OnceLock::new(),
             controller_secret: uuid::Uuid::new_v4().simple().to_string(),
@@ -336,14 +366,16 @@ pub async fn get_tunnel_status(
 
 #[tauri::command]
 pub async fn start_tunnel(
+    allow_repin: Option<bool>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     guard: tauri::State<'_, Arc<NetworkGuard>>,
 ) -> Result<TunnelStatusDto, String> {
-    let dto = start_tunnel_core(
+    let dto = start_tunnel_core_with_repin(
         &state,
         Some(guard.inner()),
         global_tunnel_runtime_for(Some(&app)),
+        allow_repin.unwrap_or(false),
     )
     .await?;
     emit_status_changed_if_app(&app, &dto);
@@ -424,12 +456,14 @@ pub async fn set_tunnel_failover_policy(
 #[tauri::command]
 pub async fn select_tunnel_node(
     node: String,
+    allow_repin: Option<bool>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppContext>,
     guard: tauri::State<'_, Arc<NetworkGuard>>,
 ) -> Result<TunnelStatusDto, String> {
-    let dto = select_tunnel_node_core(
+    let dto = select_tunnel_node_core_with_repin(
         &node,
+        allow_repin.unwrap_or(false),
         &state,
         Some(guard.inner()),
         global_tunnel_runtime_for(Some(&app)),

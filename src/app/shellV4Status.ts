@@ -14,7 +14,8 @@ import type {
   RoutesSnapshot,
   UpdateCheckResult,
 } from "../types";
-import { buildRouteGroups } from "./shellV4RouteGroups";
+import type { TunnelStatusDto } from "../types/tunnel";
+import { buildRouteGroups, isTunnelStatusActive } from "./shellV4RouteGroups";
 
 const V4_SECTIONS: ReadonlySet<string> = new Set<ShellV4SectionId>([
   "overview",
@@ -87,6 +88,7 @@ export interface BuildShellV4StatusInput {
   bunkerLastBackupAt?: number | null;
   routesSnapshot?: RoutesSnapshot | null;
   reports?: Partial<Record<ProviderId, RiskReport>>;
+  tunnelStatus?: TunnelStatusDto | null;
 }
 
 /** Собирает сводный статус для `Sidebar` (бейдж маскота, индикаторы) и `Topbar`. */
@@ -110,6 +112,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     bunkerLastBackupAt,
     routesSnapshot,
     reports,
+    tunnelStatus,
   } = input;
 
   let checksDone: number | undefined;
@@ -136,10 +139,10 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
       ? new Date(bunkerTs * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
       : undefined;
 
-  const groups = buildRouteGroups(routesSnapshot, reports, activeReport, currentCountry, scanLatencyMs);
+  const groups = buildRouteGroups(routesSnapshot, reports, activeReport, currentCountry, scanLatencyMs, tunnelStatus);
   const singleCustomGroup = groups && groups.length === 1 && !groups[0].isDirect ? groups[0] : null;
   const locationLabel = singleCustomGroup
-    ? singleCustomGroup.countryLabel || (hasCountry ? formatCountryWithCode(currentCountry) : undefined)
+    ? singleCustomGroup.countryLabel || singleCustomGroup.routeLabel || (hasCountry ? formatCountryWithCode(currentCountry) : undefined)
     : hasCountry
       ? formatCountryWithCode(currentCountry)
       : undefined;
@@ -153,6 +156,20 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     : activeReport && scanLatencyMs !== null
       ? scanLatencyMs
       : undefined;
+
+  const tunnelActive = isTunnelStatusActive(tunnelStatus);
+  const hasLegacyDefaultRoute = Boolean(
+    routesSnapshot?.default_route_id && routesSnapshot.default_route_id !== "__direct__",
+  );
+  const connectHint = tunnelActive
+    ? (compactLocationLabel || "Вкл")
+    : tunnelStatus?.state === "starting"
+      ? "Запуск…"
+      : hasLegacyDefaultRoute
+        ? "Ключ"
+        : undefined;
+  const connectDot = tunnelActive ? ("ok" as const) : tunnelStatus?.state === "starting" ? ("warn" as const) : undefined;
+  const connectDotLive = tunnelActive;
 
   return {
     protectionOn: sysproxyActive,
@@ -171,6 +188,9 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     compactLocationLabel,
     latencyMs,
     routeGroups: groups && groups.length > 1 ? groups : undefined,
+    connectHint,
+    connectDot,
+    connectDotLive,
     claudeSilenceOn,
     antigravityConfigured,
     uncoveredAppsCount,

@@ -15,6 +15,8 @@ mod tests;
 #[cfg(any(test, feature = "test-support"))]
 pub use deep_links::reconcile_active_profile_binding_async;
 #[cfg(any(test, feature = "test-support"))]
+pub use lifecycle::should_ignore_popover_blur;
+#[cfg(any(test, feature = "test-support"))]
 pub use power::should_resume_tunnel_after_wake;
 pub use rlimit::raise_nofile_limit;
 #[cfg(any(test, feature = "test-support"))]

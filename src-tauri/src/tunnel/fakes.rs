@@ -1,6 +1,7 @@
 #![cfg(any(test, feature = "test-support"))]
 //! In-memory test doubles for Layer 2 `TunnelBackend` and `TunnelDnsJournalPort`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -12,9 +13,9 @@ use super::backend::{
     TunnelStatus, TunnelStatusCallback,
 };
 use super::clash_api::ClashApiClient;
-use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo, promote_selected_node};
+use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo};
 use super::failover::{
-    build_failover_chain, build_failover_proxy_group_json, build_failover_tier_map,
+    build_failover_chain_for_config, build_failover_proxy_group_json, build_failover_tier_map,
     classify_channel_status, resolve_channel_status,
 };
 use super::integrity::{SidecarManifestEntry, verify_sidecar_integrity};
@@ -271,14 +272,7 @@ impl FakeTunnelBackend {
         } else {
             ProAccessStatus::Free
         };
-        let mut plan = build_failover_chain(
-            &cfg.nodes,
-            pro,
-            cfg.failover_policy,
-            cfg.strict_pinning_enabled,
-            cfg.pinned_ip.as_deref(),
-        );
-        promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
+        let plan = build_failover_chain_for_config(cfg, &BTreeMap::new(), pro);
         let mut compiled = compile_mihomo(
             &cfg.nodes,
             &MihomoCompileOptions {
@@ -302,7 +296,7 @@ impl FakeTunnelBackend {
                 ..MihomoCompileOptions::default()
             },
         );
-        if plan.enabled
+        if (plan.enabled || cfg.strict_pinning_enabled)
             && let Some(groups) = compiled
                 .value
                 .get_mut("proxy-groups")
@@ -382,14 +376,12 @@ impl TunnelBackend for FakeTunnelBackend {
             } else {
                 ProAccessStatus::Free
             };
-            let mut plan = build_failover_chain(
-                &cfg.nodes,
-                pro,
-                cfg.failover_policy,
-                cfg.strict_pinning_enabled,
-                cfg.pinned_ip.as_deref(),
-            );
-            promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
+            let plan = build_failover_chain_for_config(cfg, &BTreeMap::new(), pro);
+            if plan.strict_pinning_blocked {
+                return Err(TunnelError::FailClosedActive(
+                    "strict IP pinning excluded all available tunnel nodes".to_string(),
+                ));
+            }
             let active_node = plan.ordered_proxy_names.first().cloned();
             let channel = resolve_channel_status(
                 true,

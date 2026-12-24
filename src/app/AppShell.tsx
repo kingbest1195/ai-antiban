@@ -1,26 +1,29 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button, ErrorBoundary } from "../ui";
 import { isTauri } from "../utils/api/client";
 import { openExternal } from "../utils/opener";
 import { resolvePinnedIp } from "../shared/lib/format";
-import { AntigravityV4Screen } from "../features/antigravity";
-import { BunkerV4Screen } from "../features/bunker";
-import { AccountsRiskV4Screen, ChecksV4Screen } from "../features/checks";
-import { ClaudeV4Screen } from "../features/claude-telemetry";
-import { CleanRoomV4Screen } from "../features/clean-room";
-import { ConnectV4Screen } from "../features/connect";
-import { ProgramsV4Screen } from "../features/coverage/ProgramsV4Screen";
-import { GuidesV4Screen } from "../features/guides";
+const ConnectV4Screen = lazy(() => import("../features/connect/ConnectV4Screen").then((m) => ({ default: m.ConnectV4Screen })));
 import { OverviewV4Screen } from "../features/overview/OverviewV4Screen";
 import type { OverviewScreenProps } from "../features/overview/OverviewScreen";
 import { ToastsOverlay } from "../features/popups";
-import { SettingsV4Screen } from "../features/settings";
 import { ShellV4Layout } from "../features/shell-v4";
 import type { ShellV4SectionId } from "../features/shell-v4";
-import { SosV4Screen } from "../features/sos";
 import { TourOverlay } from "../features/tour";
 import { AppShellDialogs } from "./AppShellDialogs";
 import { buildShellQuickActions, buildShellV4Status, routePersonaFixTarget } from "./shellV4Status";
+
+const AntigravityV4Screen = lazy(() => import("../features/antigravity/AntigravityV4Screen").then((m) => ({ default: m.AntigravityV4Screen })));
+const BunkerV4Screen = lazy(() => import("../features/bunker/BunkerV4Screen").then((m) => ({ default: m.BunkerV4Screen })));
+const AccountsRiskV4Screen = lazy(() => import("../features/checks/AccountsRiskV4Screen").then((m) => ({ default: m.AccountsRiskV4Screen })));
+const ChecksV4Screen = lazy(() => import("../features/checks/ChecksV4Screen").then((m) => ({ default: m.ChecksV4Screen })));
+const ClaudeV4Screen = lazy(() => import("../features/claude-telemetry/ClaudeV4Screen").then((m) => ({ default: m.ClaudeV4Screen })));
+const CleanRoomV4Screen = lazy(() => import("../features/clean-room/CleanRoomV4Screen").then((m) => ({ default: m.CleanRoomV4Screen })));
+const ProgramsV4Screen = lazy(() => import("../features/coverage/ProgramsV4Screen").then((m) => ({ default: m.ProgramsV4Screen })));
+const GuidesV4Screen = lazy(() => import("../features/guides/GuidesV4Screen").then((m) => ({ default: m.GuidesV4Screen })));
+const SettingsV4Screen = lazy(() => import("../features/settings/SettingsV4Screen").then((m) => ({ default: m.SettingsV4Screen })));
+const SosV4Screen = lazy(() => import("../features/sos/SosV4Screen").then((m) => ({ default: m.SosV4Screen })));
 
 export { routePersonaFixTarget };
 import { useAppShellController } from "./useAppShellController";
@@ -151,6 +154,7 @@ export function AppShell() {
     bunkerLastBackupAt: ctrl.bunkerLastBackupAt,
     routesSnapshot: gw.routesSnapshot,
     reports: gw.reports,
+    tunnelStatus: ctrl.tunnelStatus,
   });
 
   const quickActions = useMemo(
@@ -222,11 +226,10 @@ export function AppShell() {
             <Button
               size="sm"
               variant="quiet"
-              onClick={() =>
-                void import("@tauri-apps/api/webviewWindow").then(({ WebviewWindow }) =>
-                  WebviewWindow.getByLabel("alert-popup").then((w) => w?.setFocus()),
-                )
-              }
+              onClick={() => {
+                if (!isTauri()) return;
+                void WebviewWindow.getByLabel("alert-popup").then((w) => w?.setFocus());
+              }}
             >
               Показать
             </Button>
@@ -240,6 +243,7 @@ export function AppShell() {
               {...overviewProps}
               hasActiveAlertWindow={hasActiveAlertWindow}
               v33State={v33.v33State}
+              initialTunnelStatus={ctrl.tunnelStatus}
               onStarPromptDismiss={v33.handleStarPromptDismiss}
               onToggleHideIp={() => void handleToggleHideIp()}
               onOpenClaudeSection={() => selectSection("claude")}
@@ -249,12 +253,27 @@ export function AppShell() {
             />
           </div>
         )}
-
-        {visitedPages.has("apps") && (
-          <div hidden={section !== "apps"}>
-            <ProgramsV4Screen overview={overviewProps} onRefreshState={refreshState} />
+        <Suspense fallback={null}>
+        {visitedPages.has("connect") && (
+          <div hidden={section !== "connect"}>
+            <ConnectV4Screen
+              state={gw.state}
+              routesSnapshot={gw.routesSnapshot}
+              initialTunnelStatus={ctrl.tunnelStatus}
+              currentIp={gw.currentIp}
+              currentCountry={gw.currentCountry}
+              hideIpMode={hideIpMode}
+              onRefreshState={refreshState}
+              onRefreshRoutes={gw.refreshRoutes}
+              onAuditRefresh={(providerId) => (providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true))}
+              onOpenGuide={openGuide}
+              onToast={showToast}
+              onDismissHint={handleDismissHint}
+              focusKeySeq={connectKeyFocusSeq}
+            />
           </div>
         )}
+        {visitedPages.has("apps") && <div hidden={section !== "apps"}><ProgramsV4Screen overview={overviewProps} onRefreshState={refreshState} /></div>}
 
         {visitedPages.has("claude") && (
           <div hidden={section !== "claude"}>
@@ -282,36 +301,10 @@ export function AppShell() {
               coverageSnapshot={gw.coverageSnapshot}
               onNavigateToPrograms={() => {
                 selectSection("apps");
-                requestAnimationFrame(() => {
-                  requestAnimationFrame(() => {
-                    document.getElementById("programs-terminal-section")?.scrollIntoView?.({
-                      behavior: "smooth",
-                      block: "start",
-                    });
-                  });
-                });
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                  document.getElementById("programs-terminal-section")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                }));
               }}
-            />
-          </div>
-        )}
-
-        {visitedPages.has("connect") && (
-          <div hidden={section !== "connect"}>
-            <ConnectV4Screen
-              state={gw.state}
-              routesSnapshot={gw.routesSnapshot}
-              currentIp={gw.currentIp}
-              currentCountry={gw.currentCountry}
-              hideIpMode={hideIpMode}
-              onRefreshState={refreshState}
-              onRefreshRoutes={gw.refreshRoutes}
-              onAuditRefresh={(providerId) =>
-                providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true)
-              }
-              onOpenGuide={openGuide}
-              onToast={showToast}
-              onDismissHint={handleDismissHint}
-              focusKeySeq={connectKeyFocusSeq}
             />
           </div>
         )}
@@ -489,6 +482,7 @@ export function AppShell() {
             />
           </div>
         )}
+        </Suspense>
         </ErrorBoundary>
       </ShellV4Layout>
 

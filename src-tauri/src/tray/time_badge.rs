@@ -368,6 +368,7 @@ pub(crate) fn resize_tray_popover_window(win: &tauri::WebviewWindow, new_h: f64)
     let prev_pos = win.outer_position().ok();
     let prev_size = win.outer_size().ok();
 
+    crate::app::lifecycle::stamp_popover_resized();
     let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
         POPOVER_WIDTH,
         new_h,
@@ -392,6 +393,7 @@ pub(crate) fn resize_tray_popover_window(win: &tauri::WebviewWindow, new_h: f64)
             nx, ny,
         )));
     }
+    crate::app::lifecycle::stamp_popover_resized();
 }
 
 impl TrayView {

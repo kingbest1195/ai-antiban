@@ -216,7 +216,12 @@ export function resolveNavMeta(id: ShellV4SectionId, status: ShellV4Status, isCo
   } else if (id === "antigravity") {
     hint = status.antigravityConfigured ? "" : V4_SHELL_COPY.hints.notConfigured;
   } else if (id === "connect") {
-    hint = V4_SHELL_COPY.hints.yourVpn;
+    const rawHint = status.connectHint ?? V4_SHELL_COPY.hints.yourVpn;
+    hint = rawHint === "Подключено" ? (status.compactLocationLabel || "Вкл") : rawHint;
+    if (status.connectDot) {
+      dot = status.connectDot;
+      dotLive = Boolean(status.connectDotLive);
+    }
   } else if (id === "cleanroom") {
     hint = V4_SHELL_COPY.hints.warmup;
   } else if (id === "accounts") {

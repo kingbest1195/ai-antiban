@@ -6,6 +6,8 @@ import type {
   RouteView,
   RoutesSnapshot,
 } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4RouteGroups";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
 import type { OverviewHeroSelectiveRoute } from "./OverviewHeroV4";
@@ -52,6 +54,7 @@ export interface BuildOverviewHeroModelParams {
   currentIp: string;
   countryName?: string | null;
   hideIpMode: boolean;
+  tunnelStatus?: TunnelStatusDto | null;
 }
 
 /** Определяет честный маршрут выхода (через ваш VPN / гибрид / ключ Заставы) и разделение рисков для Hero. */
@@ -71,6 +74,7 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
     currentIp,
     countryName,
     hideIpMode,
+    tunnelStatus,
   } = params;
 
   const vpnConnected =
@@ -155,12 +159,43 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
       ? routesSnapshot?.routes.find((r) => r.id === primaryCandidateId && r.enabled) ?? null
       : null;
 
-  const isHybrid = defaultRouteIsDirect && keyRoutedProviders.length > 0;
-  const isFullKey = !defaultRouteIsDirect || hasUpstream;
-  const isSelectiveRouteActive = isHybrid || isFullKey;
+  const tunnelActive = isTunnelStatusActive(tunnelStatus);
+  const activeTunnelNode = tunnelActive ? findTunnelNodeDetails(tunnelStatus) : null;
+
+  const isHybrid = !tunnelActive && defaultRouteIsDirect && keyRoutedProviders.length > 0;
+  const isFullKey = !tunnelActive && (!defaultRouteIsDirect || hasUpstream);
+  const isSelectiveRouteActive = tunnelActive || isHybrid || isFullKey;
 
   let selectiveRoute: OverviewHeroSelectiveRoute;
-  if (isHybrid) {
+  if (tunnelActive) {
+    const isFullInternet = tunnelStatus?.tunnel_mode === "full_vpn_except_ru";
+    const serverLabel =
+      activeTunnelNode?.displayName ||
+      tunnelStatus?.active_node?.trim() ||
+      tunnelStatus?.profile_name?.trim() ||
+      "Подключение";
+    const resolvedCountry =
+      (activeTunnelNode?.countryCode ? formatCountryWithCode(activeTunnelNode.countryCode) : "") ||
+      (activeReport?.telemetry?.country_code
+        ? formatCountryWithCode(activeReport.telemetry.country_code)
+        : "") ||
+      countryName?.trim() ||
+      "Сервер подключения";
+    const rawIp =
+      activeTunnelNode?.exitIp ||
+      activeReport?.telemetry?.ip ||
+      (currentIp && currentIp !== "--" && currentIp !== "—" ? currentIp : "") ||
+      "";
+    selectiveRoute = {
+      mode: "full_key",
+      primaryTargetLabel: isFullInternet ? "Весь интернет" : "ИИ-трафик",
+      countryLabel: resolvedCountry,
+      ip: rawIp ? formatIp(rawIp, hideIpMode) : "",
+      routeLabel: serverLabel,
+      secondaryTargetLabel: isFullInternet ? "РФ-сайты и банки" : "РФ-сайты и остальные программы",
+      secondaryExitLabel: isFullInternet ? "Напрямую" : vpnConnected ? "Ваш VPN" : "Напрямую",
+    };
+  } else if (isHybrid) {
     const firstRouted = routedEntries[0];
     const keyRoute = firstRouted?.route ?? primaryActiveRoute;
     const keyReport = firstRouted ? reports?.[firstRouted.provider] : null;
@@ -221,7 +256,7 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
     selectiveRoute,
     isSelectiveRouteActive,
     vpnConnected,
-    defaultRouteIsDirect,
+    defaultRouteIsDirect: tunnelActive ? false : defaultRouteIsDirect,
     keyRoutedProviders,
   };
 }

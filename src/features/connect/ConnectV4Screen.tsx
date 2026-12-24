@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
+import type { AppStateData, ProviderId, RouteView, RoutesSnapshot } from "../../types";
 import type { TunnelStatusDto } from "../../types/tunnel";
-import { getTunnelStatus } from "../../utils/api";
-import { Badge, Banner, Button } from "../../ui";
+import { getTunnelStatus, stopTunnel } from "../../utils/api";
+import { Button, Banner } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { useExplainProps, useShellV4Explain } from "../shell-v4/ShellV4Layout";
 import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
-import { CoreTunnelCard } from "../tunnel";
+import { CoreTunnelHero } from "../tunnel/CoreTunnelCard";
+import { RoutingRulesSection } from "../tunnel/RoutingRulesSection";
+import { useCoreTunnelCard } from "../tunnel/useCoreTunnelCard";
 import { ConnectV4Showcase } from "./ConnectV4Showcase";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { RouteDisableModals } from "./RouteDisableModals";
-import { RouteListSection } from "./RouteListSection";
+import { UnifiedServerLibrary } from "./UnifiedServerLibrary";
 import { useConnectScreen } from "./useConnectScreen";
 import "./connectV4.css";
 
@@ -32,12 +34,11 @@ export interface ConnectV4ScreenProps {
   focusKeySeq?: number;
 }
 
-/** Экран DS v4 «Подключение»: единое умное окно подключения, развилка «Ваш VPN», маршруты и витрина. */
+/** Экран DS v4 «Подключение»: единое окно в стиле v2box/Happ, подписки, правила и маршруты по ИИ. */
 export function ConnectV4Screen({
   state,
   routesSnapshot: propSnapshot,
   initialTunnelStatus = null,
-  currentIp,
   currentCountry,
   hideIpMode = false,
   onRefreshState,
@@ -64,14 +65,30 @@ export function ConnectV4Screen({
   const dropExplain = useExplainProps("drop");
   const shellExplain = useShellV4Explain();
 
+  useEffect(() => {
+    if (initialTunnelStatus) {
+      setTunnelStatus(initialTunnelStatus);
+    }
+  }, [initialTunnelStatus]);
+
+  const handleSwitchToUserVpn = async () => {
+    await c.handleSwitchToUserVpn();
+    const nextTunnel = await getTunnelStatus().catch(() => null);
+    if (nextTunnel) setTunnelStatus(nextTunnel);
+  };
+
+  const tunnelCtrl = useCoreTunnelCard({
+    initialStatus: initialTunnelStatus ?? undefined,
+    onToast,
+    onStateSync: onRefreshState,
+    onStatusChange: setTunnelStatus,
+    onSubmitRouteOrPro: c.handleSubmitRouteOrPro,
+    onSwitchToUserVpn: handleSwitchToUserVpn,
+    smartInputRef,
+  });
+
   const focusSmartInput = useCallback(() => {
     if (typeof window === "undefined") return;
-    if (!smartInputRef.current) {
-      const replaceBtn = containerRef.current?.querySelector<HTMLButtonElement>(
-        '[data-testid="core-tunnel-replace-btn"]',
-      );
-      replaceBtn?.click();
-    }
     window.requestAnimationFrame(() => {
       const inputEl = smartInputRef.current;
       if (inputEl) {
@@ -79,7 +96,7 @@ export function ConnectV4Screen({
         inputEl.focus();
       } else {
         containerRef.current
-          ?.querySelector('[data-testid="core-tunnel-card"]')
+          ?.querySelector('[data-testid="unified-server-library"]')
           ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       }
     });
@@ -97,25 +114,36 @@ export function ConnectV4Screen({
     return () => window.removeEventListener(CONNECT_KEY_FOCUS_EVENT, onFocusReq);
   }, [focusSmartInput]);
 
-  const handleSwitchToUserVpn = async () => {
-    await c.handleSwitchToUserVpn();
-    const nextTunnel = await getTunnelStatus().catch(() => null);
-    if (nextTunnel) setTunnelStatus(nextTunnel);
+  const handleSelectLegacyRoute = async (route: RouteView) => {
+    if (tunnelCtrl.status.state === "running" || tunnelCtrl.status.state === "starting") {
+      try {
+        const stopped = await stopTunnel();
+        setTunnelStatus(stopped);
+      } catch { /* ignore */ }
+    }
+    if (!route.enabled) {
+      await c.handleToggleRoute(route.id, true);
+    }
+    if (!route.is_default) {
+      await c.handleSetDefaultRoute(route.id);
+    }
   };
 
+  const activeStatus = tunnelStatus ?? tunnelCtrl.status;
   const hasRoutes = c.routes.length > 0;
   const isLegacyConfigured = Boolean(c.upstream);
   const showProviderRoutes =
     hasRoutes ||
     isLegacyConfigured ||
     Boolean(
-      tunnelStatus?.profile_id ||
-        (tunnelStatus?.nodes?.length ?? 0) > 0 ||
-        (tunnelStatus?.available_nodes?.length ?? 0) > 0,
+      activeStatus?.profile_id ||
+        (activeStatus?.profiles?.length ?? 0) > 0 ||
+        (activeStatus?.nodes?.length ?? 0) > 0 ||
+        (activeStatus?.available_nodes?.length ?? 0) > 0,
     );
   const hasActiveRoute = c.routes.some((r) => r.enabled) || Boolean(c.upstream?.enabled);
   const isTunnelActive =
-    tunnelStatus?.state === "running" || tunnelStatus?.state === "starting";
+    activeStatus?.state === "running" || activeStatus?.state === "starting";
   const isUsingExternalVpn = !isTunnelActive && !hasActiveRoute;
   const hasDangling = Boolean(c.snapshot?.dangling && c.snapshot.dangling.length > 0);
   const hasProfileError = Boolean(c.snapshot?.profile_route_error);
@@ -163,53 +191,17 @@ export function ConnectV4Screen({
       )}
 
       <div data-tour="connect-key">
-        <CoreTunnelCard
-          initialStatus={initialTunnelStatus ?? undefined}
-          onToast={onToast}
-          onStateSync={onRefreshState}
-          onStatusChange={setTunnelStatus}
+        <CoreTunnelHero
+          c={tunnelCtrl}
+          routes={c.routes}
+          upstream={c.upstream}
+          hideIpMode={hideIpMode}
           getExplainProps={shellExplain?.getExplainProps}
-          onSubmitRouteOrPro={c.handleSubmitRouteOrPro}
-          onSwitchToUserVpn={handleSwitchToUserVpn}
+          onTogglePrimaryRoute={(routeId, enabled) => c.handleToggleRoute(routeId, enabled)}
+          onToggleLegacyUpstream={() => c.handleLegacyToggle()}
           isUsingExternalVpn={isUsingExternalVpn}
-          smartInputRef={smartInputRef}
         />
       </div>
-
-      <section className="zs-card zc-vpn-strip" data-testid="connect-vpn-fork-strip">
-        <div className="zc-vpn-strip__info">
-          <div className="zc-vpn-strip__head">
-            <span className="zc-vpn-strip__title">
-              {isUsingExternalVpn
-                ? "Работаете через свой VPN?"
-                : "Работаете через свой VPN (Happ / Amnezia / Outline)?"}
-            </span>
-            {isUsingExternalVpn && (
-              <Badge tone="info" icon="shield" data-testid="connect-external-vpn-badge">
-                Сейчас: поверх вашего VPN
-              </Badge>
-            )}
-          </div>
-          <p className="zc-vpn-strip__sub">
-            {isUsingExternalVpn
-              ? "Застава страхует ваш Happ / Amnezia / Outline от обрывов и смены IP."
-              : "Можно в любой момент вернуться в режим работы поверх вашего VPN."}
-          </p>
-        </div>
-        {!isUsingExternalVpn && (
-          <div className="zc-vpn-strip__action">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={c.switchingToUserVpn}
-              onClick={() => void handleSwitchToUserVpn()}
-              data-testid="connect-switch-user-vpn-btn"
-            >
-              {c.switchingToUserVpn ? "Переключаем…" : "Переключиться на ваш VPN"}
-            </Button>
-          </div>
-        )}
-      </section>
 
       {c.proActivation && c.proActivation.is_pro_allowed && (
         <Banner tone="ok" icon="check" title="Zastava Pro активирован">
@@ -218,27 +210,28 @@ export function ConnectV4Screen({
         </Banner>
       )}
 
-      {(hasRoutes || isLegacyConfigured) && (
-        <RouteListSection
-          routes={c.routes}
-          upstream={c.upstream}
-          currentIp={currentIp}
-          currentCountry={currentCountry}
-          hideIpMode={hideIpMode}
-          testingId={c.testingId}
-          refreshingId={c.refreshingId}
-          togglingId={c.togglingId}
-          deletingId={c.deletingId}
-          onFocusAddInput={focusSmartInput}
-          onToggleRoute={c.handleToggleRoute}
-          onTestRoute={c.handleTestRoute}
-          onRefreshSubscription={c.handleRefreshSubscription}
-          onSetDefaultRoute={c.handleSetDefaultRoute}
-          onRemoveRoute={c.handleRemoveRoute}
-          onLegacyToggle={c.handleLegacyToggle}
-          onLegacyDisconnect={c.handleLegacyDisconnect}
-        />
-      )}
+      <UnifiedServerLibrary
+        c={tunnelCtrl}
+        routes={c.routes}
+        upstream={c.upstream}
+        hideIpMode={hideIpMode}
+        isUsingExternalVpn={isUsingExternalVpn}
+        switchingToUserVpn={c.switchingToUserVpn}
+        testingId={c.testingId}
+        refreshingId={c.refreshingId}
+        togglingId={c.togglingId}
+        deletingId={c.deletingId}
+        hasTargetSupport
+        onSwitchToUserVpn={handleSwitchToUserVpn}
+        onSelectLegacyRoute={(route) => void handleSelectLegacyRoute(route)}
+        onTestRoute={(routeId) => void c.handleTestRoute(routeId)}
+        onRefreshSubscription={(routeId) => void c.handleRefreshSubscription(routeId)}
+        onRemoveRoute={(routeId) => void c.handleRemoveRoute(routeId)}
+        onLegacyToggle={() => void c.handleLegacyToggle()}
+        onLegacyDisconnect={() => void c.handleLegacyDisconnect()}
+      />
+
+      <RoutingRulesSection isTunnelActive={isTunnelActive} />
 
       {showProviderRoutes && (
         <ProviderRoutesSection
@@ -246,7 +239,7 @@ export function ConnectV4Screen({
           routes={c.routes}
           currentCountry={currentCountry}
           hideIpMode={hideIpMode}
-          tunnelStatus={tunnelStatus}
+          tunnelStatus={activeStatus}
           onBindProvider={c.handleBindProvider}
           onBindProviderTunnelNode={(provider, node) =>
             void c.handleBindProviderTunnelNode(provider, node, setTunnelStatus)

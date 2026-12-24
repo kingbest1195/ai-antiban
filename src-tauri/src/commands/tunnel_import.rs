@@ -6,15 +6,15 @@ use std::sync::atomic::Ordering;
 use serde::{Deserialize, Serialize};
 
 use super::tunnel::tunnel_nodes::format_protocol_label;
-use super::tunnel::{ActiveTunnelProfile, TunnelRuntime, global_tunnel_runtime_for};
+use super::tunnel::{TunnelRuntime, global_tunnel_runtime_for};
 use crate::licensing::{ingest_pro_token_into_state, now_unix_secs, resolve_pro_access_from_state};
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelTransportMode};
-use crate::tunnel::failover::deduplicated_node_names;
 use crate::tunnel::{
-    ParsedProxyNode, ParsedUpstreamProfile, PersistedTunnelProfile, TunnelConfig, TunnelParseError,
-    collect_route_bypass_ips, fail_closed_snapshot_from, fetch_subscription_profile,
-    load_active_profile, parse_profile, save_active_profile,
+    ParsedProxyNode, ParsedUpstreamProfile, TunnelConfig, TunnelParseError, TunnelProfile,
+    active_mixed_port_addr, collect_route_bypass_ips, fail_closed_snapshot_from,
+    fetch_subscription_profile, infer_profile_kind, load_profiles_library, merge_library_nodes,
+    parse_profile, save_active_profile, save_profiles_library,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,10 +35,10 @@ pub async fn init_tunnel_runtime_lazy(app: &tauri::AppHandle, state: &AppState) 
     hydrate_profile_if_needed(state, runtime).await;
 }
 
-/// Hydrates `runtime.active_profile` from `<runtime_dir>/active_profile.json` once if
-/// `active_profile` is empty and `V50State.tunnel_profile_id` is set.
+/// Hydrates `runtime.profiles` and `runtime.active_profile` from `<runtime_dir>/profiles_library.json`
+/// (migrating legacy `active_profile.json` if needed) when `V50State.tunnel_profile_id` matches.
 pub async fn hydrate_profile_if_needed(state: &AppState, runtime: &TunnelRuntime) {
-    if runtime.active_profile.read().await.is_some() {
+    if !runtime.profiles.read().await.is_empty() || runtime.active_profile.read().await.is_some() {
         return;
     }
     let Some(dir) = runtime.runtime_dir_path() else {
@@ -47,22 +47,19 @@ pub async fn hydrate_profile_if_needed(state: &AppState, runtime: &TunnelRuntime
     if runtime.mark_hydration_attempted() {
         return;
     }
-    let expected_id = state.get_data().await.v50.tunnel_profile_id;
-    let Some(profile_id) = expected_id else {
+    let data = state.get_data().await;
+    if active_mixed_port_addr().is_none() && data.v50.tunnel_active_primary {
+        state.write().await.v50.tunnel_active_primary = false;
+    }
+    let Some(profile_id) = data.v50.tunnel_profile_id else {
         return;
     };
-    let loaded =
-        tokio::task::spawn_blocking(move || load_active_profile(&dir, Some(&profile_id))).await;
-    if let Ok(Ok(Some(persisted))) = loaded {
-        let mut guard = runtime.active_profile.write().await;
-        if guard.is_none() {
-            *guard = Some(ActiveTunnelProfile {
-                id: persisted.id,
-                name: persisted.name,
-                nodes: persisted.nodes,
-                source_url: persisted.source_url,
-            });
-        }
+    let loaded = tokio::task::spawn_blocking(move || load_profiles_library(&dir)).await;
+    if let Ok(Ok(mut lib)) = loaded
+        && lib.profiles.iter().any(|p| p.id == profile_id)
+    {
+        lib.active_profile_id = Some(profile_id);
+        runtime.sync_runtime_library(&lib).await;
     }
 }
 
@@ -167,6 +164,8 @@ pub async fn import_tunnel_profile_core(
     state: &AppState,
     runtime: &TunnelRuntime,
 ) -> Result<ImportedTunnelProfileDto, String> {
+    hydrate_profile_if_needed(state, runtime).await;
+
     let mut parsed = if is_remote_subscription_input(&raw) {
         fetch_subscription_profile(&raw).await
     } else {
@@ -246,45 +245,71 @@ pub async fn import_tunnel_profile_core(
     let node_count = parsed.nodes.len();
     let has_outline_prefix = parsed.nodes.iter().any(|n| n.outline_prefix.is_some());
     let protocols_summary = build_protocols_summary(&parsed.nodes);
-    let valid_names: HashSet<String> = deduplicated_node_names(&parsed.nodes).into_iter().collect();
+    let kind = infer_profile_kind(persisted_source_url.as_deref(), node_count);
+    let updated_at = now_unix_secs();
+
+    let incoming = TunnelProfile {
+        id,
+        name: name.clone(),
+        kind,
+        nodes: parsed.nodes,
+        source_url: persisted_source_url,
+        updated_at,
+    };
+
+    let current_id = state.get_data().await.v50.tunnel_profile_id;
+    let mut lib = runtime.effective_library(current_id.as_deref()).await;
+    let active_id = lib.upsert_profile(incoming);
 
     if let Some(dir) = runtime.runtime_dir_path() {
-        let persisted = PersistedTunnelProfile {
-            id: id.clone(),
-            name: name.clone(),
-            nodes: parsed.nodes.clone(),
-            source_url: persisted_source_url.clone(),
-        };
-        tokio::task::spawn_blocking(move || save_active_profile(&dir, &persisted))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+        let lib_to_save = lib.clone();
+        let active_to_save = lib.active_profile().map(|p| p.to_persisted_active());
+        tokio::task::spawn_blocking(move || {
+            save_profiles_library(&dir, &lib_to_save)?;
+            if let Some(active) = active_to_save {
+                save_active_profile(&dir, &active)?;
+            }
+            Ok::<(), crate::tunnel::TunnelError>(())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     }
 
     runtime.hydration_attempted.store(true, Ordering::SeqCst);
-    runtime.node_pings.write().await.clear();
-    *runtime.active_profile.write().await = Some(ActiveTunnelProfile {
-        id: id.clone(),
-        name: name.clone(),
-        nodes: parsed.nodes,
-        source_url: persisted_source_url,
-    });
+    runtime.sync_runtime_library(&lib).await;
+
+    let merged = merge_library_nodes(&lib.profiles);
+    let valid_names: HashSet<String> = merged.iter().map(|m| m.unique_name.clone()).collect();
+    let first_imported_node = merged
+        .iter()
+        .find(|m| m.profile_id == active_id)
+        .map(|m| m.unique_name.clone());
+
+    {
+        let mut pings = runtime.node_pings.write().await;
+        pings.retain(|k, _| valid_names.contains(k));
+        for item in merged.iter().filter(|m| m.profile_id == active_id) {
+            pings.remove(&item.unique_name);
+        }
+    }
+
     {
         let mut w = state.write().await;
-        w.v50.tunnel_profile_id = Some(id.clone());
-        if let Some(ref sel) = w.v50.selected_tunnel_node
-            && !valid_names.contains(sel)
-        {
-            w.v50.selected_tunnel_node = None;
-        }
+        w.v50.tunnel_profile_id = Some(active_id.clone());
+        w.v50.selected_tunnel_node = first_imported_node;
         w.v50
             .provider_tunnel_nodes
             .retain(|_, node_name| valid_names.contains(node_name));
     }
     state.save_async().await.map_err(|e| e.to_string())?;
+    crate::diagnostics::record(
+        "tunnel:import",
+        &format!("profile_id={active_id} nodes={node_count} kind={source_kind}"),
+    );
 
     Ok(ImportedTunnelProfileDto {
-        id,
+        id: active_id,
         name,
         source_kind,
         node_count,
@@ -300,11 +325,14 @@ pub async fn build_tunnel_config(
     runtime: &TunnelRuntime,
 ) -> TunnelConfig {
     let data = state.get_data().await;
-    let profile_guard = runtime.active_profile.read().await;
-    let (profile_name, nodes) = match profile_guard.as_ref() {
-        Some(p) => (Some(p.name.clone()), p.nodes.clone()),
-        None => (None, Vec::new()),
-    };
+    let lib = runtime
+        .effective_library(data.v50.tunnel_profile_id.as_deref())
+        .await;
+    let profile_name = lib.active_profile().map(|p| p.name.clone());
+    let nodes: Vec<ParsedProxyNode> = merge_library_nodes(&lib.profiles)
+        .into_iter()
+        .map(|m| m.node)
+        .collect();
     let pro_access = resolve_pro_access_from_state(&data.v43.pro_entitlement, now_unix_secs());
     let (mixed_port, controller_port) = runtime.session_ports();
     let tun_enabled = data.v50.transport_mode == CoreTunnelTransportMode::Auto
@@ -348,5 +376,7 @@ pub async fn build_tunnel_config(
         disabled_providers,
         claude_silence_enabled: true,
         bypass_ips: collect_route_bypass_ips(&data.routes),
+        routing_rules: data.v50.routing_rules,
+        geo_dir: runtime.runtime_dir_path(),
     }
 }

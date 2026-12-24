@@ -42,7 +42,9 @@ impl ProxyServer {
             return None;
         }
         let st = self.state.get_data().await;
-        if st.interception_behavior != crate::state::InterceptionBehavior::AskPopup {
+        if st.split_tunnel_mode
+            || st.interception_behavior != crate::state::InterceptionBehavior::AskPopup
+        {
             return None;
         }
         let (hold_id, rx, is_leader) = self
@@ -135,5 +137,67 @@ impl ProxyServer {
             let _ = app.emit("network://changed", report);
         }
         send_forbidden(client, "Auto-locked by Zastava rule").await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::auditor::geo_matrix::ProviderId;
+    use crate::auditor::seams::fakes::{FakeDns, FakeProbe, FakeSystem, FakeUdp};
+    use crate::auditor::seams::{HttpProbeOutcome, LookupOutcome};
+    use crate::auditor::{AuditEnv, Auditor};
+    use crate::proxy::ProxyServer;
+    use crate::proxy::guard::Gate;
+    use crate::proxy::hold_queue::HoldQueue;
+    use crate::state::AppState;
+
+    #[tokio::test]
+    async fn split_tunnel_mode_suppresses_detecting_hold_even_when_stale_or_pending() {
+        crate::sysproxy::force_os_dry_run();
+        let env = AuditEnv {
+            dns: Arc::new(FakeDns::new(LookupOutcome::NotFound)),
+            probe: Arc::new(FakeProbe::new(HttpProbeOutcome::Timeout)),
+            udp: Arc::new(FakeUdp::new()),
+            system: Arc::new(FakeSystem::healthy()),
+        };
+        let auditor = Auditor::with_env(env).expect("offline test auditor");
+        let state = AppState::new_in_memory();
+        state
+            .set_split_tunnel_mode(true)
+            .await
+            .expect("enable split_tunnel_mode");
+        let hq = Arc::new(HoldQueue::new());
+        let server = Arc::new(
+            ProxyServer::bind_ephemeral(auditor, state, Arc::clone(&hq), None)
+                .await
+                .expect("bind"),
+        );
+
+        server
+            .guard
+            .seed_route_fingerprint_for_test("stale-route-fp".to_string())
+            .await;
+        server.guard.set_gate_for_test(Gate::Pending);
+
+        assert!(
+            server
+                .start_unrouted_detecting_hold_if_needed(
+                    "api.anthropic.com",
+                    ProviderId::Anthropic,
+                    false,
+                )
+                .await
+                .is_none()
+        );
+        assert!(
+            server
+                .maybe_start_detecting_hold("api.anthropic.com", ProviderId::Anthropic)
+                .await
+                .is_none()
+        );
+        assert!(hq.current_alert().is_none());
+        assert_eq!(hq.active_entry_count().await, 0);
     }
 }

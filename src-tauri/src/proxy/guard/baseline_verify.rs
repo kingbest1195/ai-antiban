@@ -52,6 +52,14 @@ impl NetworkGuard {
         env: &Env,
         was_blocked: bool,
     ) {
+        if env.state.is_split_tunnel_mode().await {
+            let new_fp = self.current_local_route_fingerprint();
+            let st = env.state.get_data().await;
+            let mut inner = self.inner.lock().await;
+            self.finish_split_tunnel_route_move_locked(env, &mut inner, &st, new_fp)
+                .await;
+            return;
+        }
         let t0 = Instant::now();
         let new_fp = self.current_local_route_fingerprint();
         let (already_in_flight, default_moved) = {

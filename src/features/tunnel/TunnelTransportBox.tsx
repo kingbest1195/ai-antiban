@@ -24,6 +24,7 @@ export interface TunnelTransportBoxProps {
   onChangeTransport: (next: CoreTunnelTransportMode) => void;
   onResetConnections: () => void;
   supportDisclosure: ReactNode;
+  children?: ReactNode;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
@@ -39,6 +40,7 @@ export function TunnelTransportBox({
   onChangeTransport,
   onResetConnections,
   supportDisclosure,
+  children,
   getExplainProps,
 }: TunnelTransportBoxProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -120,6 +122,7 @@ export function TunnelTransportBox({
           <p className="zt-transport__note" data-testid="core-tunnel-transport-note">
             {transportNote}
           </p>
+          {children}
           <div className="zt-transport__footer">
             <Button
               size="sm"

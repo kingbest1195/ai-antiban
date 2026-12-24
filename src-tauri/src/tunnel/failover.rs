@@ -9,11 +9,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::backend::{TunnelChannelStatus, TunnelConfig, TunnelError};
-use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo, promote_selected_node};
-use super::outline_prefix::OutlinePrefixForwarder;
+use super::backend::{TunnelChannelStatus, TunnelConfig};
+use super::compile_mihomo::promote_selected_node;
 use super::parser::{ParsedProxyNode, ProxyProtocol, SecurityKind, TransportKind};
-use crate::core::pro_token::{ProAccessStatus, ProPlan};
+pub(super) use super::sidecar_setup::{
+    CompiledSidecarSetup, prepare_sidecar_setup, prepare_sidecar_setup_with_tun,
+};
+use crate::core::pro_token::ProAccessStatus;
 use crate::state::FailoverPolicy;
 
 const DEFAULT_HEALTHCHECK_URL: &str = "https://www.gstatic.com/generate_204";
@@ -136,7 +138,9 @@ pub fn build_failover_chain_with_exits(
         if strict_pinning_enabled && let Some(ref target_pin) = pin_norm {
             match node_declared_exit_ip(node, &unique_name, explicit_exit_ips) {
                 Some(node_exit) if exit_ip_matches(&node_exit, target_pin) => {}
-                _ => continue,
+                Some(_) => continue,
+                None if policy == FailoverPolicy::Manual => {}
+                None => continue,
             }
         }
         eligible.push((idx, classify_node_tier(node), unique_name));
@@ -172,6 +176,106 @@ pub fn build_failover_chain_with_exits(
             test_url: DEFAULT_HEALTHCHECK_URL.to_string(),
             interval_secs: PRO_FAILOVER_INTERVAL_SECS,
         }
+    }
+}
+
+/// Builds the failover/select plan for a concrete [`TunnelConfig`]:
+/// - Under `FailoverPolicy::Manual`: never excludes the user-selected `primary` node because
+///   `exit_ip.is_none()`. When `strict_pinning_enabled && pinned_ip.is_some()`, `ZASTAVA_PROXY`
+///   contains ONLY the single user-selected `primary` node (zero silent failover).
+/// - Under `FailoverPolicy::AutoFallback`: allows the confirmed `selected_node` primary (unless
+///   its declared `exit_ip` explicitly conflicts), while keeping backup/fallback candidates
+///   strictly filtered by `pinned_ip`.
+pub fn build_failover_chain_for_config(
+    cfg: &TunnelConfig,
+    explicit_exit_ips: &BTreeMap<String, String>,
+    pro_access: ProAccessStatus,
+) -> FailoverChainPlan {
+    let mut plan = build_failover_chain_with_exits(
+        &cfg.nodes,
+        explicit_exit_ips,
+        pro_access,
+        cfg.failover_policy,
+        cfg.strict_pinning_enabled,
+        cfg.pinned_ip.as_deref(),
+    );
+    let names = deduplicated_node_names(&cfg.nodes);
+
+    if cfg.failover_policy == FailoverPolicy::Manual {
+        promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
+        if cfg.strict_pinning_enabled
+            && plan.pinned_exit_ip.is_some()
+            && let Some(first) = plan.ordered_proxy_names.first().cloned()
+        {
+            plan.ordered_proxy_names = vec![first];
+        }
+        return plan;
+    }
+
+    if cfg.strict_pinning_enabled
+        && let Some(ref target_pin) = plan.pinned_exit_ip
+        && let Some(sel) = cfg
+            .selected_node
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        && let Some(pos) = names.iter().position(|n| n == sel)
+    {
+        let primary = &cfg.nodes[pos];
+        let primary_conflicts = node_declared_exit_ip(primary, sel, explicit_exit_ips)
+            .is_some_and(|ip| !exit_ip_matches(&ip, target_pin));
+        if !primary_conflicts && !plan.ordered_proxy_names.iter().any(|n| n == sel) {
+            plan.ordered_proxy_names.insert(0, sel.to_string());
+        }
+        plan.strict_pinning_blocked = !cfg.nodes.is_empty() && plan.ordered_proxy_names.is_empty();
+        plan.enabled = pro_access.is_pro_allowed() && !plan.ordered_proxy_names.is_empty();
+        plan.group_type = if plan.enabled { "fallback" } else { "select" };
+    } else if cfg.strict_pinning_enabled && plan.pinned_exit_ip.is_none() {
+        restrict_unpinned_strict_primary(cfg, &names, explicit_exit_ips, pro_access, &mut plan);
+    }
+
+    promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
+    plan
+}
+
+fn restrict_unpinned_strict_primary(
+    cfg: &TunnelConfig,
+    names: &[String],
+    explicit_exit_ips: &BTreeMap<String, String>,
+    pro_access: ProAccessStatus,
+    plan: &mut FailoverChainPlan,
+) {
+    let primary_pos = cfg
+        .selected_node
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|sel| names.iter().position(|n| n == sel))
+        .or_else(|| (!names.is_empty()).then_some(0));
+    let Some(pos) = primary_pos else {
+        return;
+    };
+    let primary_name = &names[pos];
+    let primary_exit = node_declared_exit_ip(&cfg.nodes[pos], primary_name, explicit_exit_ips);
+    if let Some(ref pexit) = primary_exit {
+        let mut filtered = vec![primary_name.clone()];
+        for name in &plan.ordered_proxy_names {
+            if name != primary_name
+                && let Some(n_pos) = names.iter().position(|n| n == name)
+                && node_declared_exit_ip(&cfg.nodes[n_pos], name, explicit_exit_ips)
+                    .is_some_and(|ip| exit_ip_matches(&ip, pexit))
+            {
+                filtered.push(name.clone());
+            }
+        }
+        plan.ordered_proxy_names = filtered;
+        plan.enabled = pro_access.is_pro_allowed() && plan.ordered_proxy_names.len() > 1;
+        plan.group_type = if plan.enabled { "fallback" } else { "select" };
+    } else {
+        // Without a pinned IP or declared exit IP on the primary node, forbid silent failover.
+        plan.ordered_proxy_names = vec![primary_name.clone()];
+        plan.enabled = false;
+        plan.group_type = "select";
     }
 }
 
@@ -270,124 +374,6 @@ fn exit_ip_matches(lhs: &str, rhs: &str) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => lhs.trim().eq_ignore_ascii_case(rhs.trim()),
     }
-}
-
-pub(super) struct CompiledSidecarSetup {
-    pub yaml: String,
-    pub forwarders: Vec<OutlinePrefixForwarder>,
-    pub channel: TunnelChannelStatus,
-    pub active_node: Option<String>,
-    pub available_nodes: Vec<String>,
-    pub node_tiers: BTreeMap<String, FailoverTier>,
-}
-
-/// Compiles `mihomo` JSON/YAML, starts Outline loopback forwarders, and resolves initial failover state.
-pub(super) async fn prepare_sidecar_setup(
-    cfg: &TunnelConfig,
-) -> Result<CompiledSidecarSetup, TunnelError> {
-    prepare_sidecar_setup_with_tun(cfg, false).await
-}
-
-/// Compiles `mihomo` JSON/YAML with explicit `tun_enabled` control, starts Outline loopback
-/// forwarders, and resolves initial failover state.
-pub(super) async fn prepare_sidecar_setup_with_tun(
-    cfg: &TunnelConfig,
-    tun_enabled: bool,
-) -> Result<CompiledSidecarSetup, TunnelError> {
-    let mut forwarders = Vec::new();
-    let mut outline_loopbacks = BTreeMap::new();
-    let mut outline_upstream_ips = Vec::new();
-    for (idx, node) in cfg.nodes.iter().enumerate() {
-        if let Some(prefix) = &node.outline_prefix {
-            let upstream = OutlinePrefixForwarder::resolve_upstream(&node.server, node.port)
-                .await
-                .map_err(TunnelError::InvalidConfig)?;
-            if !outline_upstream_ips.contains(&upstream.ip()) {
-                outline_upstream_ips.push(upstream.ip());
-            }
-            let fwd = OutlinePrefixForwarder::start(upstream, prefix.clone()).await?;
-            outline_loopbacks.insert(idx, fwd.local_addr());
-            forwarders.push(fwd);
-        }
-    }
-    let pro_access = if cfg.is_pro_allowed {
-        ProAccessStatus::ProActive {
-            plan: ProPlan::Pro,
-            expires_at: u64::MAX,
-        }
-    } else {
-        ProAccessStatus::Free
-    };
-    let mut plan = build_failover_chain(
-        &cfg.nodes,
-        pro_access,
-        cfg.failover_policy,
-        cfg.strict_pinning_enabled,
-        cfg.pinned_ip.as_deref(),
-    );
-    if plan.strict_pinning_blocked {
-        return Err(TunnelError::FailClosedActive(
-            "strict IP pinning excluded all available tunnel nodes".to_string(),
-        ));
-    }
-    promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
-    let effective_policy = if plan.enabled {
-        cfg.failover_policy
-    } else {
-        FailoverPolicy::Manual
-    };
-    let mut compiled = compile_mihomo(
-        &cfg.nodes,
-        &MihomoCompileOptions {
-            mixed_port: cfg.mixed_port,
-            controller_port: cfg.controller_port,
-            controller_secret: cfg.controller_secret.clone(),
-            mode: cfg.mode,
-            tun_enabled,
-            tun_stack: "system".to_string(),
-            failover_policy: effective_policy,
-            outline_loopbacks,
-            outline_upstream_ips,
-            custom_ai_domains: cfg.custom_ai_domains.clone(),
-            provider_routes: cfg
-                .provider_routes
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
-            disabled_providers: cfg.disabled_providers.iter().cloned().collect(),
-            selected_node: cfg.selected_node.clone(),
-            provider_nodes: cfg.provider_nodes.clone(),
-            claude_silence_enabled: cfg.claude_silence_enabled,
-            bypass_ips: cfg.bypass_ips.clone(),
-            ..MihomoCompileOptions::default()
-        },
-    );
-    if let Some(groups) = compiled
-        .value
-        .get_mut("proxy-groups")
-        .and_then(Value::as_array_mut)
-        && !groups.is_empty()
-    {
-        groups[0] = build_failover_proxy_group_json(&plan);
-        compiled.yaml = serde_json::to_string_pretty(&compiled.value)
-            .map_err(|e| TunnelError::InvalidConfig(e.to_string()))?;
-    }
-    let active_node = plan.ordered_proxy_names.first().cloned();
-    let channel = resolve_channel_status(
-        true,
-        cfg.failover_policy,
-        pro_access,
-        active_node.as_deref(),
-        &cfg.nodes,
-    );
-    Ok(CompiledSidecarSetup {
-        yaml: compiled.yaml,
-        forwarders,
-        channel,
-        active_node,
-        available_nodes: plan.ordered_proxy_names,
-        node_tiers: build_failover_tier_map(&cfg.nodes),
-    })
 }
 
 fn node_declared_exit_ip(

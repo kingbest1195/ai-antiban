@@ -87,6 +87,9 @@ export function humanizeTunnelImportError(err: unknown): string {
 export function humanizeTunnelError(err: unknown, fallback = copy.controls.actionError): string {
   const raw = extractRawErrorText(err).trim();
   if (!raw) return fallback;
+  if (raw.includes("STRICT_PIN_CONFLICT:") || /fail-closed guard active/i.test(raw)) {
+    return "Сработало строгое закрепление адреса. Подтвердите обновление закреплённого IP или смените сервер.";
+  }
   if (raw.includes("PROPRIETARY_HAPP:")) {
     return copy.import.proprietaryHappError;
   }

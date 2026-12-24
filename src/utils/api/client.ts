@@ -1,5 +1,6 @@
 import { invoke, isTauri as tauriIsTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export function isTauri(): boolean {
   try {
@@ -28,7 +29,6 @@ export async function tauriOnWindowFocusChanged(
 ): Promise<() => void> {
   if (!isTauri()) return () => {};
   try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
     return await getCurrentWindow().onFocusChanged(({ payload }) => handler(payload));
   } catch {
     return () => {};

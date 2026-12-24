@@ -44,6 +44,7 @@ import { getClaudeTelemetryStatus } from "../utils/api/claudeTelemetry";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
 import { useV33ShellController } from "../features/supporter";
+import { useTunnelLiveStatus } from "../features/tunnel";
 import { useV4Tour } from "../features/tour";
 import type { DeepLinkConfirmOptions } from "./DeepLinkModal";
 import { isValidV4Section, readInitialV4Section } from "./shellV4Status";
@@ -137,6 +138,7 @@ export function useAppShellController() {
   });
   const backup = useClaudeBackup(showToast);
   const mock = useMockScenario(runFullAudit);
+  const tunnelStatus = useTunnelLiveStatus();
 
   const selectSection = (next: ShellV4SectionId) => {
     setSection(next);
@@ -478,7 +480,7 @@ export function useAppShellController() {
     browserSimulation, setBrowserSimulation, pendingDeepLinkKey, submittingDeepLink,
     routeUnavailableBanner, setRouteUnavailableBanner, shutdownProgress, profileRefreshKey,
     stats, gw, toggles, coworkGuard, personaRisk, whatsNewBusy, pinning, tz, updater,
-    claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt,
+    claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt, tunnelStatus,
     hideIpMode, intercept, backup, version, menuItems, v33,
     handleToggleHideIp, handleConfirmDeepLink, handleCancelDeepLink, handleOpenSupport,
     handleOpenOsClock, handleAcknowledgeWhatsNew, handleRestartOnboardingFromWhatsNew,

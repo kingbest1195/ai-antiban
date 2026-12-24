@@ -35,15 +35,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v5
         with:
           version: 9
           run_install: false
@@ -54,7 +54,7 @@ jobs:
           echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
       - name: Setup pnpm cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -421,7 +421,7 @@ jobs:
       - name: Upload Windows binary for SignPath
         id: upload-windows-exe
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-app-exe
           path: src-tauri/target/release/zastava.exe
@@ -453,7 +453,7 @@ jobs:
       # --- Pre-bundle zastava.exe: Microsoft Azure Artifact Signing (OIDC) ---
       - name: Azure Login (OIDC)
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
@@ -774,7 +774,7 @@ jobs:
       - name: Upload Windows installers for SignPath
         id: upload-windows-installers
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'signpath' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-installers
           path: |
@@ -983,7 +983,7 @@ jobs:
 
       - name: Upload macOS updater signature metadata
         if: ${{ matrix.platform == 'macos-latest' && startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updater-sig-macos
           path: src-tauri/target/universal-apple-darwin/release/bundle/macos/*.tar.gz.sig
@@ -992,7 +992,7 @@ jobs:
 
       - name: Upload Windows updater signature metadata
         if: ${{ matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updater-sig-windows
           path: |
@@ -1054,7 +1054,7 @@ jobs:
       # Bug #9: SLSA Build Provenance Attestation для всех артефактов релиза (.dmg, .tar.gz, .exe, .msi).
       - name: Attest build provenance (macOS)
         if: matrix.platform == 'macos-latest'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
@@ -1062,7 +1062,7 @@ jobs:
 
       - name: Attest build provenance (Windows)
         if: matrix.platform == 'windows-latest'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             src-tauri/target/release/bundle/nsis/*.exe
@@ -1083,15 +1083,15 @@ jobs:
       REPO: ${{ github.repository }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
       - name: Download platform updater signatures
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: updater-sigs
 
@@ -1167,10 +1167,10 @@ jobs:
       VERIFY_VERSIONS: ${{ vars.RELEASE_VERIFY_VERSIONS }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
@@ -1246,13 +1246,13 @@ jobs:
 
       - name: Checkout repository
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: repo
 
       - name: Checkout kingbest1195/scoop-zastava
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: kingbest1195/scoop-zastava
           token: ${{ secrets.SCOOP_TAP_TOKEN }}
@@ -1260,7 +1260,7 @@ jobs:
 
       - name: Setup Node.js 22
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
@@ -1329,7 +1329,7 @@ jobs:
 
       - name: Checkout repository
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Read app version from tauri.conf.json
         id: meta
@@ -1371,13 +1371,13 @@ jobs:
 
       - name: Checkout repository
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: repo
 
       - name: Checkout kingbest1195/homebrew-zastava
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: kingbest1195/homebrew-zastava
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -1385,7 +1385,7 @@ jobs:
 
       - name: Setup Node.js 22
         if: steps.gate.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 

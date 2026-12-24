@@ -49,6 +49,9 @@
 .za-win--compact .zs-settings__corner-seg .za-seg__thumb{display:none}
 .za-win--compact .zs-settings__corner-seg .za-seg__opt{white-space:normal;overflow:visible;text-overflow:clip;line-height:15px;padding:6px var(--space-2)}
 .za-win--compact .zs-settings__corner-seg .za-seg__opt[aria-checked="true"]{background:var(--bg-3) !important}
+.zs-settings__tz-row{align-items:center;flex-wrap:wrap;row-gap:var(--space-2)}
+.zs-settings__tz-actions{margin-top:0;display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);max-width:100%}
+.zs-settings__tz-actions .zs-btn{min-height:28px}
 .za-win--compact .zs-settings__tz-actions{width:100%;justify-content:flex-start}
 .za-win--compact .zs-settings__tz-actions .zs-btn{height:auto;min-height:28px;padding:var(--space-1) var(--space-3);white-space:normal;text-align:center}
 .za-win--compact .zs-settings__tz-actions .zs-btn>span:not(.zi){white-space:normal;overflow:visible;text-overflow:clip}

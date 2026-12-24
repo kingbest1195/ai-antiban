@@ -472,4 +472,51 @@ describe("ProviderRoutesSection & ConnectV4Screen unified selector", () => {
     });
     expect(onToast).toHaveBeenCalledWith("Не удалось изменить привязку", leakGuardMsg, "error");
   });
+
+  it("Wave 3A: ProviderRoutesSection группирует серверы по <optgroup> для каждой подписки и для отдельных серверов/прокси", () => {
+    const legacyRoute = makeRoute({ id: "r-proxy", label: "Мой Прокси", country: "FR" });
+    const tunnelStatus = makeTunnelStatus({
+      profiles: [
+        {
+          id: "sub_zvip",
+          name: "zVIP",
+          kind: "subscription",
+          has_source_url: true,
+          updated_at: 100,
+          nodes: [
+            { name: "NL (zVIP)", display_name: "Нидерланды", protocol: "VLESS", country_code: "NL", latency_ms: 48, profile_id: "sub_zvip" },
+          ],
+        },
+        {
+          id: "solo_us",
+          name: "США Соло",
+          kind: "standalone",
+          has_source_url: false,
+          updated_at: 100,
+          nodes: [
+            { name: "США Соло", display_name: "США Соло", protocol: "Trojan", country_code: "US", latency_ms: 132, profile_id: "solo_us" },
+          ],
+        },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      createElement(ProviderRoutesSection, {
+        snapshot: { routes: [legacyRoute], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] },
+        routes: [legacyRoute],
+        currentCountry: "NL",
+        hideIpMode: false,
+        tunnelStatus,
+        onBindProvider: vi.fn(),
+        onBindProviderTunnelNode: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('label="Подписка: zVIP"');
+    expect(html).toContain('label="Отдельные серверы и прокси"');
+    expect(html).toContain("По умолчанию (как в Подключении)");
+    expect(html).toContain("Через ваш VPN (напрямую)");
+    expect(html).toContain("🇳🇱 Нидерланды (48 мс)");
+    expect(html).toContain("🇺🇸 США Соло (132 мс)");
+    expect(html).toContain("Мой Прокси");
+  });
 });

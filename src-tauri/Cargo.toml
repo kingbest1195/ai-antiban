@@ -1,6 +1,6 @@
 [package]
 name = "zastava"
-version = "5.0.0-1"
+version = "5.0.0-2"
 description = "Zastava - AI Network Gateway & Privacy Guardian"
 authors = ["Zastava Team"]
 edition = "2024"
@@ -37,6 +37,7 @@ tauri-plugin-updater = "2"
 hickory-resolver = { version = "0.26.3", default-features = false, features = ["tokio", "system-config"] }
 socket2 = "0.6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+regex = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

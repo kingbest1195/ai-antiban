@@ -48,6 +48,32 @@ export interface TunnelNodePingDto {
   error?: string | null;
 }
 
+export interface TunnelNodeSummaryDto {
+  name: string;
+  display_name: string;
+  protocol: string;
+  country_code?: string | null;
+  exit_ip?: string | null;
+  latency_ms?: number | null;
+  profile_id: string;
+}
+
+export interface TunnelProfileSummaryDto {
+  id: string;
+  name: string;
+  kind: string;
+  has_source_url: boolean;
+  updated_at: number;
+  nodes: TunnelNodeSummaryDto[];
+}
+
+export interface StrictPinConflict {
+  pinned_ip: string;
+  pinned_country: string | null;
+  target_name: string;
+  target_exit_ip: string | null;
+}
+
 export interface TunnelStatusDto {
   state: TunnelLifecycleState;
   active_backend: TunnelActiveBackend;
@@ -68,6 +94,7 @@ export interface TunnelStatusDto {
   mixed_port?: number | null;
   tun_elevated?: boolean;
   nodes?: TunnelNodeDto[];
+  profiles?: TunnelProfileSummaryDto[];
   source_url_present?: boolean;
   provider_nodes?: Record<string, string>;
 }

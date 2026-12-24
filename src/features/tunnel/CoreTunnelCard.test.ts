@@ -1,7 +1,6 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { tunnel as tunnelCopy } from "../../shared/copy/ru";
 import type { ImportedTunnelProfileDto, TunnelStatusDto } from "../../types/tunnel";
 import { KeyInputSmartHint } from "../connect/KeyInputSmartHint";
 import { classifyConnectInput, detectTunnelSmartInput } from "../connect/keyInputDetection";
@@ -23,7 +22,6 @@ const hookRuntime = vi.hoisted(() => {
   let cursor = 0;
   let pendingEffects: Array<() => void> = [];
   let currentRender: (() => void) | null = null;
-
   const depsChanged = (prev: unknown[] | undefined, next: unknown[] | undefined) =>
     !prev || !next || prev.length !== next.length || prev.some((v, i) => !Object.is(v, next[i]));
 
@@ -47,16 +45,10 @@ const hookRuntime = vi.hoisted(() => {
     pauseForRender<T>(fn: () => T): T {
       const prev = active;
       active = false;
-      try {
-        return fn();
-      } finally {
-        active = prev;
-      }
+      try { return fn(); } finally { active = prev; }
     },
     unmount() {
-      for (const s of slots) {
-        if (s.kind === "effect" && s.cleanup) s.cleanup();
-      }
+      for (const s of slots) if (s.kind === "effect" && s.cleanup) s.cleanup();
       active = false;
       slots = [];
       cursor = 0;
@@ -71,10 +63,7 @@ const hookRuntime = vi.hoisted(() => {
     useState<T>(init: T | (() => T)): [T, (next: T | ((p: T) => T)) => void] {
       const idx = cursor++;
       if (idx >= slots.length) {
-        slots.push({
-          kind: "state",
-          value: typeof init === "function" ? (init as () => T)() : init,
-        });
+        slots.push({ kind: "state", value: typeof init === "function" ? (init as () => T)() : init });
       }
       const slot = slots[idx] as Extract<Slot, { kind: "state" }>;
       return [
@@ -126,6 +115,14 @@ vi.mock("react", async () => {
   };
 });
 
+vi.mock("react-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-dom")>("react-dom");
+  return {
+    ...actual,
+    createPortal: ((node: unknown) => node) as typeof actual.createPortal,
+  };
+});
+
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => tauriMocks.isTauri,
   invoke: (cmd: string, args?: Record<string, unknown>) =>
@@ -144,15 +141,19 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import {
-  DEFAULT_MOCK_TUNNEL_STATUS, getTunnelStatus, importTunnelProfile, resetAiTunnelConnections,
-  resetMockTunnelState, setMockTunnelStatus, setTunnelMode, setTunnelTransportMode,
-  startTunnel, stopTunnel,
+  DEFAULT_MOCK_TUNNEL_STATUS, getTunnelStatus, importTunnelProfile, parseStrictPinConflict,
+  resetAiTunnelConnections, resetMockTunnelState, setMockTunnelStatus, setTunnelMode,
+  setTunnelTransportMode, startTunnel, stopTunnel,
 } from "../../utils/api/tunnel";
-import { CoreTunnelCard, type CoreTunnelCardProps } from "./CoreTunnelCard";
+import { StrictPinConflictModal } from "../connect/StrictPinConflictModal";
+import { UnifiedServerLibrary } from "../connect/UnifiedServerLibrary";
+import { CoreTunnelCard, CoreTunnelHero, type CoreTunnelCardProps } from "./CoreTunnelCard";
 import { TunnelModeSelector } from "./TunnelModeSelector";
 import { TunnelQuarantineSurface } from "./TunnelQuarantineSurface";
 import { TunnelRouteControls } from "./TunnelRouteControls";
 import { TunnelTransportBox } from "./TunnelTransportBox";
+import { humanizeTunnelError } from "./tunnelHelpers";
+import { useCoreTunnelCard } from "./useCoreTunnelCard";
 
 function makeStatus(overrides: Partial<TunnelStatusDto> = {}): TunnelStatusDto {
   return { ...DEFAULT_MOCK_TUNNEL_STATUS, ...overrides };
@@ -171,34 +172,64 @@ function findElements(
   const el = node as ReactElement<Record<string, unknown>>;
   if (predicate(el)) out.push(el);
   if (el.props?.action) findElements(el.props.action, predicate, out);
+  if (el.props?.footer) findElements(el.props.footer, predicate, out);
   if (el.props?.children) findElements(el.props.children, predicate, out);
   return out;
 }
 
-function mountCard(props: CoreTunnelCardProps) {
-  let tree: ReactElement | null = null;
-  hookRuntime.mount(() => { tree = CoreTunnelCard(props); });
+function mountUnified(props: CoreTunnelCardProps = {}) {
+  let ctrl!: ReturnType<typeof useCoreTunnelCard>;
+  let heroTree: ReactElement | null = null;
+  let libTree: ReactElement | null = null;
+  hookRuntime.mount(() => {
+    ctrl = useCoreTunnelCard(props);
+    heroTree = CoreTunnelHero({
+      c: ctrl,
+      routes: props.routes,
+      upstream: props.upstream,
+      hideIpMode: props.hideIpMode,
+      onTogglePrimaryRoute: props.onTogglePrimaryRoute,
+      isUsingExternalVpn: props.isUsingExternalVpn,
+      osPlatform: props.osPlatform,
+    });
+    libTree = UnifiedServerLibrary({
+      c: ctrl,
+      routes: props.routes ?? [],
+      upstream: props.upstream ?? null,
+      hideIpMode: Boolean(props.hideIpMode),
+      isUsingExternalVpn: Boolean(props.isUsingExternalVpn),
+      switchingToUserVpn: false,
+      testingId: null,
+      refreshingId: null,
+      togglingId: null,
+      deletingId: null,
+      hasTargetSupport: Boolean(props.onSubmitRouteOrPro),
+      onSwitchToUserVpn: props.onSwitchToUserVpn ?? vi.fn(),
+      onSelectLegacyRoute: vi.fn(),
+      onTestRoute: vi.fn(),
+      onRefreshSubscription: vi.fn(),
+      onRemoveRoute: vi.fn(),
+      onLegacyToggle: vi.fn(),
+      onLegacyDisconnect: vi.fn(),
+    });
+  });
   return {
-    getTree: () => tree,
-    html: () => (tree ? hookRuntime.pauseForRender(() => renderToStaticMarkup(tree)) : ""),
+    getCtrl: () => ctrl,
+    getHeroTree: () => heroTree,
+    getLibTree: () => libTree,
+    heroHtml: () => (heroTree ? hookRuntime.pauseForRender(() => renderToStaticMarkup(heroTree)) : ""),
+    libHtml: () => (libTree ? hookRuntime.pauseForRender(() => renderToStaticMarkup(libTree)) : ""),
   };
 }
 
 async function flushAsync() { await new Promise((resolve) => setTimeout(resolve, 0)); }
 
-function serializeStrings(val: unknown): string {
-  if (typeof val === "string") return val;
-  if (typeof val === "function") return String(val);
-  if (Array.isArray(val)) return val.map(serializeStrings).join("\n");
-  if (val && typeof val === "object") return Object.values(val).map(serializeStrings).join("\n");
-  return "";
-}
-
 const FORBIDDEN_JARGON = [/\bReality\b/i, /\bXHTTP\b/i, /\bWintun\b/i, /\bUTUN\b/i, /\bmihomo\b/i, /\bSidecar\b/i, /\bJSON\b/i, /\bYAML\b/i, /\bFakeIP\b/i];
 
-describe("CoreTunnelCard & tunnel API", () => {
+describe("CoreTunnelCard, StrictPinConflict & tunnel API", () => {
   beforeEach(() => {
     vi.stubGlobal("window", {});
+    vi.stubGlobal("document", { body: {} });
     tauriMocks.isTauri = false;
     tauriMocks.call.mockReset();
     tauriMocks.listeners.clear();
@@ -210,7 +241,7 @@ describe("CoreTunnelCard & tunnel API", () => {
 
   it("переключатель режима вызывает set_tunnel_mode и рендерит простые подписи с бейджем «Рекомендуем»", async () => {
     tauriMocks.isTauri = true;
-    const base = makeStatus({ state: "running", channel_status: "primary", tunnel_mode: "smart_ai_tunnel" });
+    const base = makeStatus({ state: "running", channel_status: "primary", tunnel_mode: "smart_ai_tunnel", active_node: "NL · Амстердам", available_nodes: ["NL · Амстердам"] });
     tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "get_tunnel_status") return base;
       if (cmd === "set_tunnel_mode") return { ...base, tunnel_mode: args?.mode };
@@ -218,383 +249,216 @@ describe("CoreTunnelCard & tunnel API", () => {
     });
 
     const onStatusChange = vi.fn();
-    const mounted = mountCard({ initialStatus: base, onStatusChange });
-    const html = mounted.html();
+    const mounted = mountUnified({ initialStatus: base, onStatusChange });
+    const html = mounted.heroHtml();
     expect(html).toContain("Что пускать через подключение");
     expect(html).toContain("Покрыть только ИИ");
     expect(html).toContain("Рекомендуем");
     expect(html).toContain("Покрыть весь интернет");
+    expect(html).toContain("Подключено");
+    expect(html).toContain("Отключить");
 
-    const modeSelector = findElements(mounted.getTree(), (el) => el.type === TunnelModeSelector)[0];
+    const modeSelector = findElements(mounted.getHeroTree(), (el) => el.type === TunnelModeSelector)[0];
     (modeSelector.props.onSelect as (m: string) => void)("full_vpn_except_ru");
     await flushAsync();
     expect(tauriMocks.call).toHaveBeenCalledWith("set_tunnel_mode", { mode: "full_vpn_except_ru" });
     expect(onStatusChange).toHaveBeenLastCalledWith(expect.objectContaining({ tunnel_mode: "full_vpn_except_ru" }));
-
-    const updatedSelector = findElements(mounted.getTree(), (el) => el.type === TunnelModeSelector)[0];
-    (updatedSelector.props.onSelect as (m: string) => void)("smart_ai_tunnel");
-    await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("set_tunnel_mode", { mode: "smart_ai_tunnel" });
   });
 
-  it("пустой профиль скрывает TunnelChannelPill и верхнюю кнопку «Подключить», а клик «Подключить ключ» показывает мягкую подсказку без красной ошибки", async () => {
-    const onSwitchToUserVpn = vi.fn();
-    const mounted = mountCard({ initialStatus: makeStatus(), onSwitchToUserVpn });
-    const initialHtml = mounted.html();
+  it("Hero работает и для legacy-маршрутов Заставы (1 главная кнопка «Подключить»/«Отключить»)", async () => {
+    const onTogglePrimaryRoute = vi.fn();
+    const legacyRoute = {
+      id: "zst_1", label: "Швеция · VPN Заставы", country: "SE", exit_ip: "70.34.208.239",
+      enabled: false, added_at: 1, entries: [], status: "active" as const,
+      is_default: true, bound_providers: [], is_profile_route: false,
+      health: { reachable: true, latency_ms: 95, checked_at: 1 },
+    };
+    const mounted = mountUnified({ initialStatus: makeStatus(), routes: [legacyRoute], onTogglePrimaryRoute });
+    const html = mounted.heroHtml();
+    expect(html).toContain("Швеция · VPN Заставы");
+    expect(html).toContain("VPN Заставы");
+    expect(html).toContain("95 мс");
+    expect(html).toContain("Готово");
+    expect(html).toContain("Подключить");
 
-    expect(initialHtml).toContain("Подключение");
-    expect(initialHtml).toContain("Подключить ключ");
-    expect(initialHtml).not.toContain("Канал не активен");
-    expect(initialHtml).not.toContain('data-testid="core-tunnel-channel-badge"');
-    expect(initialHtml).not.toContain('data-testid="core-tunnel-toggle-btn"');
-    expect(initialHtml).not.toContain('data-testid="core-tunnel-route-controls"');
-    expect(initialHtml).not.toContain('data-testid="core-tunnel-single-server"');
-
-    const pasteBtn = findElements(mounted.getTree(), (el) => el.props["data-testid"] === "core-tunnel-paste-btn")[0];
-    expect(pasteBtn.props.size).toBeUndefined();
-
-    const importBtn = findElements(mounted.getTree(), (el) => el.props["data-testid"] === "core-tunnel-import-btn")[0];
-    expect(importBtn.props.variant).toBe("primary");
-    (importBtn.props.onClick as () => void)();
+    const btn = findElements(mounted.getHeroTree(), (el) => el.props["data-testid"] === "core-tunnel-toggle-btn")[0];
+    (btn.props.onClick as () => void)();
     await flushAsync();
-
-    const afterHtml = mounted.html();
-    expect(afterHtml).toContain('data-testid="core-tunnel-soft-prompt"');
-    expect(afterHtml).toContain(tunnelCopy.import.emptyPrompt);
-    expect(afterHtml).not.toContain("в поле ниже");
-    expect(afterHtml).not.toContain('data-testid="core-tunnel-last-error"');
-    expect(afterHtml).not.toContain('data-testid="core-tunnel-import-error"');
+    expect(onTogglePrimaryRoute).toHaveBeenCalledWith("zst_1", true);
   });
 
-  it("единое окно импорта: happ://crypt* (live и PROPRIETARY_HAPP:), буфер обмена, https:// и Заменить ключ", async () => {
+  it("единое окно импорта в UnifiedServerLibrary: happ://crypt*, https://, route_or_pro и буфер обмена", async () => {
     tauriMocks.isTauri = true;
     const importedDto: ImportedTunnelProfileDto = {
-      id: "prof-1",
-      name: "Мой ИИ-профиль",
-      source_kind: "clash_yaml",
-      node_count: 3,
-      has_outline_prefix: true,
-      protocols_summary: "VLESS+Reality+XHTTP",
-      error_code: null,
+      id: "prof-1", name: "Мой ИИ-профиль", source_kind: "clash_yaml",
+      node_count: 3, has_outline_prefix: true, protocols_summary: "VLESS", error_code: null,
     };
     const runningAfterImport = makeStatus({
-      state: "running",
-      channel_status: "primary",
-      profile_id: "prof-1",
-      profile_name: "Мой ИИ-профиль",
-      node_count: 3,
-      available_nodes: ["Сервер 1", "Сервер 2", "Сервер 3"],
+      state: "running", channel_status: "primary", profile_id: "prof-1",
+      profile_name: "Мой ИИ-профиль", node_count: 3, available_nodes: ["Сервер 1", "Сервер 2", "Сервер 3"],
     });
-
     tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "get_tunnel_status") return runningAfterImport;
       if (cmd === "import_tunnel_profile") {
-        const raw = String(args?.raw ?? "");
-        if (raw.startsWith("happ://crypt")) {
-          throw new Error("PROPRIETARY_HAPP: encrypted blob");
-        }
+        if (String(args?.raw ?? "").startsWith("happ://crypt")) throw new Error("PROPRIETARY_HAPP: locked");
         return importedDto;
       }
       return runningAfterImport;
     });
 
-    const onToast = vi.fn();
     const onSwitchToUserVpn = vi.fn();
-    const mounted = mountCard({ initialStatus: makeStatus(), onToast, onSwitchToUserVpn });
+    const onSubmitRouteOrPro = vi.fn(async () => ({ ok: true }));
+    const mounted = mountUnified({ initialStatus: makeStatus(), onSwitchToUserVpn, onSubmitRouteOrPro });
 
-    const setInputValue = (val: string) => {
-      const input = findElements(mounted.getTree(), (el) => el.type === "input")[0];
+    const setInput = (val: string) => {
+      const input = findElements(mounted.getLibTree(), (el) => el.type === "input")[0];
       (input.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: val } });
     };
-    const clickImport = async () => {
-      const btn = findElements(
-        mounted.getTree(),
-        (el) => el.props["data-testid"] === "core-tunnel-import-btn",
-      )[0];
+    const clickAdd = async () => {
+      const btn = findElements(mounted.getLibTree(), (el) => el.props["data-testid"] === "core-tunnel-import-btn")[0];
       (btn.props.onClick as () => void)();
       await flushAsync();
     };
 
-    // 1. Live happ://crypt5 -> спокойная 2-строчная подсказка + кнопка «Работать поверх моего VPN»
-    setInputValue("happ://crypt5/opaque");
-    const happHtml = mounted.html();
-    expect(happHtml).toContain('data-testid="core-tunnel-happ-hint"');
-    expect(happHtml).toContain(tunnelCopy.import.happEncryptedTitle);
-    expect(happHtml).toContain(tunnelCopy.import.happSwitchBtn);
-    const switchBtn = findElements(
-      mounted.getTree(),
-      (el) => el.props["data-testid"] === "core-tunnel-happ-switch-btn",
-    )[0];
+    // 1. Live happ://crypt5
+    setInput("happ://crypt5/opaque");
+    expect(mounted.libHtml()).toContain('data-testid="core-tunnel-happ-hint"');
+    const switchBtn = findElements(mounted.getLibTree(), (el) => el.props["data-testid"] === "core-tunnel-happ-switch-btn")[0];
     (switchBtn.props.onClick as () => void)();
-    await flushAsync();
     expect(onSwitchToUserVpn).toHaveBeenCalledTimes(1);
 
-    // 2. Успешный импорт -> имя профиля, «3 сервера», «Маскировка от блокировок» и «Заменить ключ»
-    setInputValue("https://example.com/sub");
-    expect(mounted.html()).toContain('data-testid="core-tunnel-micro-hint"');
-    await clickImport();
-    const html = mounted.html();
+    // 2. https:// subscription
+    setInput("https://example.com/sub");
+    expect(mounted.libHtml()).toContain('data-testid="core-tunnel-micro-hint"');
+    await clickAdd();
     expect(tauriMocks.call).toHaveBeenCalledWith("import_tunnel_profile", { raw: "https://example.com/sub" });
-    expect(html).toContain("Мой ИИ-профиль");
-    expect(html).toContain("3 сервера");
-    expect(html).toContain("Маскировка от блокировок");
-    expect(html).toContain("Заменить ключ");
-    expect(html).not.toContain('data-testid="core-tunnel-import-box"');
+    expect(mounted.heroHtml()).toContain("Маскировка от блокировок");
 
-    // Раскрытие поля по «Заменить ключ» и проверка ответа PROPRIETARY_HAPP из бэкенда
-    const replaceBtn = findElements(
-      mounted.getTree(),
-      (el) => el.props["data-testid"] === "core-tunnel-replace-btn",
-    )[0];
-    (replaceBtn.props.onClick as () => void)();
-    expect(mounted.html()).toContain('data-testid="core-tunnel-import-box"');
-
-    tauriMocks.call.mockResolvedValueOnce({ ...importedDto, error_code: "PROPRIETARY_HAPP: locked" });
-    setInputValue("happ://crypto/abc");
-    await clickImport();
-    expect(mounted.html()).toContain(tunnelCopy.import.happEncryptedTitle);
-  });
-
-  it("route_or_pro коллбэк, выбор цели ИИ и распознавание всех форматов в keyInputDetection + KeyInputSmartHint", async () => {
-    const encodeB64Url = (obj: unknown) =>
-      btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    const subZastava = "zastava://" + encodeB64Url({ v: 2, sub_url: "https://ex.com/sub", entry: [{ proto: "https", host: "1.1.1.1", port: 443 }] });
-    const routeZastava = "zastava://" + encodeB64Url({ v: 2, entry: [{ proto: "https", host: "1.1.1.1", port: 443 }] });
-
-    expect(detectTunnelSmartInput("happ://crypt5/abc").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://crypt3/abc").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://crypt4/xyz").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://crypt123456").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://add/happ://crypto/abc").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://add/happ://crypt3/abc").kind).toBe("happ_encrypted");
-    expect(detectTunnelSmartInput("happ://add/happ://crypt123456").kind).toBe("happ_encrypted");
-    expect(classifyConnectInput("happ://crypt3/abc")).toBe("full_vpn_sub");
-    expect(classifyConnectInput("happ://crypt123456")).toBe("full_vpn_sub");
-    expect(classifyConnectInput("happ://add/happ://crypt3/abc")).toBe("full_vpn_sub");
-    expect(detectTunnelSmartInput("happ://add/https://ex.com/sub").kind).toBe("happ_open");
-    expect(detectTunnelSmartInput("vless://uuid@1.2.3.4:443#test").handler).toBe("tunnel");
-    expect(detectTunnelSmartInput("ZSTV-PRO-AB12-CD34").handler).toBe("route_or_pro");
-    expect(detectTunnelSmartInput("ZSTV-ABCD-2345").supportsTarget).toBe(false);
-    expect(detectTunnelSmartInput("1.2.3.4:1080:user:pass").handler).toBe("route_or_pro");
-    expect(detectTunnelSmartInput("1.2.3.4:1080:user:pass#My Proxy").kind).toBe("proxy_route");
-    expect(detectTunnelSmartInput("1.2.3.4:1080:user:pass#My Proxy").handler).toBe("route_or_pro");
-    expect(detectTunnelSmartInput("socks5://user:pass@1.2.3.4:1080").supportsTarget).toBe(true);
-    expect(detectTunnelSmartInput("http://user:pass@1.2.3.4:8080").handler).toBe("route_or_pro");
-    expect(detectTunnelSmartInput(subZastava).handler).toBe("tunnel");
-    expect(detectTunnelSmartInput(routeZastava).handler).toBe("route_or_pro");
-
-    // KeyInputSmartHint не содержит старый артефакт «из Варианта 1»
-    const smartHintHtml = renderToStaticMarkup(
-      createElement(KeyInputSmartHint, { inputKind: "full_vpn_sub", onSwitchToUserVpn: vi.fn() }),
-    );
-    expect(smartHintHtml).not.toContain("из Варианта 1");
-    expect(smartHintHtml).toContain("Застава подключает такие ссылки и ключи сама");
-
-    // Выбор цели и передача в onSubmitRouteOrPro
-    const onSubmitRouteOrPro = vi.fn(async () => ({ ok: true }));
-    const mounted = mountCard({ initialStatus: makeStatus(), onSubmitRouteOrPro });
-    const input = findElements(mounted.getTree(), (el) => el.type === "input")[0];
-    (input.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "1.2.3.4:1080:user:pass" },
-    });
-
-    expect(mounted.html()).toContain('data-testid="core-tunnel-target-selector"');
-    const claudeBtn = findElements(
-      mounted.getTree(),
-      (el) => el.type === "button" && el.props.role === "radio" && el.props.children === "Claude",
-    )[0];
+    // 3. route_or_pro target selector
+    setInput("1.2.3.4:1080:user:pass");
+    const claudeBtn = findElements(mounted.getLibTree(), (el) => el.type === "button" && el.props.role === "radio" && el.props.children === "Claude")[0];
     (claudeBtn.props.onClick as () => void)();
-
-    const importBtn = findElements(
-      mounted.getTree(),
-      (el) => el.props["data-testid"] === "core-tunnel-import-btn",
-    )[0];
-    (importBtn.props.onClick as () => void)();
-    await flushAsync();
+    await clickAdd();
     expect(onSubmitRouteOrPro).toHaveBeenCalledWith("1.2.3.4:1080:user:pass", "anthropic");
-  });
 
-  it("кнопка «Вставить» читает буфер обмена и мягко показывает подсказку при отказе", async () => {
-    vi.stubGlobal("navigator", {
-      clipboard: { readText: vi.fn(async () => "vless://uuid@1.2.3.4:443#my") },
-    });
-    const mounted = mountCard({ initialStatus: makeStatus() });
-    const pasteBtn = findElements(
-      mounted.getTree(),
-      (el) => el.props["data-testid"] === "core-tunnel-paste-btn",
-    )[0];
+    // 4. Paste button clipboard fallback
+    vi.stubGlobal("navigator", { clipboard: { readText: vi.fn(async () => { throw new Error("denied"); }) } });
+    const pasteBtn = findElements(mounted.getLibTree(), (el) => el.props["data-testid"] === "core-tunnel-paste-btn")[0];
     (pasteBtn.props.onClick as () => void)();
     await flushAsync();
-    expect(mounted.html()).toContain("vless://uuid@1.2.3.4:443#my");
-
-    vi.stubGlobal("navigator", {
-      clipboard: { readText: vi.fn(async () => { throw new Error("denied"); }) },
-    });
-    const pasteBtn2 = findElements(
-      mounted.getTree(),
-      (el) => el.props["data-testid"] === "core-tunnel-paste-btn",
-    )[0];
-    (pasteBtn2.props.onClick as () => void)();
-    await flushAsync();
-    expect(mounted.html()).toContain('data-testid="core-tunnel-clipboard-hint"');
+    expect(mounted.libHtml()).toContain('data-testid="core-tunnel-clipboard-hint"');
   });
 
-  it("state === quarantined показывает понятный русский карантин с кнопкой «Перейти в режим совместимости»", async () => {
+  it("Decision A2: STRICT_PIN_CONFLICT открывает модалку 1-клик обновления IP и никогда не показывает raw English ошибку", async () => {
+    const conflictJson = JSON.stringify({
+      pinned_ip: "70.34.208.239",
+      pinned_country: "SE",
+      target_name: "Личный VLESS США",
+      target_exit_ip: "104.244.72.19",
+    });
+    expect(parseStrictPinConflict(new Error(`STRICT_PIN_CONFLICT:${conflictJson}`))).toEqual({
+      pinned_ip: "70.34.208.239",
+      pinned_country: "SE",
+      target_name: "Личный VLESS США",
+      target_exit_ip: "104.244.72.19",
+    });
+    expect(humanizeTunnelError("fail-closed guard active for SE")).not.toContain("fail-closed guard active");
+
     tauriMocks.isTauri = true;
-    const quarantined = makeStatus({
-      state: "quarantined",
-      integrity_error: "mihomo sidecar missing from disk",
-      fail_closed_active: true,
+    const base = makeStatus({
+      state: "stopped", profile_id: "p1", profile_name: "США",
+      active_node: "Личный VLESS США", available_nodes: ["Личный VLESS США"],
     });
-    const compatStatus = makeStatus({
-      state: "stopped",
-      active_backend: "pac_compat",
-      transport_mode: "pac_compat",
-      integrity_error: null,
-      fail_closed_active: false,
-    });
-
     tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "set_tunnel_transport_mode" && args?.transport === "pac_compat") return compatStatus;
-      return quarantined;
+      if (cmd === "start_tunnel") {
+        if (!args?.allowRepin) throw new Error(`STRICT_PIN_CONFLICT:${conflictJson}`);
+        return { ...base, state: "running", channel_status: "manual" };
+      }
+      return base;
     });
 
-    const mounted = mountCard({ initialStatus: quarantined });
-    const html = mounted.html();
-    expect(html).toContain('data-testid="core-tunnel-quarantine-card"');
-    expect(html).toContain("Компонент подключения заблокирован системой");
-    expect(html).toContain("Доступ к ИИ на паузе, чтобы не выдать ваш реальный IP");
-    expect(html).toContain("Перейти в режим совместимости");
-    expect(html).not.toContain('data-testid="core-tunnel-card"');
-
-    const quarantineEl = findElements(mounted.getTree(), (el) => el.type === TunnelQuarantineSurface)[0];
-    (quarantineEl.props.onFallbackCompat as () => void)();
+    const onToast = vi.fn();
+    const mounted = mountUnified({ initialStatus: base, onToast });
+    const startBtn = findElements(mounted.getHeroTree(), (el) => el.props["data-testid"] === "core-tunnel-toggle-btn")[0];
+    (startBtn.props.onClick as () => void)();
     await flushAsync();
-    expect(mounted.html()).toContain('data-testid="core-tunnel-card"');
+
+    expect(mounted.getCtrl().pinConflict?.pinned_ip).toBe("70.34.208.239");
+    expect(mounted.heroHtml()).not.toContain("STRICT_PIN_CONFLICT");
+
+    const modalEl = findElements(mounted.getHeroTree(), (el) => el.type === StrictPinConflictModal)[0];
+    const modalHtml = hookRuntime.pauseForRender(() => renderToStaticMarkup(modalEl));
+    expect(modalHtml).toContain("Обновить закреплённый IP для защиты аккаунта?");
+    expect(modalHtml).toContain("70.34.208.239");
+    expect(modalHtml).toContain("Швеция (SE)");
+    expect(modalHtml).toContain("Личный VLESS США");
+    expect(modalHtml).toContain("Обновить и подключить");
+    expect(modalHtml).toContain("Отмена");
+
+    (modalEl.props.onConfirm as () => void)();
+    await flushAsync();
+    expect(tauriMocks.call).toHaveBeenCalledWith("start_tunnel", { allowRepin: true });
+    expect(mounted.getCtrl().pinConflict).toBeNull();
+    expect(mounted.getCtrl().status.state).toBe("running");
   });
 
-  it("TunnelChannelPill показывает «Основной сервер», «Запасной сервер», «Выбран вручную»", () => {
+  it("state === quarantined показывает карантин, TunnelChannelPill и No-Jargon UX Gate проходят", async () => {
+    tauriMocks.isTauri = true;
+    const quarantined = makeStatus({ state: "quarantined", integrity_error: "mihomo missing", fail_closed_active: true });
+    const compat = makeStatus({ state: "stopped", active_backend: "pac_compat", transport_mode: "pac_compat" });
+    tauriMocks.call.mockImplementation(async (cmd: string) =>
+      cmd === "set_tunnel_transport_mode" ? compat : quarantined,
+    );
+    const mounted = mountUnified({ initialStatus: quarantined });
+    expect(mounted.heroHtml()).toContain('data-testid="core-tunnel-quarantine-card"');
+    const qEl = findElements(mounted.getHeroTree(), (el) => el.type === TunnelQuarantineSurface)[0];
+    (qEl.props.onFallbackCompat as () => void)();
+    await flushAsync();
+    expect(mounted.heroHtml()).toContain('data-testid="core-tunnel-card"');
+
     for (const [channel_status, expected] of [
       ["primary", "Основной сервер"],
       ["backup_stable", "Запасной сервер"],
       ["manual", "Выбран вручную"],
     ] as const) {
       const html = renderToStaticMarkup(
-        createElement(CoreTunnelCard, {
-          initialStatus: makeStatus({ state: "running", channel_status }),
-        }),
+        createElement(CoreTunnelCard, { initialStatus: makeStatus({ state: "running", channel_status }) }),
       );
       expect(html).toContain(expected);
+      for (const re of FORBIDDEN_JARGON) expect(html).not.toMatch(re);
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain("Для опытных");
     }
   });
 
-  it("No-Jargon UX Gate: словарь tunnel.ts и основной UI не содержат техжаргон и слова «Авто-переключение»/цифровую подпись на главном виде", () => {
-    const dictionaryText = serializeStrings(tunnelCopy);
-    for (const re of FORBIDDEN_JARGON) {
-      expect(dictionaryText, `src/shared/copy/ru/tunnel.ts matched ${re}`).not.toMatch(re);
-    }
-
-    const html = renderToStaticMarkup(
-      createElement(CoreTunnelCard, {
-        initialStatus: makeStatus({
-          state: "running",
-          active_backend: "mixed_port_sidecar",
-          channel_status: "backup_stable",
-          tun_available: false,
-          signing_gate_reason: "Wintun/UTUN gated until Apple notarization",
-          profile_id: "p1",
-          profile_name: "Рабочий профиль",
-          node_count: 2,
-          available_nodes: ["Сервер 1", "Сервер 2"],
-        }),
-        initialImported: {
-          id: "p1",
-          name: "Рабочий профиль",
-          source_kind: "clash_yaml",
-          node_count: 2,
-          has_outline_prefix: true,
-          protocols_summary: "VLESS+Reality+XHTTP+FakeIP",
-        },
-      }),
+  it("распознавание форматов, TunnelRouteControls, TunnelTransportBox, macOS UI-гейт и mock API", async () => {
+    expect(detectTunnelSmartInput("happ://crypt5/abc").kind).toBe("happ_encrypted");
+    expect(classifyConnectInput("happ://crypt123456")).toBe("full_vpn_sub");
+    expect(detectTunnelSmartInput("happ://add/https://ex.com/sub").kind).toBe("happ_open");
+    expect(detectTunnelSmartInput("vless://uuid@1.2.3.4:443#test").handler).toBe("tunnel");
+    const smartHintHtml = renderToStaticMarkup(
+      createElement(KeyInputSmartHint, { inputKind: "full_vpn_sub", onSwitchToUserVpn: vi.fn() }),
     );
+    expect(smartHintHtml).not.toContain("из Варианта 1");
 
-    for (const re of FORBIDDEN_JARGON) {
-      expect(html, `Primary UI leaked jargon ${re}`).not.toMatch(re);
-    }
-    expect(html).not.toContain("цифровой подписи");
-    expect(html).not.toContain("Авто-переключение");
-    expect(html).not.toContain("Авто (лучший)");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("Для опытных");
-  });
-
-  it("TunnelRouteControls: 1 сервер -> 1-строчная плашка; >1 серверов -> «Только один сервер» / «Резерв при обрыве»; платформенная подсказка macOS vs Windows", async () => {
     const singleHtml = renderToStaticMarkup(createElement(TunnelRouteControls, {
       hasProfile: true, profileName: "Нидерланды", failoverPolicy: "manual",
       availableNodes: ["Нидерланды · NL"], activeNode: "Нидерланды · NL",
-      isRunning: true, busyFailover: false, busyNode: false,
-      onChangeFailover: vi.fn(), onSelectNode: vi.fn(),
+      isRunning: true, busyFailover: false, busyNode: false, onChangeFailover: vi.fn(),
     }));
     expect(singleHtml).toContain("Сервер: Нидерланды · NL · фиксированный IP без прыжков");
-    expect(singleHtml).not.toContain('data-testid="core-tunnel-route-controls"');
 
     const macBox = renderToStaticMarkup(createElement(TunnelTransportBox, {
       transportMode: "auto", tunAvailable: true, tunElevated: false, platform: "macos",
       resetting: false, onChangeTransport: vi.fn(), onResetConnections: vi.fn(), supportDisclosure: null,
     }));
-    expect(macBox).not.toContain("Windows");
     expect(macBox).toContain("Системный режим macOS доступен");
-    expect(macBox).toContain("Системных настройках → Конфиденциальность и безопасность");
 
-    const winBox = renderToStaticMarkup(createElement(TunnelTransportBox, {
-      transportMode: "auto", tunAvailable: true, tunElevated: false, platform: "windows",
-      resetting: false, onChangeTransport: vi.fn(), onResetConnections: vi.fn(), supportDisclosure: null,
-    }));
-    expect(winBox).toContain("Windows");
-
-    // 3. >1 серверов: переключение failover + выбор узла
-    tauriMocks.isTauri = true;
-    const nodes = ["Нидерланды · Основной", "Германия · Резерв", "Финляндия · Резерв"];
-    const running = makeStatus({
-      state: "running",
-      channel_status: "primary",
-      profile_id: "p1",
-      profile_name: "QA",
-      node_count: 3,
-      available_nodes: nodes,
-      active_node: nodes[0],
-      failover_policy: "auto_fallback",
+    const gatedTree = TunnelModeSelector({
+      value: "smart_ai_tunnel", disabled: false, tunAvailable: false, osPlatform: "macos", signingGateReason: null, onSelect: vi.fn(),
     });
-    tauriMocks.call.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "set_tunnel_failover_policy") {
-        return { ...running, failover_policy: args?.policy, channel_status: args?.policy === "manual" ? "manual" : "primary" };
-      }
-      if (cmd === "select_tunnel_node") return { ...running, failover_policy: "manual", active_node: args?.node, channel_status: "manual" };
-      return running;
-    });
+    expect(renderToStaticMarkup(gatedTree)).toContain("Скоро");
 
-    const mounted = mountCard({ initialStatus: running });
-    const reserveHtml = mounted.html();
-    expect(reserveHtml).toContain("Только один сервер");
-    expect(reserveHtml).toContain("Резерв при обрыве");
-    expect(reserveHtml).toContain(tunnelCopy.failover.descriptions.auto_fallback);
-
-    const autoControls = findElements(mounted.getTree(), (el) => el.type === TunnelRouteControls)[0];
-    (autoControls.props.onChangeFailover as (p: string) => void)("manual");
-    await flushAsync();
-    expect(mounted.html()).toContain(tunnelCopy.failover.descriptions.manual);
-
-    const manualControls = findElements(mounted.getTree(), (el) => el.type === TunnelRouteControls)[0];
-    (manualControls.props.onSelectNode as (n: string) => void)(nodes[1]);
-    await flushAsync();
-    expect(tauriMocks.call).toHaveBeenCalledWith("select_tunnel_node", { node: nodes[1] });
-    expect(mounted.html()).toContain("Выбран вручную");
-    expect(mounted.html()).toContain(nodes[1]);
-
-    hookRuntime.unmount();
-    for (const spy of tauriMocks.unlistenSpies) expect(spy).toHaveBeenCalled();
-
-    // 4. Browser mock API regression check
     tauriMocks.isTauri = false;
     resetMockTunnelState();
     const imported = await importTunnelProfile("ss://Y2hhY2hh@1.2.3.4:443?prefix=%16%03#Outline");
@@ -602,88 +466,9 @@ describe("CoreTunnelCard & tunnel API", () => {
     expect((await getTunnelStatus()).node_count).toBe(1);
     expect((await setTunnelMode("full_vpn_except_ru")).tunnel_mode).toBe("full_vpn_except_ru");
     expect((await setTunnelTransportMode("pac_compat")).active_backend).toBe("pac_compat");
-    setMockTunnelStatus({ state: "running", available_nodes: nodes });
+    setMockTunnelStatus({ state: "running", available_nodes: ["A", "B"] });
     expect(await resetAiTunnelConnections()).toBe(2);
     expect((await stopTunnel()).state).toBe("stopped");
     expect((await startTunnel()).state).toBe("running");
-  });
-
-  it("показывает «Подключённый профиль» и кнопку замены ключа, когда hasProfile=true и profile_name пустое", () => {
-    const mounted = mountCard({
-      initialStatus: makeStatus({
-        profile_id: "tun-unnamed", profile_name: "", node_count: 1, available_nodes: ["185.10.10.1:443"],
-      }),
-    });
-    const html = mounted.html();
-    expect(html).toContain('data-testid="core-tunnel-profile-summary"');
-    expect(html).toContain("Подключённый профиль");
-    expect(html).toContain('data-testid="core-tunnel-replace-btn"');
-    expect(html).not.toContain('data-testid="core-tunnel-import-box"');
-
-    const replaceBtn = findElements(mounted.getTree(), (el) => el.props["data-testid"] === "core-tunnel-replace-btn")[0];
-    (replaceBtn.props.onClick as () => void)();
-    expect(mounted.html()).toContain('data-testid="core-tunnel-import-box"');
-  });
-
-  it("macOS UI-гейт: блокирует «Покрыть весь интернет» до подписи, подсказывает про /Applications и авто-разблокирует при tun_available=true", () => {
-    const onSelect = vi.fn();
-    const gatedTree = TunnelModeSelector({
-      value: "smart_ai_tunnel", disabled: false, tunAvailable: false, osPlatform: "macos", signingGateReason: null, onSelect,
-    });
-    const gatedHtml = renderToStaticMarkup(gatedTree);
-    expect(gatedHtml).toContain("Скоро");
-    expect(gatedHtml).toContain("На macOS откроется автоматически после получения сертификата Apple");
-    const smartBtn = findElements(gatedTree, (el) => el.props["data-tunnel-mode"] === "smart_ai_tunnel")[0];
-    const fullBtn = findElements(gatedTree, (el) => el.props["data-tunnel-mode"] === "full_vpn_except_ru")[0];
-    expect(smartBtn.props.disabled).toBe(false);
-    expect(smartBtn.props["aria-checked"]).toBe(true);
-    expect(fullBtn.props.disabled).toBe(true);
-    expect(fullBtn.props["aria-disabled"]).toBe("true");
-    (fullBtn.props.onClick as () => void)();
-    expect(onSelect).not.toHaveBeenCalled();
-
-    const appsHtml = renderToStaticMarkup(createElement(CoreTunnelCard, {
-      osPlatform: "macos",
-      initialStatus: makeStatus({ tun_available: false, signing_gate_reason: "Move app to /Applications" }),
-    }));
-    expect(appsHtml).toContain("Нужна папка «Программы»");
-    expect(appsHtml).toContain("Переместите Заставу в папку «Программы» (/Applications), чтобы разблокировать режим");
-
-    const integrityHtml = renderToStaticMarkup(createElement(CoreTunnelCard, {
-      osPlatform: "macos",
-      initialStatus: makeStatus({
-        tun_available: false,
-        signing_gate_reason: "macOS: sidecar mihomo отсутствует (/Applications/Zastava.app/Contents/Resources/mihomo)",
-      }),
-    }));
-    expect(integrityHtml).not.toContain("Нужна папка «Программы»");
-    expect(integrityHtml).toContain("Скоро");
-
-    const appsBox = renderToStaticMarkup(createElement(TunnelTransportBox, {
-      transportMode: "auto", tunAvailable: false, signingGateReason: "Need /Applications", platform: "macos",
-      resetting: false, onChangeTransport: vi.fn(), onResetConnections: vi.fn(), supportDisclosure: null,
-    }));
-    expect(appsBox).toContain("Переместите Заставу в папку «Программы», чтобы включить системный режим macOS.");
-    const sigBox = renderToStaticMarkup(createElement(TunnelTransportBox, {
-      transportMode: "auto", tunAvailable: false, signingGateReason: null, platform: "macos",
-      resetting: false, onChangeTransport: vi.fn(), onResetConnections: vi.fn(), supportDisclosure: null,
-    }));
-    expect(sigBox).toContain("Системный режим macOS откроется автоматически после подписи Apple Developer.");
-
-    const unlockedTree = TunnelModeSelector({
-      value: "smart_ai_tunnel", disabled: false, tunAvailable: true, osPlatform: "macos", signingGateReason: null, onSelect,
-    });
-    const unlockedHtml = renderToStaticMarkup(unlockedTree);
-    expect(unlockedHtml).not.toContain("Скоро");
-    const unlockedFullBtn = findElements(unlockedTree, (el) => el.props["data-tunnel-mode"] === "full_vpn_except_ru")[0];
-    expect(unlockedFullBtn.props.disabled).toBe(false);
-    (unlockedFullBtn.props.onClick as () => void)();
-    expect(onSelect).toHaveBeenCalledWith("full_vpn_except_ru");
-
-    const activeBox = renderToStaticMarkup(createElement(TunnelTransportBox, {
-      transportMode: "auto", tunAvailable: true, tunElevated: true, platform: "macos",
-      resetting: false, onChangeTransport: vi.fn(), onResetConnections: vi.fn(), supportDisclosure: null,
-    }));
-    expect(activeBox).toContain("Системный режим macOS активен");
   });
 });

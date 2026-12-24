@@ -6,6 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, RwLock};
 
@@ -54,11 +55,11 @@ pub fn active_profile_path(runtime_dir: &Path) -> PathBuf {
     runtime_dir.join(ACTIVE_PROFILE_FILE_NAME)
 }
 
-/// Persists `profile` to `<runtime_dir>/active_profile.json` atomically (`write tmp -> fsync -> rename`),
-/// enforcing `0600` file permissions on Unix.
-pub fn save_active_profile(
+pub(super) fn write_atomic_json_0600<T: Serialize>(
     runtime_dir: &Path,
-    profile: &PersistedTunnelProfile,
+    file_name: &str,
+    tmp_prefix: &str,
+    value: &T,
 ) -> Result<PathBuf, TunnelError> {
     fs::create_dir_all(runtime_dir)?;
     #[cfg(unix)]
@@ -67,10 +68,10 @@ pub fn save_active_profile(
         let _ = fs::set_permissions(runtime_dir, fs::Permissions::from_mode(0o700));
     }
 
-    let final_path = active_profile_path(runtime_dir);
-    let tmp_name = format!(".active_profile.tmp.{}", uuid::Uuid::new_v4().simple());
+    let final_path = runtime_dir.join(file_name);
+    let tmp_name = format!("{tmp_prefix}.{}", uuid::Uuid::new_v4().simple());
     let tmp_path = runtime_dir.join(tmp_name);
-    let bytes = serde_json::to_vec_pretty(profile).map_err(|e| {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|e| {
         TunnelError::InvalidConfig(format!("failed to serialize tunnel profile: {e}"))
     })?;
 
@@ -102,7 +103,22 @@ pub fn save_active_profile(
     Ok(final_path)
 }
 
+/// Persists `profile` to `<runtime_dir>/active_profile.json` atomically (`write tmp -> fsync -> rename`),
+/// enforcing `0600` file permissions on Unix.
+pub fn save_active_profile(
+    runtime_dir: &Path,
+    profile: &PersistedTunnelProfile,
+) -> Result<PathBuf, TunnelError> {
+    write_atomic_json_0600(
+        runtime_dir,
+        ACTIVE_PROFILE_FILE_NAME,
+        ".active_profile.tmp",
+        profile,
+    )
+}
+
 /// Loads `<runtime_dir>/active_profile.json` if it exists and matches `expected_profile_id`.
+/// Falls back to `profiles_library.json` when `active_profile.json` is absent.
 pub fn load_active_profile(
     runtime_dir: &Path,
     expected_profile_id: Option<&str>,
@@ -111,18 +127,24 @@ pub fn load_active_profile(
         return Ok(None);
     };
     let path = active_profile_path(runtime_dir);
-    let raw = match fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+    match fs::read_to_string(&path) {
+        Ok(raw) => {
+            let parsed: PersistedTunnelProfile = serde_json::from_str(&raw).map_err(|e| {
+                TunnelError::InvalidConfig(format!("invalid persisted tunnel profile: {e}"))
+            })?;
+            if parsed.id == expected_id && !parsed.nodes.is_empty() {
+                return Ok(Some(parsed));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(TunnelError::Io(e)),
-    };
-    let parsed: PersistedTunnelProfile = serde_json::from_str(&raw).map_err(|e| {
-        TunnelError::InvalidConfig(format!("invalid persisted tunnel profile: {e}"))
-    })?;
-    if parsed.id != expected_id || parsed.nodes.is_empty() {
-        return Ok(None);
     }
-    Ok(Some(parsed))
+    let lib = super::profile_library::load_profiles_library(runtime_dir)?;
+    Ok(lib
+        .profiles
+        .into_iter()
+        .find(|p| p.id == expected_id && !p.nodes.is_empty())
+        .map(|p| p.to_persisted_active()))
 }
 
 /// Computes and optionally verifies the SHA-256 hex digest of `bin_path` if the file exists.
@@ -166,14 +188,39 @@ pub(crate) fn tunnel_global_test_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
+#[cfg(test)]
+pub(crate) struct TunnelGlobalsResetGuard;
+
+#[cfg(test)]
+impl Drop for TunnelGlobalsResetGuard {
+    fn drop(&mut self) {
+        set_active_mixed_port(None);
+        set_tunnel_fail_closed(false);
+        set_active_tunnel_node(None);
+    }
+}
+
+#[cfg(not(test))]
 static ACTIVE_MIXED_PORT: AtomicU16 = AtomicU16::new(0);
+#[cfg(not(test))]
 static TUNNEL_FAIL_CLOSED: AtomicBool = AtomicBool::new(false);
+#[cfg(not(test))]
 static ACTIVE_TUNNEL_NODE: RwLock<Option<String>> = RwLock::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_ACTIVE_MIXED_PORT: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
+    static TEST_TUNNEL_FAIL_CLOSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TEST_ACTIVE_TUNNEL_NODE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
 
 /// Fast lock-free lookup returning `Some(127.0.0.1:<port>)` ONLY when the tunnel is
 /// `Running` with `active_backend == MixedPortSidecar` or `TunGated`.
 pub fn active_mixed_port_addr() -> Option<SocketAddr> {
+    #[cfg(not(test))]
     let port = ACTIVE_MIXED_PORT.load(Ordering::Acquire);
+    #[cfg(test)]
+    let port = TEST_ACTIVE_MIXED_PORT.with(|c| c.get());
     if port == 0 {
         None
     } else {
@@ -182,15 +229,23 @@ pub fn active_mixed_port_addr() -> Option<SocketAddr> {
 }
 
 pub fn set_active_mixed_port(port: Option<u16>) {
+    #[cfg(not(test))]
     ACTIVE_MIXED_PORT.store(port.unwrap_or(0), Ordering::Release);
+    #[cfg(test)]
+    TEST_ACTIVE_MIXED_PORT.with(|c| c.set(port.unwrap_or(0)));
 }
 
 /// Returns the active node name reported by the running Core Tunnel, if any.
 pub fn active_tunnel_node() -> Option<String> {
-    ACTIVE_TUNNEL_NODE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    #[cfg(not(test))]
+    {
+        ACTIVE_TUNNEL_NODE
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    #[cfg(test)]
+    TEST_ACTIVE_TUNNEL_NODE.with(|c| c.borrow().clone())
 }
 
 pub fn set_active_tunnel_node(node: Option<&str>) {
@@ -198,19 +253,30 @@ pub fn set_active_tunnel_node(node: Option<&str>) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
+    #[cfg(not(test))]
     if let Ok(mut guard) = ACTIVE_TUNNEL_NODE.write() {
         *guard = normalized;
     }
+    #[cfg(test)]
+    TEST_ACTIVE_TUNNEL_NODE.with(|c| {
+        *c.borrow_mut() = normalized;
+    });
 }
 
 /// Returns `true` when the tunnel backend is in a fail-closed state (`Error`, `Quarantined`,
 /// or `fail_closed_active == true`) and AI/payment traffic must NOT fall back to direct transit.
 pub fn is_tunnel_fail_closed() -> bool {
-    TUNNEL_FAIL_CLOSED.load(Ordering::Acquire)
+    #[cfg(not(test))]
+    return TUNNEL_FAIL_CLOSED.load(Ordering::Acquire);
+    #[cfg(test)]
+    TEST_TUNNEL_FAIL_CLOSED.with(|c| c.get())
 }
 
 pub fn set_tunnel_fail_closed(fail_closed: bool) {
+    #[cfg(not(test))]
     TUNNEL_FAIL_CLOSED.store(fail_closed, Ordering::Release);
+    #[cfg(test)]
+    TEST_TUNNEL_FAIL_CLOSED.with(|c| c.set(fail_closed));
 }
 
 pub fn sync_active_mixed_port_from_status(status: &TunnelStatus) {

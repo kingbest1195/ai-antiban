@@ -117,6 +117,15 @@ pub async fn collect_diagnostic_bundle(
     state: &state::AppState,
     gateway_port: u16,
 ) -> Result<diagnostics::DiagnosticBundle, String> {
+    collect_diagnostic_bundle_with_reports(state, gateway_port, &HashMap::new()).await
+}
+
+/// Collects a sanitized `DiagnosticBundle` including cached latest `provider_reports`.
+pub async fn collect_diagnostic_bundle_with_reports(
+    state: &state::AppState,
+    gateway_port: u16,
+    provider_reports: &HashMap<String, Result<crate::auditor::RiskReport, String>>,
+) -> Result<diagnostics::DiagnosticBundle, String> {
     let data = state.get_data().await;
     let stats = state.get_gateway_stats().await;
     let sysproxy_enabled = sysproxy::is_sysproxy_active();
@@ -137,7 +146,7 @@ pub async fn collect_diagnostic_bundle(
     Ok(diagnostics::build_sanitized_diagnostic_bundle(
         &data,
         &stats,
-        &HashMap::new(),
+        provider_reports,
         sysproxy_enabled,
         cli_protection_enabled,
         gateway_port,
@@ -178,9 +187,29 @@ pub async fn save_diagnostic_bundle_to_dir(
     description: Option<String>,
     telegram_handle: Option<String>,
 ) -> Result<SavedDiagnosticResult, String> {
+    save_diagnostic_bundle_to_dir_with_reports(
+        dir,
+        state,
+        gateway_port,
+        description,
+        telegram_handle,
+        &HashMap::new(),
+    )
+    .await
+}
+
+async fn save_diagnostic_bundle_to_dir_with_reports(
+    dir: &Path,
+    state: &state::AppState,
+    gateway_port: u16,
+    description: Option<String>,
+    telegram_handle: Option<String>,
+    provider_reports: &HashMap<String, Result<crate::auditor::RiskReport, String>>,
+) -> Result<SavedDiagnosticResult, String> {
     let clean_handle = normalize_telegram_handle(telegram_handle.as_deref())?;
     let clean_desc = sanitize_optional_description(description.as_deref());
-    let bundle = collect_diagnostic_bundle(state, gateway_port).await?;
+    let bundle =
+        collect_diagnostic_bundle_with_reports(state, gateway_port, provider_reports).await?;
 
     let doc = SavedDiagnosticDocument {
         saved_at: chrono::Utc::now().to_rfc3339(),
@@ -274,9 +303,29 @@ pub async fn send_bug_report_to_url(
     description: String,
     telegram_handle: Option<String>,
 ) -> Result<SendBugReportResult, String> {
+    send_bug_report_to_url_with_reports(
+        url,
+        state,
+        gateway_port,
+        description,
+        telegram_handle,
+        &HashMap::new(),
+    )
+    .await
+}
+
+async fn send_bug_report_to_url_with_reports(
+    url: &str,
+    state: &state::AppState,
+    gateway_port: u16,
+    description: String,
+    telegram_handle: Option<String>,
+    provider_reports: &HashMap<String, Result<crate::auditor::RiskReport, String>>,
+) -> Result<SendBugReportResult, String> {
     let clean_desc = validate_bug_description(&description)?;
     let clean_handle = normalize_telegram_handle(telegram_handle.as_deref())?;
-    let bundle = collect_diagnostic_bundle(state, gateway_port).await?;
+    let bundle =
+        collect_diagnostic_bundle_with_reports(state, gateway_port, provider_reports).await?;
 
     let payload = BugReportPayload {
         description: clean_desc,
@@ -319,13 +368,18 @@ pub async fn save_diagnostic_bundle_cmd(
         .try_state::<proxy::ProxyManager>()
         .map(|pm| pm.server.bound_addr.port())
         .unwrap_or(0);
+    let provider_reports = app
+        .try_state::<crate::auditor::Auditor>()
+        .map(|a| a.latest_reports_snapshot())
+        .unwrap_or_default();
 
-    save_diagnostic_bundle_to_dir(
+    save_diagnostic_bundle_to_dir_with_reports(
         &target_dir,
         &state,
         gateway_port,
         description,
         telegram_handle,
+        &provider_reports,
     )
     .await
 }
@@ -342,13 +396,18 @@ pub async fn send_bug_report_cmd(
         .try_state::<proxy::ProxyManager>()
         .map(|pm| pm.server.bound_addr.port())
         .unwrap_or(0);
+    let provider_reports = app
+        .try_state::<crate::auditor::Auditor>()
+        .map(|a| a.latest_reports_snapshot())
+        .unwrap_or_default();
 
-    send_bug_report_to_url(
+    send_bug_report_to_url_with_reports(
         BUG_REPORT_URL,
         &state,
         gateway_port,
         description,
         telegram_handle,
+        &provider_reports,
     )
     .await
 }

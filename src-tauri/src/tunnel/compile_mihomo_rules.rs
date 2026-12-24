@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 use serde_json::{Value, json};
 
 use super::compile_mihomo::MihomoCompileOptions;
+use super::compile_mihomo_presets::{push_custom_rules, push_preset_rules};
+use super::geo_assets::GeoAssetsAvailability;
 use super::parser::ParsedProxyNode;
 use crate::auditor::rules::{ProviderMatrix, with_runtime_provider_matrix};
 use crate::core::net_safety::is_forbidden_ip;
@@ -25,19 +27,7 @@ const DIRECT_CIDR_RULES: &[&str] = &[
     "IP-CIDR,fe80::/10,DIRECT,no-resolve",
 ];
 
-const DIRECT_DOMAIN_RULES: &[&str] = &[
-    "DOMAIN-SUFFIX,local,DIRECT",
-    "DOMAIN,localhost,DIRECT",
-    "DOMAIN-SUFFIX,ru,DIRECT",
-    "DOMAIN-SUFFIX,su,DIRECT",
-    "DOMAIN-SUFFIX,xn--p1ai,DIRECT",
-    "DOMAIN-SUFFIX,sberbank.ru,DIRECT",
-    "DOMAIN-SUFFIX,tbank.ru,DIRECT",
-    "DOMAIN-SUFFIX,tinkoff.ru,DIRECT",
-    "DOMAIN-SUFFIX,vtb.ru,DIRECT",
-    "DOMAIN-SUFFIX,alfabank.ru,DIRECT",
-    "DOMAIN-SUFFIX,gosuslugi.ru,DIRECT",
-];
+const LAN_DIRECT_DOMAIN_RULES: &[&str] = &["DOMAIN-SUFFIX,local,DIRECT", "DOMAIN,localhost,DIRECT"];
 
 const AI_PROCESS_RULES: &[&str] = &[
     r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Codex.*,ZASTAVA_OPENAI",
@@ -189,8 +179,13 @@ pub(super) fn build_dns_block() -> Value {
     })
 }
 
-pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions) -> Vec<Value> {
+pub(super) fn build_rules(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+    geo: GeoAssetsAvailability,
+) -> Vec<Value> {
     let mut rules: Vec<String> = Vec::new();
+    // 1. LAN / RFC1918 / localhost / link-local + TUN bypass IPs -> DIRECT (always enforced).
     for r in DIRECT_CIDR_RULES {
         rules.push((*r).to_string());
     }
@@ -222,14 +217,18 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
             rules.push(super::outline_prefix::direct_bypass_rule(ip));
         }
     }
-    for r in DIRECT_DOMAIN_RULES {
+    for r in LAN_DIRECT_DOMAIN_RULES {
         rules.push((*r).to_string());
     }
+
+    // 2. AI Telemetry -> REJECT (always on when silence enabled).
     if opts.claude_silence_enabled {
         for host in CLAUDE_TELEMETRY_REJECT_HOSTS {
             rules.push(format!("DOMAIN-SUFFIX,{host},REJECT"));
         }
     }
+
+    // 3. Mandatory ProviderMatrix (Claude / OpenAI / Gemini / Antigravity) + AI processes/toggles.
     push_provider_matrix_domain_rules(&mut rules, opts.claude_silence_enabled);
     for r in REGIONAL_GOOGLE_AI_REGEX_RULES {
         rules.push((*r).to_string());
@@ -237,7 +236,6 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
     for r in AI_PROCESS_RULES {
         rules.push((*r).to_string());
     }
-
     if opts.creator_preset_enabled {
         for suffix in CREATOR_PRESET_SUFFIXES {
             rules.push(format!("DOMAIN-SUFFIX,{suffix},ZASTAVA_PROXY"));
@@ -258,13 +256,19 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
             rules.push(format!("DOMAIN-SUFFIX,{suffix},ZASTAVA_PROXY"));
         }
     }
-
     for raw in &opts.custom_ai_domains {
         if let Some(dom) = sanitize_rule_domain(raw) {
             rules.push(format!("DOMAIN-SUFFIX,{dom},ZASTAVA_PROXY"));
         }
     }
 
+    // 4. Validated enabled user custom rules (GeoSite/GeoIP emitted ONLY if DBs are installed).
+    push_custom_rules(&mut rules, &opts.routing_rules.custom_rules, geo);
+
+    // 5. Curated offline presets (plus GeoSite/GeoIP enhancement when DBs are installed).
+    push_preset_rules(&mut rules, &opts.routing_rules.presets, geo);
+
+    // 6. Final catch-all.
     let match_rule = match opts.mode {
         CoreTunnelMode::SmartAiTunnel => "MATCH,DIRECT",
         CoreTunnelMode::FullVpnExceptRu => "MATCH,ZASTAVA_PROXY",
