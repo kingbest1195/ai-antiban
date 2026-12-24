@@ -17,11 +17,11 @@ use zastava_lib::tunnel::failover::{build_failover_chain, classify_channel_statu
 use zastava_lib::tunnel::fakes::FakeTunnelBackend;
 use zastava_lib::tunnel::{
     ClashApiClient, ParsedProxyNode, ProxyProtocol, RealityOptions, SecurityKind, TransportKind,
-    TunnelBackend, TunnelChannelStatus, TunnelConfig, TunnelError, TunnelLifecycleState,
-    TunnelStatus, XhttpOptions, parse_profile,
+    TunnelBackend, TunnelChannelStatus, TunnelConfig, TunnelError, TunnelStatus, XhttpOptions,
+    parse_profile,
 };
 #[cfg(unix)]
-use zastava_lib::tunnel::{MihomoSidecarManager, sha256_file_hex};
+use zastava_lib::tunnel::{MihomoSidecarManager, TunnelLifecycleState, sha256_file_hex};
 
 #[derive(Debug, Clone)]
 struct RecordedReq {
@@ -41,8 +41,10 @@ struct GroupMockState {
 
 struct MockFailoverClashServer {
     addr: SocketAddr,
+    #[cfg_attr(not(unix), allow(dead_code))]
     group_state: Arc<Mutex<GroupMockState>>,
     requests: Arc<Mutex<Vec<RecordedReq>>>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     get_proxy_hits: Arc<AtomicUsize>,
 }
 
@@ -178,6 +180,7 @@ impl MockFailoverClashServer {
         }
     }
 
+    #[cfg(unix)]
     fn set_now(&self, now: &str) {
         self.group_state.lock().unwrap().now = Some(now.to_string());
     }
@@ -239,6 +242,7 @@ impl DirExt for std::path::Path {
     }
 }
 
+#[cfg(unix)]
 async fn wait_for_len(events: &Arc<Mutex<Vec<TunnelStatus>>>, target: usize) {
     for _ in 0..80 {
         if events.lock().unwrap().len() >= target {

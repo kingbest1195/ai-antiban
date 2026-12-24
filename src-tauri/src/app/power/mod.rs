@@ -94,7 +94,7 @@ impl LeadingTrailingDebounce {
 /// Resumes a suspended Core Tunnel right after `on_os_wake()` freezes unrouted gates to
 /// fail-closed `Gate::Pending` so `MixedPortSidecar` users with no external VPN can probe
 /// their post-wake egress IP through `active_mixed_port_addr()` without deadlocking.
-pub(super) fn should_resume_tunnel_after_wake(guard: &NetworkGuard) -> bool {
+pub fn should_resume_tunnel_after_wake(guard: &NetworkGuard) -> bool {
     !guard.is_manual_killswitch() && !guard.is_paused() && !guard.any_provider_gate_blocked()
 }
 

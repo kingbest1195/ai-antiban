@@ -1,19 +1,23 @@
+#[cfg(unix)]
 use std::fs;
 use std::sync::Arc;
 
 use serde_json::json;
 use tempfile::tempdir;
 
-use super::{MockClashServer, sample_reality_node};
+use super::MockClashServer;
+#[cfg(unix)]
+use super::sample_reality_node;
 use zastava_lib::commands::tunnel::{
     TunnelRuntime, build_tunnel_config, get_tunnel_status_core, import_tunnel_profile_core,
 };
 use zastava_lib::state::AppState;
 use zastava_lib::tunnel::fakes::FakeTunnelBackend;
+use zastava_lib::tunnel::{ClashApiClient, OutlinePrefixForwarder};
+#[cfg(unix)]
 use zastava_lib::tunnel::{
-    ClashApiClient, FailClosedSnapshot, MihomoSidecarManager, OutlinePrefixForwarder,
-    TunnelBackend, TunnelChannelStatus, TunnelConfig, TunnelError, TunnelLifecycleState,
-    sha256_file_hex,
+    FailClosedSnapshot, MihomoSidecarManager, TunnelBackend, TunnelChannelStatus, TunnelConfig,
+    TunnelError, TunnelLifecycleState, sha256_file_hex,
 };
 
 #[tokio::test]

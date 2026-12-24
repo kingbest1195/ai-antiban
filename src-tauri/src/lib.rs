@@ -28,7 +28,8 @@ pub mod win_reg;
 // Backward-compatible re-exports: these used to live in the crate root.
 #[cfg(any(test, feature = "test-support"))]
 pub use app::{
-    raise_nofile_limit, reconcile_active_profile_binding_async, try_silent_paused_recovery,
+    raise_nofile_limit, reconcile_active_profile_binding_async, should_resume_tunnel_after_wake,
+    try_silent_paused_recovery,
 };
 pub use commands::AppContext;
 pub use commands::coverage::get_coverage_snapshot;
