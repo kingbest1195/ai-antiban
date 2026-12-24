@@ -1,6 +1,8 @@
 //! Watchdog, status decoration, and CIDR exclusion helpers for [`super::macos_ne_backend`].
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
+#[cfg(unix)]
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -235,6 +237,7 @@ pub(super) async fn resolve_node_server_ips(cfg: &TunnelConfig) -> Vec<IpAddr> {
     out
 }
 
+#[cfg(unix)]
 pub(super) fn is_physical_non_tunnel_name(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     !lower.is_empty()

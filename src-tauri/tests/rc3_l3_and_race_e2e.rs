@@ -8,6 +8,7 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
+#[cfg(unix)]
 use tempfile::tempdir;
 use zastava_lib::commands::tunnel::{
     TunnelRuntime, get_tunnel_status_core, import_tunnel_profile_core,
@@ -18,12 +19,12 @@ use zastava_lib::sysproxy::platform::{
 };
 use zastava_lib::tunnel::fakes::FakeTunnelBackend;
 use zastava_lib::tunnel::{
-    MihomoCompileOptions, ParsedProxyNode, ProxyProtocol, TunnelConfig,
+    MihomoCompileOptions, ParsedProxyNode, ProxyProtocol, TunnelBackend, TunnelConfig,
     build_ne_excluded_cidrs_with_resolved, compile_mihomo,
 };
 #[cfg(unix)]
 use zastava_lib::tunnel::{
-    MihomoSidecarManager, TunnelBackend, TunnelError, TunnelLifecycleState, active_mixed_port_addr,
+    MihomoSidecarManager, TunnelError, TunnelLifecycleState, active_mixed_port_addr,
     set_active_mixed_port, sha256_file_hex, sync_active_mixed_port_from_status,
 };
 
