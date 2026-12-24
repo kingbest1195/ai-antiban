@@ -171,8 +171,11 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
         .find("Verify bundled mihomo SHA-256 on macOS (pre-signing)")
         .expect("Pre-signing mihomo SHA-256 check missing");
     let inside_out_pos = workflow
-        .find("Embed System Extension, inside-out sign & notarize macOS")
+        .find("Embed System Extension & inside-out sign macOS")
         .expect("Embed System Extension & inside-out signing step missing");
+    let notarize_pos = workflow
+        .find("Notarize, staple & upload macOS release assets")
+        .expect("Notarize, staple & upload macOS release assets step missing");
     let verify_macos_pos = workflow
         .find("Verify macOS code signature, Gatekeeper & stapled notarization")
         .expect("macOS signature verification step missing");
@@ -184,7 +187,8 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     assert!(fetch_macos_pos < tauri_build_pos);
     assert!(tauri_build_pos < pre_sha_pos);
     assert!(pre_sha_pos < inside_out_pos);
-    assert!(inside_out_pos < verify_macos_pos);
+    assert!(inside_out_pos < notarize_pos);
+    assert!(notarize_pos < verify_macos_pos);
     assert!(verify_macos_pos < cleanup_macos_pos);
 
     let prep_step = &workflow[prep_sign_pos..fetch_macos_pos];
@@ -200,7 +204,7 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     assert!(fetch_step.contains("THIRD_PARTY_LICENSES/mihomo-GPLv3.txt"));
     assert!(fetch_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
 
-    let inside_out_step = &workflow[inside_out_pos..verify_macos_pos];
+    let inside_out_step = &workflow[inside_out_pos..notarize_pos];
     assert!(inside_out_step.contains("scripts/build-macos-sysext.sh"));
     assert!(inside_out_step.contains("ZASTAVA_APPLE_SIGNING_IDENTITY"));
     assert!(inside_out_step.contains("io.zastava.desktop.packet-tunnel.systemextension"));
@@ -212,11 +216,17 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     assert!(inside_out_step.contains("ZastavaApp.entitlements"));
     assert!(inside_out_step.contains("shasum -a 256 \"$app_path/Contents/Resources/mihomo\""));
     assert!(inside_out_step.contains("ZASTAVA_MIHOMO_SHA256"));
-    assert!(inside_out_step.contains("Zastava_universal.app.tar.gz"));
     assert!(
         !inside_out_step.contains("codesign --force --options runtime --timestamp --deep"),
         "inside-out signing must NEVER pass --deep (would overwrite mihomo and break ZASTAVA_MIHOMO_SHA256)"
     );
+
+    let notarize_step = &workflow[notarize_pos..verify_macos_pos];
+    assert!(notarize_step.contains("Zastava_universal.app.tar.gz"));
+    assert!(notarize_step.contains("xcrun notarytool submit"));
+    assert!(notarize_step.contains("xcrun notarytool info"));
+    assert!(notarize_step.contains("xcrun notarytool log"));
+    assert!(notarize_step.contains("xcrun stapler staple"));
 
     let cleanup_step = &workflow[cleanup_macos_pos..];
     assert!(cleanup_step.contains(".ci-macos-tunnel-resources"));
