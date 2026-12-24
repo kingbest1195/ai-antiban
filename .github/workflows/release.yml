@@ -542,16 +542,10 @@ jobs:
           fi
           echo "Verified bundled mihomo SHA-256: $actual_sha"
 
-      - name: Embed System Extension, inside-out sign & notarize macOS
+      - name: Embed System Extension & inside-out sign macOS
         if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
-          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_PROVISIONING_PROFILE_APP_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_APP_B64 }}
           APPLE_PROVISIONING_PROFILE_SYSEXT_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_SYSEXT_B64 }}
         run: |
@@ -619,24 +613,104 @@ jobs:
           fi
           echo "Post-signing mihomo SHA-256 preserved: $post_sha"
 
-          # 4. Rebuild, sign, notarize & staple .dmg
+          # 4. Rebuild & sign .dmg
           dmg_stage="$RUNNER_TEMP/zastava-dmg-stage"
           rm -rf "$dmg_stage"
           mkdir -p "$dmg_stage"
           cp -R "$app_path" "$dmg_stage/"
           ln -s /Applications "$dmg_stage/Applications"
           rm -f "$dmg_path"
-          hdiutil create -volname "Zastava" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
+          hdiutil create -volname "Zastava" -srcfolder "$dmg_stage" -ov -format UDZO -imagekey zlib-level=1 "$dmg_path"
           rm -rf "$dmg_stage"
           codesign --force --timestamp -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$dmg_path"
 
-          notary_args=(submit "$dmg_path" --wait)
+      - name: Notarize, staple & upload macOS release assets
+        if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          app_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.app' -type d | head -n 1)"
+          dmg_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/dmg/*.dmg' -type f | head -n 1)"
+          tar_path="$(find src-tauri/target -maxdepth 5 -path '*/release/bundle/macos/*.tar.gz' -type f | head -n 1)"
+          [ -n "$app_path" ] && [ -d "$app_path" ] || { echo "::error::Missing .app bundle"; exit 1; }
+          [ -n "$dmg_path" ] && [ -f "$dmg_path" ] || { echo "::error::Missing .dmg bundle"; exit 1; }
+          [ -n "$tar_path" ] && [ -f "$tar_path" ] || { echo "::error::Missing updater .tar.gz bundle"; exit 1; }
+
+          notary_auth_args=()
           if [ -n "${APPLE_NOTARY_API_KEY:-}" ]; then
-            notary_args+=(--key "$APPLE_NOTARY_API_KEY_PATH" --key-id "$APPLE_NOTARY_API_KEY" --issuer "$APPLE_NOTARY_API_ISSUER")
+            notary_auth_args=(--key "$APPLE_NOTARY_API_KEY_PATH" --key-id "$APPLE_NOTARY_API_KEY" --issuer "$APPLE_NOTARY_API_ISSUER")
           else
-            notary_args+=(--apple-id "$APPLE_NOTARY_APPLE_ID" --password "$APPLE_NOTARY_PASSWORD" --team-id "$APPLE_NOTARY_TEAM_ID")
+            notary_auth_args=(--apple-id "$APPLE_NOTARY_APPLE_ID" --password "$APPLE_NOTARY_PASSWORD" --team-id "$APPLE_NOTARY_TEAM_ID")
           fi
-          xcrun notarytool "${notary_args[@]}"
+
+          submit_out="$(xcrun notarytool submit "$dmg_path" "${notary_auth_args[@]}" --output-format json)"
+          submission_id="$(printf '%s' "$submit_out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.id)process.stdout.write(String(j.id));}catch{}})')"
+          if [ -z "$submission_id" ]; then
+            echo "::error::Failed to obtain Apple Notary submission ID. Output: $submit_out"
+            exit 1
+          fi
+          echo "Apple Notary Submission ID: $submission_id"
+
+          timeout_minutes="${APPLE_NOTARY_TIMEOUT_MINUTES:-90}"
+          deadline=$(( $(date +%s) + timeout_minutes * 60 ))
+          consecutive_errors=0
+          max_consecutive_errors=10
+          accepted=false
+
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if ! info_out="$(xcrun notarytool info "$submission_id" "${notary_auth_args[@]}" --output-format json 2>&1)"; then
+              consecutive_errors=$((consecutive_errors + 1))
+              echo "::warning::notarytool info transient error ($consecutive_errors/$max_consecutive_errors): $info_out"
+              if [ "$consecutive_errors" -ge "$max_consecutive_errors" ]; then
+                echo "::error::notarytool info failed $consecutive_errors consecutive times for submission $submission_id"
+                exit 1
+              fi
+              sleep 15
+              continue
+            fi
+
+            status="$(printf '%s' "$info_out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.status)process.stdout.write(String(j.status));}catch{}})')"
+            if [ -z "$status" ]; then
+              consecutive_errors=$((consecutive_errors + 1))
+              echo "::warning::notarytool info returned unparseable/empty status ($consecutive_errors/$max_consecutive_errors): $info_out"
+              if [ "$consecutive_errors" -ge "$max_consecutive_errors" ]; then
+                echo "::error::notarytool info returned unparseable status $consecutive_errors consecutive times for submission $submission_id"
+                exit 1
+              fi
+              sleep 15
+              continue
+            fi
+
+            consecutive_errors=0
+            echo "Notary status for $submission_id: $status"
+            case "$status" in
+              Accepted)
+                accepted=true
+                break
+                ;;
+              Invalid|Rejected)
+                xcrun notarytool log "$submission_id" "${notary_auth_args[@]}" || true
+                echo "::error::Apple notarization failed with status '$status' for submission $submission_id"
+                exit 1
+                ;;
+              *)
+                sleep 30
+                ;;
+            esac
+          done
+
+          if [ "$accepted" != "true" ]; then
+            echo "::error::Apple notarization timed out after ${timeout_minutes}m for submission $submission_id"
+            exit 1
+          fi
+
           xcrun stapler staple "$dmg_path"
           xcrun stapler staple "$app_path"
 
