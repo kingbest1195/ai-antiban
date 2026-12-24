@@ -13,6 +13,8 @@ import {
   DEFAULT_MOCK_TUNNEL_STATUS,
   getTunnelStatus,
   importTunnelProfile,
+  pingTunnelNodes,
+  refreshTunnelSubscription,
   resetAiTunnelConnections,
   selectTunnelNode,
   setTunnelFailoverPolicy,
@@ -69,6 +71,8 @@ export function useCoreTunnelCard({
   const [busyMode, setBusyMode] = useState<boolean>(false);
   const [busyFailover, setBusyFailover] = useState<boolean>(false);
   const [busyNode, setBusyNode] = useState<boolean>(false);
+  const [busyPing, setBusyPing] = useState<boolean>(false);
+  const [busyRefresh, setBusyRefresh] = useState<boolean>(false);
   const [busyTransport, setBusyTransport] = useState<boolean>(false);
   const [resetting, setResetting] = useState<boolean>(false);
   const [supportOpen, setSupportOpen] = useState<boolean>(false);
@@ -116,7 +120,11 @@ export function useCoreTunnelCard({
   const detected = detectTunnelSmartInput(rawInput);
   const showHappHint = detected.kind === "happ_encrypted" || happEncryptedError;
   const hasProfile = Boolean(
-    imported?.name || status.profile_id || status.profile_name || (status.available_nodes?.length ?? 0) > 0,
+    imported?.name ||
+      status.profile_id ||
+      status.profile_name ||
+      (status.nodes?.length ?? 0) > 0 ||
+      (status.available_nodes?.length ?? 0) > 0,
   );
 
   const focusInputSoon = () => {
@@ -171,14 +179,79 @@ export function useCoreTunnelCard({
   };
 
   const handleSelectNode = async (node: string) => {
-    if (busyNode || !node || status.active_node === node) return;
+    const trimmed = node.trim();
+    if (busyNode || !trimmed || status.active_node === trimmed) return;
     setBusyNode(true);
-    try { applyStatus(await selectTunnelNode(node)); }
-    catch (err) {
+    try {
+      if (status.failover_policy === "auto_fallback" && status.state === "running") {
+        await setTunnelFailoverPolicy("manual");
+      }
+      applyStatus(await selectTunnelNode(trimmed));
+    } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
       onToast?.(copy.title, msg, "error");
     } finally { setBusyNode(false); }
+  };
+
+  const handlePingNodes = async () => {
+    if (busyPing) return;
+    setBusyPing(true);
+    try {
+      const results = await pingTunnelNodes();
+      const byName = new Map(results.map((item) => [item.name, item]));
+      setStatus((prev) => {
+        const baseNodes =
+          prev.nodes && prev.nodes.length > 0
+            ? prev.nodes
+            : (prev.available_nodes ?? []).map((name) => ({
+                name,
+                protocol: "",
+                country_code: null,
+                delay_ms: null,
+                alive: null,
+                is_backup: false,
+              }));
+        const nextNodes = baseNodes.map((n) => {
+          const hit = byName.get(n.name);
+          return hit ? { ...n, delay_ms: hit.delay_ms ?? null, alive: hit.alive } : n;
+        });
+        const next = { ...prev, nodes: nextNodes };
+        onStatusChange?.(next);
+        return next;
+      });
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      setActionError(msg);
+      onToast?.(copy.title, msg, "error");
+    } finally { setBusyPing(false); }
+  };
+
+  const handleRefreshSubscription = async () => {
+    if (busyRefresh) return;
+    setBusyRefresh(true);
+    try {
+      const next = await refreshTunnelSubscription();
+      setImported((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: next.profile_name?.trim() || prev.name,
+              node_count: next.node_count,
+            }
+          : null,
+      );
+      applyStatus(next);
+      onToast?.(
+        copy.servers.refreshSuccessTitle,
+        formatServerCountRu(next.node_count),
+        "success",
+      );
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      setActionError(msg);
+      onToast?.(copy.title, msg, "error");
+    } finally { setBusyRefresh(false); }
   };
 
   const handleModeSelect = async (mode: CoreTunnelMode) => {
@@ -365,10 +438,10 @@ export function useCoreTunnelCard({
     status, imported, hasProfile, rawInput, setRawInput: handleRawInputChange,
     target, setTarget, detected, showHappHint, inputExpanded, setInputExpanded,
     importError, setImportError, softPrompt, clipboardHint, actionError, importing,
-    switchingToUserVpn, busyLifecycle, busyMode, busyFailover, busyNode, busyTransport,
+    switchingToUserVpn, busyLifecycle, busyMode, busyFailover, busyNode, busyPing, busyRefresh, busyTransport,
     resetting, supportOpen, setSupportOpen, resolvedInputRef, inputId, supportPanelId,
-    handleToggleLifecycle, handleFailoverChange, handleSelectNode, handleModeSelect,
-    handleTransportChange, handlePasteFromClipboard, handleImport,
+    handleToggleLifecycle, handleFailoverChange, handleSelectNode, handlePingNodes, handleRefreshSubscription,
+    handleModeSelect, handleTransportChange, handlePasteFromClipboard, handleImport,
     handleSwitchToUserVpn, handleToggleReplaceKey, handleResetConnections,
   };
 }

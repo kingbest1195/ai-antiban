@@ -2,12 +2,17 @@
 
 use std::collections::HashSet;
 use std::net::IpAddr;
+use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
 use super::compile_mihomo::MihomoCompileOptions;
 use super::parser::ParsedProxyNode;
+use crate::auditor::rules::{ProviderMatrix, with_runtime_provider_matrix};
+use crate::core::net_safety::is_forbidden_ip;
 use crate::state::CoreTunnelMode;
+
+static BUNDLED_PROVIDER_MATRIX: OnceLock<Option<ProviderMatrix>> = OnceLock::new();
 
 const DIRECT_CIDR_RULES: &[&str] = &[
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
@@ -34,58 +39,26 @@ const DIRECT_DOMAIN_RULES: &[&str] = &[
     "DOMAIN-SUFFIX,gosuslugi.ru,DIRECT",
 ];
 
-const AI_DOMAIN_RULES: &[(&str, &str)] = &[
-    ("anthropic.com", "ANTHROPIC"),
-    ("claude.ai", "ANTHROPIC"),
-    ("claude.com", "ANTHROPIC"),
-    ("claudeusercontent.com", "ANTHROPIC"),
-    ("console.anthropic.com", "ANTHROPIC"),
-    ("clau.de", "ANTHROPIC"),
-    ("cursor.sh", "ANTHROPIC"),
-    ("cursor.com", "ANTHROPIC"),
-    ("cursorapi.com", "ANTHROPIC"),
-    ("openai.com", "OPENAI"),
-    ("chatgpt.com", "OPENAI"),
-    ("chat.com", "OPENAI"),
-    ("oaistatic.com", "OPENAI"),
-    ("oaiusercontent.com", "OPENAI"),
-    ("auth0.com", "OPENAI"),
-    ("sora.com", "OPENAI"),
-    ("windsurf.com", "OPENAI"),
-    ("codeium.com", "OPENAI"),
-    ("generativelanguage.googleapis.com", "GEMINI"),
-    ("aistudio.google.com", "GEMINI"),
-    ("gemini.google.com", "GEMINI"),
-    ("makersuite.google.com", "GEMINI"),
-    ("aiplatform.googleapis.com", "GEMINI"),
-    ("ai.google.dev", "GEMINI"),
-    ("daily-cloudcode-pa.googleapis.com", "ANTIGRAVITY"),
-    ("cloudcode-pa.googleapis.com", "ANTIGRAVITY"),
-    ("cloudaicompanion.googleapis.com", "ANTIGRAVITY"),
-    ("antigravity.google", "ANTIGRAVITY"),
-    ("antigravity.google.com", "ANTIGRAVITY"),
-];
-
 const AI_PROCESS_RULES: &[&str] = &[
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Codex.*,OPENAI",
-    "PROCESS-NAME,Codex.exe,OPENAI",
-    "PROCESS-NAME,Codex,OPENAI",
-    "PROCESS-NAME,codex,OPENAI",
-    "PROCESS-NAME,codex.exe,OPENAI",
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*ChatGPT.*,OPENAI",
-    "PROCESS-NAME,ChatGPT.exe,OPENAI",
-    "PROCESS-NAME,ChatGPT,OPENAI",
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Claude.*,ANTHROPIC",
-    "PROCESS-NAME,Claude.exe,ANTHROPIC",
-    "PROCESS-NAME,Claude,ANTHROPIC",
-    "PROCESS-NAME,Claude Helper,ANTHROPIC",
-    "PROCESS-NAME,claude,ANTHROPIC",
-    "PROCESS-NAME,claude.exe,ANTHROPIC",
-    "PROCESS-NAME,claude-code,ANTHROPIC",
-    "PROCESS-NAME,claude-code.exe,ANTHROPIC",
-    "PROCESS-NAME,Antigravity.exe,ANTIGRAVITY",
-    "PROCESS-NAME,Antigravity,ANTIGRAVITY",
-    r"PROCESS-NAME-REGEX,(?i)^language_server.*,ANTIGRAVITY",
+    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Codex.*,ZASTAVA_OPENAI",
+    "PROCESS-NAME,Codex.exe,ZASTAVA_OPENAI",
+    "PROCESS-NAME,Codex,ZASTAVA_OPENAI",
+    "PROCESS-NAME,codex,ZASTAVA_OPENAI",
+    "PROCESS-NAME,codex.exe,ZASTAVA_OPENAI",
+    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*ChatGPT.*,ZASTAVA_OPENAI",
+    "PROCESS-NAME,ChatGPT.exe,ZASTAVA_OPENAI",
+    "PROCESS-NAME,ChatGPT,ZASTAVA_OPENAI",
+    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Claude.*,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,Claude.exe,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,Claude,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,Claude Helper,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,claude,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,claude.exe,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,claude-code,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,claude-code.exe,ZASTAVA_ANTHROPIC",
+    "PROCESS-NAME,Antigravity.exe,ZASTAVA_ANTIGRAVITY",
+    "PROCESS-NAME,Antigravity,ZASTAVA_ANTIGRAVITY",
+    r"PROCESS-NAME-REGEX,(?i)^language_server.*,ZASTAVA_ANTIGRAVITY",
     "PROCESS-NAME,Cursor.exe,ZASTAVA_PROXY",
     "PROCESS-NAME,Cursor,ZASTAVA_PROXY",
     "PROCESS-NAME,Cursor Helper,ZASTAVA_PROXY",
@@ -120,6 +93,43 @@ const TUN_EXCLUDE_CIDRS: &[&str] = &[
     "fe80::/10",
 ];
 
+const CLAUDE_TELEMETRY_REJECT_HOSTS: &[&str] = &[
+    "ingest.sentry.io",
+    "ingest.us.sentry.io",
+    "ingest.de.sentry.io",
+    "browser-intake-datadoghq.com",
+    "http-intake.logs.datadoghq.com",
+    "api.segment.io",
+    "api.honeycomb.io",
+];
+
+const REGIONAL_GOOGLE_AI_REGEX_RULES: &[&str] = &[
+    r"DOMAIN-REGEX,(?i)^[a-z0-9][a-z0-9-]*-aiplatform\.googleapis\.com$,ZASTAVA_GEMINI",
+    r"DOMAIN-REGEX,(?i)^[a-z0-9-]*cloudcode-pa[a-z0-9.-]*\.googleapis\.com$,ZASTAVA_ANTIGRAVITY",
+];
+
+/// Collects valid public IP literals from configured `data.routes` entries for TUN bypass.
+pub(crate) fn collect_route_bypass_ips(routes: &[crate::routing::Route]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for route in routes {
+        for entry in &route.entries {
+            let host = entry
+                .host
+                .trim()
+                .trim_start_matches('[')
+                .trim_end_matches(']');
+            if let Ok(ip) = host.parse::<IpAddr>()
+                && !is_forbidden_ip(&ip)
+                && seen.insert(ip)
+            {
+                out.push(ip.to_string());
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
     let stack = if opts.tun_stack.trim().is_empty() {
         "system"
@@ -132,7 +142,7 @@ pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
             "stack": stack,
             "auto-route": true,
             "auto-detect-interface": true,
-            "strict-route": false,
+            "strict-route": true,
             "dns-hijack": ["any:53"],
             "route-exclude-address": TUN_EXCLUDE_CIDRS
         })
@@ -184,8 +194,8 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
     for r in DIRECT_CIDR_RULES {
         rules.push((*r).to_string());
     }
+    let mut seen_bypass_ips = HashSet::new();
     if opts.tun_enabled {
-        let mut seen = HashSet::new();
         let node_ips = nodes
             .iter()
             .filter(|n| n.outline_prefix.is_some())
@@ -198,16 +208,31 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
                     .ok()
             });
         for ip in opts.outline_upstream_ips.iter().copied().chain(node_ips) {
-            if !ip.is_loopback() && !ip.is_unspecified() && seen.insert(ip) {
+            if !ip.is_loopback() && !ip.is_unspecified() && seen_bypass_ips.insert(ip) {
                 rules.push(super::outline_prefix::direct_bypass_rule(ip));
             }
+        }
+    }
+    for raw_ip in &opts.bypass_ips {
+        let trimmed = raw_ip.trim().trim_start_matches('[').trim_end_matches(']');
+        if let Ok(ip) = trimmed.parse::<IpAddr>()
+            && !is_forbidden_ip(&ip)
+            && seen_bypass_ips.insert(ip)
+        {
+            rules.push(super::outline_prefix::direct_bypass_rule(ip));
         }
     }
     for r in DIRECT_DOMAIN_RULES {
         rules.push((*r).to_string());
     }
-    for (suffix, group) in AI_DOMAIN_RULES {
-        rules.push(format!("DOMAIN-SUFFIX,{suffix},{group}"));
+    if opts.claude_silence_enabled {
+        for host in CLAUDE_TELEMETRY_REJECT_HOSTS {
+            rules.push(format!("DOMAIN-SUFFIX,{host},REJECT"));
+        }
+    }
+    push_provider_matrix_domain_rules(&mut rules, opts.claude_silence_enabled);
+    for r in REGIONAL_GOOGLE_AI_REGEX_RULES {
+        rules.push((*r).to_string());
     }
     for r in AI_PROCESS_RULES {
         rules.push((*r).to_string());
@@ -235,13 +260,7 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
     }
 
     for raw in &opts.custom_ai_domains {
-        let dom = raw.trim().trim_start_matches('.').to_ascii_lowercase();
-        if !dom.is_empty()
-            && dom.len() <= 253
-            && dom
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        {
+        if let Some(dom) = sanitize_rule_domain(raw) {
             rules.push(format!("DOMAIN-SUFFIX,{dom},ZASTAVA_PROXY"));
         }
     }
@@ -252,4 +271,71 @@ pub(super) fn build_rules(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions
     };
     rules.push(match_rule.to_string());
     rules.into_iter().map(Value::String).collect()
+}
+
+fn sanitize_rule_domain(raw: &str) -> Option<String> {
+    let dom = raw.trim().trim_start_matches('.').to_ascii_lowercase();
+    if !dom.is_empty()
+        && dom.len() <= 253
+        && dom
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        Some(dom)
+    } else {
+        None
+    }
+}
+
+fn emit_matrix_domains(
+    matrix: &ProviderMatrix,
+    rules: &mut Vec<String>,
+    claude_silence_enabled: bool,
+) {
+    let mut seen: HashSet<String> = HashSet::new();
+    if claude_silence_enabled {
+        for host in CLAUDE_TELEMETRY_REJECT_HOSTS {
+            seen.insert((*host).to_string());
+        }
+    }
+    for (provider_id, group_name) in [
+        ("anthropic", "ZASTAVA_ANTHROPIC"),
+        ("openai", "ZASTAVA_OPENAI"),
+        ("gemini", "ZASTAVA_GEMINI"),
+        ("antigravity", "ZASTAVA_ANTIGRAVITY"),
+    ] {
+        let Some(provider) = matrix.get_provider_rules(provider_id) else {
+            continue;
+        };
+        for raw in &provider.domains {
+            if let Some(dom) = sanitize_rule_domain(raw)
+                && seen.insert(dom.clone())
+            {
+                rules.push(format!("DOMAIN-SUFFIX,{dom},{group_name}"));
+            }
+        }
+    }
+    for raw in &matrix.payment_kyc_domains {
+        if let Some(dom) = sanitize_rule_domain(raw)
+            && seen.insert(dom.clone())
+        {
+            rules.push(format!("DOMAIN-SUFFIX,{dom},ZASTAVA_PROXY"));
+        }
+    }
+}
+
+fn push_provider_matrix_domain_rules(rules: &mut Vec<String>, claude_silence_enabled: bool) {
+    let used_runtime = with_runtime_provider_matrix(|maybe| {
+        let Some(matrix) = maybe else {
+            return false;
+        };
+        emit_matrix_domains(matrix, rules, claude_silence_enabled);
+        true
+    });
+    if !used_runtime
+        && let Some(matrix) =
+            BUNDLED_PROVIDER_MATRIX.get_or_init(|| ProviderMatrix::load_bundled().ok())
+    {
+        emit_matrix_domains(matrix, rules, claude_silence_enabled);
+    }
 }

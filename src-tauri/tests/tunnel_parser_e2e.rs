@@ -26,12 +26,12 @@ fn v50_state_schema_defaults_compat_and_redaction() {
     assert_eq!(state.v50, V50State::default());
     assert_eq!(state.v50.tunnel_mode, CoreTunnelMode::SmartAiTunnel);
     assert_eq!(state.v50.transport_mode, CoreTunnelTransportMode::Auto);
-    assert_eq!(state.v50.failover_policy, FailoverPolicy::AutoFallback);
+    assert_eq!(state.v50.failover_policy, FailoverPolicy::Manual);
     assert!(!state.v50.xray_fallback_enabled);
 
     state.v50.tunnel_mode = CoreTunnelMode::FullVpnExceptRu;
     state.v50.transport_mode = CoreTunnelTransportMode::PacCompat;
-    state.v50.failover_policy = FailoverPolicy::Manual;
+    state.v50.failover_policy = FailoverPolicy::AutoFallback;
     state.v50.tunnel_profile_id = Some("prof-1".to_string());
     state.v50.last_sidecar_sha256 = Some("deadbeef".to_string());
     state.v50.xray_fallback_enabled = true;
@@ -512,9 +512,23 @@ fn mihomo_compiler_emits_fragment_process_toggles_provider_groups_and_tun() {
     let groups = out.value["proxy-groups"].as_array().unwrap();
     let find_g = |n: &str| groups.iter().find(|g| g["name"] == n).unwrap();
     assert_eq!(find_g("ANTHROPIC")["proxies"][0], "FragNode");
-    assert_eq!(find_g("OPENAI")["proxies"], serde_json::json!(["DIRECT"]));
-    assert_eq!(find_g("GEMINI")["proxies"], serde_json::json!(["DIRECT"]));
+    assert_eq!(
+        find_g("OPENAI")["proxies"],
+        serde_json::json!(["DIRECT", "ZASTAVA_PROXY", "FragNode", "DirectNode"])
+    );
+    assert_eq!(
+        find_g("GEMINI")["proxies"],
+        serde_json::json!(["DIRECT", "ZASTAVA_PROXY", "FragNode", "DirectNode"])
+    );
     assert_eq!(find_g("ANTIGRAVITY")["proxies"][0], "ZASTAVA_PROXY");
+    assert_eq!(
+        find_g("ANTIGRAVITY")["proxies"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap(),
+        "DIRECT"
+    );
 
     let tun = &out.value["tun"];
     assert_eq!(
@@ -530,7 +544,7 @@ fn mihomo_compiler_emits_fragment_process_toggles_provider_groups_and_tun() {
             Some("system"),
             Some(true),
             Some(true),
-            Some(false)
+            Some(true)
         )
     );
     assert_eq!(tun["dns-hijack"], serde_json::json!(["any:53"]));

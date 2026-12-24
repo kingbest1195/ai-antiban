@@ -113,6 +113,27 @@ impl NetworkResolver {
         self.gateway_port.load(Ordering::SeqCst)
     }
 
+    /// Effective local proxy URL for direct egress probes: prefers Core Tunnel's active
+    /// `mixed_port` (`http://127.0.0.1:<port>`), falling back to `sysproxy::get_chained_proxy`.
+    pub fn effective_local_proxy_url() -> Option<String> {
+        Self::effective_local_proxy_url_from(
+            crate::tunnel::active_mixed_port_addr(),
+            crate::sysproxy::get_chained_proxy(),
+        )
+    }
+
+    pub(crate) fn effective_local_proxy_url_from(
+        mixed_addr: Option<std::net::SocketAddr>,
+        chained: Option<String>,
+    ) -> Option<String> {
+        mixed_addr.map(|a| format!("http://{a}")).or(chained)
+    }
+
+    pub(super) fn filter_non_gateway_proxy(&self, proxy: Option<String>) -> Option<String> {
+        let gw = self.gateway_port();
+        proxy.filter(|cp| !crate::sysproxy::is_gateway_host_port(cp, (gw > 0).then_some(gw)))
+    }
+
     /// Clears the cached keep-alive route `reqwest::Client` (used on sleep/wake).
     pub async fn clear_last_route_client(&self) {
         *self.last_route_client.write().await = None;
@@ -414,13 +435,10 @@ impl NetworkResolver {
         route: Option<&Route>,
     ) -> Result<NetworkTelemetry, String> {
         let key: CacheKey = route.map(|r| r.id.clone());
-        let chained = if route.is_none() {
-            let gw = self.gateway_port();
-            crate::sysproxy::get_chained_proxy()
-                .filter(|cp| !crate::sysproxy::is_gateway_host_port(cp, (gw > 0).then_some(gw)))
-        } else {
-            None
-        };
+        let chained = route
+            .is_none()
+            .then(|| self.filter_non_gateway_proxy(Self::effective_local_proxy_url()))
+            .flatten();
         let fp = match route {
             Some(r) => Some(route_fingerprint(r)),
             None => Some(direct_chained_fingerprint(chained.as_deref())),

@@ -4,6 +4,7 @@ import type {
   FailoverPolicy,
   ImportedTunnelProfileDto,
   TunnelEventHandlers,
+  TunnelNodePingDto,
   TunnelStatusDto,
 } from "../../types/tunnel";
 import { isTauri, tauriInvoke, tauriListen } from "./client";
@@ -12,7 +13,10 @@ import {
   MOCK_TUNNEL_IMPORTED_EVENT,
   MOCK_TUNNEL_STATUS_EVENT,
   mockImportTunnelProfile,
+  mockPingTunnelNodes,
+  mockRefreshTunnelSubscription,
   mockSelectTunnelNode,
+  mockSetProviderTunnelNode,
   mockSetTunnelFailoverPolicy,
   mockSetTunnelMode,
   mockSetTunnelTransportMode,
@@ -101,6 +105,33 @@ export async function selectTunnelNode(
     return await tauriInvoke<TunnelStatusDto>("select_tunnel_node", { node });
   }
   return mockSelectTunnelNode(node);
+}
+
+export async function pingTunnelNodes(): Promise<TunnelNodePingDto[]> {
+  if (isTauri()) {
+    return await tauriInvoke<TunnelNodePingDto[]>("ping_tunnel_nodes");
+  }
+  return mockPingTunnelNodes();
+}
+
+export async function refreshTunnelSubscription(): Promise<TunnelStatusDto> {
+  if (isTauri()) {
+    return await tauriInvoke<TunnelStatusDto>("refresh_tunnel_subscription");
+  }
+  return mockRefreshTunnelSubscription();
+}
+
+export async function setProviderTunnelNode(
+  provider: string,
+  node: string | null,
+): Promise<TunnelStatusDto> {
+  if (isTauri()) {
+    return await tauriInvoke<TunnelStatusDto>("set_provider_tunnel_node", {
+      provider,
+      node,
+    });
+  }
+  return mockSetProviderTunnelNode(provider, node);
 }
 
 export async function resetAiTunnelConnections(): Promise<number> {

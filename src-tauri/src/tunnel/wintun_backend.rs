@@ -301,6 +301,12 @@ impl TunnelBackend for WinTunBackend {
     fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
         Box::pin(self.core.stop())
     }
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(self.core.stop_keeping_fail_closed(reason))
+    }
     fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
         Box::pin(self.core.status())
     }
@@ -310,6 +316,13 @@ impl TunnelBackend for WinTunBackend {
         node: &'a str,
     ) -> TunnelFuture<'a, Result<(), TunnelError>> {
         Box::pin(self.core.select_node(group, node))
+    }
+    fn test_node_delay<'a>(
+        &'a self,
+        node: &'a str,
+        timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(self.core.test_node_delay(node, timeout_ms))
     }
     fn set_status_callback(&self, callback: TunnelStatusCallback) {
         WinTunBackend::set_status_callback(self, callback);

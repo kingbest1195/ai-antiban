@@ -52,6 +52,10 @@ impl MihomoSidecarManager {
         }
     }
 
+    pub fn set_expected_sha256(&mut self, sha256: impl Into<String>) {
+        self.expected_sha256 = Some(sha256.into());
+    }
+
     pub fn with_expected_sha256(mut self, sha256: impl Into<String>) -> Self {
         self.expected_sha256 = Some(sha256.into());
         self
@@ -62,9 +66,17 @@ impl MihomoSidecarManager {
         self
     }
 
+    pub fn set_dns_journal(&mut self, journal: Arc<dyn TunnelDnsJournalPort>) {
+        self.core.dns_journal = journal;
+    }
+
     pub fn with_dns_journal(mut self, journal: Arc<dyn TunnelDnsJournalPort>) -> Self {
         self.core.dns_journal = journal;
         self
+    }
+
+    pub fn set_poll_interval(&mut self, interval: Duration) {
+        self.core.poll_interval = interval.max(Duration::from_millis(1));
     }
 
     pub fn with_poll_interval(mut self, interval: Duration) -> Self {
@@ -200,6 +212,12 @@ impl TunnelBackend for MihomoSidecarManager {
     fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
         Box::pin(self.core.stop())
     }
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(self.core.stop_keeping_fail_closed(reason))
+    }
     fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
         Box::pin(self.core.status())
     }
@@ -209,6 +227,13 @@ impl TunnelBackend for MihomoSidecarManager {
         node: &'a str,
     ) -> TunnelFuture<'a, Result<(), TunnelError>> {
         Box::pin(self.core.select_node(group, node))
+    }
+    fn test_node_delay<'a>(
+        &'a self,
+        node: &'a str,
+        timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(self.core.test_node_delay(node, timeout_ms))
     }
     fn set_status_callback(&self, callback: TunnelStatusCallback) {
         MihomoSidecarManager::set_status_callback(self, callback);

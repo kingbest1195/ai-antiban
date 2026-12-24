@@ -64,6 +64,14 @@ struct ClashConnectionMetadata {
 }
 
 #[derive(Debug, Deserialize)]
+struct ProxyDelayResponse {
+    #[serde(default)]
+    delay: Option<u32>,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct RawProxyGroupResponse {
     #[serde(default)]
     name: String,
@@ -361,6 +369,48 @@ impl ClashApiClient {
             )));
         }
         Ok(())
+    }
+
+    /// Measures latency (ms) of a single proxy node via `GET /proxies/{name}/delay`.
+    pub async fn test_proxy_delay(
+        &self,
+        proxy_name: &str,
+        timeout_ms: u32,
+    ) -> Result<u32, TunnelError> {
+        let trimmed = proxy_name.trim();
+        if trimmed.is_empty() {
+            return Err(TunnelError::InvalidConfig(
+                "proxy node name must not be empty".to_string(),
+            ));
+        }
+        let clamped_timeout = timeout_ms.clamp(250, 15_000);
+        let mut url = self.endpoint_url(&["proxies", trimmed, "delay"])?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("timeout", &clamped_timeout.to_string());
+            pairs.append_pair("url", "https://www.gstatic.com/generate_204");
+        }
+        let req_timeout = Duration::from_millis(u64::from(clamped_timeout).saturating_add(1_500))
+            .max(CLASH_API_TIMEOUT);
+        let resp = self
+            .apply_auth(self.client.get(url).timeout(req_timeout))
+            .send()
+            .await
+            .map_err(|e| TunnelError::ClashApiError(format!("GET /proxies/delay failed: {e}")))?;
+
+        let status = resp.status();
+        let parsed: Option<ProxyDelayResponse> = resp.json().await.ok();
+        if !status.is_success() {
+            let msg = parsed
+                .and_then(|p| p.message)
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(TunnelError::ClashApiError(format!(
+                "GET /proxies/{trimmed}/delay failed: {msg}"
+            )));
+        }
+        parsed.and_then(|p| p.delay).ok_or_else(|| {
+            TunnelError::ClashApiError("missing delay field in response".to_string())
+        })
     }
 }
 

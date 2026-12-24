@@ -340,6 +340,7 @@ pub(crate) struct FileCtx {
     pub fs: Arc<dyn fs::Fs>,
     pub home: PathBuf,
     pub ide_roots: Vec<PathBuf>,
+    pub is_real_home: bool,
     #[cfg(test)]
     pub local_appdata: PathBuf,
 }
@@ -352,6 +353,7 @@ impl FileCtx {
             fs,
             home,
             ide_roots,
+            is_real_home: false,
             #[cfg(test)]
             local_appdata,
         }
@@ -377,7 +379,8 @@ impl FileCtx {
         let roots: Vec<PathBuf> = user_appdata_dir().into_iter().collect();
         #[cfg(all(unix, not(target_os = "macos")))]
         let roots = vec![home.join(".config")];
-        let ctx = Self::new(fs, home, roots);
+        let mut ctx = Self::new(fs, home, roots);
+        ctx.is_real_home = os_effects_enabled();
         #[cfg(all(test, target_os = "windows"))]
         let ctx = if let Some(local) = std::env::var_os("LOCALAPPDATA")
             .filter(|v| !v.is_empty())

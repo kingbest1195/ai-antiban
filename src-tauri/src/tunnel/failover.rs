@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Value, json};
 
 use super::backend::{TunnelChannelStatus, TunnelConfig, TunnelError};
-use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo};
+use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo, promote_selected_node};
 use super::outline_prefix::OutlinePrefixForwarder;
 use super::parser::{ParsedProxyNode, ProxyProtocol, SecurityKind, TransportKind};
 use crate::core::pro_token::{ProAccessStatus, ProPlan};
@@ -133,12 +133,11 @@ pub fn build_failover_chain_with_exits(
 
     let mut eligible: Vec<(usize, FailoverTier, String)> = Vec::with_capacity(nodes.len());
     for (idx, (node, unique_name)) in nodes.iter().zip(names).enumerate() {
-        if strict_pinning_enabled
-            && let Some(ref target_pin) = pin_norm
-            && let Some(node_exit) = node_declared_exit_ip(node, &unique_name, explicit_exit_ips)
-            && !exit_ip_matches(&node_exit, target_pin)
-        {
-            continue;
+        if strict_pinning_enabled && let Some(ref target_pin) = pin_norm {
+            match node_declared_exit_ip(node, &unique_name, explicit_exit_ips) {
+                Some(node_exit) if exit_ip_matches(&node_exit, target_pin) => {}
+                _ => continue,
+            }
         }
         eligible.push((idx, classify_node_tier(node), unique_name));
     }
@@ -319,7 +318,7 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
     } else {
         ProAccessStatus::Free
     };
-    let plan = build_failover_chain(
+    let mut plan = build_failover_chain(
         &cfg.nodes,
         pro_access,
         cfg.failover_policy,
@@ -331,6 +330,7 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
             "strict IP pinning excluded all available tunnel nodes".to_string(),
         ));
     }
+    promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
     let effective_policy = if plan.enabled {
         cfg.failover_policy
     } else {
@@ -349,6 +349,16 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
             outline_loopbacks,
             outline_upstream_ips,
             custom_ai_domains: cfg.custom_ai_domains.clone(),
+            provider_routes: cfg
+                .provider_routes
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            disabled_providers: cfg.disabled_providers.iter().cloned().collect(),
+            selected_node: cfg.selected_node.clone(),
+            provider_nodes: cfg.provider_nodes.clone(),
+            claude_silence_enabled: cfg.claude_silence_enabled,
+            bypass_ips: cfg.bypass_ips.clone(),
             ..MihomoCompileOptions::default()
         },
     );

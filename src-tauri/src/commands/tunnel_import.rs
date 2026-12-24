@@ -5,13 +5,16 @@ use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use super::tunnel::tunnel_nodes::format_protocol_label;
 use super::tunnel::{ActiveTunnelProfile, TunnelRuntime, global_tunnel_runtime_for};
-use crate::licensing::ingest_pro_token_into_state;
-use crate::state::AppState;
+use crate::licensing::{ingest_pro_token_into_state, now_unix_secs, resolve_pro_access_from_state};
+use crate::proxy::NetworkGuard;
+use crate::state::{AppState, CoreTunnelTransportMode};
+use crate::tunnel::failover::deduplicated_node_names;
 use crate::tunnel::{
-    ParsedProxyNode, ParsedUpstreamProfile, PersistedTunnelProfile, ProxyProtocol,
-    TunnelParseError, fetch_subscription_profile, load_active_profile, parse_profile,
-    save_active_profile,
+    ParsedProxyNode, ParsedUpstreamProfile, PersistedTunnelProfile, TunnelConfig, TunnelParseError,
+    collect_route_bypass_ips, fail_closed_snapshot_from, fetch_subscription_profile,
+    load_active_profile, parse_profile, save_active_profile,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,6 +60,7 @@ pub async fn hydrate_profile_if_needed(state: &AppState, runtime: &TunnelRuntime
                 id: persisted.id,
                 name: persisted.name,
                 nodes: persisted.nodes,
+                source_url: persisted.source_url,
             });
         }
     }
@@ -82,20 +86,6 @@ fn detect_source_kind(raw: &str, profile: &ParsedUpstreamProfile) -> String {
         "clash_yaml".to_string()
     } else {
         "uri_list".to_string()
-    }
-}
-
-fn format_protocol_label(proto: ProxyProtocol) -> &'static str {
-    match proto {
-        ProxyProtocol::Zastava => "Zastava",
-        ProxyProtocol::Vless => "VLESS",
-        ProxyProtocol::Vmess => "VMess",
-        ProxyProtocol::Trojan => "Trojan",
-        ProxyProtocol::Shadowsocks => "Shadowsocks",
-        ProxyProtocol::Hysteria2 => "Hysteria2",
-        ProxyProtocol::Tuic => "TUIC",
-        ProxyProtocol::WireGuard => "WireGuard",
-        ProxyProtocol::AmneziaWg => "AmneziaWG",
     }
 }
 
@@ -205,11 +195,17 @@ pub async fn import_tunnel_profile_core(
                 if parsed.profile_name.is_none() {
                     parsed.profile_name = sub_prof.profile_name;
                 }
+                if parsed.source_url.is_none() {
+                    parsed.source_url = sub_prof.source_url.or_else(|| Some(sub_url.clone()));
+                }
             }
             Err(TunnelParseError::UnsafeSubscriptionUrl(msg)) => {
                 return Err(TunnelParseError::UnsafeSubscriptionUrl(msg).to_string());
             }
             Err(err) => {
+                if parsed.source_url.is_none() {
+                    parsed.source_url = Some(sub_url.clone());
+                }
                 crate::diagnostics::record(
                     "tunnel:sub_fetch",
                     &format!("zastava sub_url fallback to inline nodes: {err}"),
@@ -221,6 +217,13 @@ pub async fn import_tunnel_profile_core(
     if parsed.nodes.is_empty() {
         return Err("Профиль не содержит поддерживаемых узлов.".to_string());
     }
+
+    let persisted_source_url = parsed
+        .source_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
 
     let id = format!("tun-{}", uuid::Uuid::new_v4().simple());
     let name = parsed
@@ -243,12 +246,14 @@ pub async fn import_tunnel_profile_core(
     let node_count = parsed.nodes.len();
     let has_outline_prefix = parsed.nodes.iter().any(|n| n.outline_prefix.is_some());
     let protocols_summary = build_protocols_summary(&parsed.nodes);
+    let valid_names: HashSet<String> = deduplicated_node_names(&parsed.nodes).into_iter().collect();
 
     if let Some(dir) = runtime.runtime_dir_path() {
         let persisted = PersistedTunnelProfile {
             id: id.clone(),
             name: name.clone(),
             nodes: parsed.nodes.clone(),
+            source_url: persisted_source_url.clone(),
         };
         tokio::task::spawn_blocking(move || save_active_profile(&dir, &persisted))
             .await
@@ -257,12 +262,25 @@ pub async fn import_tunnel_profile_core(
     }
 
     runtime.hydration_attempted.store(true, Ordering::SeqCst);
+    runtime.node_pings.write().await.clear();
     *runtime.active_profile.write().await = Some(ActiveTunnelProfile {
         id: id.clone(),
         name: name.clone(),
         nodes: parsed.nodes,
+        source_url: persisted_source_url,
     });
-    state.write().await.v50.tunnel_profile_id = Some(id.clone());
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_profile_id = Some(id.clone());
+        if let Some(ref sel) = w.v50.selected_tunnel_node
+            && !valid_names.contains(sel)
+        {
+            w.v50.selected_tunnel_node = None;
+        }
+        w.v50
+            .provider_tunnel_nodes
+            .retain(|_, node_name| valid_names.contains(node_name));
+    }
     state.save_async().await.map_err(|e| e.to_string())?;
 
     Ok(ImportedTunnelProfileDto {
@@ -274,4 +292,61 @@ pub async fn import_tunnel_profile_core(
         protocols_summary,
         error_code: None,
     })
+}
+
+pub async fn build_tunnel_config(
+    state: &AppState,
+    guard: Option<&NetworkGuard>,
+    runtime: &TunnelRuntime,
+) -> TunnelConfig {
+    let data = state.get_data().await;
+    let profile_guard = runtime.active_profile.read().await;
+    let (profile_name, nodes) = match profile_guard.as_ref() {
+        Some(p) => (Some(p.name.clone()), p.nodes.clone()),
+        None => (None, Vec::new()),
+    };
+    let pro_access = resolve_pro_access_from_state(&data.v43.pro_entitlement, now_unix_secs());
+    let (mixed_port, controller_port) = runtime.session_ports();
+    let tun_enabled = data.v50.transport_mode == CoreTunnelTransportMode::Auto
+        && runtime.backend().capabilities().supports_tun
+        && !runtime.is_tun_uac_declined();
+    let mut disabled_providers: Vec<String> = data.disabled_providers.iter().cloned().collect();
+    disabled_providers.sort();
+    let effective_pinned_ip = data
+        .pinned_ip
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            data.pinned_ips
+                .get("anthropic")
+                .cloned()
+                .filter(|s| !s.trim().is_empty())
+        });
+    TunnelConfig {
+        profile_id: data.v50.tunnel_profile_id.clone(),
+        profile_name,
+        nodes,
+        mode: data.v50.tunnel_mode,
+        transport: data.v50.transport_mode,
+        failover_policy: data.v50.failover_policy,
+        custom_ai_domains: data.custom_ai_domains.clone(),
+        mixed_port,
+        controller_port,
+        controller_secret: runtime.controller_secret.clone(),
+        tun_enabled,
+        is_pro_allowed: pro_access.is_pro_allowed(),
+        strict_pinning_enabled: data.strict_pinning_enabled,
+        pinned_ip: effective_pinned_ip,
+        fail_closed_guard: fail_closed_snapshot_from(&data, guard),
+        selected_node: data.v50.selected_tunnel_node.clone(),
+        provider_nodes: data.v50.provider_tunnel_nodes.clone(),
+        provider_routes: data
+            .provider_routes
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        disabled_providers,
+        claude_silence_enabled: true,
+        bypass_ips: collect_route_bypass_ips(&data.routes),
+    }
 }

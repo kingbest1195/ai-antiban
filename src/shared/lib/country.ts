@@ -10,6 +10,16 @@ export function normalizeCountryCode(code: string | null | undefined): string {
   return upper === "UK" ? "GB" : upper;
 }
 
+/** Возвращает emoji-флаг для ISO-кода страны («NL» → «🇳🇱», «UK» → «🇬🇧»). */
+export function countryFlag(code: string | null | undefined): string {
+  const normalized = normalizeCountryCode(code);
+  if (!/^[A-Z]{2}$/.test(normalized)) return "";
+  return String.fromCodePoint(
+    0x1f1e6 + normalized.charCodeAt(0) - 65,
+    0x1f1e6 + normalized.charCodeAt(1) - 65,
+  );
+}
+
 /** Страна словом по коду ISO: «NL» → «Нидерланды». Без кода или при сбое возвращается исходное значение. */
 export function countryName(code: string | null | undefined): string {
   const normalized = normalizeCountryCode(code);

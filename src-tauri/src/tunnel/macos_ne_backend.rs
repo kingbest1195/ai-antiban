@@ -9,13 +9,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tokio::task::JoinHandle;
+
 use super::backend::{
-    TunnelActiveBackend, TunnelBackend, TunnelCapabilities, TunnelConfig, TunnelDnsJournalPort,
-    TunnelError, TunnelFuture, TunnelLifecycleState, TunnelStatus, TunnelStatusCallback,
+    TunnelBackend, TunnelCapabilities, TunnelConfig, TunnelDnsJournalPort, TunnelError,
+    TunnelFuture, TunnelLifecycleState, TunnelStatus, TunnelStatusCallback,
 };
 use super::integrity::EMBEDDED_MIHOMO_SHA256;
 use super::macos_ne_ipc::{
     MacOsNeController, NeControlResponse, NeStartParams, ZastavaNeHostController,
+};
+pub use super::macos_ne_watchdog::build_ne_excluded_cidrs;
+use super::macos_ne_watchdog::{
+    NeActiveState, check_ne_watchdog_healthy, decorate_status_with, set_ne_fallback,
 };
 use super::macos_signing_gate::{macos_tun_capabilities_in_dir, resolve_macos_sidecar_path};
 use super::sidecar::MihomoSidecarManager;
@@ -25,22 +31,17 @@ use crate::state::{CoreTunnelMode, CoreTunnelTransportMode};
 const DEFAULT_NE_MTU: u16 = 1500;
 const DEFAULT_READINESS_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_WATCHDOG_POLL_INTERVAL: Duration = Duration::from_secs(5);
-
-#[derive(Debug, Default, Clone)]
-struct NeActiveState {
-    active: bool,
-    utun_interface: Option<String>,
-    fallback_notice: Option<String>,
-    last_watchdog_check: Option<Instant>,
-}
+const DEFAULT_NE_BG_WATCHDOG_INTERVAL: Duration = Duration::from_secs(3);
 
 /// Stage 3 macOS [`TunnelBackend`] wrapping [`MihomoSidecarManager`] + [`MacOsNeController`].
 pub struct AppleNeTunnelBackend {
-    inner: MihomoSidecarManager,
+    inner: Arc<MihomoSidecarManager>,
     controller: Arc<dyn MacOsNeController>,
     gate_probe: Arc<dyn Fn() -> TunnelCapabilities + Send + Sync>,
     ne_state: Arc<Mutex<NeActiveState>>,
     readiness_timeout: Duration,
+    bg_watchdog_interval: Duration,
+    watchdog_task: Mutex<Option<JoinHandle<()>>>,
     status_callback: Arc<Mutex<Option<TunnelStatusCallback>>>,
 }
 
@@ -54,25 +55,37 @@ impl AppleNeTunnelBackend {
         let controller = Arc::new(ZastavaNeHostController::for_exe_dir(&sidecar_dir));
         let gate_dir = sidecar_dir;
         Self {
-            inner,
+            inner: Arc::new(inner),
             controller,
             gate_probe: Arc::new(move || macos_tun_capabilities_in_dir(&gate_dir)),
             ne_state: Arc::new(Mutex::new(NeActiveState::default())),
             readiness_timeout: DEFAULT_READINESS_TIMEOUT,
+            bg_watchdog_interval: DEFAULT_NE_BG_WATCHDOG_INTERVAL,
+            watchdog_task: Mutex::new(None),
             status_callback: Arc::new(Mutex::new(None)),
         }
     }
 
     pub fn with_expected_sha256(mut self, sha256: impl Into<String>) -> Self {
-        self.inner = self.inner.with_expected_sha256(sha256);
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.set_expected_sha256(sha256);
+        }
         self
     }
     pub fn with_dns_journal(mut self, journal: Arc<dyn TunnelDnsJournalPort>) -> Self {
-        self.inner = self.inner.with_dns_journal(journal);
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.set_dns_journal(journal);
+        }
         self
     }
     pub fn with_poll_interval(mut self, interval: Duration) -> Self {
-        self.inner = self.inner.with_poll_interval(interval);
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.set_poll_interval(interval);
+        }
+        self
+    }
+    pub fn with_watchdog_interval(mut self, interval: Duration) -> Self {
+        self.bg_watchdog_interval = interval.max(Duration::from_millis(10));
         self
     }
     pub fn with_controller(mut self, controller: Arc<dyn MacOsNeController>) -> Self {
@@ -125,48 +138,13 @@ impl AppleNeTunnelBackend {
     /// System Extension dropped unexpectedly while `mihomo` is still up, safely rolls back
     /// `tun_elevated` to `MixedPortSidecar` and notifies listeners without breaking connectivity.
     pub async fn ensure_watchdog_healthy(&self) -> Result<TunnelStatus, TunnelError> {
-        let st = self.inner.status().await?;
-        if st.state != TunnelLifecycleState::Running {
-            if self.clear_ne_state() {
-                let _ = self.controller.stop_ne().await;
-            }
-            return Ok(decorate_status_with(&self.ne_state, st));
-        }
-        if !self.is_ne_active() {
-            return Ok(decorate_status_with(&self.ne_state, st));
-        }
-        let ne_ok = match self.controller.status_ne().await {
-            Ok(NeControlResponse::Status {
-                running: true,
-                utun_interface,
-                ..
-            }) => {
-                if let Some(iface) = utun_interface {
-                    self.ne_state
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .utun_interface = Some(iface);
-                }
-                true
-            }
-            Ok(NeControlResponse::Status {
-                approval_required: true,
-                ..
-            })
-            | Ok(NeControlResponse::ApprovalRequired { .. }) => {
-                self.mark_ne_fallback("Системное расширение macOS требует одобрения в System Settings -> Privacy & Security; активен локальный шлюз");
-                false
-            }
-            Ok(_) | Err(_) => {
-                self.mark_ne_fallback("Системное расширение macOS остановлено; туннель продолжает работу через локальный шлюз");
-                false
-            }
-        };
-        let decorated = decorate_status_with(&self.ne_state, st);
-        if !ne_ok {
-            self.emit_status(decorated.clone());
-        }
-        Ok(decorated)
+        check_ne_watchdog_healthy(
+            &self.inner,
+            self.controller.as_ref(),
+            &self.ne_state,
+            &self.status_callback,
+        )
+        .await
     }
 
     fn is_ne_active(&self) -> bool {
@@ -190,7 +168,50 @@ impl AppleNeTunnelBackend {
         due
     }
 
+    fn abort_ne_watchdog(&self) {
+        if let Some(handle) = self
+            .watchdog_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            handle.abort();
+        }
+    }
+
+    fn spawn_ne_watchdog(&self) {
+        self.abort_ne_watchdog();
+        let inner = Arc::clone(&self.inner);
+        let controller = Arc::clone(&self.controller);
+        let ne_state = Arc::clone(&self.ne_state);
+        let status_callback = Arc::clone(&self.status_callback);
+        let interval = self.bg_watchdog_interval;
+        let handle = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(interval).await;
+                if !ne_state.lock().unwrap_or_else(|e| e.into_inner()).active {
+                    break;
+                }
+                let Ok(st) = check_ne_watchdog_healthy(
+                    &inner,
+                    controller.as_ref(),
+                    &ne_state,
+                    &status_callback,
+                )
+                .await
+                else {
+                    break;
+                };
+                if st.state != TunnelLifecycleState::Running || !st.tun_elevated {
+                    break;
+                }
+            }
+        });
+        *self.watchdog_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+    }
+
     fn clear_ne_state(&self) -> bool {
+        self.abort_ne_watchdog();
         let mut g = self.ne_state.lock().unwrap_or_else(|e| e.into_inner());
         let was_active = g.active;
         g.active = false;
@@ -201,19 +222,14 @@ impl AppleNeTunnelBackend {
     }
 
     fn mark_ne_active(&self, utun_interface: String) {
-        let mut g = self.ne_state.lock().unwrap_or_else(|e| e.into_inner());
-        g.active = true;
-        g.utun_interface = Some(utun_interface);
-        g.fallback_notice = None;
-        g.last_watchdog_check = Some(Instant::now());
-    }
-
-    fn mark_ne_fallback(&self, reason: impl Into<String>) {
-        let mut g = self.ne_state.lock().unwrap_or_else(|e| e.into_inner());
-        g.active = false;
-        g.utun_interface = None;
-        g.fallback_notice = Some(reason.into());
-        g.last_watchdog_check = None;
+        {
+            let mut g = self.ne_state.lock().unwrap_or_else(|e| e.into_inner());
+            g.active = true;
+            g.utun_interface = Some(utun_interface);
+            g.fallback_notice = None;
+            g.last_watchdog_check = Some(Instant::now());
+        }
+        self.spawn_ne_watchdog();
     }
 
     fn emit_status(&self, status: TunnelStatus) {
@@ -280,15 +296,32 @@ impl AppleNeTunnelBackend {
             mtu: DEFAULT_NE_MTU,
         };
         match self.controller.start_ne(params).await {
-            Ok(NeControlResponse::Started { utun_interface }) => self.mark_ne_active(utun_interface),
-            Ok(NeControlResponse::Status { running: true, utun_interface, .. }) => {
+            Ok(NeControlResponse::Started { utun_interface }) => {
+                self.mark_ne_active(utun_interface)
+            }
+            Ok(NeControlResponse::Status {
+                running: true,
+                utun_interface,
+                ..
+            }) => {
                 self.mark_ne_active(utun_interface.unwrap_or_else(|| "utun".to_string()));
             }
-            Ok(NeControlResponse::ApprovalRequired { message } | NeControlResponse::Error { message, .. }) => {
-                self.mark_ne_fallback(message);
+            Ok(
+                NeControlResponse::ApprovalRequired { message }
+                | NeControlResponse::Error { message, .. },
+            ) => {
+                set_ne_fallback(&self.ne_state, message);
             }
-            Ok(_) => self.mark_ne_fallback("Системное расширение macOS не активировалось; используется локальный шлюз"),
-            Err(err) => self.mark_ne_fallback(format!("Системное расширение macOS временно недоступно ({err}); используется локальный шлюз")),
+            Ok(_) => set_ne_fallback(
+                &self.ne_state,
+                "Системное расширение macOS не активировалось; используется локальный шлюз",
+            ),
+            Err(err) => set_ne_fallback(
+                &self.ne_state,
+                format!(
+                    "Системное расширение macOS временно недоступно ({err}); используется локальный шлюз"
+                ),
+            ),
         }
         if let Ok(st) = self.inner.status().await {
             self.emit_status(decorate_status_with(&self.ne_state, st));
@@ -314,9 +347,17 @@ impl AppleNeTunnelBackend {
     }
 
     async fn stop_impl(&self) -> Result<(), TunnelError> {
+        self.abort_ne_watchdog();
         let _ = self.controller.stop_ne().await;
         self.clear_ne_state();
         self.inner.stop().await
+    }
+
+    async fn stop_keeping_fail_closed_impl(&self, reason: &str) -> Result<(), TunnelError> {
+        self.abort_ne_watchdog();
+        let _ = self.controller.stop_ne().await;
+        self.clear_ne_state();
+        self.inner.stop_keeping_fail_closed(reason).await
     }
 
     async fn status_impl(&self) -> Result<TunnelStatus, TunnelError> {
@@ -349,6 +390,12 @@ impl TunnelBackend for AppleNeTunnelBackend {
     fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
         Box::pin(self.stop_impl())
     }
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(self.stop_keeping_fail_closed_impl(reason))
+    }
     fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
         Box::pin(self.status_impl())
     }
@@ -365,32 +412,16 @@ impl TunnelBackend for AppleNeTunnelBackend {
             Ok(())
         })
     }
+    fn test_node_delay<'a>(
+        &'a self,
+        node: &'a str,
+        timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(self.inner.test_node_delay(node, timeout_ms))
+    }
     fn set_status_callback(&self, callback: TunnelStatusCallback) {
         AppleNeTunnelBackend::set_status_callback(self, callback);
     }
-}
-
-fn decorate_status_with(ne_state: &Mutex<NeActiveState>, mut st: TunnelStatus) -> TunnelStatus {
-    let mut g = ne_state.lock().unwrap_or_else(|e| e.into_inner());
-    if st.state != TunnelLifecycleState::Running {
-        g.active = false;
-        g.utun_interface = None;
-        if st.state == TunnelLifecycleState::Stopped {
-            g.fallback_notice = None;
-        }
-        return st;
-    }
-    if g.active {
-        st.active_backend = TunnelActiveBackend::TunGated;
-        st.tun_elevated = true;
-    } else {
-        st.active_backend = TunnelActiveBackend::MixedPortSidecar;
-        st.tun_elevated = false;
-        if st.last_error.is_none() {
-            st.last_error = g.fallback_notice.clone();
-        }
-    }
-    st
 }
 
 fn tunnel_mode_wire_name(mode: CoreTunnelMode) -> &'static str {
@@ -400,38 +431,8 @@ fn tunnel_mode_wire_name(mode: CoreTunnelMode) -> &'static str {
     }
 }
 
-/// Builds non-looping excluded CIDRs for macOS `NEPacketTunnelProvider` (loopback, RFC1918,
-/// link-local, CGNAT, and explicit non-loopback upstream proxy server IP literals).
-pub fn build_ne_excluded_cidrs(cfg: &TunnelConfig) -> Vec<String> {
-    let mut cidrs = vec![
-        "127.0.0.0/8".into(),
-        "10.0.0.0/8".into(),
-        "172.16.0.0/12".into(),
-        "192.168.0.0/16".into(),
-        "169.254.0.0/16".into(),
-        "100.64.0.0/10".into(),
-        "::1/128".into(),
-        "fc00::/7".into(),
-        "fe80::/10".into(),
-    ];
-    for node in &cfg.nodes {
-        let raw = node
-            .server
-            .trim()
-            .trim_start_matches('[')
-            .trim_end_matches(']');
-        if let Ok(ip) = raw.parse::<std::net::IpAddr>()
-            && !ip.is_loopback()
-            && !ip.is_unspecified()
-        {
-            let cidr = match ip {
-                std::net::IpAddr::V4(v4) => format!("{v4}/32"),
-                std::net::IpAddr::V6(v6) => format!("{v6}/128"),
-            };
-            if !cidrs.contains(&cidr) {
-                cidrs.push(cidr);
-            }
-        }
+impl Drop for AppleNeTunnelBackend {
+    fn drop(&mut self) {
+        self.abort_ne_watchdog();
     }
-    cidrs
 }

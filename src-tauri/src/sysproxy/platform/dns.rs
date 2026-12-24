@@ -264,6 +264,145 @@ where
     )
 }
 
+/// Service IDs from `scutil`'s `list Setup:/Network/Service/[^/]+/DNS`.
+pub fn extract_setup_dns_service_ids(listing: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    listing
+        .lines()
+        .filter_map(|line| {
+            let key = line.split(" = ").nth(1)?.trim();
+            let id = key
+                .strip_prefix("Setup:/Network/Service/")?
+                .strip_suffix("/DNS")?;
+            (!id.is_empty() && seen.insert(id.to_string())).then(|| id.to_string())
+        })
+        .collect()
+}
+
+/// Builds a single batched `scutil` stdin script that reads `Setup:/Network/Service/<id>/DNS`,
+/// `Setup:/Network/Service/<id>`, and `State:/Network/Service/[^/]+/IPv[46]` in one process.
+/// Uses `d.init` / `d.add` / `d.show` sentinel dictionaries (`scutil` has no `echo` command).
+pub fn build_batched_scutil_dns_script(service_ids: &[String]) -> String {
+    use std::fmt::Write as _;
+    let mut script = String::new();
+    for id in service_ids {
+        let safe_id = id.replace(['"', '\r', '\n'], "");
+        if safe_id.is_empty() {
+            continue;
+        }
+        let _ = writeln!(
+            script,
+            "d.init\nd.add __ZASTAVA_MARKER__ \"__ZASTAVA_DNS_{safe_id}__\"\nd.show\nshow \"Setup:/Network/Service/{safe_id}/DNS\""
+        );
+        let _ = writeln!(
+            script,
+            "d.init\nd.add __ZASTAVA_MARKER__ \"__ZASTAVA_SVC_{safe_id}__\"\nd.show\nshow \"Setup:/Network/Service/{safe_id}\""
+        );
+    }
+    script.push_str(
+        "d.init\nd.add __ZASTAVA_MARKER__ \"__ZASTAVA_ACTIVE__\"\nd.show\nlist State:/Network/Service/[^/]+/IPv[46]\nquit\n",
+    );
+    script
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BatchSection {
+    Dns(String),
+    Svc(String),
+    Active,
+}
+
+fn parse_batch_marker(trimmed: &str) -> Option<BatchSection> {
+    let tag = trimmed.strip_prefix("__ZASTAVA_MARKER__ : ")?.trim();
+    if let Some(id) = tag
+        .strip_prefix("__ZASTAVA_DNS_")
+        .and_then(|r| r.strip_suffix("__"))
+    {
+        return Some(BatchSection::Dns(id.to_string()));
+    }
+    if let Some(id) = tag
+        .strip_prefix("__ZASTAVA_SVC_")
+        .and_then(|r| r.strip_suffix("__"))
+    {
+        return Some(BatchSection::Svc(id.to_string()));
+    }
+    if tag == "__ZASTAVA_ACTIVE__" {
+        return Some(BatchSection::Active);
+    }
+    None
+}
+
+/// Parses stdout from [`build_batched_scutil_dns_script`] into `SetupDnsEntry` records
+/// (preserving `service_ids` order) and the set of active `State:/Network/Service/*/IPv[46]` IDs.
+pub fn parse_batched_scutil_dns_output(
+    output: &str,
+    service_ids: &[String],
+) -> (Vec<SetupDnsEntry>, std::collections::HashSet<String>) {
+    use std::collections::HashMap;
+    let mut dns_chunks: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut svc_chunks: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut active_lines: Vec<&str> = Vec::new();
+    let mut current: Option<BatchSection> = None;
+    let mut skip_dict_close = false;
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if skip_dict_close {
+            skip_dict_close = false;
+            if trimmed == "}" {
+                continue;
+            }
+        }
+        if let Some(next_section) = parse_batch_marker(trimmed) {
+            let prev_buf = match &current {
+                Some(BatchSection::Dns(id)) => dns_chunks.get_mut(id),
+                Some(BatchSection::Svc(id)) => svc_chunks.get_mut(id),
+                Some(BatchSection::Active) => Some(&mut active_lines),
+                None => None,
+            };
+            if let Some(buf) = prev_buf
+                && buf.last().is_some_and(|l| l.trim() == "<dictionary> {")
+            {
+                buf.pop();
+            }
+            skip_dict_close = true;
+            current = Some(next_section);
+            continue;
+        }
+        match &current {
+            Some(BatchSection::Dns(id)) => dns_chunks.entry(id.clone()).or_default().push(line),
+            Some(BatchSection::Svc(id)) => svc_chunks.entry(id.clone()).or_default().push(line),
+            Some(BatchSection::Active) => active_lines.push(line),
+            None => {}
+        }
+    }
+
+    let mut entries = Vec::with_capacity(service_ids.len());
+    for id in service_ids {
+        let dns_text = dns_chunks
+            .remove(id)
+            .map(|v| v.join("\n"))
+            .unwrap_or_default();
+        let svc_text = svc_chunks
+            .remove(id)
+            .map(|v| v.join("\n"))
+            .unwrap_or_default();
+        let dns = parse_scutil_dns(&dns_text);
+        let user_defined_name = svc_text.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix("UserDefinedName : ")
+                .map(|v| v.trim().to_string())
+        });
+        entries.push(SetupDnsEntry {
+            service_id: id.clone(),
+            user_defined_name,
+            dns,
+        });
+    }
+    let active_ids = extract_active_service_ids(&active_lines.join("\n"));
+    (entries, active_ids)
+}
+
 /// macOS `temp_dns_overrides` implementation using `scutil` and `networksetup`.
 pub(super) fn temp_dns_overrides(platform: &dyn Platform) -> PResult<bool> {
     if !cfg!(target_os = "macos") {
@@ -291,36 +430,16 @@ pub(super) fn temp_dns_overrides(platform: &dyn Platform) -> PResult<bool> {
         return Ok(false);
     }
     let listing = scutil("list Setup:/Network/Service/[^/]+/DNS\nquit\n")?;
-    let mut entries = Vec::new();
-    for line in listing.lines() {
-        // "  subKey [0] = Setup:/Network/Service/<ID>/DNS"
-        let Some(key) = line.split(" = ").nth(1).map(str::trim) else {
-            continue;
-        };
-        let Some(id) = key
-            .strip_prefix("Setup:/Network/Service/")
-            .and_then(|r| r.strip_suffix("/DNS"))
-        else {
-            continue;
-        };
-        let dns = parse_scutil_dns(&scutil(&format!("show {key}\nquit\n"))?);
-        let svc_dump = scutil(&format!("show Setup:/Network/Service/{id}\nquit\n"))?;
-        let user_defined_name = svc_dump.lines().find_map(|l| {
-            l.trim()
-                .strip_prefix("UserDefinedName : ")
-                .map(|v| v.trim().to_string())
-        });
-        entries.push(SetupDnsEntry {
-            service_id: id.to_string(),
-            user_defined_name,
-            dns,
-        });
+    let service_ids = extract_setup_dns_service_ids(&listing);
+    if service_ids.is_empty() {
+        return Ok(false);
     }
+    let batch_script = build_batched_scutil_dns_script(&service_ids);
+    let batch_output = scutil(&batch_script)?;
+    let (entries, active_ids) = parse_batched_scutil_dns_output(&batch_output, &service_ids);
     if entries.is_empty() {
         return Ok(false);
     }
-    let state_listing = scutil("list State:/Network/Service/[^/]+/IPv[46]\nquit\n")?;
-    let active_ids = extract_active_service_ids(&state_listing);
     has_physical_temp_dns_override_active(&physical, &entries, &active_ids, |name| {
         let saved_dns = run_stdout(
             "networksetup",
@@ -338,3 +457,7 @@ pub(super) fn temp_dns_overrides(platform: &dyn Platform) -> PResult<bool> {
         ))
     })
 }
+
+#[cfg(test)]
+#[path = "dns_tests.rs"]
+mod tests;

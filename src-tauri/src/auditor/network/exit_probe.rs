@@ -162,6 +162,36 @@ impl NetworkResolver {
         direct_probe: Option<&dyn IpProbe>,
         timeout: Duration,
     ) -> CheckResult {
+        let local_proxy = (route.is_none() && client_override.is_none() && direct_probe.is_none())
+            .then(|| self.filter_non_gateway_proxy(NetworkResolver::effective_local_proxy_url()))
+            .flatten();
+        self.probe_provider_exit_with_proxy(
+            provider,
+            route,
+            telemetry,
+            matrix,
+            probe_urls,
+            client_override,
+            direct_probe,
+            local_proxy.as_deref(),
+            timeout,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn probe_provider_exit_with_proxy(
+        &self,
+        provider: ProviderId,
+        route: Option<&Route>,
+        telemetry: &NetworkTelemetry,
+        matrix: &ProviderMatrix,
+        probe_urls: &[&str],
+        client_override: Option<&reqwest::Client>,
+        direct_probe: Option<&dyn IpProbe>,
+        local_proxy: Option<&str>,
+        timeout: Duration,
+    ) -> CheckResult {
         if matches!(provider, ProviderId::Gemini | ProviderId::Antigravity) && route.is_none() {
             let label = if provider == ProviderId::Antigravity {
                 "antigravity (без отдельного маршрута)"
@@ -182,13 +212,7 @@ impl NetworkResolver {
         let gateway_port = self.gateway_port();
         let chained_client =
             if route.is_none() && client_override.is_none() && direct_probe.is_none() {
-                crate::sysproxy::get_chained_proxy()
-                    .filter(|cp| {
-                        !crate::sysproxy::is_gateway_host_port(
-                            cp,
-                            (gateway_port > 0).then_some(gateway_port),
-                        )
-                    })
+                self.filter_non_gateway_proxy(local_proxy.map(ToString::to_string))
                     .and_then(|cp| build_chained_probe_client(&cp, timeout))
             } else {
                 None

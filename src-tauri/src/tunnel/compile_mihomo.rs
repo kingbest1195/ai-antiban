@@ -36,6 +36,10 @@ pub struct MihomoCompileOptions {
     pub proxy_perplexity: bool,
     pub provider_routes: HashMap<String, String>,
     pub disabled_providers: HashSet<String>,
+    pub selected_node: Option<String>,
+    pub provider_nodes: BTreeMap<String, String>,
+    pub claude_silence_enabled: bool,
+    pub bypass_ips: Vec<String>,
 }
 
 /// Alias matching `spec-v5.0.0.md` naming for compiler inputs.
@@ -50,7 +54,7 @@ impl Default for MihomoCompileOptions {
             mode: CoreTunnelMode::SmartAiTunnel,
             tun_enabled: false,
             tun_stack: "system".to_string(),
-            failover_policy: FailoverPolicy::AutoFallback,
+            failover_policy: FailoverPolicy::Manual,
             outline_loopbacks: BTreeMap::new(),
             outline_upstream_ips: Vec::new(),
             custom_ai_domains: Vec::new(),
@@ -60,6 +64,10 @@ impl Default for MihomoCompileOptions {
             proxy_perplexity: false,
             provider_routes: HashMap::new(),
             disabled_providers: HashSet::new(),
+            selected_node: None,
+            provider_nodes: BTreeMap::new(),
+            claude_silence_enabled: true,
+            bypass_ips: Vec::new(),
         }
     }
 }
@@ -76,6 +84,9 @@ impl MihomoCompileOptions {
         self.proxy_perplexity = data.v4.proxy_perplexity;
         self.provider_routes = data.provider_routes.clone();
         self.disabled_providers = data.disabled_providers.clone();
+        self.selected_node = data.v50.selected_tunnel_node.clone();
+        self.provider_nodes = data.v50.provider_tunnel_nodes.clone();
+        self.bypass_ips = super::compile_mihomo_rules::collect_route_bypass_ips(&data.routes);
     }
 }
 
@@ -161,15 +172,30 @@ fn deduplicate_name(base: &str, used: &mut HashSet<String>) -> String {
     }
 }
 
+pub(crate) fn promote_selected_node(names: &mut Vec<String>, selected: Option<&str>) {
+    let Some(sel) = selected.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if let Some(pos) = names.iter().position(|n| n == sel)
+        && pos > 0
+    {
+        let chosen = names.remove(pos);
+        names.insert(0, chosen);
+    }
+}
+
 fn build_proxy_groups(
     proxy_names: &[String],
     compiled_nodes: &[(String, Option<&str>)],
     opts: &MihomoCompileOptions,
 ) -> Vec<Value> {
-    let group_members: Vec<Value> = if proxy_names.is_empty() {
+    let mut main_names = proxy_names.to_vec();
+    promote_selected_node(&mut main_names, opts.selected_node.as_deref());
+
+    let group_members: Vec<Value> = if main_names.is_empty() {
         vec![json!("DIRECT")]
     } else {
-        proxy_names.iter().map(|n| json!(n)).collect()
+        main_names.iter().map(|n| json!(n)).collect()
     };
 
     let main_group = match opts.failover_policy {
@@ -198,13 +224,18 @@ fn build_proxy_groups(
         .iter()
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
         .collect();
+    let provider_nodes_norm: HashMap<String, &str> = opts
+        .provider_nodes
+        .iter()
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
+        .collect();
 
     let mut groups = vec![main_group];
-    for (provider_key, group_name) in [
-        ("anthropic", "ANTHROPIC"),
-        ("openai", "OPENAI"),
-        ("gemini", "GEMINI"),
-        ("antigravity", "ANTIGRAVITY"),
+    for (provider_key, zastava_group, legacy_group) in [
+        ("anthropic", "ZASTAVA_ANTHROPIC", "ANTHROPIC"),
+        ("openai", "ZASTAVA_OPENAI", "OPENAI"),
+        ("gemini", "ZASTAVA_GEMINI", "GEMINI"),
+        ("antigravity", "ZASTAVA_ANTIGRAVITY", "ANTIGRAVITY"),
     ] {
         let members = provider_group_members(
             provider_key,
@@ -212,9 +243,15 @@ fn build_proxy_groups(
             compiled_nodes,
             &disabled_norm,
             &routes_norm,
+            &provider_nodes_norm,
         );
         groups.push(json!({
-            "name": group_name,
+            "name": zastava_group,
+            "type": "select",
+            "proxies": members
+        }));
+        groups.push(json!({
+            "name": legacy_group,
             "type": "select",
             "proxies": members
         }));
@@ -228,28 +265,46 @@ fn provider_group_members(
     compiled_nodes: &[(String, Option<&str>)],
     disabled_norm: &HashSet<String>,
     routes_norm: &HashMap<String, &str>,
+    provider_nodes_norm: &HashMap<String, &str>,
 ) -> Vec<Value> {
-    let route_val = routes_norm.get(provider_key).copied().unwrap_or("");
-    if disabled_norm.contains(provider_key)
-        || route_val == DIRECT_ROUTE_ID
-        || route_val.eq_ignore_ascii_case("direct")
-    {
-        return vec![json!("DIRECT")];
-    }
-
-    let matched_proxy = (!route_val.is_empty())
-        .then(|| {
-            compiled_nodes
+    let explicit_node = provider_nodes_norm
+        .get(provider_key)
+        .copied()
+        .filter(|s| !s.is_empty())
+        .and_then(|target| {
+            proxy_names
                 .iter()
-                .find(|(name, route_id)| {
-                    name == route_val || route_id.is_some_and(|rid| rid == route_val)
+                .find(|n| n.as_str() == target)
+                .map(String::as_str)
+        });
+
+    let route_val = routes_norm.get(provider_key).copied().unwrap_or("");
+    let is_direct = explicit_node.is_none()
+        && (disabled_norm.contains(provider_key)
+            || route_val == DIRECT_ROUTE_ID
+            || route_val.eq_ignore_ascii_case("direct"));
+
+    let matched_proxy = if is_direct {
+        None
+    } else {
+        explicit_node.or_else(|| {
+            (!route_val.is_empty())
+                .then(|| {
+                    compiled_nodes
+                        .iter()
+                        .find(|(name, route_id)| {
+                            name == route_val || route_id.is_some_and(|rid| rid == route_val)
+                        })
+                        .map(|(name, _)| name.as_str())
                 })
-                .map(|(name, _)| name.as_str())
+                .flatten()
         })
-        .flatten();
+    };
 
     let mut ordered: Vec<String> = Vec::with_capacity(proxy_names.len() + 2);
-    if let Some(first) = matched_proxy {
+    if is_direct {
+        ordered.push("DIRECT".to_string());
+    } else if let Some(first) = matched_proxy {
         ordered.push(first.to_string());
     }
     ordered.push("ZASTAVA_PROXY".to_string());
@@ -258,6 +313,8 @@ fn provider_group_members(
             ordered.push(name.clone());
         }
     }
-    ordered.push("DIRECT".to_string());
+    if !is_direct && !ordered.iter().any(|existing| existing == "DIRECT") {
+        ordered.push("DIRECT".to_string());
+    }
     ordered.into_iter().map(Value::String).collect()
 }

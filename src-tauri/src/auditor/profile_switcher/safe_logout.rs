@@ -142,40 +142,76 @@ fn collect_macos_claude_pids() -> Vec<String> {
     pids.into_iter().collect()
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn terminate_macos_claude_pids_with<Q, P, S, W>(
+    initial: &[String],
+    mut request_quit: Q,
+    mut poll_pids: P,
+    mut send_signal: S,
+    mut sleep_step: W,
+) -> usize
+where
+    Q: FnMut(),
+    P: FnMut() -> Vec<String>,
+    S: FnMut(&str, &[String]),
+    W: FnMut(std::time::Duration),
+{
+    if initial.is_empty() {
+        return 0;
+    }
+    let tick = std::time::Duration::from_millis(100);
+    request_quit();
+    for _ in 0..8 {
+        sleep_step(tick);
+        if poll_pids().is_empty() {
+            return initial.len();
+        }
+    }
+    let remaining = poll_pids();
+    if !remaining.is_empty() {
+        send_signal("-TERM", &remaining);
+        for _ in 0..5 {
+            sleep_step(tick);
+            if poll_pids().is_empty() {
+                return initial.len();
+            }
+        }
+        let stubborn = poll_pids();
+        if !stubborn.is_empty() {
+            send_signal("-KILL", &stubborn);
+            for _ in 0..3 {
+                sleep_step(tick);
+                if poll_pids().is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    initial.len()
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn close_claude_processes() -> usize {
     if !crate::sysproxy::os_effects_enabled() {
         return 0;
     }
     let initial = collect_macos_claude_pids();
-    if initial.is_empty() {
-        return 0;
-    }
-    let _ = crate::sysproxy::silent_command("osascript")
-        .args(["-e", "tell application \"Claude\" to quit"])
-        .output();
-
-    for _ in 0..8 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        if collect_macos_claude_pids().is_empty() {
-            return initial.len();
-        }
-    }
-
-    let remaining = collect_macos_claude_pids();
-    if !remaining.is_empty() {
-        let _ = crate::sysproxy::silent_command("kill")
-            .arg("-TERM")
-            .args(&remaining)
-            .output();
-        for _ in 0..5 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if collect_macos_claude_pids().is_empty() {
-                break;
-            }
-        }
-    }
-    initial.len()
+    terminate_macos_claude_pids_with(
+        &initial,
+        || {
+            let _ = crate::sysproxy::silent_command("osascript")
+                .args(["-e", "tell application \"Claude\" to quit"])
+                .output();
+        },
+        collect_macos_claude_pids,
+        |sig, pids| {
+            let _ = crate::sysproxy::silent_command("kill")
+                .arg(sig)
+                .args(pids)
+                .output();
+        },
+        std::thread::sleep,
+    )
 }
 
 #[cfg(target_os = "windows")]

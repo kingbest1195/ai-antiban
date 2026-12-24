@@ -106,6 +106,15 @@ async fn ai_connection_is_still_refused_while_the_gate_is_closed() {
     );
 }
 
+struct TunnelFailClosedResetGuard;
+impl Drop for TunnelFailClosedResetGuard {
+    fn drop(&mut self) {
+        crate::tunnel::profile_store::set_tunnel_fail_closed(false);
+        crate::tunnel::set_active_mixed_port(None);
+        crate::tunnel::set_active_tunnel_node(None);
+    }
+}
+
 async fn engage_killswitch(env: &Env, on: bool) {
     env.server
         .guard
@@ -115,6 +124,8 @@ async fn engage_killswitch(env: &Env, on: bool) {
 
 #[tokio::test]
 async fn manual_killswitch_allows_non_ai_transit_while_blocking_ai_and_payment_hosts() {
+    crate::tunnel::profile_store::set_tunnel_fail_closed(false);
+    let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;
     let (origin, _seen) = spawn_http_server("fine").await;
     let env = start(echo, &[PUBLIC_V4], None).await;
@@ -155,6 +166,8 @@ async fn manual_killswitch_allows_non_ai_transit_while_blocking_ai_and_payment_h
 
 #[tokio::test]
 async fn manual_killswitch_keeps_non_ai_transit_running_and_cuts_payment_streams() {
+    crate::tunnel::profile_store::set_tunnel_fail_closed(false);
+    let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;
     let env = start(echo, &[PUBLIC_V4], None).await;
     let (mut transit_c, transit_head) = open_tunnel(env.addr(), "ghcr.io:443").await;
@@ -207,6 +220,8 @@ async fn manual_killswitch_keeps_non_ai_transit_running_and_cuts_payment_streams
 
 #[tokio::test]
 async fn automatic_freeze_does_not_cut_transit_or_payment_but_manual_switch_cuts_payment() {
+    crate::tunnel::profile_store::set_tunnel_fail_closed(false);
+    let _fc_reset = TunnelFailClosedResetGuard;
     let echo = spawn_echo().await;
     let env = start(echo, &[PUBLIC_V4], None).await;
     let (mut transit_c, _) = open_tunnel(env.addr(), "ghcr.io:443").await;

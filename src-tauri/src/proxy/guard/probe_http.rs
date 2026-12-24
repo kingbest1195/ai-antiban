@@ -204,7 +204,15 @@ async fn probe_ip_urls_scoped(
 
 impl NetworkGuard {
     pub(super) async fn probe_ip_outcome(&self) -> ProbeOutcome {
-        let proxied = match crate::sysproxy::get_chained_proxy() {
+        let local_proxy = crate::auditor::network::NetworkResolver::effective_local_proxy_url();
+        self.probe_ip_outcome_with_proxy(local_proxy).await
+    }
+
+    pub(super) async fn probe_ip_outcome_with_proxy(
+        &self,
+        local_proxy: Option<String>,
+    ) -> ProbeOutcome {
+        let proxied = match local_proxy {
             Some(cp) => {
                 let cached = {
                     let cache = self

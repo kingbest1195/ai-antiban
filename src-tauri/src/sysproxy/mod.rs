@@ -82,6 +82,7 @@ pub use orchestrator::{
     refresh_if_services_changed, run_cleanup_cli, run_cleanup_cli_mode, set_data_dir,
     third_party_vpn_conflict,
 };
+pub use platform::is_configd_backoff_active;
 
 /// Resets self-heal rewrite cooldowns on OS wake so post-sleep reconfiguration is never suppressed.
 pub fn reset_heal_guards() {
@@ -432,6 +433,9 @@ fn read_os_pac_deferred() -> bool {
     {
         if !os_effects_enabled() || !is_sysproxy_active() {
             return false;
+        }
+        if platform::is_configd_backoff_active() {
+            return state().os_pac_deferred();
         }
         use platform::{Platform, RealPlatform};
         !matches!(RealPlatform.temp_dns_overrides(), Ok(false))

@@ -232,6 +232,7 @@ fn switch_claude_profile_in_locked(
 
     // 1. Snapshot current profile session (only real auth artifacts flip `has_saved_session`)
     let prev_snapshot = storage_dir.join(&prev_id).join("snapshot");
+    let prev_device_id = storage.profiles[prev_idx].isolated_device_id.clone();
     let (_, has_real_auth) = snapshot_claude_session_with_home_and_keychain(
         claude_dirs,
         home_dir,
@@ -247,37 +248,55 @@ fn switch_claude_profile_in_locked(
 
     // 3. Restore target session (purging previous credentials first) or init fresh clean device
     let target_snapshot = storage_dir.join(target_id).join("snapshot");
-    let target_profile = &storage.profiles[target_idx];
-    let mut restored_files = 0;
+    let target_device_id = storage.profiles[target_idx].isolated_device_id.clone();
+    let target_has_saved_session = storage.profiles[target_idx].has_saved_session;
 
-    if target_snapshot.exists() && target_profile.has_saved_session {
-        restored_files = restore_claude_session_with_home_and_keychain(
-            &target_snapshot,
-            claude_dirs,
-            home_dir,
-            keychain,
-            &target_profile.isolated_device_id,
-        )?;
-    } else {
-        clean_claude_auth_artifacts_with_keychain(claude_dirs, home_dir, keychain)?;
-        for claude_dir in claude_dirs {
-            init_fresh_device_registry(claude_dir, &target_profile.isolated_device_id)?;
+    let apply_res: Result<(usize, ClaudeProfile), String> = (|| {
+        let mut restored_files = 0;
+        if target_snapshot.exists() && target_has_saved_session {
+            restored_files = restore_claude_session_with_home_and_keychain(
+                &target_snapshot,
+                claude_dirs,
+                home_dir,
+                keychain,
+                &target_device_id,
+            )?;
+        } else {
+            clean_claude_auth_artifacts_with_keychain(claude_dirs, home_dir, keychain)?;
+            for claude_dir in claude_dirs {
+                init_fresh_device_registry(claude_dir, &target_device_id)?;
+            }
         }
-    }
 
-    // 4. Mark target active
-    for p in &mut storage.profiles {
-        p.is_active = p.id == target_id;
-    }
-    let now = current_timestamp();
-    storage.profiles[target_idx].last_used_at = now;
-    if storage.profiles[target_idx].bound_route_id.is_none() {
-        storage.profiles[target_idx].bound_route_id =
-            resolve_route_id_for_key(storage.profiles[target_idx].bound_upstream_key.as_deref());
-    }
-    let active_profile = storage.profiles[target_idx].clone();
+        // 4. Mark target active and persist metadata
+        for p in &mut storage.profiles {
+            p.is_active = p.id == target_id;
+        }
+        let now = current_timestamp();
+        storage.profiles[target_idx].last_used_at = now;
+        if storage.profiles[target_idx].bound_route_id.is_none() {
+            storage.profiles[target_idx].bound_route_id = resolve_route_id_for_key(
+                storage.profiles[target_idx].bound_upstream_key.as_deref(),
+            );
+        }
+        let active_profile = storage.profiles[target_idx].clone();
+        save_storage_in(storage_dir, &storage)?;
+        Ok((restored_files, active_profile))
+    })();
 
-    save_storage_in(storage_dir, &storage)?;
+    let (restored_files, active_profile) = match apply_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            let _ = restore_claude_session_with_home_and_keychain(
+                &prev_snapshot,
+                claude_dirs,
+                home_dir,
+                keychain,
+                &prev_device_id,
+            );
+            return Err(err);
+        }
+    };
 
     Ok(ProfileSwitchResult {
         previous_profile_id: prev_id,
@@ -338,14 +357,18 @@ pub fn switch_claude_profile_in(
     switch_claude_profile_in_with_home(storage_dir, claude_dir, None, target_id)
 }
 
-pub fn delete_claude_profile_in_with_home(
+pub fn delete_claude_profile_in_with_dirs(
     storage_dir: &Path,
-    claude_dir: &Path,
+    claude_dirs: &[PathBuf],
     home_dir: Option<&Path>,
     profile_id: &str,
 ) -> Result<ClaudeProfileListResponse, String> {
+    let primary_dir = claude_dirs
+        .first()
+        .map(PathBuf::as_path)
+        .unwrap_or_else(|| Path::new("mock_claude"));
     let _guard = lock_profiles();
-    let mut storage = load_or_init_storage_in(storage_dir, claude_dir, None)?;
+    let mut storage = load_or_init_storage_in(storage_dir, primary_dir, None)?;
     if storage.profiles.len() <= 1 {
         return Err("Нельзя удалить единственный профиль.".to_string());
     }
@@ -368,12 +391,12 @@ pub fn delete_claude_profile_in_with_home(
         // does not snapshot the deleted session over the target profile, then reload fresh metadata.
         switch_claude_profile_in_locked(
             storage_dir,
-            &[claude_dir.to_path_buf()],
+            claude_dirs,
             home_dir,
             &OsKeychainBackend,
             &new_active_id,
         )?;
-        storage = load_or_init_storage_in(storage_dir, claude_dir, None)?;
+        storage = load_or_init_storage_in(storage_dir, primary_dir, None)?;
     }
 
     storage.profiles.retain(|p| p.id != profile_id);
@@ -387,7 +410,21 @@ pub fn delete_claude_profile_in_with_home(
     }
 
     save_storage_in(storage_dir, &storage)?;
-    build_list_response(storage_dir, claude_dir, &storage)
+    build_list_response(storage_dir, primary_dir, &storage)
+}
+
+pub fn delete_claude_profile_in_with_home(
+    storage_dir: &Path,
+    claude_dir: &Path,
+    home_dir: Option<&Path>,
+    profile_id: &str,
+) -> Result<ClaudeProfileListResponse, String> {
+    delete_claude_profile_in_with_dirs(
+        storage_dir,
+        &[claude_dir.to_path_buf()],
+        home_dir,
+        profile_id,
+    )
 }
 
 pub fn delete_claude_profile_in(

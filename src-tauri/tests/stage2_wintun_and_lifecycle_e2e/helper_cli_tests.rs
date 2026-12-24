@@ -1,15 +1,18 @@
 use super::*;
 use zastava_lib::commands::tunnel::{start_tunnel_core, stop_tunnel_core};
+#[cfg(unix)]
+use zastava_lib::tunnel::MihomoSidecarManager;
+use zastava_lib::tunnel::sidecar::capabilities_hash_compute_count;
+#[cfg(unix)]
 use zastava_lib::tunnel::sidecar::{
-    TunnelHelperPidMetadata, build_tunnel_helper_params, capabilities_hash_compute_count,
-    run_tunnel_helper_with_hashes,
+    TunnelHelperPidMetadata, build_tunnel_helper_params, run_tunnel_helper_with_hashes,
 };
 use zastava_lib::tunnel::win_dns_journal::{
     parse_rollback_dns_journal_cli_args, run_rollback_dns_journal_cli_with_ops,
 };
 use zastava_lib::tunnel::{
-    MihomoSidecarManager, cleanup_tunnel_on_uninstall, dns_journal_path,
-    platform_tun_capabilities_in_dir, windows_tun_capabilities_in_dir_with_hashes,
+    cleanup_tunnel_on_uninstall, dns_journal_path, platform_tun_capabilities_in_dir,
+    windows_tun_capabilities_in_dir_with_hashes,
 };
 
 #[tokio::test]

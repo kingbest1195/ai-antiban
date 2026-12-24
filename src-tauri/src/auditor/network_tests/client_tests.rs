@@ -500,3 +500,90 @@ async fn test_reverse_ptr_via_fake_dns() {
     assert_eq!(unk_res.status, CheckStatus::Unknown);
     assert_eq!(unk_res.code, "REVERSE_DNS_NO_DATA");
 }
+
+#[tokio::test]
+async fn effective_local_proxy_resolver_and_exit_probe_route_through_active_mixed_port() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut sock, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = "fl=1\nip=198.51.100.210\nloc=DE\ncolo=FRA\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+
+    // Active mixed_port overrides chained_proxy; None falls back to chained_proxy.
+    let mixed_addr = std::net::SocketAddr::from(([127, 0, 0, 1], proxy_port));
+    let effective = NetworkResolver::effective_local_proxy_url_from(
+        Some(mixed_addr),
+        Some("http://127.0.0.1:10808".to_string()),
+    );
+    assert_eq!(
+        effective.as_deref(),
+        Some(format!("http://127.0.0.1:{proxy_port}").as_str())
+    );
+    assert_eq!(
+        NetworkResolver::effective_local_proxy_url_from(
+            None,
+            Some("http://127.0.0.1:10808".to_string())
+        )
+        .as_deref(),
+        Some("http://127.0.0.1:10808")
+    );
+
+    let resolver = NetworkResolver::new();
+    // Loop-protection: if gateway_port equals mixed_port, filter_non_gateway_proxy drops it.
+    resolver.set_gateway_port(proxy_port);
+    assert_eq!(resolver.filter_non_gateway_proxy(effective.clone()), None);
+
+    resolver.set_gateway_port(0);
+    assert_eq!(
+        resolver.filter_non_gateway_proxy(effective.clone()),
+        effective
+    );
+
+    let matrix = ProviderMatrix::load_bundled().unwrap();
+    let telemetry = NetworkTelemetry {
+        ip: "198.51.100.210".to_string(),
+        country_code: "DE".to_string(),
+        hostname: None,
+        asn: Some(24940),
+        org: None,
+        isp: None,
+        timezone: None,
+        resolved_at: current_timestamp(),
+    };
+    let exit_res = resolver
+        .probe_provider_exit_with_proxy(
+            ProviderId::Anthropic,
+            None,
+            &telemetry,
+            &matrix,
+            &["http://192.0.2.1/cdn-cgi/trace"],
+            None,
+            None,
+            effective.as_deref(),
+            Duration::from_secs(2),
+        )
+        .await;
+    assert_eq!(exit_res.status, CheckStatus::Ok, "unexpected: {exit_res:?}");
+    assert_eq!(exit_res.code, "PROVIDER_EXIT_VERIFIED");
+    assert_eq!(
+        exit_res.measured_via.as_deref(),
+        Some("1.1.1.1 (chained proxy)")
+    );
+    assert!(hits.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+}

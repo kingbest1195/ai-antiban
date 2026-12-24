@@ -160,6 +160,94 @@ fn invalidate_clears_cache_and_prevents_in_flight_stale_write() {
 }
 
 #[test]
+fn concurrent_invalidate_and_get_or_fetch_does_not_stampede() {
+    let cache = Arc::new(TtlSingleflightCache::new(
+        "temp_dns_overrides",
+        TEMP_DNS_CACHE_TTL,
+    ));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_active = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+
+    let leader = {
+        let c = Arc::clone(&cache);
+        let k = Arc::clone(&calls);
+        let a = Arc::clone(&active);
+        let m = Arc::clone(&max_active);
+        let e = Arc::clone(&entered);
+        let r = Arc::clone(&release);
+        std::thread::spawn(move || {
+            c.get_or_fetch(|| {
+                let cur = a.fetch_add(1, Ordering::SeqCst) + 1;
+                m.fetch_max(cur, Ordering::SeqCst);
+                k.fetch_add(1, Ordering::SeqCst);
+                e.wait();
+                r.wait();
+                a.fetch_sub(1, Ordering::SeqCst);
+                Ok(true)
+            })
+        })
+    };
+
+    entered.wait();
+    cache.invalidate();
+    cache.invalidate();
+
+    let followers: Vec<_> = (0..6)
+        .map(|_| {
+            let c = Arc::clone(&cache);
+            let k = Arc::clone(&calls);
+            let a = Arc::clone(&active);
+            let m = Arc::clone(&max_active);
+            std::thread::spawn(move || {
+                c.get_or_fetch(|| {
+                    let cur = a.fetch_add(1, Ordering::SeqCst) + 1;
+                    m.fetch_max(cur, Ordering::SeqCst);
+                    k.fetch_add(1, Ordering::SeqCst);
+                    a.fetch_sub(1, Ordering::SeqCst);
+                    Ok(false)
+                })
+            })
+        })
+        .collect();
+
+    std::thread::sleep(Duration::from_millis(25));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "overlapping invalidate() + get_or_fetch() must not launch a second concurrent flight"
+    );
+    release.wait();
+
+    assert_eq!(leader.join().unwrap(), Ok(true));
+    for h in followers {
+        assert_eq!(
+            h.join().unwrap(),
+            Ok(false),
+            "post-invalidation followers must re-fetch fresh state instead of returning stale pre-invalidation Ok(true)"
+        );
+    }
+    assert_eq!(max_active.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "overlapping followers must coalesce into 1 fresh post-invalidation fetch (1 pre + 1 post)"
+    );
+
+    // Next sequential fetch hits the fresh post-invalidation cached entry without extra fetch.
+    let fresh = cache
+        .get_or_fetch(|| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        })
+        .unwrap();
+    assert!(!fresh);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
 fn abort_flight_on_panic_wakes_followers_without_deadlock() {
     let cache = Arc::new(TtlSingleflightCache::new(
         "temp_dns_overrides",
@@ -325,4 +413,54 @@ fn real_platform_dry_run_isolation_and_cache_invalidation_api() {
     }
 
     invalidate_temp_dns_cache();
+}
+
+#[test]
+fn pre_invalidation_follower_loops_to_fresh_fetch_when_invalidated_mid_flight() {
+    let cache = Arc::new(TtlSingleflightCache::new(
+        "temp_dns_overrides",
+        TEMP_DNS_CACHE_TTL,
+    ));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let leader_entered = Arc::new(Barrier::new(2));
+    let leader_release = Arc::new(Barrier::new(2));
+
+    let leader = {
+        let c = Arc::clone(&cache);
+        let k = Arc::clone(&calls);
+        let e = Arc::clone(&leader_entered);
+        let r = Arc::clone(&leader_release);
+        std::thread::spawn(move || {
+            c.get_or_fetch(|| {
+                k.fetch_add(1, Ordering::SeqCst);
+                e.wait();
+                r.wait();
+                Ok(true)
+            })
+        })
+    };
+
+    leader_entered.wait();
+
+    // Follower joins BEFORE invalidate() (same flight_epoch as leader), then invalidate() runs
+    // mid-flight. Once leader finishes with stale Ok(true), follower sees epoch mismatch and
+    // re-fetches fresh Ok(false).
+    let follower = {
+        let c = Arc::clone(&cache);
+        let k = Arc::clone(&calls);
+        std::thread::spawn(move || {
+            c.get_or_fetch(|| {
+                k.fetch_add(1, Ordering::SeqCst);
+                Ok(false)
+            })
+        })
+    };
+
+    std::thread::sleep(Duration::from_millis(20));
+    cache.invalidate();
+    leader_release.wait();
+
+    assert_eq!(leader.join().unwrap(), Ok(true));
+    assert_eq!(follower.join().unwrap(), Ok(false));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }

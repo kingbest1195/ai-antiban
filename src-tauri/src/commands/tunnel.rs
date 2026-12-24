@@ -4,6 +4,7 @@
 //! persists profiles atomically (`0600`) via `tunnel::profile_store`, and never returns secrets
 //! to the UI.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -12,9 +13,14 @@ use tauri::{Emitter, Manager};
 use tokio::sync::RwLock;
 
 use super::AppContext;
+#[path = "tunnel_nodes.rs"]
+pub mod tunnel_nodes;
+#[cfg(test)]
+#[path = "tunnel_nodes_tests.rs"]
+mod tunnel_nodes_tests;
 pub use super::tunnel_import::{
-    ImportedTunnelProfileDto, hydrate_profile_if_needed, import_tunnel_profile_core,
-    init_tunnel_runtime_lazy,
+    ImportedTunnelProfileDto, build_tunnel_config, hydrate_profile_if_needed,
+    import_tunnel_profile_core, init_tunnel_runtime_lazy,
 };
 pub use super::tunnel_lifecycle::{
     TunnelStatusDto, emit_status_changed_if_app, get_tunnel_status_core, parse_failover_policy,
@@ -23,15 +29,18 @@ pub use super::tunnel_lifecycle::{
     set_tunnel_transport_mode_core, start_tunnel_core, stop_tunnel_core,
     suspend_tunnel_for_fail_closed,
 };
-use crate::licensing::{now_unix_secs, resolve_pro_access_from_state};
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode};
 pub use crate::tunnel::active_mixed_port_addr;
 use crate::tunnel::{
     AppleNeTunnelBackend, EMBEDDED_MIHOMO_SHA256, EMBEDDED_WINTUN_SHA256, MihomoSidecarManager,
-    ParsedProxyNode, TunnelBackend, TunnelConfig, WinTunBackend, fail_closed_snapshot_from,
-    platform_tun_capabilities_in_dir, register_tunnel_runtime_hooks, set_active_mixed_port,
+    ParsedProxyNode, TunnelBackend, WinTunBackend, platform_tun_capabilities_in_dir,
+    register_tunnel_runtime_hooks, set_active_mixed_port, set_active_tunnel_node,
     sync_active_mixed_port_from_status,
+};
+pub use tunnel_nodes::{
+    TunnelNodeDto, TunnelNodePingDto, ping_tunnel_nodes_core, refresh_tunnel_subscription_core,
+    set_provider_tunnel_node_core,
 };
 
 #[derive(Clone)]
@@ -39,14 +48,16 @@ pub struct ActiveTunnelProfile {
     pub id: String,
     pub name: String,
     pub nodes: Vec<ParsedProxyNode>,
+    pub source_url: Option<String>,
 }
 
 /// In-memory Layer 3 runtime binding a `TunnelBackend` to the active parsed profile.
 pub struct TunnelRuntime {
     backend: Arc<dyn TunnelBackend>,
     pub(super) active_profile: RwLock<Option<ActiveTunnelProfile>>,
+    pub(super) node_pings: RwLock<BTreeMap<String, (Option<u32>, bool)>>,
     session_ports: OnceLock<(u16, u16)>,
-    controller_secret: String,
+    pub(super) controller_secret: String,
     runtime_dir: Option<PathBuf>,
     binary_path: Option<PathBuf>,
     expected_sha256: Option<String>,
@@ -99,6 +110,7 @@ impl TunnelRuntime {
         Self {
             backend,
             active_profile: RwLock::new(None),
+            node_pings: RwLock::new(BTreeMap::new()),
             session_ports: OnceLock::new(),
             controller_secret: uuid::Uuid::new_v4().simple().to_string(),
             runtime_dir: None,
@@ -191,7 +203,7 @@ impl TunnelRuntime {
             .map(|p| (p.clone(), self.expected_sha256.clone()))
     }
 
-    fn session_ports(&self) -> (u16, u16) {
+    pub(super) fn session_ports(&self) -> (u16, u16) {
         *self
             .session_ports
             .get_or_init(allocate_ephemeral_loopback_ports)
@@ -246,6 +258,7 @@ pub fn register_runtime_hooks(app: tauri::AppHandle, state: AppState, guard: Arc
     register_tunnel_runtime_hooks(
         move || {
             set_active_mixed_port(None);
+            set_active_tunnel_node(None);
             let Some(rt) = DEFAULT_TUNNEL_RUNTIME.get().cloned() else {
                 return;
             };
@@ -275,9 +288,12 @@ pub fn register_runtime_hooks(app: tauri::AppHandle, state: AppState, guard: Arc
         },
         move || {
             let Some(rt) = DEFAULT_TUNNEL_RUNTIME.get().cloned() else {
+                crate::tunnel::profile_store::set_tunnel_fail_closed(false);
                 return;
             };
-            if !rt.suspended_by_fail_closed.load(Ordering::SeqCst) {
+            if !rt.suspended_by_fail_closed.load(Ordering::SeqCst)
+                && !crate::tunnel::is_tunnel_fail_closed()
+            {
                 return;
             }
             let app_c = app_resume.clone();
@@ -290,41 +306,6 @@ pub fn register_runtime_hooks(app: tauri::AppHandle, state: AppState, guard: Arc
             });
         },
     );
-}
-
-pub async fn build_tunnel_config(
-    state: &AppState,
-    guard: Option<&NetworkGuard>,
-    runtime: &TunnelRuntime,
-) -> TunnelConfig {
-    let data = state.get_data().await;
-    let profile_guard = runtime.active_profile.read().await;
-    let (profile_name, nodes) = match profile_guard.as_ref() {
-        Some(p) => (Some(p.name.clone()), p.nodes.clone()),
-        None => (None, Vec::new()),
-    };
-    let pro_access = resolve_pro_access_from_state(&data.v43.pro_entitlement, now_unix_secs());
-    let (mixed_port, controller_port) = runtime.session_ports();
-    let tun_enabled = data.v50.transport_mode == CoreTunnelTransportMode::Auto
-        && runtime.backend().capabilities().supports_tun
-        && !runtime.is_tun_uac_declined();
-    TunnelConfig {
-        profile_id: data.v50.tunnel_profile_id.clone(),
-        profile_name,
-        nodes,
-        mode: data.v50.tunnel_mode,
-        transport: data.v50.transport_mode,
-        failover_policy: data.v50.failover_policy,
-        custom_ai_domains: data.custom_ai_domains.clone(),
-        mixed_port,
-        controller_port,
-        controller_secret: runtime.controller_secret.clone(),
-        tun_enabled,
-        is_pro_allowed: pro_access.is_pro_allowed(),
-        strict_pinning_enabled: data.strict_pinning_enabled,
-        pinned_ip: data.pinned_ip.clone(),
-        fail_closed_guard: fail_closed_snapshot_from(&data, guard),
-    }
 }
 
 #[tauri::command]

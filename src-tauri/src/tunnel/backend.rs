@@ -1,6 +1,7 @@
 //! Layer 2 abstract tunnel backend contract, lifecycle DTOs, DNS rollback journal port,
 //! and fail-closed `NetworkGuard` snapshot types.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -187,6 +188,10 @@ pub struct TunnelStatus {
     pub tun_elevated: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Desired tunnel configuration passed to [`TunnelBackend::start`] and [`TunnelBackend::reload`].
 /// Secrets (`controller_secret`, node credentials) are redacted in [`fmt::Debug`].
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -206,6 +211,18 @@ pub struct TunnelConfig {
     pub strict_pinning_enabled: bool,
     pub pinned_ip: Option<String>,
     pub fail_closed_guard: FailClosedSnapshot,
+    #[serde(default)]
+    pub selected_node: Option<String>,
+    #[serde(default)]
+    pub provider_nodes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub provider_routes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub disabled_providers: Vec<String>,
+    #[serde(default = "default_true")]
+    pub claude_silence_enabled: bool,
+    #[serde(default)]
+    pub bypass_ips: Vec<String>,
 }
 
 impl Default for TunnelConfig {
@@ -216,7 +233,7 @@ impl Default for TunnelConfig {
             nodes: Vec::new(),
             mode: CoreTunnelMode::SmartAiTunnel,
             transport: CoreTunnelTransportMode::Auto,
-            failover_policy: FailoverPolicy::AutoFallback,
+            failover_policy: FailoverPolicy::Manual,
             custom_ai_domains: Vec::new(),
             mixed_port: 18080,
             controller_port: 19090,
@@ -226,6 +243,12 @@ impl Default for TunnelConfig {
             strict_pinning_enabled: false,
             pinned_ip: None,
             fail_closed_guard: FailClosedSnapshot::default(),
+            selected_node: None,
+            provider_nodes: BTreeMap::new(),
+            provider_routes: BTreeMap::new(),
+            disabled_providers: Vec::new(),
+            claude_silence_enabled: true,
+            bypass_ips: Vec::new(),
         }
     }
 }
@@ -255,6 +278,12 @@ impl fmt::Debug for TunnelConfig {
             .field("strict_pinning_enabled", &self.strict_pinning_enabled)
             .field("pinned_ip", &self.pinned_ip)
             .field("fail_closed_guard", &self.fail_closed_guard)
+            .field("selected_node", &self.selected_node)
+            .field("provider_nodes", &self.provider_nodes)
+            .field("provider_routes", &self.provider_routes)
+            .field("disabled_providers", &self.disabled_providers)
+            .field("claude_silence_enabled", &self.claude_silence_enabled)
+            .field("bypass_ips", &self.bypass_ips)
             .finish()
     }
 }
@@ -298,6 +327,13 @@ pub trait TunnelBackend: Send + Sync {
         hosts: &'a [String],
     ) -> TunnelFuture<'a, Result<usize, TunnelError>>;
     fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>>;
+    /// Stops the backend while keeping fail-closed protection active (`TUNNEL_FAIL_CLOSED = true`).
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        _reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        self.stop()
+    }
     fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>>;
 
     /// Switches the active node in `group` via the local Clash controller API.
@@ -315,6 +351,19 @@ pub trait TunnelBackend: Send + Sync {
 
     /// Registers a status-change callback invoked when live tunnel status changes.
     fn set_status_callback(&self, _callback: TunnelStatusCallback) {}
+
+    /// Measures HTTP 204 latency (ms) of a single proxy node via the local Clash controller API.
+    fn test_node_delay<'a>(
+        &'a self,
+        _node: &'a str,
+        _timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(async {
+            Err(TunnelError::UnsupportedOperation(
+                "proxy delay test is not supported by this backend".to_string(),
+            ))
+        })
+    }
 }
 
 /// Rollback port for temporary OS DNS overrides used by dev/future TUN backends when a

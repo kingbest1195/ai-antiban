@@ -63,6 +63,25 @@ impl NetworkGuard {
         probe: Option<ProbeFn>,
         resolve: Option<ResolveFn>,
     ) {
+        let audit_auditor = auditor.clone();
+        let audit_state = state.clone();
+        let audit: AuditFn = Arc::new(move |provider, force| {
+            let (auditor, state) = (audit_auditor.clone(), audit_state.clone());
+            Box::pin(async move { auditor.evaluate_all(provider, &state, force).await })
+        });
+        self.start_with_test_env_and_audit(auditor, state, hold_queue, audit, probe, resolve);
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn start_with_test_env_and_audit(
+        self: &Arc<Self>,
+        auditor: Auditor,
+        state: AppState,
+        hold_queue: Arc<HoldQueue>,
+        audit: AuditFn,
+        probe: Option<ProbeFn>,
+        resolve: Option<ResolveFn>,
+    ) {
         struct TestNoopIo;
         impl GuardIo for TestNoopIo {
             fn emit(&self, _event: &str, _payload: serde_json::Value) {}
@@ -71,12 +90,6 @@ impl NetworkGuard {
             fn tray_report(&self, _report: &RiskReport, _is_pinned: bool, _has_blocked: bool) {}
             fn tray_status(&self, _color: &str, _title: Option<&str>) {}
         }
-        let audit_auditor = auditor.clone();
-        let audit_state = state.clone();
-        let audit: AuditFn = Arc::new(move |provider, force| {
-            let (auditor, state) = (audit_auditor.clone(), audit_state.clone());
-            Box::pin(async move { auditor.evaluate_all(provider, &state, force).await })
-        });
         self.register_self_weak();
         let _ = self.install_env(Env {
             auditor,

@@ -29,6 +29,8 @@ pub struct PersistedTunnelProfile {
     pub id: String,
     pub name: String,
     pub nodes: Vec<ParsedProxyNode>,
+    #[serde(default)]
+    pub source_url: Option<String>,
 }
 
 impl fmt::Debug for PersistedTunnelProfile {
@@ -37,6 +39,13 @@ impl fmt::Debug for PersistedTunnelProfile {
             .field("id", &self.id)
             .field("name", &self.name)
             .field("node_count", &self.nodes.len())
+            .field(
+                "source_url_present",
+                &self
+                    .source_url
+                    .as_deref()
+                    .is_some_and(|u| !u.trim().is_empty()),
+            )
             .finish()
     }
 }
@@ -153,9 +162,10 @@ pub async fn record_sidecar_sha256(state: &AppState, sha256: &str) -> Result<(),
 
 static ACTIVE_MIXED_PORT: AtomicU16 = AtomicU16::new(0);
 static TUNNEL_FAIL_CLOSED: AtomicBool = AtomicBool::new(false);
+static ACTIVE_TUNNEL_NODE: RwLock<Option<String>> = RwLock::new(None);
 
 /// Fast lock-free lookup returning `Some(127.0.0.1:<port>)` ONLY when the tunnel is
-/// `Running` with `active_backend == MixedPortSidecar`.
+/// `Running` with `active_backend == MixedPortSidecar` or `TunGated`.
 pub fn active_mixed_port_addr() -> Option<SocketAddr> {
     let port = ACTIVE_MIXED_PORT.load(Ordering::Acquire);
     if port == 0 {
@@ -169,6 +179,24 @@ pub fn set_active_mixed_port(port: Option<u16>) {
     ACTIVE_MIXED_PORT.store(port.unwrap_or(0), Ordering::Release);
 }
 
+/// Returns the active node name reported by the running Core Tunnel, if any.
+pub fn active_tunnel_node() -> Option<String> {
+    ACTIVE_TUNNEL_NODE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+pub fn set_active_tunnel_node(node: Option<&str>) {
+    let normalized = node
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    if let Ok(mut guard) = ACTIVE_TUNNEL_NODE.write() {
+        *guard = normalized;
+    }
+}
+
 /// Returns `true` when the tunnel backend is in a fail-closed state (`Error`, `Quarantined`,
 /// or `fail_closed_active == true`) and AI/payment traffic must NOT fall back to direct transit.
 pub fn is_tunnel_fail_closed() -> bool {
@@ -180,14 +208,22 @@ pub fn set_tunnel_fail_closed(fail_closed: bool) {
 }
 
 pub fn sync_active_mixed_port_from_status(status: &TunnelStatus) {
-    let port = if status.state == TunnelLifecycleState::Running
-        && status.active_backend == TunnelActiveBackend::MixedPortSidecar
-    {
+    let is_active_backend = status.state == TunnelLifecycleState::Running
+        && matches!(
+            status.active_backend,
+            TunnelActiveBackend::MixedPortSidecar | TunnelActiveBackend::TunGated
+        );
+    let port = if is_active_backend {
         status.mixed_port.filter(|&p| p != 0)
     } else {
         None
     };
     set_active_mixed_port(port);
+    set_active_tunnel_node(if is_active_backend {
+        status.active_node.as_deref()
+    } else {
+        None
+    });
     let fail_closed = status.fail_closed_active
         || matches!(
             status.state,
@@ -226,10 +262,15 @@ pub fn register_tunnel_runtime_hooks<FShut, FSusp, FRes>(
     }
 }
 
-/// Immediately clears `active_mixed_port_addr()` and notifies the Layer 3 runtime to suspend any
-/// running sidecar when `NetworkGuard` pauses, engages kill-switch, or enters cooldown.
+/// Immediately arms `TUNNEL_FAIL_CLOSED` when a Core Tunnel is active (`active_mixed_port_addr().is_some()`),
+/// clears `active_mixed_port_addr()`, and notifies the Layer 3 runtime to suspend any running sidecar
+/// when `NetworkGuard` pauses, engages kill-switch, or enters cooldown.
 pub fn notify_tunnel_fail_closed_suspend() {
+    if active_mixed_port_addr().is_some() {
+        set_tunnel_fail_closed(true);
+    }
     set_active_mixed_port(None);
+    set_active_tunnel_node(None);
     let cb = TUNNEL_HOOKS
         .read()
         .ok()
@@ -240,6 +281,8 @@ pub fn notify_tunnel_fail_closed_suspend() {
 }
 
 /// Notifies the Layer 3 runtime that protection unlocked and a fail-closed-suspended tunnel may resume.
+/// If no Layer 3 hooks are registered and no mixed port is active, clears `TUNNEL_FAIL_CLOSED` so it
+/// never remains latched for non-Core-Tunnel (`v4.3.0`) users.
 pub fn notify_tunnel_fail_closed_resume() {
     let cb = TUNNEL_HOOKS
         .read()
@@ -247,12 +290,15 @@ pub fn notify_tunnel_fail_closed_resume() {
         .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_resume)));
     if let Some(f) = cb {
         f();
+    } else if active_mixed_port_addr().is_none() {
+        set_tunnel_fail_closed(false);
     }
 }
 
 /// Stops any active sidecar and runs DNS journal rollback during app quit / signal shutdown.
 pub fn shutdown_tunnel_on_exit() {
     set_active_mixed_port(None);
+    set_active_tunnel_node(None);
     let cb = TUNNEL_HOOKS
         .read()
         .ok()

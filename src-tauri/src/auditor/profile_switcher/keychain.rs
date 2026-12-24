@@ -1,9 +1,74 @@
 //! Native OS Keychain / Credential Manager access for Claude Code CLI (`Claude Code-credentials`).
 //! Zero shell-out / Zero-LOLBin: macOS `Security.framework` FFI and Windows `advapi32.dll` Cred* FFI.
 
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Mutex;
 
 pub const CLAUDE_CODE_KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 2560;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct KeychainSnapshotEnvelope {
+    zastava_kc_v1: u8,
+    account: Option<String>,
+    data_b64: String,
+}
+
+pub(super) fn encode_keychain_payload(account: Option<&str>, data: &[u8]) -> Vec<u8> {
+    let clean_acct = account.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(acct) = clean_acct {
+        let env = KeychainSnapshotEnvelope {
+            zastava_kc_v1: 1,
+            account: Some(acct.to_string()),
+            data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&env) {
+            return bytes;
+        }
+    }
+    data.to_vec()
+}
+
+pub(super) fn decode_keychain_payload<'a>(
+    raw: &'a [u8],
+    fallback_user: Option<&str>,
+) -> (Option<String>, Cow<'a, [u8]>) {
+    let fallback = fallback_user
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Ok(env) = serde_json::from_slice::<KeychainSnapshotEnvelope>(raw)
+        && env.zastava_kc_v1 == 1
+        && let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(&env.data_b64)
+    {
+        let acct = env
+            .account
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or(fallback);
+        return (acct, Cow::Owned(decoded));
+    }
+    (fallback, Cow::Borrowed(raw))
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn validate_windows_cred_blob_len(data: &[u8]) -> Result<u32, String> {
+    if data.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE {
+        return Err(format!(
+            "Claude Code credential blob exceeds Windows limit ({} > {CRED_MAX_CREDENTIAL_BLOB_SIZE} bytes)",
+            data.len()
+        ));
+    }
+    u32::try_from(data.len()).map_err(|_| "credential blob too large".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn current_os_user() -> Option<String> {
+    std::env::var("USER").ok().filter(|s| !s.trim().is_empty())
+}
 
 pub trait KeychainBackend: Send + Sync {
     fn read(&self) -> Option<Vec<u8>>;
@@ -109,6 +174,17 @@ mod platform {
             vcb: *const c_void,
         ) -> *mut c_void;
         fn CFDictionaryAddValue(d: *mut c_void, k: *const c_void, v: *const c_void);
+        fn CFDictionaryGetTypeID() -> c_ulong;
+        fn CFDictionaryGetValue(d: *const c_void, k: *const c_void) -> *const c_void;
+        fn CFStringGetTypeID() -> c_ulong;
+        fn CFStringGetLength(s: *const c_void) -> c_long;
+        fn CFStringGetMaximumSizeForEncoding(len: c_long, e: u32) -> c_long;
+        fn CFStringGetCString(
+            s: *const c_void,
+            buf: *mut std::ffi::c_char,
+            buf_size: c_long,
+            e: u32,
+        ) -> u8;
     }
 
     #[link(name = "Security", kind = "framework")]
@@ -116,6 +192,8 @@ mod platform {
         static kSecClass: *const c_void;
         static kSecClassGenericPassword: *const c_void;
         static kSecAttrService: *const c_void;
+        static kSecAttrAccount: *const c_void;
+        static kSecReturnAttributes: *const c_void;
         static kSecReturnData: *const c_void;
         static kSecMatchLimit: *const c_void;
         static kSecMatchLimitOne: *const c_void;
@@ -156,17 +234,20 @@ mod platform {
         )
     }
 
-    fn base_query(svc: &CfGuard) -> Option<CfGuard> {
+    fn base_query(svc: &CfGuard, acct: Option<&CfGuard>) -> Option<CfGuard> {
         let dict = new_dict()?;
         unsafe {
             CFDictionaryAddValue(dict.0.cast_mut(), kSecClass, kSecClassGenericPassword);
             CFDictionaryAddValue(dict.0.cast_mut(), kSecAttrService, svc.0);
+            if let Some(a) = acct {
+                CFDictionaryAddValue(dict.0.cast_mut(), kSecAttrAccount, a.0);
+            }
         }
         Some(dict)
     }
 
-    fn service_cf() -> Option<CfGuard> {
-        let b = CLAUDE_CODE_KEYCHAIN_SERVICE.as_bytes();
+    fn cf_string(text: &str) -> Option<CfGuard> {
+        let b = text.as_bytes();
         CfGuard::new(unsafe {
             CFStringCreateWithBytes(
                 std::ptr::null(),
@@ -178,10 +259,48 @@ mod platform {
         })
     }
 
+    unsafe fn cf_data_to_vec(cf: *const c_void) -> Option<Vec<u8>> {
+        if cf.is_null() || unsafe { CFGetTypeID(cf) } != unsafe { CFDataGetTypeID() } {
+            return None;
+        }
+        let len = unsafe { CFDataGetLength(cf) };
+        if len <= 0 {
+            return Some(Vec::new());
+        }
+        let ptr = unsafe { CFDataGetBytePtr(cf) };
+        (!ptr.is_null()).then(|| unsafe { std::slice::from_raw_parts(ptr, len as usize) }.to_vec())
+    }
+
+    unsafe fn cf_string_to_rust(cf: *const c_void) -> Option<String> {
+        if cf.is_null() || unsafe { CFGetTypeID(cf) } != unsafe { CFStringGetTypeID() } {
+            return None;
+        }
+        let len = unsafe { CFStringGetLength(cf) };
+        let max = unsafe { CFStringGetMaximumSizeForEncoding(len, K_CF_UTF8) };
+        if max < 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; max as usize + 1];
+        let ok = unsafe {
+            CFStringGetCString(
+                cf,
+                buf.as_mut_ptr().cast::<std::ffi::c_char>(),
+                buf.len() as c_long,
+                K_CF_UTF8,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        let nul = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        String::from_utf8(buf[..nul].to_vec()).ok()
+    }
+
     pub fn read() -> Option<Vec<u8>> {
-        let svc = service_cf()?;
-        let query = base_query(&svc)?;
+        let svc = cf_string(CLAUDE_CODE_KEYCHAIN_SERVICE)?;
+        let query = base_query(&svc, None)?;
         unsafe {
+            CFDictionaryAddValue(query.0.cast_mut(), kSecReturnAttributes, kCFBooleanTrue);
             CFDictionaryAddValue(query.0.cast_mut(), kSecReturnData, kCFBooleanTrue);
             CFDictionaryAddValue(query.0.cast_mut(), kSecMatchLimit, kSecMatchLimitOne);
             let mut result = std::ptr::null();
@@ -189,24 +308,23 @@ mod platform {
                 return None;
             }
             let g = CfGuard::new(result)?;
-            if CFGetTypeID(g.0) != CFDataGetTypeID() {
-                return None;
+            let ty = CFGetTypeID(g.0);
+            if ty == CFDictionaryGetTypeID() {
+                let data_cf = CFDictionaryGetValue(g.0, kSecValueData);
+                let bytes = cf_data_to_vec(data_cf)?;
+                let acct_cf = CFDictionaryGetValue(g.0, kSecAttrAccount);
+                let acct = cf_string_to_rust(acct_cf);
+                return Some(super::encode_keychain_payload(acct.as_deref(), &bytes));
             }
-            let len = CFDataGetLength(g.0);
-            if len <= 0 {
-                return Some(Vec::new());
-            }
-            let ptr = CFDataGetBytePtr(g.0);
-            if !ptr.is_null() {
-                Some(std::slice::from_raw_parts(ptr, len as usize).to_vec())
-            } else {
-                None
-            }
+            cf_data_to_vec(g.0).map(|bytes| super::encode_keychain_payload(None, &bytes))
         }
     }
-    pub fn write(data: &[u8]) -> Result<(), String> {
-        let svc = service_cf().ok_or("CFString alloc failed")?;
-        let query = base_query(&svc).ok_or("CFDictionary alloc failed")?;
+    pub fn write(payload: &[u8]) -> Result<(), String> {
+        let fallback = super::current_os_user();
+        let (acct_opt, data) = super::decode_keychain_payload(payload, fallback.as_deref());
+        let svc = cf_string(CLAUDE_CODE_KEYCHAIN_SERVICE).ok_or("CFString alloc failed")?;
+        let acct_cf = acct_opt.as_deref().and_then(cf_string);
+        let query = base_query(&svc, acct_cf.as_ref()).ok_or("CFDictionary alloc failed")?;
         let cf_data = CfGuard::new(unsafe {
             CFDataCreate(std::ptr::null(), data.as_ptr(), data.len() as c_long)
         })
@@ -222,7 +340,7 @@ mod platform {
         if st != ERR_SEC_ITEM_NOT_FOUND {
             return Err(format!("SecItemUpdate failed ({st})"));
         }
-        let add = base_query(&svc).ok_or("CFDictionary alloc failed")?;
+        let add = base_query(&svc, acct_cf.as_ref()).ok_or("CFDictionary alloc failed")?;
         unsafe {
             CFDictionaryAddValue(add.0.cast_mut(), kSecValueData, cf_data.0);
         }
@@ -234,13 +352,17 @@ mod platform {
         }
     }
     pub fn delete() -> Result<bool, String> {
-        let svc = service_cf().ok_or("CFString alloc failed")?;
-        let query = base_query(&svc).ok_or("CFDictionary alloc failed")?;
-        match unsafe { SecItemDelete(query.0) } {
-            ERR_SEC_SUCCESS => Ok(true),
-            ERR_SEC_ITEM_NOT_FOUND => Ok(false),
-            st => Err(format!("SecItemDelete failed ({st})")),
+        let svc = cf_string(CLAUDE_CODE_KEYCHAIN_SERVICE).ok_or("CFString alloc failed")?;
+        let query = base_query(&svc, None).ok_or("CFDictionary alloc failed")?;
+        let mut deleted_any = false;
+        for _ in 0..16 {
+            match unsafe { SecItemDelete(query.0) } {
+                ERR_SEC_SUCCESS => deleted_any = true,
+                ERR_SEC_ITEM_NOT_FOUND => return Ok(deleted_any),
+                st => return Err(format!("SecItemDelete failed ({st})")),
+            }
         }
+        Ok(deleted_any)
     }
 }
 
@@ -308,8 +430,8 @@ mod platform {
     }
     pub fn write(data: &[u8]) -> Result<(), String> {
         let mut target = target_utf16();
-        let size =
-            u32::try_from(data.len()).map_err(|_| "credential blob too large".to_string())?;
+        let (_, raw_data) = super::decode_keychain_payload(data, None);
+        let size = super::validate_windows_cred_blob_len(&raw_data)?;
         let cred = CredentialW {
             flags: 0,
             cred_type: CRED_TYPE_GENERIC,
@@ -317,7 +439,7 @@ mod platform {
             comment: std::ptr::null_mut(),
             last_written: [0, 0],
             credential_blob_size: size,
-            credential_blob: data.as_ptr().cast_mut(),
+            credential_blob: raw_data.as_ptr().cast_mut(),
             persist: CRED_PERSIST_LOCAL_MACHINE,
             attribute_count: 0,
             attributes: std::ptr::null_mut(),

@@ -120,6 +120,7 @@ export const connect = {
     text: "Если нужно, чтобы Claude и ChatGPT работали из разных стран — выберите отдельный сервер для каждого.",
     direct: "Через ваш VPN",
     default: "Основной добавленный сервер",
+    defaultTunnel: "Основной сервер подключения",
     services: {
       anthropic: "Claude (Anthropic)",
       openai: "ChatGPT (OpenAI)",
@@ -134,6 +135,9 @@ export const connect = {
       `Страна ${country} заблокирована в ${service}`,
     blockedCountryText:
       "Выбранный маршрут или VPN выходит в неподдерживаемом регионе — переключите сервис на другой ключ или страну VPN.",
+    directWithTunnelTitle: "Работает через ваш VPN",
+    directWithTunnelText:
+      "Если внешний VPN не включён, запросы этого сервиса пойдут с домашнего IP. Выберите сервер туннеля или отключите встроенный туннель.",
     resetToDirect: "Сбросить на ваш VPN",
     switchToDirect: "Переключиться на ваш VPN",
     openConnect: "Открыть подключение",

@@ -171,3 +171,135 @@ fn test_safe_logout_clears_keychain_xdg_telemetry_and_detects_ides() {
         vec!["Cursor", "Visual Studio Code"]
     );
 }
+
+#[test]
+fn test_keychain_envelope_preserves_account_and_checks_windows_blob_limit() {
+    let encoded = keychain::encode_keychain_payload(Some("alice@claude"), b"tok-123");
+    let (acct, raw) = keychain::decode_keychain_payload(&encoded, Some("fallback"));
+    assert_eq!(acct.as_deref(), Some("alice@claude"));
+    assert_eq!(raw.as_ref(), b"tok-123");
+
+    // Backward-compatible with raw legacy bytes, falling back to $USER when absent.
+    let (legacy_acct, legacy_raw) = keychain::decode_keychain_payload(b"raw-legacy", Some("bob"));
+    assert_eq!(legacy_acct.as_deref(), Some("bob"));
+    assert_eq!(legacy_raw.as_ref(), b"raw-legacy");
+
+    // Windows CRED_MAX_CREDENTIAL_BLOB_SIZE (2560 bytes) enforcement.
+    assert_eq!(
+        keychain::validate_windows_cred_blob_len(&[0u8; 2560]),
+        Ok(2560)
+    );
+    let err = keychain::validate_windows_cred_blob_len(&[0u8; 2561]).unwrap_err();
+    assert!(err.contains("2560"), "{err}");
+}
+
+struct FailOnTargetWriteKeychain {
+    inner: std::sync::Mutex<Option<Vec<u8>>>,
+    fail_on: Vec<u8>,
+}
+
+impl KeychainBackend for FailOnTargetWriteKeychain {
+    fn read(&self) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap().clone()
+    }
+    fn write(&self, data: &[u8]) -> Result<(), String> {
+        if data == self.fail_on.as_slice() {
+            return Err("simulated keychain write failure".to_string());
+        }
+        *self.inner.lock().unwrap() = Some(data.to_vec());
+        Ok(())
+    }
+    fn delete(&self) -> Result<bool, String> {
+        Ok(self.inner.lock().unwrap().take().is_some())
+    }
+}
+
+#[test]
+fn test_switch_rollback_restores_previous_profile_on_target_restore_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path().join(".zastava/claude_profiles");
+    let claude_dir = temp.path().join("Claude");
+    let home = temp.path().join("home");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::create_dir_all(home.join(".claude")).unwrap();
+
+    fs::write(claude_dir.join("Cookies"), "p1-cookies").unwrap();
+    fs::write(home.join(".claude/.credentials.json"), "p1-cli-creds").unwrap();
+
+    let kc = FailOnTargetWriteKeychain {
+        inner: std::sync::Mutex::new(Some(b"kc-p1".to_vec())),
+        fail_on: b"kc-p2-boom".to_vec(),
+    };
+    let dirs = vec![claude_dir.clone()];
+    let list = list_claude_profiles_in(&storage, &claude_dir, None).unwrap();
+    let p1_device = list.profiles[0].isolated_device_id.clone();
+    let p2_id = create_claude_profile_in(&storage, &claude_dir, "P2", None, None, None)
+        .unwrap()
+        .profiles[1]
+        .id
+        .clone();
+
+    // Seed P2 snapshot with a keychain blob that will fail when restoring P2.
+    let p2_snap = storage.join(&p2_id).join("snapshot");
+    fs::create_dir_all(&p2_snap).unwrap();
+    fs::write(p2_snap.join("Cookies"), "p2-cookies").unwrap();
+    fs::write(p2_snap.join("cli_keychain.bin"), b"kc-p2-boom").unwrap();
+    // Mark P2 as having a saved session in profiles.json.
+    let pjson = storage.join("profiles.json");
+    let mut st: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&pjson).unwrap()).unwrap();
+    st["profiles"][1]["has_saved_session"] = serde_json::json!(true);
+    fs::write(&pjson, serde_json::to_string_pretty(&st).unwrap()).unwrap();
+
+    let err = profiles_store::switch_claude_profile_in_with_dirs_and_keychain(
+        &storage,
+        &dirs,
+        Some(&home),
+        &kc,
+        &p2_id,
+    )
+    .unwrap_err();
+    assert!(err.contains("simulated keychain write failure"), "{err}");
+
+    // Active state must be rolled back to default (P1) on disk, keychain, and metadata!
+    let after = list_claude_profiles_in(&storage, &claude_dir, None).unwrap();
+    assert_eq!(after.active_profile_id, "default");
+    assert_eq!(
+        fs::read_to_string(claude_dir.join("Cookies")).unwrap(),
+        "p1-cookies"
+    );
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/.credentials.json")).unwrap(),
+        "p1-cli-creds"
+    );
+    assert_eq!(kc.read().as_deref(), Some(b"kc-p1".as_slice()));
+    let reg = fs::read_to_string(claude_dir.join("ant-device-registry.json")).unwrap();
+    assert!(reg.contains(&p1_device), "{reg}");
+}
+
+#[test]
+fn test_delete_active_profile_in_with_dirs_switches_across_multi_dirs() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path().join(".zastava/claude_profiles");
+    let (dir1, dir2) = (temp.path().join("Claude1"), temp.path().join("Claude2"));
+    fs::create_dir_all(&dir1).unwrap();
+    fs::create_dir_all(&dir2).unwrap();
+    fs::write(dir1.join("Cookies"), "d1-c1").unwrap();
+    fs::write(dir2.join("Cookies"), "d2-c1").unwrap();
+
+    let _ = list_claude_profiles_in(&storage, &dir1, None).unwrap();
+    let p2_id = create_claude_profile_in(&storage, &dir1, "P2", None, None, None)
+        .unwrap()
+        .profiles[1]
+        .id
+        .clone();
+    let dirs = vec![dir1.clone(), dir2.clone()];
+    switch_claude_profile_in_with_dirs(&storage, &dirs, None, &p2_id).unwrap();
+    fs::write(dir1.join("Cookies"), "d1-c2").unwrap();
+    fs::write(dir2.join("Cookies"), "d2-c2").unwrap();
+
+    let after = delete_claude_profile_in_with_dirs(&storage, &dirs, None, &p2_id).unwrap();
+    assert_eq!(after.active_profile_id, "default");
+    assert_eq!(fs::read_to_string(dir1.join("Cookies")).unwrap(), "d1-c1");
+    assert_eq!(fs::read_to_string(dir2.join("Cookies")).unwrap(), "d2-c1");
+}

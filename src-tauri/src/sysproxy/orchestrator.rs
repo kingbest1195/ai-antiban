@@ -475,7 +475,7 @@ pub fn is_wininet_heal_suspended() -> bool {
 /// the baseline to restore, never lost. Returns `true` when something was re-applied.
 pub fn refresh_if_services_changed() -> bool {
     // Cheap early exit; the real decision is taken again under the lock (`refresh_with`).
-    if !is_sysproxy_active() {
+    if !is_sysproxy_active() || super::platform::is_configd_backoff_active() {
         return false;
     }
     match with_journal("refresh_sysproxy", |j, p| refresh_with(state(), j, p)) {

@@ -68,7 +68,7 @@ pub(super) fn clean_claude_auth_artifacts_with_keychain(
         removed += clean_xdg_claude_auth(home).len();
         removed += clean_cli_telemetry_artifacts(home).len();
     }
-    if keychain.delete().unwrap_or(false) {
+    if keychain.delete()? {
         removed += 1;
     }
     Ok(removed)
@@ -233,10 +233,9 @@ pub(super) fn restore_claude_session_with_home_and_keychain(
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            if fs::copy(&cli_creds_snap, &dst).is_ok() {
-                restrict_to_owner(&dst);
-                restored += 1;
-            }
+            fs::copy(&cli_creds_snap, &dst).map_err(|e| e.to_string())?;
+            restrict_to_owner(&dst);
+            restored += 1;
         }
         let cli_oauth_snap = snapshot_dir.join(SNAPSHOT_CLI_OAUTH);
         if is_regular_file(&cli_oauth_snap)
@@ -253,7 +252,8 @@ pub(super) fn restore_claude_session_with_home_and_keychain(
             for name in XDG_CLAUDE_AUTH_FILES {
                 let src = xdg_snap.join(name);
                 let dst = xdg_dst.join(name);
-                if is_regular_file(&src) && fs::copy(&src, &dst).is_ok() {
+                if is_regular_file(&src) {
+                    fs::copy(&src, &dst).map_err(|e| e.to_string())?;
                     restrict_to_owner(&dst);
                     restored += 1;
                 }

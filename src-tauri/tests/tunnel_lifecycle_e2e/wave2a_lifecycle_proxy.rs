@@ -475,6 +475,27 @@ async fn e2e_fail_closed_suspend_and_resume_hooks_and_uninstall_cleanup() {
     .unwrap();
     assert_eq!(active_mixed_port_addr(), None);
 
+    // Non-Core-Tunnel (v4.3.0 baseline: Stopped backend, active_mixed_port_addr() == None)
+    // must NEVER latch TUNNEL_FAIL_CLOSED = true when kill-switch / suspend / resume runs.
+    let v43_rt = TunnelRuntime::with_backend(Arc::new(FakeTunnelBackend::new()));
+    guard.set_manual_killswitch(true, &state).await;
+    zastava_lib::tunnel::notify_tunnel_fail_closed_suspend();
+    assert!(!is_tunnel_fail_closed());
+    assert!(
+        suspend_tunnel_for_fail_closed(&state, Some(&guard), &v43_rt)
+            .await
+            .is_none()
+    );
+    assert!(!is_tunnel_fail_closed());
+    guard.set_manual_killswitch(false, &state).await;
+    zastava_lib::tunnel::notify_tunnel_fail_closed_resume();
+    assert!(
+        resume_tunnel_if_eligible(&state, Some(&guard), &v43_rt)
+            .await
+            .is_none()
+    );
+    assert!(!is_tunnel_fail_closed());
+
     // --cleanup --wait helper cleans stale runtime config and clears mixed_port
     let tunnel_dir = dir.path().join("tunnel");
     fs::create_dir_all(&tunnel_dir).unwrap();
@@ -545,6 +566,18 @@ async fn e2e_lifecycle_lock_serializes_concurrent_suspend_and_resume_without_dou
                 self.enter();
                 tokio::time::sleep(std::time::Duration::from_millis(35)).await;
                 let res = self.inner.stop().await;
+                self.exit();
+                res
+            })
+        }
+        fn stop_keeping_fail_closed<'a>(
+            &'a self,
+            reason: &'a str,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async move {
+                self.enter();
+                tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+                let res = self.inner.stop_keeping_fail_closed(reason).await;
                 self.exit();
                 res
             })

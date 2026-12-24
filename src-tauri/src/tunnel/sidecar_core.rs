@@ -195,14 +195,7 @@ impl SidecarCore {
 
     pub async fn abort_if_fail_closed(&self, err: TunnelError) -> TunnelError {
         if let TunnelError::FailClosedActive(ref reason) = err {
-            let _ = self.stop().await;
-            let changed = {
-                let mut g = self.inner.lock().await;
-                g.status.fail_closed_active = true;
-                g.status.last_error = Some(reason.clone());
-                g.take_changed()
-            };
-            self.emit(changed);
+            let _ = self.stop_keeping_fail_closed(reason).await;
         }
         err
     }
@@ -233,6 +226,9 @@ impl SidecarCore {
     pub async fn select_node(&self, group: &str, node: &str) -> Result<(), TunnelError> {
         let (clash_api, _) = self.running_clash_api().await?;
         clash_api.select_proxy_node(group, node).await?;
+        if group.trim() != "ZASTAVA_PROXY" {
+            return Ok(());
+        }
         let trimmed = node.trim().to_string();
         let changed = {
             let mut g = self.inner.lock().await;
@@ -251,6 +247,11 @@ impl SidecarCore {
         Ok(())
     }
 
+    pub async fn test_node_delay(&self, node: &str, timeout_ms: u32) -> Result<u32, TunnelError> {
+        let (clash_api, _) = self.running_clash_api().await?;
+        clash_api.test_proxy_delay(node, timeout_ms).await
+    }
+
     pub async fn reset_connections(&self, hosts: &[String]) -> Result<usize, TunnelError> {
         match self.running_clash_api().await {
             Ok((api, _)) => api.reset_connections_for_hosts(hosts).await,
@@ -260,6 +261,17 @@ impl SidecarCore {
     }
 
     pub async fn stop(&self) -> Result<(), TunnelError> {
+        self.stop_with_fail_closed(None).await
+    }
+
+    pub async fn stop_keeping_fail_closed(&self, reason: &str) -> Result<(), TunnelError> {
+        self.stop_with_fail_closed(Some(reason.to_string())).await
+    }
+
+    async fn stop_with_fail_closed(
+        &self,
+        fail_closed_reason: Option<String>,
+    ) -> Result<(), TunnelError> {
         abort_poller(&self.poller, true).await;
         if let Some(h) = self
             .watchdog
@@ -274,9 +286,18 @@ impl SidecarCore {
             g.intentional_stop = true;
             g.status.state = TunnelLifecycleState::Stopped;
             g.clear_runtime();
-            g.status.fail_closed_active = false;
-            g.status.integrity_error = None;
-            g.status.last_error = None;
+            match fail_closed_reason {
+                Some(reason) => {
+                    g.status.fail_closed_active = true;
+                    g.status.integrity_error = None;
+                    g.status.last_error = Some(reason);
+                }
+                None => {
+                    g.status.fail_closed_active = false;
+                    g.status.integrity_error = None;
+                    g.status.last_error = None;
+                }
+            }
             let changed = g.take_changed();
             (
                 g.child.take(),

@@ -20,14 +20,28 @@ use super::policy::{
 use super::types::{Baseline, Env, Gate, GuardCtx, Inner, NetworkGuard, Pending};
 
 impl NetworkGuard {
+    pub(super) fn local_route_fingerprint_with(
+        &self,
+        proxy_url: Option<String>,
+        active_node: Option<String>,
+    ) -> String {
+        let upstream = match (proxy_url, active_node) {
+            (Some(p), Some(n)) => Some(format!("{p}#node:{n}")),
+            (Some(p), None) => Some(p),
+            (None, Some(n)) => Some(format!("node:{n}")),
+            (None, None) => None,
+        };
+        self.compute_route_fp(upstream.as_deref())
+    }
+
     /// Computes the current local route fingerprint, isolating unit tests from global
     /// `sysproxy::set_chained_proxy` mutations in parallel `sysproxy` unit test threads.
     pub(super) fn current_local_route_fingerprint(&self) -> String {
         #[cfg(test)]
-        let chained: Option<String> = None;
+        let proxy_url = crate::tunnel::active_mixed_port_addr().map(|a| format!("http://{a}"));
         #[cfg(not(test))]
-        let chained = crate::sysproxy::get_chained_proxy();
-        self.compute_route_fp(chained.as_deref())
+        let proxy_url = crate::auditor::network::NetworkResolver::effective_local_proxy_url();
+        self.local_route_fingerprint_with(proxy_url, crate::tunnel::active_tunnel_node())
     }
 
     /// Fast synchronous check (<0.1ms, zero subprocesses) returning `true` when the local

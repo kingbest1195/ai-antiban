@@ -65,6 +65,20 @@ export const tunnel = {
     nodeHintReserve:
       "Чтобы зафиксировать другой сервер вручную, выберите «Только один сервер».",
   },
+  servers: {
+    title: "Серверы профиля",
+    pingBtn: "Проверить пинг",
+    pingBusy: "Проверяем…",
+    refreshBtn: "Обновить подписку",
+    refreshBusy: "Обновляем…",
+    refreshSuccessTitle: "Подписка обновлена",
+    pingUnavailable: "недоступен",
+    pingUnknown: "—",
+    pingMs: (ms: number) => `${ms} мс`,
+    backupBadge: "Резерв",
+    autoFallbackClickHint:
+      "Включён резерв при обрыве — выбор сервера переключит режим на «Только один сервер».",
+  },
   systemTunnel: {
     badgeElevated: "Системный перехват активен",
     badgeAvailable: "Системный перехват доступен",

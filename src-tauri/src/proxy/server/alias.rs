@@ -463,7 +463,7 @@ impl ProxyServer {
             .and_then(|r| r)
             .map(UpstreamStream::Plain)
         } else {
-            self.connect_ai_transit_with_port(host, port, self.main_gateway_port())
+            self.connect_via_chained_or_direct(host, port, self.main_gateway_port(), false)
                 .await
         }
     }

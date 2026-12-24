@@ -296,7 +296,7 @@ fn f06_terminal_opened_before_vs_after_cli_protection_enabled() {
     );
     let term_ai_only = app(&snap_ai_only, "terminal");
     assert!(term_ai_only.running);
-    assert_eq!(term_ai_only.status, CoverageStatus::Configured);
+    assert_eq!(term_ai_only.status, CoverageStatus::Off);
     assert_eq!(term_ai_only.needs_reopen_hint, None);
     assert!(
         !term_ai_only
@@ -321,7 +321,7 @@ fn f06_terminal_opened_before_vs_after_cli_protection_enabled() {
 
     let term_old = app(&snap_enabled, "terminal");
     assert!(term_old.running);
-    assert_eq!(term_old.status, CoverageStatus::Configured);
+    assert_eq!(term_old.status, CoverageStatus::Off);
     assert_eq!(
         term_old.needs_reopen_hint.as_deref(),
         Some(TERMINAL_REOPEN_HINT)

@@ -43,9 +43,15 @@ unsafe extern "C" {
     fn IONotificationPortDestroy(notify: *mut c_void);
 }
 
+#[repr(C)]
+struct CFArrayCallBacks {
+    _opaque: [usize; 5],
+}
+
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopDefaultMode: *const c_void;
+    static kCFTypeArrayCallBacks: CFArrayCallBacks;
     fn CFRunLoopGetCurrent() -> *mut c_void;
     fn CFRunLoopAddSource(rl: *mut c_void, source: *mut c_void, mode: *const c_void);
     fn CFRunLoopRun();
@@ -58,7 +64,7 @@ unsafe extern "C" {
         alloc: *const c_void,
         values: *const *const c_void,
         num_values: isize,
-        callbacks: *const c_void,
+        callbacks: *const CFArrayCallBacks,
     ) -> *const c_void;
     fn CFRelease(cf: *const c_void);
 }
@@ -181,7 +187,7 @@ unsafe fn register_sc_dynamic_store(
                 ptr::null(),
                 cf_keys.as_ptr(),
                 cf_keys.len() as isize,
-                ptr::null(),
+                &raw const kCFTypeArrayCallBacks,
             )
         };
         if !arr.is_null() {

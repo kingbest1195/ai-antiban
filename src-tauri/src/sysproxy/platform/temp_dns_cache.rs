@@ -45,7 +45,7 @@ impl<T: Clone> Drop for LeaderGuard<'_, T> {
 
 enum Claim<T> {
     Hit(T),
-    Follower(Arc<FlightSlot<T>>),
+    Follower(u64, Arc<FlightSlot<T>>),
     Leader(u64, Arc<FlightSlot<T>>),
 }
 
@@ -71,31 +71,43 @@ impl<T: Clone> TtlSingleflightCache<T> {
         now: impl Fn() -> Instant,
         fetch: impl FnOnce() -> PResult<T>,
     ) -> PResult<T> {
-        let claim = {
-            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let t_now = now();
-            if let Some((fetched_at, ref val)) = st.cached {
-                if t_now.saturating_duration_since(fetched_at) < self.ttl {
-                    Claim::Hit(val.clone())
+        let (my_epoch, flight_slot) = loop {
+            let claim = {
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let t_now = now();
+                if let Some((fetched_at, ref val)) = st.cached {
+                    if t_now.saturating_duration_since(fetched_at) < self.ttl {
+                        Claim::Hit(val.clone())
+                    } else {
+                        st.cached = None;
+                        Self::claim_flight(&mut st)
+                    }
                 } else {
-                    st.cached = None;
                     Self::claim_flight(&mut st)
                 }
-            } else {
-                Self::claim_flight(&mut st)
-            }
-        };
+            };
 
-        let (my_epoch, flight_slot) = match claim {
-            Claim::Hit(v) => return Ok(v),
-            Claim::Follower(wait_slot) => {
-                let mut done = wait_slot.done.lock().unwrap_or_else(|e| e.into_inner());
-                while done.is_none() {
-                    done = wait_slot.cv.wait(done).unwrap_or_else(|e| e.into_inner());
+            match claim {
+                Claim::Hit(v) => return Ok(v),
+                Claim::Follower(flight_epoch, wait_slot) => {
+                    let res = {
+                        let mut done = wait_slot.done.lock().unwrap_or_else(|e| e.into_inner());
+                        while done.is_none() {
+                            done = wait_slot.cv.wait(done).unwrap_or_else(|e| e.into_inner());
+                        }
+                        done.clone().unwrap_or(Err(PlatformError::Failed(self.op)))
+                    };
+                    let current_epoch = {
+                        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                        st.epoch
+                    };
+                    if flight_epoch != current_epoch {
+                        continue;
+                    }
+                    return res;
                 }
-                return done.clone().unwrap_or(Err(PlatformError::Failed(self.op)));
+                Claim::Leader(ep, slot) => break (ep, slot),
             }
-            Claim::Leader(ep, slot) => (ep, slot),
         };
 
         let mut guard = LeaderGuard {
@@ -131,10 +143,8 @@ impl<T: Clone> TtlSingleflightCache<T> {
     }
 
     fn claim_flight(st: &mut CacheState<T>) -> Claim<T> {
-        if let Some((flight_epoch, ref existing)) = st.in_flight
-            && flight_epoch == st.epoch
-        {
-            return Claim::Follower(Arc::clone(existing));
+        if let Some((flight_epoch, ref existing)) = st.in_flight {
+            return Claim::Follower(flight_epoch, Arc::clone(existing));
         }
         let new_slot = Arc::new(FlightSlot {
             done: Mutex::new(None),
@@ -149,7 +159,8 @@ impl<T: Clone> TtlSingleflightCache<T> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.cached = None;
         st.epoch = st.epoch.wrapping_add(1);
-        st.in_flight = None;
+        // Keep `st.in_flight` while a leader is active so overlapping invalidations during
+        // Wi-Fi flaps never cause concurrent scutil/networksetup stampedes on configd.
     }
 
     fn abort_flight(&self, my_epoch: u64, flight_slot: &Arc<FlightSlot<T>>) {

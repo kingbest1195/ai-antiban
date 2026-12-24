@@ -25,13 +25,15 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::Path;
 
+pub use cmd_timeout::is_configd_backoff_active;
 pub use diagnostics::{
     clear_last_os_error, collect_os_diagnostic_snapshot, last_os_error, write_text_to_clipboard,
 };
 pub use dns::{
-    DnsDict, SetupDnsEntry, extract_active_service_ids, has_physical_temp_dns_override,
-    has_physical_temp_dns_override_active, parse_getdnsservers, parse_getsearchdomains,
-    parse_scutil_dns,
+    DnsDict, SetupDnsEntry, build_batched_scutil_dns_script, extract_active_service_ids,
+    extract_setup_dns_service_ids, has_physical_temp_dns_override,
+    has_physical_temp_dns_override_active, parse_batched_scutil_dns_output, parse_getdnsservers,
+    parse_getsearchdomains, parse_scutil_dns,
 };
 pub use macos::{
     classify_service, classify_services, is_admin_auth_error, is_virtual_or_non_routable_service,

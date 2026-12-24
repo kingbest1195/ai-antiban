@@ -203,6 +203,73 @@ pub async fn set_route_enabled(
     Ok(snapshot(&state).await)
 }
 
+pub async fn bind_provider_route_core(
+    provider: &str,
+    route_id: Option<&str>,
+    state: &AppContext,
+    guard: &proxy::NetworkGuard,
+    runtime: &super::tunnel::TunnelRuntime,
+) -> Result<RoutesSnapshot, String> {
+    let provider = canonical_provider(provider)?;
+    let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    if route_id == Some(routing::DIRECT_ROUTE_ID) {
+        let st = runtime
+            .backend()
+            .status()
+            .await
+            .map_err(|e| e.to_string())?;
+        if st.state == crate::tunnel::TunnelLifecycleState::Running {
+            let split_tunnel_mode = state.get_data().await.split_tunnel_mode;
+            let tun_mode = st.tun_elevated
+                || st.active_backend == crate::tunnel::TunnelActiveBackend::TunGated;
+            let split_sidecar = st.active_backend
+                == crate::tunnel::TunnelActiveBackend::MixedPortSidecar
+                && split_tunnel_mode;
+            let has_external_vpn = crate::sysproxy::get_chained_proxy().is_some()
+                || crate::sysproxy::is_os_pac_deferred()
+                || (!tun_mode && crate::proxy::coverage::is_vpn_connected());
+            if (tun_mode || split_sidecar) && !has_external_vpn {
+                return Err(
+                    "Отключите встроенный туннель или выберите сервер — «Через ваш VPN» без внешнего VPN отправит запросы с домашнего IP"
+                        .to_string(),
+                );
+            }
+        }
+    }
+    {
+        let mut w = state.write().await;
+        if let Some(id) = route_id {
+            if id != routing::DIRECT_ROUTE_ID && !w.routes.iter().any(|r| r.id == id) {
+                return Err(format!("unknown route id: {id}"));
+            }
+            w.provider_routes
+                .insert(provider.to_string(), id.to_string());
+        } else {
+            w.provider_routes.remove(provider);
+        }
+        w.v50.provider_tunnel_nodes.remove(provider);
+    }
+    state
+        .bind_provider_route(provider, route_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    release_routed_blocks(state, guard).await;
+    let is_routed = matches!(
+        state.route_selection(provider).await,
+        routing::RouteSelection::Route(_)
+    );
+    guard.sync_provider_route_change(provider, is_routed);
+    let clash_target = if route_id == Some(routing::DIRECT_ROUTE_ID) {
+        "DIRECT"
+    } else {
+        "ZASTAVA_PROXY"
+    };
+    runtime
+        .sync_provider_group_if_running(provider, clash_target)
+        .await?;
+    Ok(snapshot(state).await)
+}
+
 #[tauri::command]
 pub async fn bind_provider_route(
     provider: String,
@@ -211,20 +278,12 @@ pub async fn bind_provider_route(
     state: tauri::State<'_, AppContext>,
     guard: tauri::State<'_, std::sync::Arc<proxy::NetworkGuard>>,
 ) -> Result<RoutesSnapshot, String> {
-    let provider = canonical_provider(&provider)?;
-    state
-        .bind_provider_route(provider, route_id.as_deref())
-        .await
-        .map_err(|e| e.to_string())?;
-    release_routed_blocks(&state, &guard).await;
-    let is_routed = matches!(
-        state.route_selection(provider).await,
-        routing::RouteSelection::Route(_)
-    );
-    guard.sync_provider_route_change(provider, is_routed);
+    let runtime = super::tunnel::global_tunnel_runtime_for(Some(&app));
+    let snap =
+        bind_provider_route_core(&provider, route_id.as_deref(), &state, &guard, runtime).await?;
     let data = state.get_data().await;
     sync_route_change_runtime(&data, Some(&app)).await;
-    Ok(snapshot(&state).await)
+    Ok(snap)
 }
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { humanizeErrorText } from "../../shared/errors";
+import { humanizeAppError, humanizeErrorText } from "../../shared/errors";
 import type { AppStateData, ProviderId, RoutesSnapshot } from "../../types";
+import type { TunnelStatusDto } from "../../types/tunnel";
 import {
   activateProToken,
   bindProviderRoute,
@@ -12,6 +13,7 @@ import {
   refreshRouteSubscription,
   removeRoute,
   setDefaultRoute,
+  setProviderTunnelNode,
   setRouteEnabled,
   stopTunnel,
   testRoute,
@@ -353,6 +355,18 @@ export function useConnectScreen({
     });
   };
 
+  const formatBindError = (err: unknown): string => {
+    const humanized = humanizeAppError(err, { hideIpMode });
+    if (
+      humanized.code === "UNKNOWN_ERROR" &&
+      humanized.rawDetail &&
+      humanized.rawDetail !== "UNKNOWN_ERROR"
+    ) {
+      return humanized.rawDetail;
+    }
+    return `${humanized.title}. ${humanized.description}`;
+  };
+
   const handleBindProvider = async (provider: ProviderId, target: string) => {
     quarantine.guardRouteSwitch(async () => {
       try {
@@ -360,7 +374,28 @@ export function useConnectScreen({
         await refresh(provider);
         onToast(copy.routes.toast.boundSuccess, copy.routes.toast.boundSuccessText(copy.routes.services[provider]), "success");
       } catch (err: unknown) {
-        onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
+        onToast(copy.routes.toast.boundError, formatBindError(err), "error");
+      }
+    });
+  };
+
+  const handleBindProviderTunnelNode = async (
+    provider: ProviderId,
+    node: string | null,
+    onTunnelStatus?: (next: TunnelStatusDto) => void,
+  ) => {
+    quarantine.guardRouteSwitch(async () => {
+      try {
+        const next = await setProviderTunnelNode(provider, node);
+        onTunnelStatus?.(next);
+        await refresh(provider);
+        onToast(
+          copy.routes.toast.boundSuccess,
+          copy.routes.toast.boundSuccessText(copy.routes.services[provider]),
+          "success",
+        );
+      } catch (err: unknown) {
+        onToast(copy.routes.toast.boundError, formatBindError(err), "error");
       }
     });
   };
@@ -436,7 +471,7 @@ export function useConnectScreen({
     handleSubmitRouteOrPro, handleAddKey, handleSwitchToUserVpn,
     handleToggleRoute, handleChooseStopAndBlock, handleChooseDirect,
     handleConfirmProfileReset, handleTestRoute, handleRefreshSubscription,
-    handleRemoveRoute, handleSetDefaultRoute, handleBindProvider,
+    handleRemoveRoute, handleSetDefaultRoute, handleBindProvider, handleBindProviderTunnelNode,
     handleResetActiveProfileRoute, handleResetAllDangling,
     handleLegacyToggle, handleLegacyDisconnect,
   };

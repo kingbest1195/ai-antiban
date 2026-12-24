@@ -84,28 +84,6 @@ async fn spawn_untrusted_tls_stub(cn: &str, san: &str) -> (String, Arc<AtomicUsi
     (format!("https://127.0.0.1:{port}/"), hits)
 }
 
-async fn spawn_http_ok_stub(body: &'static str) -> (String, Arc<AtomicUsize>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let hits_bg = Arc::clone(&hits);
-    tokio::spawn(async move {
-        while let Ok((mut s, _)) = listener.accept().await {
-            hits_bg.fetch_add(1, Ordering::SeqCst);
-            tokio::spawn(async move {
-                let mut buf = [0u8; 512];
-                let _ = s.read(&mut buf).await;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = s.write_all(resp.as_bytes()).await;
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}/cdn-cgi/trace"), hits)
-}
-
 #[tokio::test]
 async fn concurrent_probe_races_trace_and_ipify_without_sequential_stall() {
     // Slow CF trace (500ms) + fast ipify (instant) -> resolves in <250ms.
@@ -180,11 +158,57 @@ async fn concurrent_probe_races_trace_and_ipify_without_sequential_stall() {
     assert!(outcome2.network_error);
 }
 
+static PROBE_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct ProbeCooldownResetGuard;
+impl Drop for ProbeCooldownResetGuard {
+    fn drop(&mut self) {
+        reset_probe_mitm_cooldowns_for_test();
+    }
+}
+
 #[tokio::test]
 async fn partial_and_full_tls_mitm_enforce_cooldown_and_prevent_false_offline() {
+    let _lock = PROBE_TEST_MUTEX.lock().await;
+    reset_probe_mitm_cooldowns_for_test();
+    let _reset = ProbeCooldownResetGuard;
+
     let (ipify_mitm_url, ipify_hits) =
         spawn_untrusted_tls_stub("Kaspersky AV Root", "127.0.0.1").await;
-    let (cf_ok_url, cf_hits) = spawn_http_ok_stub("fl=1\nip=198.51.100.55\nloc=DE\n").await;
+    let ipify_cd_key = format!("standalone:{}", host_port_key(&ipify_mitm_url));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cf_port = listener.local_addr().unwrap().port();
+    let cf_hits = Arc::new(AtomicUsize::new(0));
+    let cf_hits_bg = Arc::clone(&cf_hits);
+    let ipify_cd_key_bg = ipify_cd_key.clone();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let n = cf_hits_bg.fetch_add(1, Ordering::SeqCst);
+            let cd_key = ipify_cd_key_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf).await;
+                if n == 0 {
+                    // Wait until the concurrent MITM leg records its cooldown before answering,
+                    // eliminating tokio::select! cancellation races under parallel CPU load.
+                    for _ in 0..100 {
+                        if probe_cooldown().is_active(&cd_key, Instant::now()) {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                }
+                let body = "fl=1\nip=198.51.100.55\nloc=DE\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    let cf_ok_url = format!("http://127.0.0.1:{cf_port}/cdn-cgi/trace");
     let client = build_probe_client(None).unwrap();
 
     // Partial MITM: ipify fails with UnknownIssuer, 1.1.1.1 succeeds; 2nd call skips ipify via 60s cooldown.
@@ -222,6 +246,9 @@ async fn partial_and_full_tls_mitm_enforce_cooldown_and_prevent_false_offline() 
 
 #[tokio::test]
 async fn guard_emits_throttled_tls_mitm_event_and_keeps_trusted_session_open() {
+    let _lock = PROBE_TEST_MUTEX.lock().await;
+    reset_probe_mitm_cooldowns_for_test();
+    let _reset = ProbeCooldownResetGuard;
     let state = AppState::new_in_memory();
     state.allow_provider_for_session("anthropic").await.unwrap();
     let io = Arc::new(RecordingIo::default());
@@ -328,4 +355,50 @@ async fn guard_emits_throttled_tls_mitm_event_and_keeps_trusted_session_open() {
     assert!(state.is_provider_session_allowed("anthropic").await);
     assert!(!abort_rx.has_changed().unwrap_or(false));
     assert_eq!(io.count("guard://tls-mitm-detected"), 1);
+}
+
+#[tokio::test]
+async fn probe_ip_outcome_routes_through_active_mixed_port() {
+    // Stub HTTP proxy pretending to be Core Tunnel's mixed_port.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let body = "fl=1\nip=198.51.100.200\nloc=NL\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let mixed_url = crate::auditor::network::NetworkResolver::effective_local_proxy_url_from(
+        Some(std::net::SocketAddr::from(([127, 0, 0, 1], proxy_port))),
+        Some("http://127.0.0.1:10808".to_string()),
+    );
+    assert_eq!(
+        mixed_url.as_deref(),
+        Some(format!("http://127.0.0.1:{proxy_port}").as_str())
+    );
+
+    let guard = Arc::new(NetworkGuard::new());
+    guard.set_probe_urls_for_test(
+        "http://192.0.2.1/cdn-cgi/trace".to_string(),
+        "http://192.0.2.2/".to_string(),
+    );
+
+    let outcome = guard.probe_ip_outcome_with_proxy(mixed_url).await;
+    assert_eq!(outcome.ip.as_deref(), Some("198.51.100.200"));
+    assert!(
+        hits.load(Ordering::SeqCst) >= 1,
+        "probe_ip_outcome must route through active_mixed_port_addr()"
+    );
 }

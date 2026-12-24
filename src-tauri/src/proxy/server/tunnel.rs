@@ -101,7 +101,7 @@ impl ProxyServer {
             .await
     }
 
-    async fn connect_via_chained_or_direct(
+    pub(super) async fn connect_via_chained_or_direct(
         &self,
         host: &str,
         port: u16,

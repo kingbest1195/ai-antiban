@@ -171,6 +171,7 @@ impl NetworkGuard {
     fn spawn_wake_sysproxy_refresh(&self, env: &Env) {
         if !crate::sysproxy::os_effects_enabled()
             || !crate::sysproxy::is_sysproxy_active()
+            || crate::sysproxy::is_configd_backoff_active()
             || self.sysproxy_sync_in_flight.swap(true, Ordering::SeqCst)
         {
             return;
@@ -179,16 +180,30 @@ impl NetworkGuard {
             self.sysproxy_sync_in_flight.store(false, Ordering::SeqCst);
             return;
         };
+        struct ResetFlag(Option<std::sync::Weak<NetworkGuard>>);
+        impl Drop for ResetFlag {
+            fn drop(&mut self) {
+                if let Some(weak) = &self.0
+                    && let Some(g) = weak.upgrade()
+                {
+                    g.sysproxy_sync_in_flight.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+        let reset = ResetFlag(self.self_weak.get().cloned());
         let env_clone = env.clone();
-        let guard_weak = self.self_weak.get().cloned();
         handle.spawn(async move {
-            let _ = tokio::task::spawn_blocking(crate::sysproxy::refresh_if_services_changed).await;
-            let flags = crate::sysproxy::read_runtime_protection_flags().await;
-            env_clone.auditor.set_protection_flags(flags);
-            if let Some(weak) = guard_weak
-                && let Some(g) = weak.upgrade()
+            let _reset = reset;
+            #[cfg(target_os = "macos")]
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            if !crate::sysproxy::is_shutdown_cleanup_completed()
+                && !crate::sysproxy::is_configd_backoff_active()
+                && crate::sysproxy::is_sysproxy_active()
             {
-                g.sysproxy_sync_in_flight.store(false, Ordering::SeqCst);
+                let _ =
+                    tokio::task::spawn_blocking(crate::sysproxy::refresh_if_services_changed).await;
+                let flags = crate::sysproxy::read_runtime_protection_flags().await;
+                env_clone.auditor.set_protection_flags(flags);
             }
         });
     }

@@ -21,10 +21,10 @@ pub use device_registry::{
     resolve_claude_desktop_dir_for_platform,
 };
 pub use profiles_store::{
-    create_claude_profile_in, delete_claude_profile_in, delete_claude_profile_in_with_home,
-    list_claude_profiles_in, switch_claude_profile_in, switch_claude_profile_in_with_dirs,
-    switch_claude_profile_in_with_home, update_profile_bound_ip_in,
-    update_profile_bound_upstream_in,
+    create_claude_profile_in, delete_claude_profile_in, delete_claude_profile_in_with_dirs,
+    delete_claude_profile_in_with_home, list_claude_profiles_in, switch_claude_profile_in,
+    switch_claude_profile_in_with_dirs, switch_claude_profile_in_with_home,
+    update_profile_bound_ip_in, update_profile_bound_upstream_in,
 };
 pub use route_sync::{
     active_profile_binding_state_in, mark_profiles_route_removed_in,
@@ -120,24 +120,30 @@ pub fn create_claude_profile(
     )
 }
 
-pub fn switch_claude_profile(target_id: &str) -> Result<ProfileSwitchResult, String> {
-    let _ = safe_logout::close_claude_processes();
-    let storage_dir = default_profiles_storage_dir();
+fn resolve_anthropic_claude_dirs() -> Vec<PathBuf> {
     let mut claude_dirs =
         resolve_ai_app_data_dirs(crate::auditor::geo_matrix::ProviderId::Anthropic);
     if claude_dirs.is_empty() {
         claude_dirs
             .push(default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude")));
     }
+    claude_dirs
+}
+
+pub fn switch_claude_profile(target_id: &str) -> Result<ProfileSwitchResult, String> {
+    let _ = safe_logout::close_claude_processes();
+    let storage_dir = default_profiles_storage_dir();
+    let claude_dirs = resolve_anthropic_claude_dirs();
     let home_dir = get_user_home_dir();
     switch_claude_profile_in_with_dirs(&storage_dir, &claude_dirs, home_dir.as_deref(), target_id)
 }
 
 pub fn delete_claude_profile(profile_id: &str) -> Result<ClaudeProfileListResponse, String> {
+    let _ = safe_logout::close_claude_processes();
     let storage_dir = default_profiles_storage_dir();
-    let claude_dir = default_claude_desktop_dir().unwrap_or_else(|| PathBuf::from("mock_claude"));
+    let claude_dirs = resolve_anthropic_claude_dirs();
     let home_dir = get_user_home_dir();
-    delete_claude_profile_in_with_home(&storage_dir, &claude_dir, home_dir.as_deref(), profile_id)
+    delete_claude_profile_in_with_dirs(&storage_dir, &claude_dirs, home_dir.as_deref(), profile_id)
 }
 
 pub fn update_profile_bound_ip(

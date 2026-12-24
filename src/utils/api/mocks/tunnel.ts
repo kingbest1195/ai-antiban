@@ -3,6 +3,8 @@ import type {
   CoreTunnelTransportMode,
   FailoverPolicy,
   ImportedTunnelProfileDto,
+  TunnelNodeDto,
+  TunnelNodePingDto,
   TunnelStatusDto,
 } from "../../../types/tunnel";
 import { mockOption } from "./state";
@@ -10,18 +12,49 @@ import { mockOption } from "./state";
 export const MOCK_TUNNEL_STATUS_EVENT = "zastava://mock-tunnel-status-changed";
 export const MOCK_TUNNEL_IMPORTED_EVENT = "zastava://mock-tunnel-profile-imported";
 
-const MOCK_QA_NODES = [
-  "Нидерланды · Основной",
-  "Германия · Резерв",
-  "Финляндия · XHTTP",
+const MOCK_QA_RICH_NODES: TunnelNodeDto[] = [
+  {
+    name: "Великобритания · Лондон",
+    protocol: "VLESS",
+    country_code: "GB",
+    delay_ms: 42,
+    alive: true,
+    is_backup: false,
+  },
+  {
+    name: "Нидерланды · Основной",
+    protocol: "Hysteria2",
+    country_code: "NL",
+    delay_ms: 58,
+    alive: true,
+    is_backup: false,
+  },
+  {
+    name: "Германия · Франкфурт",
+    protocol: "Trojan",
+    country_code: "DE",
+    delay_ms: 71,
+    alive: true,
+    is_backup: false,
+  },
+  {
+    name: "Финляндия · Резерв",
+    protocol: "VLESS",
+    country_code: "FI",
+    delay_ms: null,
+    alive: null,
+    is_backup: true,
+  },
 ];
+
+const MOCK_QA_NODES = MOCK_QA_RICH_NODES.map((n) => n.name);
 
 export const DEFAULT_MOCK_TUNNEL_STATUS: TunnelStatusDto = {
   state: "stopped",
   active_backend: "pac_compat",
   tunnel_mode: "smart_ai_tunnel",
   transport_mode: "auto",
-  failover_policy: "auto_fallback",
+  failover_policy: "manual",
   channel_status: "inactive",
   tun_available: false,
   signing_gate_reason: "Ожидание цифровой подписи приложения",
@@ -35,6 +68,9 @@ export const DEFAULT_MOCK_TUNNEL_STATUS: TunnelStatusDto = {
   last_error: null,
   mixed_port: null,
   tun_elevated: false,
+  nodes: [],
+  source_url_present: false,
+  provider_nodes: {},
 };
 
 let mockTunnelStatus: TunnelStatusDto = { ...DEFAULT_MOCK_TUNNEL_STATUS };
@@ -52,6 +88,7 @@ export function emitMockTunnelEvent<T>(eventName: string, detail: T): void {
 }
 
 function buildMockTunnelScenario(scenario: string): TunnelStatusDto {
+  const richNodes = MOCK_QA_RICH_NODES.map((n) => ({ ...n }));
   switch (scenario.trim().toLowerCase()) {
     case "quarantined":
       return {
@@ -72,9 +109,11 @@ function buildMockTunnelScenario(scenario: string): TunnelStatusDto {
         failover_policy: "auto_fallback",
         profile_id: "tun_qa_backup",
         profile_name: "Профиль QA (резервный)",
-        node_count: 3,
+        node_count: richNodes.length,
         active_node: MOCK_QA_NODES[1],
         available_nodes: [...MOCK_QA_NODES],
+        nodes: richNodes,
+        source_url_present: true,
         mixed_port: 17890,
       };
     case "wintun":
@@ -89,9 +128,11 @@ function buildMockTunnelScenario(scenario: string): TunnelStatusDto {
         signing_gate_reason: null,
         profile_id: "tun_qa_wintun",
         profile_name: "Системный профиль QA",
-        node_count: 3,
+        node_count: richNodes.length,
         active_node: MOCK_QA_NODES[0],
         available_nodes: [...MOCK_QA_NODES],
+        nodes: richNodes,
+        source_url_present: true,
         mixed_port: 17890,
       };
     case "running":
@@ -104,9 +145,11 @@ function buildMockTunnelScenario(scenario: string): TunnelStatusDto {
         failover_policy: "auto_fallback",
         profile_id: "tun_qa_primary",
         profile_name: "Профиль QA",
-        node_count: 3,
+        node_count: richNodes.length,
         active_node: MOCK_QA_NODES[0],
         available_nodes: [...MOCK_QA_NODES],
+        nodes: richNodes,
+        source_url_present: true,
         mixed_port: 17890,
       };
     case "error":
@@ -199,7 +242,7 @@ function inferMockProfile(raw: string): ImportedTunnelProfileDto {
   const isSingbox = effective.startsWith("{") || effective.startsWith("[");
   const isAmneziaWg = effectiveLower.includes("[interface]") && effectiveLower.includes("[peer]");
   const isClashYaml = effectiveLower.includes("proxies:");
-  const nodeCount = isSubscription ? 3 : Math.max(1, lines.length);
+  const nodeCount = isSubscription ? MOCK_QA_RICH_NODES.length : Math.max(1, lines.length);
   const id = `tun_${Math.abs(trimmed.length * 31 + nodeCount).toString(16)}`;
   const sourceKind = happInner ? "happ_open" : isZastava ? "zastava" : isSubscription ? "subscription_url"
     : isSingbox ? "singbox_json" : isAmneziaWg ? "amnezia_wg" : isClashYaml ? "clash_yaml" : "uri_list";
@@ -215,9 +258,10 @@ export function mockImportTunnelProfile(raw: string): ImportedTunnelProfileDto {
   const isRunning = current.state === "running";
   const effectiveBackend = current.transport_mode === "pac_compat" ? "pac_compat"
     : isRunning ? current.active_backend : current.tun_available ? "mixed_port_sidecar" : "pac_compat";
-  const availableNodes = imported.node_count > 1
-    ? MOCK_QA_NODES.slice(0, Math.min(MOCK_QA_NODES.length, imported.node_count))
-    : [imported.name];
+  const nodes: TunnelNodeDto[] = imported.node_count > 1
+    ? MOCK_QA_RICH_NODES.slice(0, Math.min(MOCK_QA_RICH_NODES.length, imported.node_count)).map((n) => ({ ...n }))
+    : [{ name: imported.name, protocol: "VLESS", country_code: "NL", delay_ms: null, alive: null, is_backup: false }];
+  const availableNodes = nodes.map((n) => n.name);
   mockTunnelStatus = {
     ...current,
     active_backend: effectiveBackend,
@@ -227,7 +271,9 @@ export function mockImportTunnelProfile(raw: string): ImportedTunnelProfileDto {
     profile_name: imported.name,
     node_count: imported.node_count,
     available_nodes: availableNodes,
-    active_node: isRunning ? (current.active_node ?? availableNodes[0] ?? null) : null,
+    nodes,
+    source_url_present: imported.source_kind === "subscription_url" || imported.source_kind === "happ_open",
+    active_node: isRunning ? (current.active_node ?? availableNodes[0] ?? null) : (availableNodes[0] ?? null),
     last_error: null,
   };
   emitMockTunnelEvent(MOCK_TUNNEL_IMPORTED_EVENT, imported);
@@ -299,7 +345,7 @@ export function mockStopTunnel(): TunnelStatusDto {
     state: "stopped",
     active_backend: current.transport_mode === "pac_compat" ? "pac_compat" : current.tun_available ? "mixed_port_sidecar" : "pac_compat",
     channel_status: "inactive",
-    active_node: null,
+    active_node: current.active_node ?? null,
     mixed_port: null,
     tun_elevated: false,
   };
@@ -324,8 +370,63 @@ export function mockSelectTunnelNode(node: string): TunnelStatusDto {
   const trimmed = node.trim();
   if (!trimmed) throw new Error("Имя узла не может быть пустым.");
   const current = syncMockScenarioFromUrl();
-  if (current.state !== "running") throw new Error("Туннель не запущен.");
-  mockTunnelStatus = { ...current, active_node: trimmed, channel_status: "manual" };
+  mockTunnelStatus = {
+    ...current,
+    active_node: trimmed,
+    channel_status: current.state === "running" ? "manual" : current.channel_status,
+  };
+  emitMockTunnelEvent(MOCK_TUNNEL_STATUS_EVENT, { ...mockTunnelStatus });
+  return { ...mockTunnelStatus };
+}
+
+export function mockPingTunnelNodes(): TunnelNodePingDto[] {
+  const current = syncMockScenarioFromUrl();
+  const baseNodes = current.nodes && current.nodes.length > 0
+    ? current.nodes
+    : (current.available_nodes ?? []).map((name) => ({
+        name, protocol: "VLESS", country_code: null, delay_ms: null, alive: null, is_backup: false,
+      }));
+  const sampleLatencies = [42, 58, 71, 89];
+  const pings: TunnelNodePingDto[] = baseNodes.map((n, idx) => ({
+    name: n.name,
+    delay_ms: sampleLatencies[idx % sampleLatencies.length],
+    alive: true,
+    error: null,
+  }));
+  const updatedNodes: TunnelNodeDto[] = baseNodes.map((n, idx) => ({
+    ...n,
+    delay_ms: pings[idx].delay_ms,
+    alive: pings[idx].alive,
+  }));
+  mockTunnelStatus = { ...current, nodes: updatedNodes };
+  emitMockTunnelEvent(MOCK_TUNNEL_STATUS_EVENT, { ...mockTunnelStatus });
+  return pings;
+}
+
+export function mockRefreshTunnelSubscription(): TunnelStatusDto {
+  const current = syncMockScenarioFromUrl();
+  const refreshedNodes = MOCK_QA_RICH_NODES.map((n) => ({ ...n }));
+  mockTunnelStatus = {
+    ...current,
+    nodes: refreshedNodes,
+    available_nodes: refreshedNodes.map((n) => n.name),
+    node_count: refreshedNodes.length,
+    source_url_present: true,
+  };
+  emitMockTunnelEvent(MOCK_TUNNEL_STATUS_EVENT, { ...mockTunnelStatus });
+  return { ...mockTunnelStatus };
+}
+
+export function mockSetProviderTunnelNode(provider: string, node: string | null): TunnelStatusDto {
+  const current = syncMockScenarioFromUrl();
+  const nextProviderNodes = { ...(current.provider_nodes ?? {}) };
+  const trimmed = node?.trim() ?? "";
+  if (trimmed) {
+    nextProviderNodes[provider] = trimmed;
+  } else {
+    delete nextProviderNodes[provider];
+  }
+  mockTunnelStatus = { ...current, provider_nodes: nextProviderNodes };
   emitMockTunnelEvent(MOCK_TUNNEL_STATUS_EVENT, { ...mockTunnelStatus });
   return { ...mockTunnelStatus };
 }

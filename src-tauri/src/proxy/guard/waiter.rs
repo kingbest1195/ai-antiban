@@ -58,6 +58,14 @@ impl NetworkGuard {
         }
     }
 
+    pub(super) fn should_resume_tunnel_from_status(&self, status: &GuardPauseStatus) -> bool {
+        status.gate == "open"
+            && status.blocked_providers.is_empty()
+            && status.pending_providers.is_empty()
+            && !self.is_manual_killswitch()
+            && !self.is_paused()
+    }
+
     pub(super) fn emit_pause_status(&self) {
         let status = self.pause_status();
         if status.manual_killswitch
@@ -66,7 +74,7 @@ impl NetworkGuard {
             || !status.blocked_providers.is_empty()
         {
             crate::tunnel::notify_tunnel_fail_closed_suspend();
-        } else if status.gate == "open" {
+        } else if self.should_resume_tunnel_from_status(&status) {
             crate::tunnel::notify_tunnel_fail_closed_resume();
         }
         if let Some(env) = self.env.get() {

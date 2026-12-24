@@ -581,7 +581,7 @@ fn installed_check_uses_only_the_given_file_system() {
 }
 
 #[test]
-fn codex_cli_catalog_process_and_settings_detection() {
+fn codex_cli_catalog_process_and_config_toml_detection() {
     let info = get_known_app_info("codex-cli").expect("codex-cli in catalog");
     assert_eq!(info.id, "codex-cli");
     assert_eq!(info.name, "Codex CLI");
@@ -597,15 +597,51 @@ fn codex_cli_catalog_process_and_settings_detection() {
     let dir = home().join(".codex");
     rig.fs.create_private_dir_all(&dir).unwrap();
     let env = rig.env(PacSource::Services, true);
-    let (status_off, _, _) =
-        super::super::cli_scanners::cli_fact("codex-cli", &env, Some(gw(8899)), CliMode::AiOnly);
-    assert_eq!(status_off, CoverageStatus::Off);
 
+    // Stale ~/.codex/settings.json alone is NOT read by Codex CLI -> must stay Off.
     rig.fs
         .put(&dir.join("settings.json"), CLAUDE_OURS.as_bytes(), 0o600);
-    let (status_on, _, _) =
-        super::super::cli_scanners::cli_fact("codex-cli", &env, Some(gw(8899)), CliMode::AiOnly);
-    assert_eq!(status_on, CoverageStatus::Configured);
+    let (status_stale, _, _) = super::super::cli_scanners::cli_fact_with_env(
+        "codex-cli",
+        &env,
+        Some(gw(8899)),
+        CliMode::AiOnly,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(status_stale, CoverageStatus::Off);
+
+    // ~/.codex/config.toml with shell_environment_policy.set -> Configured.
+    rig.fs.put(
+        &dir.join("config.toml"),
+        b"[shell_environment_policy]\nset = { HTTPS_PROXY = \"http://127.0.0.1:8899\" }\n",
+        0o600,
+    );
+    let (status_toml, _, _) = super::super::cli_scanners::cli_fact_with_env(
+        "codex-cli",
+        &env,
+        Some(gw(8899)),
+        CliMode::AiOnly,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(status_toml, CoverageStatus::Configured);
+
+    // Env proxy without config.toml -> Configured.
+    rig.fs
+        .put(&dir.join("config.toml"), b"model = \"gpt-5\"\n", 0o600);
+    let (status_env, _, _) = super::super::cli_scanners::cli_fact_with_env(
+        "codex-cli",
+        &env,
+        Some(gw(8899)),
+        CliMode::AiOnly,
+        None,
+        None,
+        &["http://127.0.0.1:8899".to_string()],
+    );
+    assert_eq!(status_env, CoverageStatus::Configured);
 }
 
 // ----- WP-28: VPN services and the effective system proxy --------------------------------------

@@ -8,13 +8,138 @@ use crate::sysproxy::fs::Fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-/// Settings file of the AI command-line clients that Zastava configures (`ai_only`).
-fn agent_settings_path(ctx: &FileCtx, id: &str) -> Option<PathBuf> {
+fn non_empty_env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+pub(super) fn claude_settings_path(ctx: &FileCtx, claude_config_dir: Option<&Path>) -> PathBuf {
+    claude_config_dir
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|d| d.join("settings.json"))
+        .unwrap_or_else(|| ctx.claude_settings())
+}
+
+pub(super) fn codex_config_path(ctx: &FileCtx, codex_home: Option<&Path>) -> PathBuf {
+    codex_home
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|d| d.join("config.toml"))
+        .unwrap_or_else(|| ctx.home.join(".codex").join("config.toml"))
+}
+
+/// Settings file of the JSON-configured AI command-line clients (`ai_only`).
+fn agent_settings_path(
+    ctx: &FileCtx,
+    id: &str,
+    claude_config_dir: Option<&Path>,
+) -> Option<PathBuf> {
     match id {
-        "claude-code" => Some(ctx.claude_settings()),
+        "claude-code" => Some(claude_settings_path(ctx, claude_config_dir)),
         "gemini-cli" => Some(ctx.gemini_settings()),
-        "codex-cli" => Some(ctx.home.join(".codex").join("settings.json")),
         _ => None,
+    }
+}
+
+fn strip_toml_comments_and_flatten_tables(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut in_comment = false;
+
+    for ch in text.chars() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+                out.push('\n');
+            }
+            continue;
+        }
+        if let Some(q) = quote {
+            out.push(ch);
+            if q == '"' && !escaped && ch == '\\' {
+                escaped = true;
+            } else {
+                if !escaped && ch == q {
+                    quote = None;
+                }
+                escaped = false;
+            }
+            continue;
+        }
+        match ch {
+            '#' => in_comment = true,
+            '"' | '\'' => {
+                quote = Some(ch);
+                out.push(ch);
+            }
+            '{' | '}' | ',' => out.push('\n'),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn unquote_toml_string(raw: &str) -> Option<&str> {
+    let s = raw.trim();
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
+        Some(&s[1..s.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn codex_toml_targets_gateway(text: &str, gateway_port: u16) -> bool {
+    let cleaned = strip_toml_comments_and_flatten_tables(text.trim_start_matches('\u{feff}'));
+    for line in cleaned.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('[') {
+            continue;
+        }
+        let Some((lhs, rhs)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let Some(key) = lhs.split(['.', ' ', '\t']).rfind(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !matches!(
+            key.to_ascii_lowercase().as_str(),
+            "https_proxy" | "http_proxy" | "all_proxy" | "proxy"
+        ) {
+            continue;
+        }
+        if unquote_toml_string(rhs)
+            .is_some_and(|val| proxy_value_targets_gateway(val, gateway_port))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn codex_verdict(
+    ctx: &FileCtx,
+    config_path: &Path,
+    gateway_port: u16,
+    proxy_env: &[String],
+) -> Verdict {
+    if proxy_env
+        .iter()
+        .any(|val| proxy_value_targets_gateway(val, gateway_port))
+    {
+        return Verdict::Configured;
+    }
+    let text = match ctx.fs.read(config_path) {
+        Ok(Some(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+        Ok(None) => return Verdict::Off,
+        Err(_) => return Verdict::Unknown,
+    };
+    if codex_toml_targets_gateway(&text, gateway_port) {
+        Verdict::Configured
+    } else {
+        Verdict::Off
     }
 }
 
@@ -60,6 +185,31 @@ pub(super) fn cli_fact(
     gateway: Option<SocketAddr>,
     mode: CliMode,
 ) -> (CoverageStatus, Vec<String>, String) {
+    let is_real = env.files.is_some_and(|ctx| ctx.is_real_home);
+    let claude_cfg = is_real
+        .then(|| non_empty_env_dir("CLAUDE_CONFIG_DIR"))
+        .flatten();
+    let codex_home = is_real.then(|| non_empty_env_dir("CODEX_HOME")).flatten();
+    cli_fact_with_env(
+        id,
+        env,
+        gateway,
+        mode,
+        claude_cfg.as_deref(),
+        codex_home.as_deref(),
+        &[],
+    )
+}
+
+pub(super) fn cli_fact_with_env(
+    id: &str,
+    env: &CoverageEnv<'_>,
+    gateway: Option<SocketAddr>,
+    mode: CliMode,
+    claude_config_dir: Option<&Path>,
+    codex_home: Option<&Path>,
+    proxy_env: &[String],
+) -> (CoverageStatus, Vec<String>, String) {
     if mode == CliMode::GlobalTerminal {
         return if env.cli_protection_enabled {
             (
@@ -76,27 +226,43 @@ pub(super) fn cli_fact(
         };
     }
     let verdict = match (env.files, gateway) {
-        (Some(ctx), Some(g)) => {
-            agent_settings_path(ctx, id).map(|path| agent_verdict(ctx, &path, g.port()))
+        (Some(ctx), Some(g)) if id == "codex-cli" => {
+            let cfg = codex_config_path(ctx, codex_home);
+            Some(codex_verdict(ctx, &cfg, g.port(), proxy_env))
         }
+        (Some(ctx), Some(g)) => agent_settings_path(ctx, id, claude_config_dir)
+            .map(|p| agent_verdict(ctx, &p, g.port())),
         _ if agent_settings_path_known(id) => Some(Verdict::Unknown),
         _ => None,
     };
+    let is_codex = id == "codex-cli";
     match verdict {
         Some(Verdict::Configured) => (
             CoverageStatus::Configured,
             Vec::new(),
-            "В settings.json прописан прокси Заставы (действует для новых сессий)".to_string(),
+            if is_codex {
+                "В config.toml или переменных окружения прописан прокси Заставы (действует для новых сессий)".to_string()
+            } else {
+                "В settings.json прописан прокси Заставы (действует для новых сессий)".to_string()
+            },
         ),
         Some(Verdict::Off) => (
             CoverageStatus::Off,
             steps_of(&[steps::ENABLE_PROTECTION, steps::SET_ENV_PROXY]),
-            "В settings.json нет прокси Заставы".to_string(),
+            if is_codex {
+                "В config.toml и окружении нет прокси Заставы".to_string()
+            } else {
+                "В settings.json нет прокси Заставы".to_string()
+            },
         ),
         Some(Verdict::Unknown) => (
             CoverageStatus::Unknown,
             steps_of(&[steps::SET_ENV_PROXY]),
-            "Не удалось прочитать settings.json".to_string(),
+            if is_codex {
+                "Не удалось прочитать config.toml".to_string()
+            } else {
+                "Не удалось прочитать settings.json".to_string()
+            },
         ),
         None if id == "opencode" => (
             CoverageStatus::Off,
@@ -201,9 +367,16 @@ pub(crate) fn check_app_installed_in(id: &str, ctx: &FileCtx) -> bool {
                 || ex(Path::new("/Applications/PyCharm.app"))
                 || ex(Path::new("/Applications/WebStorm.app"))
         }
-        "claude-code" => ex(&ctx.home.join(".claude")),
+        "claude-code" => {
+            ex(&ctx.home.join(".claude"))
+                || (ctx.is_real_home
+                    && non_empty_env_dir("CLAUDE_CONFIG_DIR").is_some_and(|d| ex(&d)))
+        }
         "gemini-cli" => ex(&ctx.home.join(".gemini")),
-        "codex-cli" => ex(&ctx.home.join(".codex")),
+        "codex-cli" => {
+            ex(&ctx.home.join(".codex"))
+                || (ctx.is_real_home && non_empty_env_dir("CODEX_HOME").is_some_and(|d| ex(&d)))
+        }
         "opencode" => {
             ex(&ctx.home.join(".config").join("opencode"))
                 || ex(&ctx.home.join(".opencode").join("bin").join("opencode"))

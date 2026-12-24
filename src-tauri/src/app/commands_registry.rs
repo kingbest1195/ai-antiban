@@ -241,6 +241,9 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::tunnel::set_tunnel_transport_mode,
         commands::tunnel::set_tunnel_failover_policy,
         commands::tunnel::select_tunnel_node,
-        commands::tunnel::reset_ai_tunnel_connections
+        commands::tunnel::reset_ai_tunnel_connections,
+        commands::tunnel::tunnel_nodes::ping_tunnel_nodes,
+        commands::tunnel::tunnel_nodes::refresh_tunnel_subscription,
+        commands::tunnel::tunnel_nodes::set_provider_tunnel_node
     ]
 }

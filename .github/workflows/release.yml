@@ -565,21 +565,25 @@ jobs:
           [ -n "$dmg_path" ] && [ -f "$dmg_path" ] || { echo "::error::Missing .dmg bundle"; exit 1; }
           [ -n "$tar_path" ] && [ -f "$tar_path" ] || { echo "::error::Missing updater .tar.gz bundle"; exit 1; }
 
-          # 1. Build universal NEPacketTunnelProvider .systemextension & zastava-ne-host & embed into .app
-          APPLE_SIGNING_ENABLED=true bash scripts/build-macos-sysext.sh \
-            --build \
-            --sign "$ZASTAVA_APPLE_SIGNING_IDENTITY" \
-            --app-bundle "$app_path"
+          # 1. Optional sysext provisioning profile & build universal NEPacketTunnelProvider .systemextension + zastava-ne-host
+          sysext_args=(--build --sign "$ZASTAVA_APPLE_SIGNING_IDENTITY" --app-bundle "$app_path")
+          if [ -n "${APPLE_PROVISIONING_PROFILE_SYSEXT_B64:-}" ]; then
+            sysext_profile_path="$RUNNER_TEMP/zastava-sysext.provisionprofile"
+            printf '%s' "$APPLE_PROVISIONING_PROFILE_SYSEXT_B64" | tr -d '\r\n ' | base64 --decode > "$sysext_profile_path"
+            chmod 0644 "$sysext_profile_path"
+            sysext_args+=(--sysext-profile "$sysext_profile_path")
+          else
+            echo "::warning::APPLE_PROVISIONING_PROFILE_SYSEXT_B64 is not set; embedded.provisionprofile will be missing from io.zastava.desktop.packet-tunnel.systemextension and NetworkExtension activation will remain gated."
+          fi
 
-          # 2. Optional app & sysext provisioning profiles (required for Distribution NetworkExtension activation)
+          APPLE_SIGNING_ENABLED=true bash scripts/build-macos-sysext.sh "${sysext_args[@]}"
+
+          # 2. Optional app provisioning profile (required for Distribution NetworkExtension activation)
           if [ -n "${APPLE_PROVISIONING_PROFILE_APP_B64:-}" ]; then
             printf '%s' "$APPLE_PROVISIONING_PROFILE_APP_B64" | tr -d '\r\n ' | base64 --decode > "$app_path/Contents/embedded.provisionprofile"
             chmod 0644 "$app_path/Contents/embedded.provisionprofile"
           else
             echo "::warning::APPLE_PROVISIONING_PROFILE_APP_B64 is not set; embedded.provisionprofile will be missing from Zastava.app and NetworkExtension activation will remain gated."
-          fi
-          if [ -z "${APPLE_PROVISIONING_PROFILE_SYSEXT_B64:-}" ]; then
-            echo "::warning::APPLE_PROVISIONING_PROFILE_SYSEXT_B64 is not set; embedded.provisionprofile will be missing from io.zastava.desktop.packet-tunnel.systemextension and NetworkExtension activation will remain gated."
           fi
 
           # 3. True inside-out signing WITHOUT --deep (never re-sign Contents/Resources/mihomo)
@@ -682,7 +686,7 @@ jobs:
             security delete-keychain "$APPLE_KEYCHAIN_PATH" >/dev/null 2>&1 || true
           fi
           rm -rf "$GITHUB_WORKSPACE/.ci-macos-tunnel-resources" "$RUNNER_TEMP/macos-release-upload" "$RUNNER_TEMP/zastava-dmg-stage"
-          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/tauri-macos-resources.json" "$RUNNER_TEMP/apple-signing-cert.p12"
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/tauri-macos-resources.json" "$RUNNER_TEMP/apple-signing-cert.p12" "$RUNNER_TEMP/zastava-sysext.provisionprofile"
 
       - name: Verify zastava.exe signature survived bundling
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}

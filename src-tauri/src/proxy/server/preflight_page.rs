@@ -288,8 +288,10 @@ async fn send_probe_json(
         .next()
         .unwrap_or("en-US")
         .to_string();
+    let live_verified = live_tele.is_some();
     let payload = json!({
-        "ok": proxy_active && !killswitch_active && ip.is_some(),
+        "ok": proxy_active && !killswitch_active && live_verified && ip.is_some(),
+        "live_verified": live_verified,
         "ip": ip, "country_code": country_code, "country_name": country_name,
         "expected_timezone": expected_timezone, "expected_lang": expected_lang,
         "route_label": route_label, "proxy_active": proxy_active, "killswitch_active": killswitch_active,

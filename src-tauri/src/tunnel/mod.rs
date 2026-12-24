@@ -14,6 +14,7 @@ pub mod integrity;
 pub mod macos_ne_backend;
 pub mod macos_ne_ipc;
 mod macos_ne_ipc_wire;
+mod macos_ne_watchdog;
 #[cfg(target_os = "macos")]
 mod macos_signing_ffi;
 pub mod macos_signing_gate;
@@ -38,6 +39,7 @@ pub use clash_api::{ClashApiClient, ClashGroupStatus};
 pub use compile_mihomo::{
     CompileInputs, CompiledMihomoConfig, MihomoCompileOptions, compile_mihomo,
 };
+pub(crate) use compile_mihomo_rules::collect_route_bypass_ips;
 pub use failover::{
     FailoverChainPlan, FailoverTier, build_failover_chain, build_failover_chain_with_exits,
     build_failover_proxy_group_json, classify_node_tier, resolve_channel_status,
@@ -64,11 +66,12 @@ pub use parser::{
     XhttpOptions, parse_profile,
 };
 pub use profile_store::{
-    PersistedTunnelProfile, active_mixed_port_addr, active_profile_path,
-    cleanup_tunnel_on_uninstall, load_active_profile, notify_tunnel_fail_closed_resume,
-    notify_tunnel_fail_closed_suspend, record_sidecar_sha256, register_tunnel_runtime_hooks,
-    save_active_profile, set_active_mixed_port, shutdown_tunnel_on_exit,
-    sync_active_mixed_port_from_status, verify_and_read_sidecar_sha256,
+    PersistedTunnelProfile, active_mixed_port_addr, active_profile_path, active_tunnel_node,
+    cleanup_tunnel_on_uninstall, is_tunnel_fail_closed, load_active_profile,
+    notify_tunnel_fail_closed_resume, notify_tunnel_fail_closed_suspend, record_sidecar_sha256,
+    register_tunnel_runtime_hooks, save_active_profile, set_active_mixed_port,
+    set_active_tunnel_node, shutdown_tunnel_on_exit, sync_active_mixed_port_from_status,
+    verify_and_read_sidecar_sha256,
 };
 pub use sidecar::{
     MihomoSidecarManager, fail_closed_snapshot_from, platform_tun_capabilities,

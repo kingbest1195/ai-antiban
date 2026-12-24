@@ -12,7 +12,7 @@ use super::backend::{
     TunnelStatus, TunnelStatusCallback,
 };
 use super::clash_api::ClashApiClient;
-use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo};
+use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo, promote_selected_node};
 use super::failover::{
     build_failover_chain, build_failover_proxy_group_json, build_failover_tier_map,
     classify_channel_status, resolve_channel_status,
@@ -228,6 +228,32 @@ impl FakeTunnelBackend {
         self.emit_if_changed(&snapshot);
     }
 
+    fn stop_with_fail_closed<'a>(
+        &'a self,
+        reason: Option<&'a str>,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async move {
+            self.calls.lock().await.stop_calls += 1;
+            let snapshot = {
+                let mut st = self.status.lock().await;
+                st.state = TunnelLifecycleState::Stopped;
+                st.channel_status = TunnelChannelStatus::Inactive;
+                st.mixed_port = None;
+                st.controller_addr = None;
+                st.active_node = None;
+                st.available_nodes.clear();
+                st.tun_elevated = false;
+                st.fail_closed_active = reason.is_some();
+                st.integrity_error = None;
+                st.last_error = reason.map(ToString::to_string);
+                st.clone()
+            };
+            self.emit_if_changed(&snapshot);
+            self.dns_journal.rollback()?;
+            Ok(())
+        })
+    }
+
     fn verify_manifest_if_set(&self) -> Result<(), TunnelError> {
         let guard = self.manifest.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(manifest) = guard.as_ref() {
@@ -245,13 +271,14 @@ impl FakeTunnelBackend {
         } else {
             ProAccessStatus::Free
         };
-        let plan = build_failover_chain(
+        let mut plan = build_failover_chain(
             &cfg.nodes,
             pro,
             cfg.failover_policy,
             cfg.strict_pinning_enabled,
             cfg.pinned_ip.as_deref(),
         );
+        promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
         let mut compiled = compile_mihomo(
             &cfg.nodes,
             &MihomoCompileOptions {
@@ -262,6 +289,16 @@ impl FakeTunnelBackend {
                 tun_enabled: cfg.tun_enabled,
                 failover_policy: cfg.failover_policy,
                 custom_ai_domains: cfg.custom_ai_domains.clone(),
+                provider_routes: cfg
+                    .provider_routes
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+                disabled_providers: cfg.disabled_providers.iter().cloned().collect(),
+                selected_node: cfg.selected_node.clone(),
+                provider_nodes: cfg.provider_nodes.clone(),
+                claude_silence_enabled: cfg.claude_silence_enabled,
+                bypass_ips: cfg.bypass_ips.clone(),
                 ..MihomoCompileOptions::default()
             },
         );
@@ -345,13 +382,14 @@ impl TunnelBackend for FakeTunnelBackend {
             } else {
                 ProAccessStatus::Free
             };
-            let plan = build_failover_chain(
+            let mut plan = build_failover_chain(
                 &cfg.nodes,
                 pro,
                 cfg.failover_policy,
                 cfg.strict_pinning_enabled,
                 cfg.pinned_ip.as_deref(),
             );
+            promote_selected_node(&mut plan.ordered_proxy_names, cfg.selected_node.as_deref());
             let active_node = plan.ordered_proxy_names.first().cloned();
             let channel = resolve_channel_status(
                 true,
@@ -424,26 +462,14 @@ impl TunnelBackend for FakeTunnelBackend {
     }
 
     fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
-        Box::pin(async move {
-            self.calls.lock().await.stop_calls += 1;
-            let snapshot = {
-                let mut st = self.status.lock().await;
-                st.state = TunnelLifecycleState::Stopped;
-                st.channel_status = TunnelChannelStatus::Inactive;
-                st.mixed_port = None;
-                st.controller_addr = None;
-                st.active_node = None;
-                st.available_nodes.clear();
-                st.tun_elevated = false;
-                st.fail_closed_active = false;
-                st.integrity_error = None;
-                st.last_error = None;
-                st.clone()
-            };
-            self.emit_if_changed(&snapshot);
-            self.dns_journal.rollback()?;
-            Ok(())
-        })
+        self.stop_with_fail_closed(None)
+    }
+
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        self.stop_with_fail_closed(Some(reason))
     }
 
     fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
@@ -461,6 +487,9 @@ impl TunnelBackend for FakeTunnelBackend {
             }
             if let Some(client) = &self.clash_api {
                 client.select_proxy_node(group, node).await?;
+            }
+            if group.trim() != "ZASTAVA_PROXY" {
+                return Ok(());
             }
             let cfg = self.last_config.lock().await.clone();
             let trimmed = node.trim().to_string();
@@ -486,6 +515,24 @@ impl TunnelBackend for FakeTunnelBackend {
             };
             self.emit_if_changed(&snapshot);
             Ok(())
+        })
+    }
+
+    fn test_node_delay<'a>(
+        &'a self,
+        node: &'a str,
+        timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(async move {
+            if self.status.lock().await.state != TunnelLifecycleState::Running {
+                return Err(TunnelError::NotRunning);
+            }
+            let client = self.clash_api.clone().ok_or_else(|| {
+                TunnelError::UnsupportedOperation(
+                    "fake backend has no ClashApiClient configured".to_string(),
+                )
+            })?;
+            client.test_proxy_delay(node, timeout_ms).await
         })
     }
 

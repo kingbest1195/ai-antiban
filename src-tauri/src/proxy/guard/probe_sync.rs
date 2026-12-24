@@ -37,15 +37,17 @@ pub(in crate::proxy::guard) fn runtime_protection_flags_from_state()
 }
 
 /// Decides whether the current tick should spawn a blocking sysproxy refresh/reconcile,
-/// refresh protection flags from `sysproxy::state()`, or skip while `sync_in_flight` is set.
-pub(in crate::proxy::guard) fn plan_periodic_sysproxy_sync(
+/// refresh protection flags from `sysproxy::state()`, or skip while `sync_in_flight` or
+/// `configd` backoff is active (before mutating `sync_tracker`).
+pub(in crate::proxy::guard) fn plan_periodic_sysproxy_sync_with(
     sync_in_flight: &AtomicBool,
+    configd_backoff_active: bool,
     sync_tracker: &mut super::super::fingerprint::PeriodicSysproxySync,
     current_fp: &str,
     n: u64,
     is_windows: bool,
 ) -> PeriodicSyncAction {
-    if sync_in_flight.load(Ordering::SeqCst) {
+    if sync_in_flight.load(Ordering::SeqCst) || configd_backoff_active {
         return PeriodicSyncAction::SkipBusy;
     }
     let st = crate::sysproxy::state();
@@ -66,6 +68,26 @@ pub(in crate::proxy::guard) fn plan_periodic_sysproxy_sync(
     } else {
         PeriodicSyncAction::Noop
     }
+}
+
+/// Decides whether the current tick should spawn a blocking sysproxy refresh/reconcile,
+/// refresh protection flags from `sysproxy::state()`, or skip while `sync_in_flight` or
+/// `is_configd_backoff_active()` is set.
+pub(in crate::proxy::guard) fn plan_periodic_sysproxy_sync(
+    sync_in_flight: &AtomicBool,
+    sync_tracker: &mut super::super::fingerprint::PeriodicSysproxySync,
+    current_fp: &str,
+    n: u64,
+    is_windows: bool,
+) -> PeriodicSyncAction {
+    plan_periodic_sysproxy_sync_with(
+        sync_in_flight,
+        crate::sysproxy::is_configd_backoff_active(),
+        sync_tracker,
+        current_fp,
+        n,
+        is_windows,
+    )
 }
 
 #[cfg(not(test))]

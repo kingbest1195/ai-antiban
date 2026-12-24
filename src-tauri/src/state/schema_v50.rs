@@ -1,6 +1,8 @@
 //! Schema v5.0.0 state structs: core tunnel mode, transport mode, failover policy, and
 //! sidecar verification metadata (Layer 1 — strictly independent of `crate::tunnel`).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Primary routing strategy for the v5.0 core tunnel engine.
@@ -29,10 +31,10 @@ pub enum CoreTunnelTransportMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum FailoverPolicy {
-    /// Automatically fail over to the next healthy node in the active profile (default).
-    #[default]
+    /// Automatically fail over to the next healthy node in the active profile.
     AutoFallback,
-    /// Keep the selected node pinned until the user switches manually (fail-closed).
+    /// Keep the selected node pinned until the user switches manually (fail-closed, default).
+    #[default]
     Manual,
 }
 
@@ -46,6 +48,10 @@ pub struct V50State {
     pub tunnel_profile_id: Option<String>,
     pub last_sidecar_sha256: Option<String>,
     pub xray_fallback_enabled: bool,
+    #[serde(default)]
+    pub selected_tunnel_node: Option<String>,
+    #[serde(default)]
+    pub provider_tunnel_nodes: BTreeMap<String, String>,
 }
 
 impl V50State {
@@ -63,7 +69,7 @@ mod tests {
         let v50 = V50State::default();
         assert_eq!(v50.tunnel_mode, CoreTunnelMode::SmartAiTunnel);
         assert_eq!(v50.transport_mode, CoreTunnelTransportMode::Auto);
-        assert_eq!(v50.failover_policy, FailoverPolicy::AutoFallback);
+        assert_eq!(v50.failover_policy, FailoverPolicy::Manual);
         assert_eq!(v50.tunnel_profile_id, None);
         assert_eq!(v50.last_sidecar_sha256, None);
         assert!(!v50.xray_fallback_enabled);
@@ -72,7 +78,7 @@ mod tests {
         let mut parsed: V50State = serde_json::from_str(raw).unwrap();
         assert_eq!(parsed.tunnel_mode, CoreTunnelMode::FullVpnExceptRu);
         assert_eq!(parsed.transport_mode, CoreTunnelTransportMode::Auto);
-        assert_eq!(parsed.failover_policy, FailoverPolicy::AutoFallback);
+        assert_eq!(parsed.failover_policy, FailoverPolicy::Manual);
         assert!(parsed.xray_fallback_enabled);
         parsed.redact_for_ui();
     }

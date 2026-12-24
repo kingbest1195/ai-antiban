@@ -32,6 +32,22 @@ export interface ImportedTunnelProfileDto {
   error_code?: string | null;
 }
 
+export interface TunnelNodeDto {
+  name: string;
+  protocol: string;
+  country_code?: string | null;
+  delay_ms?: number | null;
+  alive?: boolean | null;
+  is_backup?: boolean;
+}
+
+export interface TunnelNodePingDto {
+  name: string;
+  delay_ms?: number | null;
+  alive: boolean;
+  error?: string | null;
+}
+
 export interface TunnelStatusDto {
   state: TunnelLifecycleState;
   active_backend: TunnelActiveBackend;
@@ -51,6 +67,9 @@ export interface TunnelStatusDto {
   last_error?: string | null;
   mixed_port?: number | null;
   tun_elevated?: boolean;
+  nodes?: TunnelNodeDto[];
+  source_url_present?: boolean;
+  provider_nodes?: Record<string, string>;
 }
 
 export interface TunnelEventHandlers {

@@ -183,3 +183,107 @@ async fn gemini_clean_room_alias_attributes_non_ai_route_failure_to_gemini() {
 
     alias_task.abort();
 }
+
+#[tokio::test]
+async fn direct_clean_room_alias_bypasses_active_mixed_port_and_fails_closed_on_bad_chained_proxy()
+{
+    use crate::auditor::Auditor;
+    use crate::proxy::hold_queue::HoldQueue;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    struct MixedPortGuard;
+    impl Drop for MixedPortGuard {
+        fn drop(&mut self) {
+            crate::tunnel::set_active_mixed_port(None);
+        }
+    }
+
+    crate::sysproxy::force_os_dry_run();
+    let decoy_mihomo = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let decoy_port = decoy_mihomo.local_addr().unwrap().port();
+    let decoy_hits = Arc::new(AtomicUsize::new(0));
+    let decoy_hits_bg = Arc::clone(&decoy_hits);
+    let decoy_task = tokio::spawn(async move {
+        while let Ok((_sock, _)) = decoy_mihomo.accept().await {
+            decoy_hits_bg.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let _guard = MixedPortGuard;
+    crate::tunnel::set_active_mixed_port(Some(decoy_port));
+
+    // 1. With an active chained proxy, `connect_alias_direct` routes through it, NEVER `mihomo`.
+    let chained_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let chained_port = chained_listener.local_addr().unwrap().port();
+    let chained_task = tokio::spawn(async move {
+        let (mut sock, _) = chained_listener.accept().await.unwrap();
+        let mut buf = [0u8; 512];
+        let _ = sock.read(&mut buf).await.unwrap();
+        sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .await
+            .unwrap();
+    });
+
+    let state = AppState::new_in_memory();
+    let chained_slot = Arc::new(std::sync::Mutex::new(Some(format!(
+        "127.0.0.1:{chained_port}"
+    ))));
+    let chained_slot_read = Arc::clone(&chained_slot);
+    let server = Arc::new(
+        ProxyServer::bind_ephemeral(
+            Auditor::new().unwrap(),
+            state,
+            Arc::new(HoldQueue::new()),
+            None,
+        )
+        .await
+        .unwrap()
+        .with_transit(
+            crate::proxy::transit::Transit::system()
+                .with_chained(Arc::new(move || chained_slot_read.lock().unwrap().clone())),
+        ),
+    );
+    let alias = Arc::new(
+        server
+            .bind_alias_on(
+                Some(DIRECT_ROUTE_ID.to_string()),
+                Some(ProviderId::Anthropic),
+                None,
+                None,
+            )
+            .await
+            .unwrap(),
+    );
+
+    let stream = alias
+        .connect_alias_direct("api.anthropic.com", 443)
+        .await
+        .expect("connect_alias_direct should succeed via chained proxy");
+    drop(stream);
+    chained_task.await.unwrap();
+    assert_eq!(
+        decoy_hits.load(Ordering::SeqCst),
+        0,
+        "Direct Clean Room alias must NEVER hijack via active_mixed_port_addr (mihomo)"
+    );
+
+    // 2. When the chained proxy is unreachable, `connect_alias_direct` must fail closed (no direct fallback).
+    let dead_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+    *chained_slot.lock().unwrap() = Some(format!("127.0.0.1:{dead_port}"));
+    let err = alias
+        .connect_alias_direct("api.anthropic.com", 443)
+        .await
+        .err()
+        .expect("unreachable chained proxy must fail closed");
+    assert!(
+        err.to_string().contains("fail-closed"),
+        "expected fail-closed error, got: {err}"
+    );
+    assert_eq!(decoy_hits.load(Ordering::SeqCst), 0);
+
+    decoy_task.abort();
+}

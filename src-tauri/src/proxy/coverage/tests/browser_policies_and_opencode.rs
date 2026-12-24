@@ -379,3 +379,97 @@ fn macos_policy_store_plus_confirmed_traffic_and_guest_profiles_clear_needing_re
     assert!(after.browsers_needing_restart.is_empty());
     assert_eq!(after.browsers_pac_active, vec!["Google Chrome".to_string()]);
 }
+
+#[test]
+fn claude_code_respects_claude_config_dir_and_terminals_never_false_configured() {
+    let rig = Rig::new();
+    let custom_dir = home().join("custom-claude");
+    rig.fs.create_private_dir_all(&custom_dir).unwrap();
+    rig.fs.put(
+        &custom_dir.join("settings.json"),
+        br#"{"env":{"HTTPS_PROXY":"http://127.0.0.1:8899"}}"#,
+        0o600,
+    );
+    let env = rig.env(PacSource::Services, true);
+
+    // Without CLAUDE_CONFIG_DIR, ~/.claude/settings.json is missing -> Off.
+    let (without_env, _, _) = super::super::cli_scanners::cli_fact_with_env(
+        "claude-code",
+        &env,
+        Some(gw(8899)),
+        CliMode::AiOnly,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(without_env, CoverageStatus::Off);
+
+    // With CLAUDE_CONFIG_DIR pointing to custom_dir -> Configured.
+    let (with_env, _, _) = super::super::cli_scanners::cli_fact_with_env(
+        "claude-code",
+        &env,
+        Some(gw(8899)),
+        CliMode::AiOnly,
+        Some(&custom_dir),
+        None,
+        &[],
+    );
+    assert_eq!(with_env, CoverageStatus::Configured);
+
+    // All 8 terminals must report Off (NOT Configured) in AiOnly mode or when needs_reopen == true.
+    for term_id in [
+        "terminal",
+        "iterm2",
+        "warp",
+        "ghostty",
+        "alacritty",
+        "kitty",
+        "wezterm",
+        "windows-terminal",
+    ] {
+        assert_eq!(
+            get_known_app_info(term_id).unwrap().category,
+            "terminal",
+            "{term_id}"
+        );
+    }
+    let (st_ai, steps_ai, detail_ai, hint_ai) = super::super::running_apps::terminal_fact(
+        true,
+        CliMode::AiOnly,
+        true,
+        Some(100),
+        Some(200),
+    );
+    assert_eq!(st_ai, CoverageStatus::Off);
+    assert!(steps_ai.contains(&"set_env_proxy".to_string()));
+    assert!(detail_ai.contains("Только ИИ-клиенты"));
+    assert_eq!(hint_ai, None);
+
+    let (st_reopen, steps_reopen, _, hint_reopen) = super::super::running_apps::terminal_fact(
+        true,
+        CliMode::GlobalTerminal,
+        true,
+        Some(100),
+        Some(200),
+    );
+    assert_eq!(st_reopen, CoverageStatus::Off);
+    assert!(steps_reopen.contains(&"reopen_terminal".to_string()));
+    assert!(hint_reopen.is_some());
+
+    let (st_ok, steps_ok, _, hint_ok) = super::super::running_apps::terminal_fact(
+        true,
+        CliMode::GlobalTerminal,
+        true,
+        Some(300),
+        Some(200),
+    );
+    assert_eq!(st_ok, CoverageStatus::Configured);
+    assert!(steps_ok.is_empty());
+    assert_eq!(hint_ok, None);
+
+    // Non-real FileCtx (injected test home) must ignore Zastava's own process env vars.
+    assert!(!env.files.unwrap().is_real_home);
+    let (codex_st, _, _) =
+        super::super::cli_scanners::cli_fact("codex-cli", &env, Some(gw(8899)), CliMode::AiOnly);
+    assert_eq!(codex_st, CoverageStatus::Off);
+}

@@ -303,3 +303,61 @@ fn test_safe_logout_removes_claude_user_data_ids_in_parent_dirs_safely() {
         assert_eq!(fs::read_to_string(&decoy).unwrap(), "must-not-delete");
     }
 }
+
+#[test]
+fn test_macos_close_claude_escalates_to_sigkill_after_sigterm_grace() {
+    let mut polls = 0usize;
+    let mut signals: Vec<(String, Vec<String>)> = Vec::new();
+    let mut slept = Vec::new();
+
+    let closed = safe_logout::terminate_macos_claude_pids_with(
+        &["101".to_string(), "102".to_string()],
+        || {},
+        || {
+            polls += 1;
+            // Stay alive through all 8 quit polls + initial remaining + all 5 TERM polls (14 polls),
+            // then exit after SIGKILL.
+            if polls <= 15 {
+                vec!["101".to_string()]
+            } else {
+                Vec::new()
+            }
+        },
+        |sig, pids| signals.push((sig.to_string(), pids.to_vec())),
+        |d| slept.push(d),
+    );
+
+    assert_eq!(closed, 2);
+    assert_eq!(
+        signals,
+        vec![
+            ("-TERM".to_string(), vec!["101".to_string()]),
+            ("-KILL".to_string(), vec!["101".to_string()]),
+        ]
+    );
+    // 8 ticks for quit + 5 ticks (500ms) for SIGTERM grace before SIGKILL + 1 tick after SIGKILL.
+    assert!(
+        slept.len() >= 13,
+        "expected >= 13 ticks, got {}",
+        slept.len()
+    );
+
+    // When SIGTERM succeeds within grace, SIGKILL must NOT be sent.
+    let mut polls2 = 0usize;
+    let mut signals2: Vec<String> = Vec::new();
+    safe_logout::terminate_macos_claude_pids_with(
+        &["201".to_string()],
+        || {},
+        || {
+            polls2 += 1;
+            if polls2 <= 10 {
+                vec!["201".to_string()]
+            } else {
+                Vec::new()
+            }
+        },
+        |sig, _| signals2.push(sig.to_string()),
+        |_| {},
+    );
+    assert_eq!(signals2, vec!["-TERM".to_string()]);
+}

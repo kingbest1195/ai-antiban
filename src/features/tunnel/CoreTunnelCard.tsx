@@ -5,6 +5,7 @@ import { tunnel as copy } from "../../shared/copy/ru";
 import type { ExplainTargetProps } from "../mascot";
 import type {
   ImportedTunnelProfileDto,
+  TunnelNodeDto,
   TunnelStatusDto,
 } from "../../types/tunnel";
 import { Badge, Banner, Button, Card, Collapse, Icon } from "../../ui";
@@ -13,6 +14,7 @@ import { TunnelChannelPill } from "./TunnelChannelPill";
 import { TunnelModeSelector, type TunnelOsPlatform } from "./TunnelModeSelector";
 import { TunnelQuarantineSurface } from "./TunnelQuarantineSurface";
 import { TunnelRouteControls } from "./TunnelRouteControls";
+import { TunnelServersList } from "./TunnelServersList";
 import { TunnelTransportBox } from "./TunnelTransportBox";
 import {
   collectSupportDetails,
@@ -91,10 +93,25 @@ export function CoreTunnelCard(props: CoreTunnelCardProps) {
     );
   }
 
-  const activeProfileName = (imported?.name ?? status.profile_name)?.trim() || null;
+  const activeProfileName = (status.profile_name?.trim() || imported?.name?.trim()) || null;
   const displayProfileName = activeProfileName ?? (c.hasProfile ? "Подключённый профиль" : null);
-  const activeNodeCount = imported?.node_count ?? status.node_count;
-  const availableNodes = status.available_nodes ?? [];
+  const availableNodes =
+    status.available_nodes && status.available_nodes.length > 0
+      ? status.available_nodes
+      : (status.nodes?.map((n) => n.name) ?? []);
+  const richNodes: TunnelNodeDto[] =
+    status.nodes && status.nodes.length > 0
+      ? status.nodes
+      : availableNodes.map((name) => ({
+          name,
+          protocol: "",
+          country_code: null,
+          delay_ms: null,
+          alive: null,
+          is_backup: false,
+        }));
+  const activeNodeCount =
+    status.node_count > 0 ? status.node_count : (imported?.node_count ?? richNodes.length);
   const isRunning = status.state === "running";
   const isStarting = status.state === "starting";
   const visibleError = c.actionError ?? status.last_error;
@@ -293,6 +310,23 @@ export function CoreTunnelCard(props: CoreTunnelCardProps) {
             )}
           </div>
         )}
+
+        <TunnelServersList
+          hasProfile={c.hasProfile}
+          profileName={displayProfileName}
+          nodes={richNodes}
+          activeNode={status.active_node}
+          failoverPolicy={status.failover_policy}
+          isRunning={isRunning}
+          sourceUrlPresent={status.source_url_present}
+          busyNode={c.busyNode}
+          busyPing={c.busyPing}
+          busyRefresh={c.busyRefresh}
+          onSelectNode={(node) => void c.handleSelectNode(node)}
+          onPingNodes={() => void c.handlePingNodes()}
+          onRefreshSubscription={() => void c.handleRefreshSubscription()}
+          getExplainProps={getExplainProps}
+        />
 
         <TunnelModeSelector
           value={status.tunnel_mode}

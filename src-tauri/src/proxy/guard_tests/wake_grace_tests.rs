@@ -4,7 +4,8 @@ use std::time::SystemTime;
 use super::super::fingerprint::PeriodicSysproxySync;
 use super::super::fingerprint_os::{UtunDebounceState, stabilize_non_default_utun_entries_in};
 use super::super::probe_loop::probe_sync::{
-    PeriodicSyncAction, plan_periodic_sysproxy_sync, runtime_protection_flags_from_state,
+    PeriodicSyncAction, plan_periodic_sysproxy_sync, plan_periodic_sysproxy_sync_with,
+    runtime_protection_flags_from_state,
 };
 use super::super::types::Gate;
 use super::*;
@@ -303,4 +304,94 @@ fn periodic_sysproxy_sync_enforces_route_change_refresh_cooldown() {
         false,
         t1 + cooldown + Duration::from_millis(20),
     ));
+}
+
+#[tokio::test]
+async fn probe_sync_configd_backoff_defers_without_mutating_sync_tracker() {
+    struct ResetSysState;
+    impl Drop for ResetSysState {
+        fn drop(&mut self) {
+            crate::sysproxy::state().reset();
+        }
+    }
+
+    let _g = STATE_LOCK.lock().await;
+    let _reset = ResetSysState;
+    let st = crate::sysproxy::state();
+    st.reset();
+    st.set_sys_proxy_active(true);
+    st.set_os_pac_deferred(false);
+
+    let in_flight = std::sync::atomic::AtomicBool::new(false);
+    let mut tracker = PeriodicSysproxySync::default();
+
+    // During 15s configd backoff, SkipBusy is returned BEFORE should_refresh() mutates tracker.
+    assert_eq!(
+        plan_periodic_sysproxy_sync_with(&in_flight, true, &mut tracker, "fp-a", 1, false),
+        PeriodicSyncAction::SkipBusy
+    );
+    assert!(!in_flight.load(Ordering::SeqCst));
+
+    // Once backoff expires, OS PAC self-heal retries immediately on the same fp-a!
+    assert_eq!(
+        plan_periodic_sysproxy_sync_with(&in_flight, false, &mut tracker, "fp-a", 2, false),
+        PeriodicSyncAction::SpawnSync {
+            needs_refresh: true,
+            should_reconcile_prefs: false,
+        }
+    );
+    in_flight.store(false, Ordering::SeqCst);
+
+    // Wait past ROUTE_CHANGE_REFRESH_COOLDOWN, then change route while backoff is active.
+    let cooldown = PeriodicSysproxySync::ROUTE_CHANGE_REFRESH_COOLDOWN;
+    let t0 = Instant::now();
+    let mut tracker2 = PeriodicSysproxySync::default();
+    assert!(tracker2.should_refresh_at("fp-a", true, false, t0));
+    assert_eq!(
+        plan_periodic_sysproxy_sync_with(&in_flight, true, &mut tracker2, "fp-b", 3, false),
+        PeriodicSyncAction::SkipBusy
+    );
+    // Tracker must still hold "fp-a" (never consumed "fp-b" during backoff).
+    assert!(tracker2.should_refresh_at("fp-b", true, false, t0 + cooldown));
+}
+
+#[tokio::test]
+async fn waiter_partial_gate_does_not_resume_tunnel_until_all_providers_open() {
+    let guard = std::sync::Arc::new(NetworkGuard::new());
+    let mut status = guard.pause_status();
+    assert_eq!(status.gate, "open");
+    assert!(guard.should_resume_tunnel_from_status(&status));
+
+    // Partial gate: global gate is "open" because other providers are open, but one is pending.
+    status.pending_providers = vec!["openai".to_string()];
+    assert!(!guard.should_resume_tunnel_from_status(&status));
+
+    // Blocked provider also prevents resume.
+    status.pending_providers.clear();
+    status.blocked_providers = vec!["anthropic".to_string()];
+    assert!(!guard.should_resume_tunnel_from_status(&status));
+
+    // Paused / manual killswitch also prevents resume even if vectors are empty.
+    status.blocked_providers.clear();
+    guard.set_pause_mode_raw(super::super::types::PauseMode::UntilNetworkChange);
+    assert!(!guard.should_resume_tunnel_from_status(&guard.pause_status()));
+    guard.set_pause_mode_raw(super::super::types::PauseMode::None);
+    assert!(guard.should_resume_tunnel_from_status(&guard.pause_status()));
+}
+
+#[test]
+fn orchestrator_fingerprint_tracks_active_mixed_port_and_tunnel_node() {
+    let guard = NetworkGuard::new();
+    let fp_none = guard.local_route_fingerprint_with(None, None);
+    let fp_port = guard.local_route_fingerprint_with(Some("http://127.0.0.1:49152".into()), None);
+    let fp_node_a = guard
+        .local_route_fingerprint_with(Some("http://127.0.0.1:49152".into()), Some("DE-1".into()));
+    let fp_node_b = guard
+        .local_route_fingerprint_with(Some("http://127.0.0.1:49152".into()), Some("NL-2".into()));
+    assert_ne!(fp_none, fp_port);
+    assert_ne!(fp_port, fp_node_a);
+    assert_ne!(
+        fp_node_a, fp_node_b,
+        "switching tunnel node with same mixed_port must change route fingerprint"
+    );
 }

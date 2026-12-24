@@ -15,11 +15,18 @@ use crate::clean_room::detector_env::{DetectorEnv, RealDetectorEnv};
 use crate::state::{AppStateData, CleanProfileStatus};
 
 fn has_active_clean_room_profile(state_data: &AppStateData) -> bool {
-    state_data
-        .clean_room
-        .profiles
-        .iter()
-        .any(|p| p.status != CleanProfileStatus::Tainted)
+    state_data.clean_room.profiles.iter().any(|p| {
+        let has_dedicated_route = p
+            .bound_route_id
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|id| !id.is_empty() && id != crate::routing::DIRECT_ROUTE_ID);
+        let launched_or_verified = p.last_opened_at.is_some()
+            || p.last_exit_ip
+                .as_deref()
+                .is_some_and(|ip| !ip.trim().is_empty());
+        p.status != CleanProfileStatus::Tainted && has_dedicated_route && launched_or_verified
+    })
 }
 
 pub(crate) fn evaluate_persona_risk_for_sos(
@@ -153,18 +160,23 @@ mod tests {
     use super::*;
     use crate::state::CleanRoomProfile;
 
-    fn sample_profile(status: CleanProfileStatus) -> CleanRoomProfile {
+    fn sample_profile(
+        status: CleanProfileStatus,
+        bound_route_id: Option<&str>,
+        last_opened_at: Option<u64>,
+        last_exit_ip: Option<&str>,
+    ) -> CleanRoomProfile {
         CleanRoomProfile {
             id: "cr-1".to_string(),
             label: "Main".to_string(),
             provider: "anthropic".to_string(),
             browser_engine: "chrome".to_string(),
-            bound_route_id: None,
-            last_exit_ip: None,
+            bound_route_id: bound_route_id.map(str::to_string),
+            last_exit_ip: last_exit_ip.map(str::to_string),
             last_exit_country: None,
             status,
             created_at: 1_700_000_000,
-            last_opened_at: None,
+            last_opened_at,
             warmup_started_at: None,
             launchpad_step: 1,
             completed_checklist: Vec::new(),
@@ -173,14 +185,23 @@ mod tests {
     }
 
     #[test]
-    fn clean_room_profile_suppresses_personal_browser_penalty() {
-        for status in [
-            CleanProfileStatus::Active,
-            CleanProfileStatus::WarmingUp,
-            CleanProfileStatus::Ready,
+    fn clean_room_profile_suppresses_personal_browser_penalty_only_when_routed_and_launched() {
+        for (status, opened, exit_ip) in [
+            (CleanProfileStatus::Active, Some(1_700_000_050), None),
+            (CleanProfileStatus::WarmingUp, None, Some("198.51.100.1")),
+            (
+                CleanProfileStatus::Ready,
+                Some(1_700_000_050),
+                Some("198.51.100.1"),
+            ),
         ] {
             let mut state = AppStateData::default();
-            state.clean_room.profiles.push(sample_profile(status));
+            state.clean_room.profiles.push(sample_profile(
+                status,
+                Some("route-us-1"),
+                opened,
+                exit_ip,
+            ));
 
             let report = evaluate_persona_risk_for_sos(
                 &state,
@@ -204,31 +225,51 @@ mod tests {
     }
 
     #[test]
-    fn tainted_or_missing_clean_room_keeps_browser_penalty() {
-        let mut tainted_state = AppStateData::default();
-        tainted_state
-            .clean_room
-            .profiles
-            .push(sample_profile(CleanProfileStatus::Tainted));
+    fn tainted_unrouted_direct_or_unlaunched_clean_room_keeps_browser_penalty() {
+        let cases = [
+            sample_profile(
+                CleanProfileStatus::Tainted,
+                Some("route-us-1"),
+                Some(1_700_000_050),
+                Some("198.51.100.1"),
+            ),
+            sample_profile(
+                CleanProfileStatus::Active,
+                None,
+                Some(1_700_000_050),
+                Some("198.51.100.1"),
+            ),
+            sample_profile(
+                CleanProfileStatus::Active,
+                Some(crate::routing::DIRECT_ROUTE_ID),
+                Some(1_700_000_050),
+                Some("198.51.100.1"),
+            ),
+            sample_profile(CleanProfileStatus::Active, Some("route-us-1"), None, None),
+        ];
 
-        let tainted_report = evaluate_persona_risk_for_sos(
-            &tainted_state,
-            None,
-            true,
-            Some("America/New_York"),
-            true,
-            false,
-            1_700_000_100,
-        );
-        assert_eq!(tainted_report.score, 15);
-        assert!(
-            tainted_report
-                .factors
-                .iter()
-                .find(|f| f.id == "tech_unprotected_browser_traces")
-                .expect("browser trace factor present")
-                .active
-        );
+        for profile in cases {
+            let mut state = AppStateData::default();
+            state.clean_room.profiles.push(profile);
+            let report = evaluate_persona_risk_for_sos(
+                &state,
+                None,
+                true,
+                Some("America/New_York"),
+                true,
+                false,
+                1_700_000_100,
+            );
+            assert_eq!(report.score, 15);
+            assert!(
+                report
+                    .factors
+                    .iter()
+                    .find(|f| f.id == "tech_unprotected_browser_traces")
+                    .expect("browser trace factor present")
+                    .active
+            );
+        }
 
         let empty_state = AppStateData::default();
         let empty_report = evaluate_persona_risk_for_sos(

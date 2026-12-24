@@ -313,28 +313,31 @@ pub(super) fn terminal_fact(
             None,
         );
     }
-    let needs_reopen = cli_mode == CliMode::GlobalTerminal
-        && running
+    if cli_mode == CliMode::AiOnly {
+        return (
+            CoverageStatus::Off,
+            steps_of(&[steps::SET_ENV_PROXY]),
+            "Режим «Только ИИ-клиенты и IDE»: терминал не настроен (переключите на «Весь терминал» в Настройках)".to_string(),
+            None,
+        );
+    }
+    let needs_reopen = running
         && matches!(
             (earliest_started_at_ms, cli_enabled_at_ms),
             (Some(started), Some(enabled_at)) if started < enabled_at
         );
     if needs_reopen {
         return (
-            CoverageStatus::Configured,
+            CoverageStatus::Off,
             steps_of(&[steps::REOPEN_TERMINAL]),
             "Терминал открыт до включения защиты CLI: переоткройте окно".to_string(),
             Some(TERMINAL_REOPEN_HINT.to_string()),
         );
     }
-    let detail = if cli_mode == CliMode::GlobalTerminal {
-        if running {
-            "Защита терминала активна".to_string()
-        } else {
-            "Защита терминала включена (действует в новых терминалах)".to_string()
-        }
+    let detail = if running {
+        "Защита терминала активна".to_string()
     } else {
-        "Защита ИИ-клиентов включена (для всего терминала переключите режим)".to_string()
+        "Защита терминала включена (действует в новых терминалах)".to_string()
     };
     (CoverageStatus::Configured, Vec::new(), detail, None)
 }

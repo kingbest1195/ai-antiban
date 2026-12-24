@@ -100,6 +100,17 @@ function decodeBase64FlexibleUtf8(input: string): string | null {
   }
 }
 
+function isKeyMetaUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return /\/key-meta(?:\/|$)/i.test(parsed.pathname);
+  } catch {
+    return /\/key-meta(?:\/|$|\?|#)/i.test(trimmed);
+  }
+}
+
 function inspectZastavaPayload(clean: string): "zastava_sub" | "zastava_route" {
   const rest = clean.slice("zastava://".length).trim();
   if (!rest) return "zastava_route";
@@ -108,7 +119,7 @@ function inspectZastavaPayload(clean: string): "zastava_sub" | "zastava_route" {
   try {
     const parsed = JSON.parse(decoded) as { sub_url?: unknown };
     if (typeof parsed.sub_url === "string" && parsed.sub_url.trim().length > 0) {
-      return "zastava_sub";
+      return isKeyMetaUrl(parsed.sub_url) ? "zastava_route" : "zastava_sub";
     }
   } catch {
     return "zastava_route";

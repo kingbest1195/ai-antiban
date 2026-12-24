@@ -1,7 +1,7 @@
 import { tunnel as copy } from "../../shared/copy/ru";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { FailoverPolicy } from "../../types/tunnel";
-import { Icon, Segmented, Select } from "../../ui";
+import { Icon, Segmented } from "../../ui";
 import type { SegmentedOption } from "../../ui";
 import type { ExplainTargetProps } from "../mascot";
 
@@ -24,26 +24,23 @@ export interface TunnelRouteControlsProps {
   failoverPolicy: FailoverPolicy;
   availableNodes: string[];
   activeNode: string | null | undefined;
-  isRunning: boolean;
+  isRunning?: boolean;
   busyFailover: boolean;
-  busyNode: boolean;
+  busyNode?: boolean;
   onChangeFailover: (policy: FailoverPolicy) => void;
-  onSelectNode: (node: string) => void;
+  onSelectNode?: (node: string) => void;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
-/** Выбор сервера и политики анти-бан стабильности IP (не рендерится без загруженного профиля). */
+/** Политика анти-бан стабильности IP (не рендерится без загруженного профиля). */
 export function TunnelRouteControls({
   hasProfile,
   profileName,
   failoverPolicy,
   availableNodes,
   activeNode,
-  isRunning,
   busyFailover,
-  busyNode,
   onChangeFailover,
-  onSelectNode,
   getExplainProps,
 }: TunnelRouteControlsProps) {
   const profileLoaded =
@@ -66,44 +63,8 @@ export function TunnelRouteControls({
     );
   }
 
-  const isAutoFallback = failoverPolicy === "auto_fallback";
-  const nodeDisabled = busyNode || !isRunning || isAutoFallback;
-  const nodeHelp = !isRunning
-    ? copy.failover.nodeHintStopped
-    : isAutoFallback
-      ? copy.failover.nodeHintReserve
-      : undefined;
-  const currentValue =
-    activeNode && availableNodes.includes(activeNode)
-      ? activeNode
-      : (availableNodes[0] ?? "");
-
-  const nodeExplainAttrs = getExplainProps
-    ? getExplainProps("tunnelNodeSelect")
-    : { "data-explain": "tunnelNodeSelect" as const };
-
   return (
     <div className="zt-route-controls" data-testid="core-tunnel-route-controls">
-      <div className="zt-route-controls__node" {...nodeExplainAttrs}>
-        <Select
-          label={copy.failover.nodeLabel}
-          value={currentValue}
-          disabled={nodeDisabled}
-          help={nodeHelp}
-          options={availableNodes.map((node) => ({ value: node, label: node }))}
-          onChange={(e) => onSelectNode(e.target.value)}
-          data-testid="core-tunnel-node-select"
-        />
-        {isRunning && activeNode && (
-          <p
-            className="zt-route-controls__active"
-            data-testid="core-tunnel-active-node"
-          >
-            {copy.failover.activeNodePrefix} <b>{activeNode}</b>
-          </p>
-        )}
-      </div>
-
       <div className="zt-route-controls__failover">
         <div className="zt-route-controls__row">
           <span className="zs-row__title">{copy.failover.label}</span>

@@ -1,20 +1,23 @@
 //! Lifecycle core logic for the v5.0 Core Tunnel Engine (`F2`, `F3`, `F4`).
 
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
 use tauri::{Emitter, Manager};
 
 use super::AppContext;
+use super::tunnel::tunnel_nodes::{TunnelNodeDto, build_tunnel_node_dtos};
 use super::tunnel::{
     TunnelRuntime, build_tunnel_config, global_tunnel_runtime_for, hydrate_profile_if_needed,
 };
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy};
+use crate::tunnel::failover::deduplicated_node_names;
 use crate::tunnel::{
     TunnelActiveBackend, TunnelChannelStatus, TunnelError, TunnelLifecycleState,
     default_ai_reset_hosts, fail_closed_snapshot_from, profile_store::set_tunnel_fail_closed,
-    record_sidecar_sha256, set_active_mixed_port, sync_active_mixed_port_from_status,
-    verify_and_read_sidecar_sha256,
+    record_sidecar_sha256, set_active_mixed_port, set_active_tunnel_node,
+    sync_active_mixed_port_from_status, verify_and_read_sidecar_sha256,
 };
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -37,32 +40,12 @@ pub struct TunnelStatusDto {
     pub last_error: Option<String>,
     pub mixed_port: Option<u16>,
     pub tun_elevated: bool,
-}
-
-fn deduplicate_profile_node_names(nodes: &[crate::tunnel::ParsedProxyNode]) -> Vec<String> {
-    let mut used = std::collections::HashSet::new();
-    let mut out = Vec::with_capacity(nodes.len());
-    for node in nodes {
-        let base = if node.name.trim().is_empty() {
-            "node"
-        } else {
-            node.name.as_str()
-        };
-        if used.insert(base.to_string()) {
-            out.push(base.to_string());
-            continue;
-        }
-        let mut n = 2usize;
-        loop {
-            let candidate = format!("{base} #{n}");
-            if used.insert(candidate.clone()) {
-                out.push(candidate);
-                break;
-            }
-            n += 1;
-        }
-    }
-    out
+    #[serde(default)]
+    pub nodes: Vec<TunnelNodeDto>,
+    #[serde(default)]
+    pub source_url_present: bool,
+    #[serde(default)]
+    pub provider_nodes: BTreeMap<String, String>,
 }
 
 pub fn parse_failover_policy(raw: &str) -> Result<FailoverPolicy, String> {
@@ -90,15 +73,22 @@ pub async fn get_tunnel_status_core(
     sync_active_mixed_port_from_status(&backend_status);
     let fail_closed_snap = fail_closed_snapshot_from(&data, guard);
 
-    let (profile_name, node_count, profile_nodes) =
-        match runtime.active_profile.read().await.as_ref() {
+    let (profile_name, node_count, profile_nodes, rich_nodes, source_url_present) = {
+        let prof_guard = runtime.active_profile.read().await;
+        let pings = runtime.node_pings.read().await;
+        match prof_guard.as_ref() {
             Some(prof) => (
                 Some(prof.name.clone()),
                 prof.nodes.len(),
-                deduplicate_profile_node_names(&prof.nodes),
+                deduplicated_node_names(&prof.nodes),
+                build_tunnel_node_dtos(&prof.nodes, &pings),
+                prof.source_url
+                    .as_deref()
+                    .is_some_and(|u| !u.trim().is_empty()),
             ),
-            None => (None, 0, Vec::new()),
-        };
+            None => (None, 0, Vec::new(), Vec::new(), false),
+        }
+    };
 
     let effective_backend = if data.v50.transport_mode == CoreTunnelTransportMode::PacCompat {
         TunnelActiveBackend::PacCompat
@@ -121,6 +111,14 @@ pub async fn get_tunnel_status_core(
     } else {
         profile_nodes
     };
+    let active_node = backend_status.active_node.or_else(|| {
+        data.v50
+            .selected_tunnel_node
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && available_nodes.iter().any(|n| n == s))
+            .map(ToString::to_string)
+    });
 
     Ok(TunnelStatusDto {
         state: backend_status.state.as_str().to_string(),
@@ -136,11 +134,14 @@ pub async fn get_tunnel_status_core(
         node_count,
         integrity_error: backend_status.integrity_error,
         fail_closed_active: backend_status.fail_closed_active || fail_closed_snap.is_blocked(),
-        active_node: backend_status.active_node,
+        active_node,
         available_nodes,
         last_error: backend_status.last_error,
         mixed_port: backend_status.mixed_port,
         tun_elevated: backend_status.tun_elevated,
+        nodes: rich_nodes,
+        source_url_present,
+        provider_nodes: data.v50.provider_tunnel_nodes,
     })
 }
 
@@ -221,6 +222,7 @@ pub async fn stop_tunnel_core(
         .suspended_by_fail_closed
         .store(false, Ordering::SeqCst);
     set_active_mixed_port(None);
+    set_active_tunnel_node(None);
     runtime.backend().stop().await.map_err(|e| e.to_string())?;
     set_tunnel_fail_closed(false);
     get_tunnel_status_core(state, guard, runtime).await
@@ -272,6 +274,7 @@ pub async fn set_tunnel_transport_mode_core(
             .suspended_by_fail_closed
             .store(false, Ordering::SeqCst);
         set_active_mixed_port(None);
+        set_active_tunnel_node(None);
         runtime.backend().stop().await.map_err(|e| e.to_string())?;
         set_tunnel_fail_closed(false);
     }
@@ -318,19 +321,36 @@ pub async fn select_tunnel_node_core(
         return Err("Имя узла не может быть пустым.".to_string());
     }
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    hydrate_profile_if_needed(state, runtime).await;
+
     let st = runtime
         .backend()
         .status()
         .await
         .map_err(|e| e.to_string())?;
-    if st.state != TunnelLifecycleState::Running {
-        return Err("Туннель не запущен.".to_string());
+    let valid = match runtime.active_profile.read().await.as_ref() {
+        Some(prof) => deduplicated_node_names(&prof.nodes)
+            .into_iter()
+            .any(|n| n == trimmed),
+        None if st.state == TunnelLifecycleState::Running => {
+            st.available_nodes.is_empty() || st.available_nodes.iter().any(|n| n == trimmed)
+        }
+        None => return Err("Сначала импортируйте профиль туннеля.".to_string()),
+    };
+    if !valid {
+        return Err(format!("Узел '{trimmed}' не найден в активном профиле."));
     }
-    runtime
-        .backend()
-        .select_node("ZASTAVA_PROXY", trimmed)
-        .await
-        .map_err(|e| e.to_string())?;
+
+    state.write().await.v50.selected_tunnel_node = Some(trimmed.to_string());
+    state.save_async().await.map_err(|e| e.to_string())?;
+
+    if st.state == TunnelLifecycleState::Running {
+        runtime
+            .backend()
+            .select_node("ZASTAVA_PROXY", trimmed)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     get_tunnel_status_core(state, guard, runtime).await
 }
 
@@ -357,16 +377,40 @@ pub async fn suspend_tunnel_for_fail_closed(
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
 ) -> Option<TunnelStatusDto> {
+    let had_active_port = crate::tunnel::active_mixed_port_addr().is_some();
+    if had_active_port {
+        set_tunnel_fail_closed(true);
+    }
     set_active_mixed_port(None);
+    set_active_tunnel_node(None);
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
     let st = runtime.backend().status().await.ok()?;
-    if st.state != TunnelLifecycleState::Running {
+    let was_running = matches!(
+        st.state,
+        TunnelLifecycleState::Running | TunnelLifecycleState::Starting
+    );
+    let is_error_or_quarantined = matches!(
+        st.state,
+        TunnelLifecycleState::Error | TunnelLifecycleState::Quarantined
+    );
+    if !was_running {
+        if !is_error_or_quarantined && !st.fail_closed_active {
+            set_tunnel_fail_closed(false);
+        } else {
+            sync_active_mixed_port_from_status(&st);
+        }
         return None;
     }
+    set_tunnel_fail_closed(true);
+    let data = state.get_data().await;
+    let fc = fail_closed_snapshot_from(&data, guard);
+    let reason = fc
+        .block_reason()
+        .unwrap_or("tunnel suspended by fail-closed protection");
     runtime
         .suspended_by_fail_closed
         .store(true, Ordering::SeqCst);
-    let _ = runtime.backend().stop().await;
+    let _ = runtime.backend().stop_keeping_fail_closed(reason).await;
     get_tunnel_status_core(state, guard, runtime).await.ok()
 }
 
@@ -379,6 +423,16 @@ pub async fn resume_tunnel_if_eligible(
 ) -> Option<TunnelStatusDto> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
     if !runtime.suspended_by_fail_closed.load(Ordering::SeqCst) {
+        if let Ok(st) = runtime.backend().status().await
+            && !matches!(
+                st.state,
+                TunnelLifecycleState::Error | TunnelLifecycleState::Quarantined
+            )
+            && !st.fail_closed_active
+        {
+            sync_active_mixed_port_from_status(&st);
+            set_tunnel_fail_closed(false);
+        }
         return None;
     }
     let data = state.get_data().await;
@@ -392,7 +446,32 @@ pub async fn resume_tunnel_if_eligible(
         return None;
     }
     drop(data);
-    start_tunnel_locked(state, guard, runtime).await.ok()
+    let dto = start_tunnel_locked(state, guard, runtime).await.ok()?;
+    if dto.state == "running"
+        && let Some(g) = guard
+    {
+        g.wake();
+    }
+    Some(dto)
+}
+
+impl TunnelRuntime {
+    /// Hot-switches `ZASTAVA_<PROVIDER>` via Clash API when the Core Tunnel is running.
+    pub async fn sync_provider_group_if_running(
+        &self,
+        provider: &str,
+        target: &str,
+    ) -> Result<(), String> {
+        let (_, group_name) = super::tunnel::tunnel_nodes::provider_group_name(provider)?;
+        let st = self.backend().status().await.map_err(|e| e.to_string())?;
+        if st.state == TunnelLifecycleState::Running {
+            self.backend()
+                .select_node(group_name, target)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 pub fn emit_status_changed_if_app(app: &tauri::AppHandle, dto: &TunnelStatusDto) {

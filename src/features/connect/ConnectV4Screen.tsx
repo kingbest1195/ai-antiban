@@ -19,6 +19,7 @@ import "./connectV4.css";
 export interface ConnectV4ScreenProps {
   state: AppStateData | null;
   routesSnapshot?: RoutesSnapshot | null;
+  initialTunnelStatus?: TunnelStatusDto | null;
   currentIp: string;
   currentCountry: string;
   hideIpMode?: boolean;
@@ -35,6 +36,7 @@ export interface ConnectV4ScreenProps {
 export function ConnectV4Screen({
   state,
   routesSnapshot: propSnapshot,
+  initialTunnelStatus = null,
   currentIp,
   currentCountry,
   hideIpMode = false,
@@ -55,7 +57,7 @@ export function ConnectV4Screen({
     onToast,
   });
 
-  const [tunnelStatus, setTunnelStatus] = useState<TunnelStatusDto | null>(null);
+  const [tunnelStatus, setTunnelStatus] = useState<TunnelStatusDto | null>(initialTunnelStatus);
   const smartInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -103,6 +105,14 @@ export function ConnectV4Screen({
 
   const hasRoutes = c.routes.length > 0;
   const isLegacyConfigured = Boolean(c.upstream);
+  const showProviderRoutes =
+    hasRoutes ||
+    isLegacyConfigured ||
+    Boolean(
+      tunnelStatus?.profile_id ||
+        (tunnelStatus?.nodes?.length ?? 0) > 0 ||
+        (tunnelStatus?.available_nodes?.length ?? 0) > 0,
+    );
   const hasActiveRoute = c.routes.some((r) => r.enabled) || Boolean(c.upstream?.enabled);
   const isTunnelActive =
     tunnelStatus?.state === "running" || tunnelStatus?.state === "starting";
@@ -154,6 +164,7 @@ export function ConnectV4Screen({
 
       <div data-tour="connect-key">
         <CoreTunnelCard
+          initialStatus={initialTunnelStatus ?? undefined}
           onToast={onToast}
           onStateSync={onRefreshState}
           onStatusChange={setTunnelStatus}
@@ -208,37 +219,39 @@ export function ConnectV4Screen({
       )}
 
       {(hasRoutes || isLegacyConfigured) && (
-        <>
-          <RouteListSection
-            routes={c.routes}
-            upstream={c.upstream}
-            currentIp={currentIp}
-            currentCountry={currentCountry}
-            hideIpMode={hideIpMode}
-            testingId={c.testingId}
-            refreshingId={c.refreshingId}
-            togglingId={c.togglingId}
-            deletingId={c.deletingId}
-            onFocusAddInput={focusSmartInput}
-            onToggleRoute={c.handleToggleRoute}
-            onTestRoute={c.handleTestRoute}
-            onRefreshSubscription={c.handleRefreshSubscription}
-            onSetDefaultRoute={c.handleSetDefaultRoute}
-            onRemoveRoute={c.handleRemoveRoute}
-            onLegacyToggle={c.handleLegacyToggle}
-            onLegacyDisconnect={c.handleLegacyDisconnect}
-          />
+        <RouteListSection
+          routes={c.routes}
+          upstream={c.upstream}
+          currentIp={currentIp}
+          currentCountry={currentCountry}
+          hideIpMode={hideIpMode}
+          testingId={c.testingId}
+          refreshingId={c.refreshingId}
+          togglingId={c.togglingId}
+          deletingId={c.deletingId}
+          onFocusAddInput={focusSmartInput}
+          onToggleRoute={c.handleToggleRoute}
+          onTestRoute={c.handleTestRoute}
+          onRefreshSubscription={c.handleRefreshSubscription}
+          onSetDefaultRoute={c.handleSetDefaultRoute}
+          onRemoveRoute={c.handleRemoveRoute}
+          onLegacyToggle={c.handleLegacyToggle}
+          onLegacyDisconnect={c.handleLegacyDisconnect}
+        />
+      )}
 
-          {hasRoutes && (
-            <ProviderRoutesSection
-              snapshot={c.snapshot}
-              routes={c.routes}
-              currentCountry={currentCountry}
-              hideIpMode={hideIpMode}
-              onBindProvider={c.handleBindProvider}
-            />
-          )}
-        </>
+      {showProviderRoutes && (
+        <ProviderRoutesSection
+          snapshot={c.snapshot}
+          routes={c.routes}
+          currentCountry={currentCountry}
+          hideIpMode={hideIpMode}
+          tunnelStatus={tunnelStatus}
+          onBindProvider={c.handleBindProvider}
+          onBindProviderTunnelNode={(provider, node) =>
+            void c.handleBindProviderTunnelNode(provider, node, setTunnelStatus)
+          }
+        />
       )}
 
       <div data-tour="connect-showcase" className="za-stack">

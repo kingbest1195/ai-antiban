@@ -140,6 +140,9 @@ impl RealPlatform {
                 Ok(v) => return Ok(v),
                 Err(e @ PlatformError::AdminAuthRequired(_)) => return Err(e),
                 Err(first_err) => {
+                    if super::cmd_timeout::is_configd_backoff_active() {
+                        return Err(first_err);
+                    }
                     super::temp_dns_cache::invalidate_services_cache();
                     let resolved = self.current_name(svc, op)?;
                     if resolved == svc.name {
