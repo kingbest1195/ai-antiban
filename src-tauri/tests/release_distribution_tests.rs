@@ -238,7 +238,7 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
 }
 
 #[test]
-fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract() {
+fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
     let plist = include_str!("../macos/ZastavaPacketTunnel/Info.plist");
     let sysext_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaPacketTunnel.entitlements");
     let app_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaApp.entitlements");
@@ -248,13 +248,23 @@ fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract
     let build_sysext_sh = include_str!("../../scripts/build-macos-sysext.sh");
 
     assert!(plist.contains("io.zastava.desktop.packet-tunnel"));
+    assert!(plist.contains("<string>SYSX</string>"));
+    assert!(plist.contains("<key>NetworkExtension</key>"));
+    assert!(plist.contains("<key>NEProviderClasses</key>"));
     assert!(plist.contains("com.apple.networkextension.packet-tunnel"));
     assert!(plist.contains("$(PRODUCT_MODULE_NAME).PacketTunnelProvider"));
-    assert!(plist.contains("$(TeamIdentifierPrefix)io.zastava.desktop.packet-tunnel"));
+    assert!(plist.contains("NSSystemExtensionUsageDescription"));
+    assert!(!plist.contains("NEMachServiceName"));
+    assert!(!plist.contains("NSExtensionPointIdentifier"));
+    assert!(!plist.contains("NSExtensionPrincipalClass"));
     assert!(!plist.contains("dev.zastava.app.packet-tunnel"));
 
-    assert!(!sysext_ent.contains("com.apple.security.app-sandbox"));
+    assert!(sysext_ent.contains("<key>com.apple.security.app-sandbox</key>\n\t<true/>"));
+    assert!(sysext_ent.contains("<key>com.apple.security.network.client</key>\n\t<true/>"));
+    assert!(sysext_ent.contains("<key>com.apple.security.network.server</key>\n\t<true/>"));
     assert!(sysext_ent.contains("packet-tunnel-provider-systemextension"));
+    assert!(!sysext_ent.contains("com.apple.application-identifier"));
+    assert!(!sysext_ent.contains("com.apple.developer.team-identifier"));
     assert!(!app_ent.contains("com.apple.security.app-sandbox"));
     assert!(app_ent.contains("com.apple.developer.system-extension.install"));
     assert!(app_ent.contains("packet-tunnel-provider-systemextension"));
@@ -302,8 +312,36 @@ fn macos_sysext_manifest_and_entitlements_have_no_sandbox_and_match_ipc_contract
     assert!(info_plist.contains("NSSystemExtensionUsageDescription"));
     assert!(build_sysext_sh.contains("Contents/Frameworks/libzastava_ne_host.dylib"));
     assert!(build_sysext_sh.contains("@rpath/libzastava_ne_host.dylib"));
+    assert!(build_sysext_sh.contains("com.apple.application-identifier"));
+    assert!(build_sysext_sh.contains("com.apple.developer.team-identifier"));
+    assert!(!build_sysext_sh.contains("NEMachServiceName"));
     assert!(
         !build_sysext_sh
             .contains("cp -f \"$HOST_BIN\" \"$APP_BUNDLE/Contents/MacOS/zastava-ne-host\"")
     );
+}
+
+#[test]
+fn release_workflow_signs_windows_mihomo_before_tauri_build_on_azure() {
+    let workflow = normalized_workflow();
+    let prep_win_pos = workflow
+        .find("Prepare Windows tunnel sidecar dependencies")
+        .expect("Prepare Windows tunnel sidecar step missing");
+    let azure_login_pos = workflow
+        .find("Azure Login (OIDC)")
+        .expect("Azure Login (OIDC) step missing");
+    let sign_mihomo_pos = workflow
+        .find("Sign Windows sidecar (mihomo.exe) via Azure Artifact Signing")
+        .expect("Sign Windows mihomo.exe step missing");
+    let verify_mihomo_pos = workflow
+        .find("Verify signed Windows mihomo.exe & update ZASTAVA_MIHOMO_SHA256")
+        .expect("Verify signed Windows mihomo.exe step missing");
+    let build_exe_pos = workflow
+        .find("Build Windows binary before signing (--no-bundle)")
+        .expect("Build Windows binary before signing step missing");
+
+    assert!(prep_win_pos < azure_login_pos);
+    assert!(azure_login_pos < sign_mihomo_pos);
+    assert!(sign_mihomo_pos < verify_mihomo_pos);
+    assert!(verify_mihomo_pos < build_exe_pos);
 }

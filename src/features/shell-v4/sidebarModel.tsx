@@ -149,6 +149,16 @@ export function SectionGlyph({ id }: { id: ShellV4SectionId }) {
   }
 }
 
+export function formatRiskCountRu(count: number): string {
+  const abs = Math.abs(Math.trunc(count));
+  const mod100 = abs % 100;
+  const mod10 = abs % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${abs} рисков`;
+  if (mod10 === 1) return `${abs} риск`;
+  if (mod10 >= 2 && mod10 <= 4) return `${abs} риска`;
+  return `${abs} рисков`;
+}
+
 export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHoverKey | null, talking: boolean) {
   const on = status.protectionOn;
   const alert = on && !!status.vpnDropped;
@@ -185,7 +195,6 @@ export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHove
   if (hovered && on && !alert) reactions.push("look");
   if (talking) reactions.push("talk");
 
-  const badgeText = !on ? "—" : busy ? `${status.checksDone ?? 0}/${status.checksTotal ?? 14}` : `${passed}/${total}`;
   const badgeTone: MascotBadgeTone = !on
     ? "danger"
     : busy
@@ -195,8 +204,17 @@ export function resolveSidebarMascot(status: ShellV4Status, hovered: SidebarHove
         : passed < total || hygieneIssues > 0
           ? "warn"
           : "ok";
+  const riskCount = Math.max(hygieneCritical, hygieneIssues);
+  const isRiskBadge = Boolean(on && !busy && badgeTone === "danger" && passed >= total && riskCount > 0);
+  const badgeText = !on
+    ? "—"
+    : busy
+      ? `${status.checksDone ?? 0}/${status.checksTotal ?? 14}`
+      : isRiskBadge
+        ? formatRiskCountRu(riskCount)
+        : `${passed}/${total}`;
 
-  return { state, says, reactions, badgeText, badgeTone };
+  return { state, says, reactions, badgeText, badgeTone, isRiskBadge };
 }
 
 export function resolveNavMeta(id: ShellV4SectionId, status: ShellV4Status, isCompact: boolean) {

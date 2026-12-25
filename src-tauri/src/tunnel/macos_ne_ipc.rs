@@ -176,7 +176,7 @@ impl UnixSocketNeController {
         #[cfg(not(unix))]
         {
             let _ = req;
-            return Ok(unavailable_response("macOS NE Unix socket IPC unavailable"));
+            Ok(unavailable_response("macOS NE Unix socket IPC unavailable"))
         }
         #[cfg(unix)]
         {
@@ -290,7 +290,7 @@ impl ZastavaNeHostController {
         #[cfg(not(unix))]
         {
             let _ = req;
-            return Ok(unavailable_response("zastava-ne-host is macOS-only"));
+            Ok(unavailable_response("zastava-ne-host is macOS-only"))
         }
         #[cfg(unix)]
         {
@@ -411,9 +411,9 @@ impl InProcessNeHostController {
         #[cfg(not(unix))]
         {
             let _ = req;
-            return Ok(unavailable_response(
+            Ok(unavailable_response(
                 "libzastava_ne_host.dylib is macOS-only",
-            ));
+            ))
         }
         #[cfg(unix)]
         {

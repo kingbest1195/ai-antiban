@@ -258,19 +258,12 @@ export function AppShell() {
         {visitedPages.has("connect") && (
           <div hidden={section !== "connect"}>
             <ConnectV4Screen
-              state={gw.state}
-              routesSnapshot={gw.routesSnapshot}
-              initialTunnelStatus={ctrl.tunnelStatus}
-              currentIp={gw.currentIp}
-              currentCountry={gw.currentCountry}
-              hideIpMode={hideIpMode}
-              onRefreshState={refreshState}
-              onRefreshRoutes={gw.refreshRoutes}
+              state={gw.state} routesSnapshot={gw.routesSnapshot} initialTunnelStatus={ctrl.tunnelStatus}
+              visible={section === "connect"} paused={ctrl.hasBlockingModal}
+              currentIp={gw.currentIp} currentCountry={gw.currentCountry} hideIpMode={hideIpMode}
+              onRefreshState={refreshState} onRefreshRoutes={gw.refreshRoutes}
               onAuditRefresh={(providerId) => (providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true))}
-              onOpenGuide={openGuide}
-              onToast={showToast}
-              onDismissHint={handleDismissHint}
-              focusKeySeq={connectKeyFocusSeq}
+              onOpenGuide={openGuide} onToast={showToast} onDismissHint={handleDismissHint} focusKeySeq={connectKeyFocusSeq}
             />
           </div>
         )}

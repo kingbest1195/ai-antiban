@@ -78,12 +78,10 @@
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   white-space: nowrap;
   text-wrap: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .za-top__spacer {
@@ -192,10 +190,8 @@
 }
 
 .za-win--compact .za-top__title {
-  flex: 1 1 0%;
+  flex: 0 0 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   text-wrap: nowrap;
   font-size: 14px;
@@ -203,7 +199,8 @@
 }
 
 .za-win--compact .za-top__spacer {
-  display: none;
+  flex: 1 1 0%;
+  min-width: 0;
 }
 
 .za-win--compact .za-top__routes {
@@ -239,17 +236,47 @@
   display: none;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 419px) {
+  .za-win--compact .za-top__title {
+    flex: 1 1 0%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .za-win--compact .za-top__spacer {
+    display: none;
+  }
+
+  .za-win--compact .za-top > .zs-badge {
+    flex: 0 1 auto;
+    max-width: 140px;
+  }
+}
+
+@media (max-width: 1020px) {
   .za-top {
     gap: var(--space-2);
     padding: 0 var(--space-4);
   }
 
-  .za-top > .zs-badge {
-    max-width: 180px;
-    overflow: hidden;
+  .za-top__tour,
+  .za-top__bug {
+    flex: none;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    justify-content: center;
   }
 
+  .za-top__tour > span:not(.zi):not(.za-kbd),
+  .za-top__bug > span:not(.zi):not(.za-kbd) {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
   .za-top__routes {
     flex: 0 1 auto;
     min-width: 0;
@@ -356,7 +383,6 @@
 
 .za-win--compact .za-scroll { padding: var(--space-4); }
 .za-win--compact .za-page { gap: var(--space-4); }
-.za-win--compact .za-top .zs-badge { max-width: 160px; }
 
 .za-grid2 {
   display: grid;

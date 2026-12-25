@@ -229,10 +229,14 @@ export async function setSyncAiTzEnabled(enabled: boolean): Promise<CliSettings>
   return mockCliSettings();
 }
 
-/** Открывает системные настройки сети (где указывают DNS); в браузере ничего не делает. */
-export async function openOsNetworkSettings(): Promise<void> {
+export type OsNetworkSettingsPane = "extensions" | "vpn" | "network";
+
+/** Открывает системные настройки сети (или указанную панель macOS); в браузере ничего не делает. */
+export async function openOsNetworkSettings(pane?: OsNetworkSettingsPane): Promise<void> {
   if (isTauri()) {
-    return await tauriInvoke("open_os_network_settings_cmd");
+    return pane
+      ? await tauriInvoke("open_os_network_settings_cmd", { pane })
+      : await tauriInvoke("open_os_network_settings_cmd");
   }
 }
 

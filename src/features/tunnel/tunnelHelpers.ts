@@ -93,7 +93,7 @@ export function humanizeTunnelImportError(err: unknown): string {
   return copy.import.genericError;
 }
 
-export function humanizeTunnelError(err: unknown, fallback = copy.controls.actionError): string {
+export function humanizeTunnelError(err: unknown, fallback: string = copy.controls.actionError): string {
   const raw = extractRawErrorText(err).trim();
   if (!raw) return fallback;
   if (raw.includes("STRICT_PIN_CONFLICT:") || /fail-closed guard active/i.test(raw)) {
@@ -110,6 +110,9 @@ export function humanizeTunnelError(err: unknown, fallback = copy.controls.actio
   }
   if (/ApprovalRequired|needsApproval/i.test(raw)) {
     return "Требуется разовое одобрение системного туннеля в Системных настройках macOS → Конфиденциальность и безопасность.";
+  }
+  if (/extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate/i.test(raw)) {
+    return "Системное расширение macOS ещё не одобрено или не прошло проверку. Откройте Настройки macOS → Вход и расширения и разрешите Заставу.";
   }
   if (/(?:^|\D)-413\b|\bprovisioning\b/i.test(raw)) {
     return "Системный компонент ещё не подписан или не одобрен системой. Сейчас работает защита только для ИИ.";

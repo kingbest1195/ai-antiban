@@ -17,6 +17,7 @@ FORCE_BUILD=false
 OUT_DIR=""
 APP_BUNDLE=""
 SIGN_IDENTITY="${ZASTAVA_APPLE_SIGNING_IDENTITY:-${APPLE_SIGNING_IDENTITY:-}}"
+TEAM_ID="${TEAM_ID:-${ZASTAVA_APPLE_TEAM_ID:-${APPLE_TEAM_ID:-}}}"
 SYSEXT_PROFILE_PATH=""
 DEPLOYMENT_TARGET="12.0"
 
@@ -42,9 +43,13 @@ while [ $# -gt 0 ]; do
       SYSEXT_PROFILE_PATH="${2:?--sysext-profile requires a path}"
       shift 2
       ;;
+    --team-id)
+      TEAM_ID="${2:?--team-id requires a team ID}"
+      shift 2
+      ;;
     --help|-h)
       cat <<'EOF'
-Usage: scripts/build-macos-sysext.sh [--build] [--out-dir DIR] [--app-bundle APP_PATH] [--sign ID] [--sysext-profile PATH]
+Usage: scripts/build-macos-sysext.sh [--build] [--out-dir DIR] [--app-bundle APP_PATH] [--sign ID] [--sysext-profile PATH] [--team-id TEAM_ID]
 EOF
       exit 0
       ;;
@@ -195,25 +200,18 @@ fi
 chmod 0755 "$HOST_DYLIB"
 
 # Render Info.plist: resolve Xcode-style placeholders for direct swiftc bundling.
-TEAM_ID="${ZASTAVA_APPLE_TEAM_ID:-${APPLE_TEAM_ID:-}}"
-TEAM_PREFIX=""
-if [ -n "$TEAM_ID" ]; then
-  TEAM_PREFIX="${TEAM_ID}."
-fi
-
 APP_VERSION="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$REPO_ROOT/src-tauri/tauri.conf.json" 2>/dev/null || printf '5.0.0')"
 
 node -e '
   const fs = require("fs");
   let plist = fs.readFileSync(process.argv[1], "utf8");
   plist = plist.replace(/\$\(PRODUCT_MODULE_NAME\)/g, "ZastavaPacketTunnel");
-  plist = plist.replace(/\$\(TeamIdentifierPrefix\)/g, process.argv[2]);
   plist = plist.replace(
     /(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*(<\/string>)/,
-    `$1${process.argv[3]}$2`
+    `$1${process.argv[2]}$2`
   );
-  fs.writeFileSync(process.argv[4], plist, "utf8");
-' "$SRC_DIR/Info.plist" "$TEAM_PREFIX" "$APP_VERSION" "$BUNDLE_DIR/Contents/Info.plist"
+  fs.writeFileSync(process.argv[3], plist, "utf8");
+' "$SRC_DIR/Info.plist" "$APP_VERSION" "$BUNDLE_DIR/Contents/Info.plist"
 
 if [ -n "$SYSEXT_PROFILE_PATH" ] && [ -f "$SYSEXT_PROFILE_PATH" ]; then
   cp -f "$SYSEXT_PROFILE_PATH" "$BUNDLE_DIR/Contents/embedded.provisionprofile"
@@ -229,8 +227,17 @@ if [ -n "$SIGN_IDENTITY" ]; then
     codesign --force -s - "$BUNDLE_DIR"
     codesign --force -s - "$HOST_DYLIB"
   else
+    SIGN_ENTITLEMENTS="$SRC_DIR/ZastavaPacketTunnel.entitlements"
+    if [ -n "$TEAM_ID" ]; then
+      SIGN_ENTITLEMENTS="$WORK_DIR/ZastavaPacketTunnel.entitlements"
+      cp -f "$SRC_DIR/ZastavaPacketTunnel.entitlements" "$SIGN_ENTITLEMENTS"
+      /usr/libexec/PlistBuddy -c "Delete :com.apple.application-identifier" "$SIGN_ENTITLEMENTS" >/dev/null 2>&1 || true
+      /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string ${TEAM_ID}.io.zastava.desktop.packet-tunnel" "$SIGN_ENTITLEMENTS"
+      /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.team-identifier" "$SIGN_ENTITLEMENTS" >/dev/null 2>&1 || true
+      /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string ${TEAM_ID}" "$SIGN_ENTITLEMENTS"
+    fi
     echo "Developer ID signing $BUNDLE_NAME and libzastava_ne_host.dylib with identity '$SIGN_IDENTITY'..."
-    codesign --force --options runtime --timestamp --entitlements "$SRC_DIR/ZastavaPacketTunnel.entitlements" -s "$SIGN_IDENTITY" "$BUNDLE_DIR"
+    codesign --force --options runtime --timestamp --entitlements "$SIGN_ENTITLEMENTS" -s "$SIGN_IDENTITY" "$BUNDLE_DIR"
     codesign --force --options runtime --timestamp -s "$SIGN_IDENTITY" "$HOST_DYLIB"
   fi
 fi

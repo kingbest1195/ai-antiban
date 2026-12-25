@@ -143,7 +143,6 @@ export function useAppShellController() {
   });
   const backup = useClaudeBackup(showToast);
   const mock = useMockScenario(runFullAudit);
-  const tunnelStatus = useTunnelLiveStatus();
 
   const selectSection = (next: ShellV4SectionId) => {
     setSection(next);
@@ -204,6 +203,7 @@ export function useAppShellController() {
       browserSimulation ||
       intercept.interceptPayload,
   );
+  const tunnelStatus = useTunnelLiveStatus({ refreshKey: section, paused: hasBlockingModal });
   const tourCrisis = Boolean(
     hasActiveAlertWindow ||
       routeUnavailableBanner ||

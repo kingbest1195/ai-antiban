@@ -85,7 +85,11 @@ export function Sidebar({
   const targetBadgeTotal = busy ? (status.checksTotal ?? 14) : (status.checksTotal ?? 13);
   const animBadgeDone = useAnimatedNumber(targetBadgeDone, 360);
   const animBadgeTotal = useAnimatedNumber(targetBadgeTotal, 240);
-  const badgeText = !status.protectionOn ? "—" : `${animBadgeDone}/${animBadgeTotal}`;
+  const badgeText = !status.protectionOn
+    ? "—"
+    : mascot.isRiskBadge
+      ? mascot.badgeText
+      : `${animBadgeDone}/${animBadgeTotal}`;
 
   const prevBusyRef = useRef(busy);
   const [happyHop, setHappyHop] = useState(false);

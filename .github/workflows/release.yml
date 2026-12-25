@@ -402,6 +402,42 @@ jobs:
           $json = ($cfg | ConvertTo-Json -Depth 5) + "`n"
           [System.IO.File]::WriteAllText($resCfg, $json, [System.Text.UTF8Encoding]::new($false))
 
+      # --- Sidecar mihomo.exe: Microsoft Azure Artifact Signing (OIDC) ---
+      - name: Azure Login (OIDC)
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows sidecar (mihomo.exe) via Azure Artifact Signing
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME || secrets.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE || secrets.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ github.workspace }}\.ci-tunnel-resources\mihomo.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify signed Windows mihomo.exe & update ZASTAVA_MIHOMO_SHA256
+        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mihomoPath = Join-Path $env:GITHUB_WORKSPACE ".ci-tunnel-resources\mihomo.exe"
+          $sig = Get-AuthenticodeSignature $mihomoPath
+          Write-Host "Signed mihomo.exe signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
+          if ($sig.Status -ne 'Valid') {
+            throw "Signed mihomo.exe Authenticode signature is not Valid: $($sig.Status)"
+          }
+          $signedSha = (Get-FileHash -Path $mihomoPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Updated ZASTAVA_MIHOMO_SHA256 (post-signing): $signedSha"
+          "ZASTAVA_MIHOMO_SHA256=$signedSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       # Мульти-провайдерная Authenticode-подпись Windows (SignPath / Azure Artifact Signing / SSL.com eSigner):
       # сначала собираем и подписываем `zastava.exe`, затем пакуем NSIS/MSI с `--no-binary-patching`, чтобы не сбить подпись exe.
       - name: Build Windows binary before signing (--no-bundle)
@@ -451,14 +487,6 @@ jobs:
           touch src-tauri/target/release/zastava.exe
 
       # --- Pre-bundle zastava.exe: Microsoft Azure Artifact Signing (OIDC) ---
-      - name: Azure Login (OIDC)
-        if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
-        uses: azure/login@v3
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
-
       - name: Sign Windows binary (zastava.exe) via Azure Artifact Signing
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.provider == 'azure' }}
         uses: azure/artifact-signing-action@v2

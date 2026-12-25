@@ -1,7 +1,9 @@
+import { useState } from "react";
+import type { ShowToast } from "../../shared/hooks";
 import { Banner, Button } from "../../ui";
 import type { TunnelStatusDto } from "../../types/tunnel";
-import { openOsNetworkSettings } from "../../utils/api/sysproxy";
-import { isTunnelSystemDegraded } from "./tunnelHelpers";
+import { openOsNetworkSettings, type OsNetworkSettingsPane } from "../../utils/api/sysproxy";
+import { humanizeTunnelError, isTunnelSystemDegraded } from "./tunnelHelpers";
 import type { TunnelOsPlatform } from "./TunnelModeSelector";
 
 export interface TunnelStatusBannersProps {
@@ -10,6 +12,7 @@ export interface TunnelStatusBannersProps {
   thirdPartyVpnConflict?: string | null;
   retrying: boolean;
   onRetryTunnel: () => void;
+  onToast?: ShowToast;
 }
 
 /** Компактные предупреждения в DS v4 для деградированного системного туннеля и конфликта со сторонним VPN. */
@@ -19,7 +22,9 @@ export function TunnelStatusBanners({
   thirdPartyVpnConflict,
   retrying,
   onRetryTunnel,
+  onToast,
 }: TunnelStatusBannersProps) {
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const systemDegraded = isTunnelSystemDegraded(status);
   const rawConflict =
     status.tunnel_mode === "full_vpn_except_ru"
@@ -30,6 +35,17 @@ export function TunnelStatusBanners({
   if (!systemDegraded && !rawConflict) {
     return null;
   }
+
+  const handleOpenOsSettings = async (pane: OsNetworkSettingsPane) => {
+    setSettingsError(null);
+    try {
+      await openOsNetworkSettings(pane);
+    } catch (err) {
+      const msg = humanizeTunnelError(err, "Не удалось открыть Настройки macOS.");
+      setSettingsError(msg);
+      onToast?.("Настройки macOS", msg, "error");
+    }
+  };
 
   return (
     <div className="zt-status-banners">
@@ -45,7 +61,7 @@ export function TunnelStatusBanners({
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => void openOsNetworkSettings().catch(() => {})}
+                    onClick={() => void handleOpenOsSettings("extensions")}
                     data-testid="core-tunnel-open-os-settings-btn"
                   >
                     Разрешить в Настройках macOS
@@ -74,10 +90,30 @@ export function TunnelStatusBanners({
             tone="warn"
             icon="alert"
             title={`Активен ${rawConflict}`}
+            action={
+              hasOsSettingsAction ? (
+                <div className="zt-banner-actions">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleOpenOsSettings("vpn")}
+                    data-testid="core-tunnel-open-vpn-settings-btn"
+                  >
+                    Открыть VPN в macOS
+                  </Button>
+                </div>
+              ) : undefined
+            }
           >
             {`Активен ${rawConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`}
           </Banner>
         </div>
+      )}
+
+      {settingsError && (
+        <p className="zt-error" role="alert" data-testid="core-tunnel-os-settings-error">
+          {settingsError}
+        </p>
       )}
     </div>
   );

@@ -41,10 +41,13 @@ import {
   isHappEncryptedError,
   isSingleSurfaceError,
 } from "./tunnelHelpers";
+import { useTunnelLiveSync } from "./useTunnelLiveStatus";
 
 export interface UseCoreTunnelCardOptions {
   initialStatus?: TunnelStatusDto;
   initialImported?: ImportedTunnelProfileDto | null;
+  visible?: boolean;
+  paused?: boolean;
   onStatusChange?: (status: TunnelStatusDto) => void;
   onStateSync?: () => Promise<unknown> | void;
   onToast?: ShowToast;
@@ -56,6 +59,8 @@ export interface UseCoreTunnelCardOptions {
 export function useCoreTunnelCard({
   initialStatus,
   initialImported = null,
+  visible = true,
+  paused = false,
   onStatusChange,
   onStateSync,
   onToast,
@@ -94,22 +99,34 @@ export function useCoreTunnelCard({
   const inputId = useId();
   const supportPanelId = useId();
 
+  const [mountedBox] = useState(() => ({ active: true }));
+  useEffect(() => {
+    mountedBox.active = true;
+    return () => { mountedBox.active = false; };
+  }, [mountedBox]);
+
   useEffect(() => {
     if (initialStatus) {
       setStatus(initialStatus);
-      return;
     }
-    let active = true;
-    getTunnelStatus()
-      .then((next) => {
-        if (active) {
-          setStatus(next);
-          onStatusChange?.(next);
-        }
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [initialStatus, onStatusChange]);
+  }, [initialStatus]);
+
+  useTunnelLiveSync({
+    enabled: true,
+    visible,
+    paused,
+    status,
+    onRefresh: () => {
+      void getTunnelStatus()
+        .then((next) => {
+          if (mountedBox.active) {
+            setStatus(next);
+            onStatusChange?.(next);
+          }
+        })
+        .catch(() => {});
+    },
+  });
 
   useEffect(() => {
     let active = true;

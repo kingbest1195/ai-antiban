@@ -661,4 +661,33 @@ describe("shell-v4 каркас", () => {
     expect(sidebarCss).toMatch(/\.za-nav\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
     expect(sidebarCss).toMatch(/\.za-tg-radio\s*\{[^}]*flex-shrink:\s*0;/s);
   });
+
+  it("rc.4: красный бейдж маскота НИКОГДА не показывает 12/12 при hygieneCriticalCount > 0 (риски с плюрализацией) и Topbar не обрезает заголовок на 960px", () => {
+    const cases: Array<[number, string]> = [
+      [1, "1 риск"],
+      [2, "2 риска"],
+      [4, "4 риска"],
+      [5, "5 рисков"],
+      [11, "11 рисков"],
+      [21, "21 риск"],
+    ];
+    for (const [count, expected] of cases) {
+      const st: ShellV4Status = { ...BASE_STATUS, checksPassed: 12, checksTotal: 12, hygieneCriticalCount: count, hygieneIssueCount: count };
+      const mascot = resolveSidebarMascot(st, null, false);
+      expect(mascot.badgeTone).toBe("danger");
+      expect(mascot.badgeText).toBe(expected);
+      expect(mascot.badgeText).not.toBe("12/12");
+      const html = renderToStaticMarkup(createElement(Sidebar, { section: "overview", onSelectSection: vi.fn(), onOpenPalette: vi.fn(), status: st }));
+      expect(html).toContain(`za-mascot__badge--danger">${expected}</span>`);
+      expect(html).not.toContain(">12/12<");
+    }
+    const netFail = resolveSidebarMascot({ ...BASE_STATUS, checksPassed: 11, checksTotal: 12, hygieneCriticalCount: 1 }, null, false);
+    expect(netFail.badgeTone).toBe("danger");
+    expect(netFail.badgeText).toBe("11/12");
+
+    const layoutCss = readFileSync(new URL("../../styles/za-layout.css", import.meta.url), "utf8");
+    expect(layoutCss).toMatch(/\.za-win \.za-top__title\s*\{[^}]*flex:\s*0 0 auto;/s);
+    expect(layoutCss).toContain("@media (max-width: 1020px)");
+    expect(layoutCss).toContain("@media (max-width: 419px)");
+  });
 });

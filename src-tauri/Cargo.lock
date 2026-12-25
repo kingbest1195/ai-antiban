@@ -5690,7 +5690,7 @@ dependencies = [
 
 [[package]]
 name = "zastava"
-version = "5.0.0-3"
+version = "5.0.0-4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

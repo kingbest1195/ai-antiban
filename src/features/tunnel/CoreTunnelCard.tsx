@@ -33,7 +33,7 @@ import "./coreTunnel.css";
 
 const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
 const DEGRADED_BANNER_COVERED_ERROR_RE =
-  /ApprovalRequired|needsApproval|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|system[-_\s]?tunnel|системн\w*\s+туннел/i;
+  /ApprovalRequired|needsApproval|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|system[-_\s]?tunnel|системн\w*\s+туннел/i;
 
 export interface CoreTunnelCardProps {
   controller?: CoreTunnelController;
@@ -209,6 +209,7 @@ export function CoreTunnelHero({
   isUsingExternalVpn = false,
   thirdPartyVpnConflict = null,
   osPlatform = detectTunnelPlatform(),
+  onToast,
 }: {
   c: CoreTunnelController;
   routes?: RouteView[];
@@ -220,6 +221,7 @@ export function CoreTunnelHero({
   isUsingExternalVpn?: boolean;
   thirdPartyVpnConflict?: string | null;
   osPlatform?: TunnelOsPlatform;
+  onToast?: ShowToast;
 }) {
   const { status, imported } = c;
   const supportRows = collectSupportDetails(status, imported);
@@ -401,6 +403,7 @@ export function CoreTunnelHero({
             thirdPartyVpnConflict={thirdPartyVpnConflict}
             retrying={c.busyLifecycle}
             onRetryTunnel={() => void c.handleRetryTunnel()}
+            onToast={onToast}
           />
 
           <TunnelModeSelector
@@ -469,6 +472,7 @@ export function CoreTunnelCard(props: CoreTunnelCardProps) {
       isUsingExternalVpn={props.isUsingExternalVpn}
       thirdPartyVpnConflict={props.thirdPartyVpnConflict}
       osPlatform={props.osPlatform ?? detectTunnelPlatform()}
+      onToast={props.onToast}
     />
   );
 }

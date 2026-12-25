@@ -11,6 +11,7 @@ import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/Quara
 import { CoreTunnelHero } from "../tunnel/CoreTunnelCard";
 import { RoutingRulesSection } from "../tunnel/RoutingRulesSection";
 import { useCoreTunnelCard } from "../tunnel/useCoreTunnelCard";
+import { useTunnelLiveSync } from "../tunnel/useTunnelLiveStatus";
 import { ConnectV4Showcase } from "./ConnectV4Showcase";
 import { ProviderRoutesSection } from "./ProviderRoutesSection";
 import { RouteDisableModals } from "./RouteDisableModals";
@@ -32,6 +33,8 @@ export interface ConnectV4ScreenProps {
   onToast: ShowToast;
   onDismissHint?: (hintId: string) => Promise<unknown> | void;
   focusKeySeq?: number;
+  visible?: boolean;
+  paused?: boolean;
 }
 
 /** Экран DS v4 «Подключение»: единое окно в стиле v2box/Happ, подписки, правила и маршруты по ИИ. */
@@ -47,6 +50,8 @@ export function ConnectV4Screen({
   onOpenGuide,
   onToast,
   focusKeySeq,
+  visible = true,
+  paused = false,
 }: ConnectV4ScreenProps) {
   const c = useConnectScreen({
     state,
@@ -66,23 +71,34 @@ export function ConnectV4Screen({
   const dropExplain = useExplainProps("drop");
   const shellExplain = useShellV4Explain();
 
+  const [mountedBox] = useState(() => ({ active: true }));
+  useEffect(() => {
+    mountedBox.active = true;
+    return () => {
+      mountedBox.active = false;
+    };
+  }, [mountedBox]);
+
   useEffect(() => {
     if (initialTunnelStatus) {
       setTunnelStatus(initialTunnelStatus);
     }
   }, [initialTunnelStatus]);
 
-  useEffect(() => {
-    let active = true;
-    getThirdPartyVpnConflict()
-      .then((info) => {
-        if (active) setVpnConflict(info?.vpn_name?.trim() || null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [tunnelStatus?.state, tunnelStatus?.tunnel_mode]);
+  useTunnelLiveSync({
+    enabled: true,
+    visible,
+    paused,
+    refreshKey: `${tunnelStatus?.state ?? ""}:${tunnelStatus?.tunnel_mode ?? ""}:${tunnelStatus?.third_party_vpn_conflict ?? ""}`,
+    status: tunnelStatus,
+    onRefresh: () => {
+      void getThirdPartyVpnConflict()
+        .then((info) => {
+          if (mountedBox.active) setVpnConflict(info?.vpn_name?.trim() || null);
+        })
+        .catch(() => {});
+    },
+  });
 
   const handleSwitchToUserVpn = async () => {
     await c.handleSwitchToUserVpn();
@@ -92,6 +108,8 @@ export function ConnectV4Screen({
 
   const tunnelCtrl = useCoreTunnelCard({
     initialStatus: initialTunnelStatus ?? undefined,
+    visible,
+    paused,
     onToast,
     onStateSync: onRefreshState,
     onStatusChange: setTunnelStatus,
@@ -214,6 +232,7 @@ export function ConnectV4Screen({
           onToggleLegacyUpstream={() => c.handleLegacyToggle()}
           isUsingExternalVpn={isUsingExternalVpn}
           thirdPartyVpnConflict={vpnConflict}
+          onToast={onToast}
         />
       </div>
 

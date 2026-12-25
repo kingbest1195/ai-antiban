@@ -342,45 +342,75 @@ impl SysProxy {
 pub fn open_os_datetime_settings() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        silent_command("open")
-            .arg("x-apple.systempreferences:com.apple.preference.datetime")
-            .spawn()
-            .map_err(|e| format!("Failed to open macOS date & time settings: {e}"))?;
-        Ok(())
+        run_macos_open_settings(
+            "x-apple.systempreferences:com.apple.preference.datetime",
+            "date & time",
+        )
     }
-
     #[cfg(target_os = "windows")]
     {
         open_windows_settings_uri("ms-settings:dateandtime", "date & time")
     }
-
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         Ok(())
     }
 }
 
-/// Opens the network page of the system settings (where DNS servers are set). macOS 13+ pane id and
-/// the Windows `ms-settings` URI; other systems have no reliable link, so nothing is opened.
-pub fn open_os_network_settings() -> Result<(), String> {
+/// Opens the network, extensions, or VPN page of the system settings.
+pub fn open_os_network_settings_pane(pane: Option<&str>) -> Result<(), String> {
+    let key = pane.map(str::trim).filter(|s| !s.is_empty());
     #[cfg(target_os = "macos")]
     {
-        silent_command("open")
-            .arg("x-apple.systempreferences:com.apple.Network-Settings.extension")
-            .spawn()
-            .map_err(|e| format!("Failed to open macOS network settings: {e}"))?;
-        Ok(())
+        const NET: &str = "x-apple.systempreferences:com.apple.Network-Settings.extension";
+        const EXT: &str = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
+        const VPN: &str =
+            "x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension";
+        match key {
+            Some(p) if p.eq_ignore_ascii_case("extensions") => {
+                run_macos_open_settings(EXT, "extensions")
+            }
+            Some(p) if p.eq_ignore_ascii_case("vpn") => run_macos_open_settings(VPN, "VPN")
+                .or_else(|_| run_macos_open_settings(NET, "network")),
+            _ => run_macos_open_settings(NET, "network"),
+        }
     }
-
     #[cfg(target_os = "windows")]
     {
-        open_windows_settings_uri("ms-settings:network", "network")
+        let (uri, label) = match key {
+            Some(p) if p.eq_ignore_ascii_case("vpn") => ("ms-settings:network-vpn", "VPN"),
+            _ => ("ms-settings:network", "network"),
+        };
+        open_windows_settings_uri(uri, label)
     }
-
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
+        let _ = key;
         Ok(())
     }
+}
+
+/// Opens the default network page of the system settings (where DNS servers are set).
+pub fn open_os_network_settings() -> Result<(), String> {
+    open_os_network_settings_pane(None)
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_open_settings(uri: &str, label: &str) -> Result<(), String> {
+    let out = silent_command("open")
+        .arg(uri)
+        .output()
+        .map_err(|e| format!("Failed to open macOS {label} settings: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let detail = if stderr.is_empty() {
+        format!("exit status {}", out.status)
+    } else {
+        stderr
+    };
+    Err(format!("Failed to open macOS {label} settings: {detail}"))
 }
 
 #[cfg(target_os = "windows")]

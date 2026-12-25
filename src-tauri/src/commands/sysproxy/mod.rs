@@ -369,8 +369,8 @@ pub fn open_os_datetime_settings_cmd() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_os_network_settings_cmd() -> Result<(), String> {
-    sysproxy::open_os_network_settings()
+pub fn open_os_network_settings_cmd(pane: Option<String>) -> Result<(), String> {
+    sysproxy::open_os_network_settings_pane(pane.as_deref())
 }
 
 #[tauri::command]
