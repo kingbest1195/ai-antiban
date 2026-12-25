@@ -149,16 +149,12 @@ export function useAppShellController() {
   };
 
   const openCleanRoom = (tab: CleanRoomTab = "launchpad", step?: number) => {
-    setCleanRoomTab(tab);
-    setCleanRoomStep(step);
-    setCleanRoomNavKey((k) => k + 1);
-    setSection("cleanroom");
+    setCleanRoomTab(tab); setCleanRoomStep(step); setCleanRoomNavKey((k) => k + 1); setSection("cleanroom");
   };
 
   const openGuide = (guideId?: string) => {
     if (guideId) setGuideTarget(guideId);
-    setGuideNavKey((k) => k + 1);
-    setSection("guides");
+    setGuideNavKey((k) => k + 1); setSection("guides");
   };
 
   const openChecks = (provider?: ProviderId) => {
@@ -167,9 +163,7 @@ export function useAppShellController() {
   };
 
   const openSos = (branch: SosBranchId = "persona") => {
-    setSosBranch(branch);
-    setSosNavKey((k) => k + 1);
-    setSection("sos");
+    setSosBranch(branch); setSosNavKey((k) => k + 1); setSection("sos");
   };
 
   const onboarding = useOnboarding({ onboardingDone: gw.state?.onboarding_v3_done });
@@ -200,8 +194,7 @@ export function useAppShellController() {
       v33.supporterOpen ||
       v33.supporterDeepLink ||
       v33.aiRhythmOpen ||
-      browserSimulation ||
-      intercept.interceptPayload,
+      browserSimulation || intercept.interceptPayload || pinning.cooldownPrompt || intercept.cooldownPrompt,
   );
   const tunnelStatus = useTunnelLiveStatus({ refreshKey: section, paused: hasBlockingModal });
   const tourCrisis = Boolean(
@@ -239,6 +232,7 @@ export function useAppShellController() {
     },
     runFullAudit,
     refreshState,
+    pinCurrentIp: (ip) => pinning.handlePinIp(ip),
     refreshRoutes: gw.refreshRoutes,
     syncProtectionStatus: toggles.syncProtectionStatus,
     refreshProfiles: () => setProfileRefreshKey((n) => n + 1),

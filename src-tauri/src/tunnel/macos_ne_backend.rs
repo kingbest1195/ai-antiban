@@ -21,8 +21,8 @@ use super::macos_ne_ipc::{
 };
 use super::macos_ne_watchdog::{
     NeActiveState, check_ne_watchdog_healthy, decorate_status_with,
-    detect_primary_physical_interface, resolve_node_server_ips, sanitize_ne_fallback_message,
-    set_ne_fallback,
+    detect_competing_third_party_vpn, detect_primary_physical_interface, format_ne_error_fallback,
+    resolve_node_server_ips, sanitize_ne_fallback_message, set_ne_fallback, spawn_ne_watchdog_task,
 };
 pub use super::macos_ne_watchdog::{
     build_ne_excluded_cidrs, build_ne_excluded_cidrs_with_resolved,
@@ -42,6 +42,7 @@ pub struct AppleNeTunnelBackend {
     controller: Arc<dyn MacOsNeController>,
     gate_probe: Arc<dyn Fn() -> TunnelCapabilities + Send + Sync>,
     primary_iface_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    third_party_vpn_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     primary_iface_cache: Mutex<Option<String>>,
     ne_state: Arc<Mutex<NeActiveState>>,
     readiness_timeout: Duration,
@@ -64,6 +65,7 @@ impl AppleNeTunnelBackend {
             controller,
             gate_probe: Arc::new(move || macos_tun_capabilities_in_dir(&gate_dir)),
             primary_iface_probe: Arc::new(detect_primary_physical_interface),
+            third_party_vpn_probe: Arc::new(detect_competing_third_party_vpn),
             primary_iface_cache: Mutex::new(None),
             ne_state: Arc::new(Mutex::new(NeActiveState::default())),
             readiness_timeout: DEFAULT_READINESS_TIMEOUT,
@@ -111,6 +113,13 @@ impl AppleNeTunnelBackend {
         probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
         self.primary_iface_probe = probe;
+        self
+    }
+    pub fn with_third_party_vpn_probe(
+        mut self,
+        probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    ) -> Self {
+        self.third_party_vpn_probe = probe;
         self
     }
     pub fn with_readiness_timeout(mut self, timeout: Duration) -> Self {
@@ -198,32 +207,13 @@ impl AppleNeTunnelBackend {
 
     fn spawn_ne_watchdog(&self) {
         self.abort_ne_watchdog();
-        let inner = Arc::clone(&self.inner);
-        let controller = Arc::clone(&self.controller);
-        let ne_state = Arc::clone(&self.ne_state);
-        let status_callback = Arc::clone(&self.status_callback);
-        let interval = self.bg_watchdog_interval;
-        let handle = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(interval).await;
-                if !ne_state.lock().unwrap_or_else(|e| e.into_inner()).active {
-                    break;
-                }
-                let Ok(st) = check_ne_watchdog_healthy(
-                    &inner,
-                    controller.as_ref(),
-                    &ne_state,
-                    &status_callback,
-                )
-                .await
-                else {
-                    break;
-                };
-                if st.state != TunnelLifecycleState::Running || !st.tun_elevated {
-                    break;
-                }
-            }
-        });
+        let handle = spawn_ne_watchdog_task(
+            Arc::clone(&self.inner),
+            Arc::clone(&self.controller),
+            Arc::clone(&self.ne_state),
+            Arc::clone(&self.status_callback),
+            self.bg_watchdog_interval,
+        );
         *self.watchdog_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
     }
 
@@ -345,7 +335,9 @@ impl AppleNeTunnelBackend {
                     "tunnel:ne",
                     &format!("NE error ({code}); fallback to MixedPortSidecar: {message}"),
                 );
-                set_ne_fallback(&self.ne_state, sanitize_ne_fallback_message(&message));
+                let fallback =
+                    format_ne_error_fallback(&code, &message, &self.third_party_vpn_probe).await;
+                set_ne_fallback(&self.ne_state, fallback);
             }
             Ok(_) => {
                 crate::diagnostics::record(

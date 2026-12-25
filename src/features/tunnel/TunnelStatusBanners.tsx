@@ -3,7 +3,14 @@ import type { ShowToast } from "../../shared/hooks";
 import { Banner, Button } from "../../ui";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import { openOsNetworkSettings, type OsNetworkSettingsPane } from "../../utils/api/sysproxy";
-import { humanizeTunnelError, isTunnelSystemDegraded } from "./tunnelHelpers";
+import {
+  formatThirdPartyVpnBlockingMessage,
+  humanizeTunnelError,
+  isPacketTunnelStatus1Error,
+  isTunnelApprovalRequired,
+  isTunnelSystemDegraded,
+  parseThirdPartyVpnBlockingError,
+} from "./tunnelHelpers";
 import type { TunnelOsPlatform } from "./TunnelModeSelector";
 
 export interface TunnelStatusBannersProps {
@@ -26,13 +33,28 @@ export function TunnelStatusBanners({
 }: TunnelStatusBannersProps) {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const systemDegraded = isTunnelSystemDegraded(status);
+  const approvalRequired = systemDegraded && isTunnelApprovalRequired(status.last_error);
+  const waitingForSysext = approvalRequired && status.macos_sysext_enabled === false;
   const rawConflict =
     status.tunnel_mode === "full_vpn_except_ru"
       ? (status.third_party_vpn_conflict ?? thirdPartyVpnConflict)?.trim() || null
       : null;
+  const blockingVpnFromError = parseThirdPartyVpnBlockingError(status.last_error);
+  const hasStatus1Error = isPacketTunnelStatus1Error(status.last_error);
+  const conflictName = rawConflict || blockingVpnFromError;
+  const showConflictBanner = Boolean(
+    conflictName || (status.tunnel_mode === "full_vpn_except_ru" && hasStatus1Error),
+  );
   const hasOsSettingsAction = osPlatform === "macos";
+  const sysextEnabledWithVpnBlocking =
+    status.macos_sysext_enabled === true &&
+    !approvalRequired &&
+    Boolean(
+      blockingVpnFromError || (status.tunnel_mode === "full_vpn_except_ru" && hasStatus1Error),
+    );
+  const showOsSettingsButton = hasOsSettingsAction && !sysextEnabledWithVpnBlocking;
 
-  if (!systemDegraded && !rawConflict) {
+  if (!systemDegraded && !showConflictBanner) {
     return null;
   }
 
@@ -47,6 +69,14 @@ export function TunnelStatusBanners({
     }
   };
 
+  const conflictTitle = conflictName
+    ? `Активен ${conflictName}`
+    : "Сторонний VPN мешает системному туннелю";
+  const conflictBody =
+    blockingVpnFromError || hasStatus1Error
+      ? formatThirdPartyVpnBlockingMessage(conflictName)
+      : `Активен ${conflictName} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`;
+
   return (
     <div className="zt-status-banners">
       {systemDegraded && (
@@ -57,14 +87,14 @@ export function TunnelStatusBanners({
             title="Только ИИ · системный туннель не активен"
             action={
               <div className="zt-banner-actions">
-                {hasOsSettingsAction && (
+                {showOsSettingsButton && (
                   <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => void handleOpenOsSettings("extensions")}
                     data-testid="core-tunnel-open-os-settings-btn"
                   >
-                    Разрешить в Настройках macOS
+                    {approvalRequired ? "Открыть настройки macOS" : "Разрешить в Настройках macOS"}
                   </Button>
                 )}
                 <Button
@@ -79,17 +109,39 @@ export function TunnelStatusBanners({
               </div>
             }
           >
-            ИИ-приложения и браузеры защищены через локальный шлюз, но системный туннель для всего интернета ещё не активен.
+            <p className="zt-banner-text">
+              ИИ-приложения защищены через локальный шлюз, но обычные сайты и проверка IP в браузере идут напрямую, пока системный туннель не активен.
+            </p>
+            {approvalRequired && hasOsSettingsAction && (
+              <ol className="zt-sysext-steps" data-testid="core-tunnel-sysext-steps">
+                <li>
+                  Нажмите <strong>«Открыть настройки macOS»</strong>
+                </li>
+                <li>
+                  Пролистайте вниз до <strong>«Сетевые расширения»</strong> и нажмите{" "}
+                  <code className="zt-sysext-info">ⓘ</code>
+                </li>
+                <li>
+                  Включите тумблер <strong>Zastava</strong> — Застава подключится автоматически
+                </li>
+              </ol>
+            )}
+            {waitingForSysext && (
+              <div className="zt-sysext-wait" role="status" data-testid="core-tunnel-sysext-waiting">
+                <span className="za-dot za-dot--warn za-dot--live" aria-hidden="true" />
+                <span>Ждём включения тумблера в Настройках macOS…</span>
+              </div>
+            )}
           </Banner>
         </div>
       )}
 
-      {rawConflict && (
+      {showConflictBanner && (
         <div data-testid="core-tunnel-vpn-conflict-banner">
           <Banner
             tone="warn"
             icon="alert"
-            title={`Активен ${rawConflict}`}
+            title={conflictTitle}
             action={
               hasOsSettingsAction ? (
                 <div className="zt-banner-actions">
@@ -105,7 +157,7 @@ export function TunnelStatusBanners({
               ) : undefined
             }
           >
-            {`Активен ${rawConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`}
+            {conflictBody}
           </Banner>
         </div>
       )}

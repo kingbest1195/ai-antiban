@@ -10,28 +10,17 @@ import type {
   TunnelStatusDto,
 } from "../../types/tunnel";
 import {
-  DEFAULT_MOCK_TUNNEL_STATUS,
-  deleteTunnelNode,
-  deleteTunnelProfile,
-  getTunnelStatus,
-  pingTunnelNodes,
-  pingTunnelProfile,
-  refreshTunnelProfile,
-  refreshTunnelSubscription,
-  resetAiTunnelConnections,
-  selectTunnelNode,
-  selectTunnelNodeInProfile,
-  setTunnelFailoverPolicy,
-  setTunnelMode,
-  setTunnelTransportMode,
-  startTunnel,
-  stopTunnel,
-  subscribeTunnelEvents,
+  DEFAULT_MOCK_TUNNEL_STATUS, deleteTunnelNode, deleteTunnelProfile, getTunnelStatus,
+  pingTunnelNodes, pingTunnelProfile, refreshTunnelProfile, refreshTunnelSubscription,
+  resetAiTunnelConnections, selectTunnelNode, selectTunnelNodeInProfile,
+  setTunnelFailoverPolicy, setTunnelMode, setTunnelTransportMode,
+  startTunnel, stopTunnel, subscribeTunnelEvents,
 } from "../../utils/api/tunnel";
 import { detectTunnelSmartInput, type TunnelSmartTarget } from "../connect/keyInputDetection";
 import {
   executeSmartTunnelImport,
   mergeNodePingResults,
+  runSysextAutoConnect,
   runWithStrictPinConflictGuard,
 } from "./tunnelCardActions";
 import {
@@ -41,7 +30,7 @@ import {
   isHappEncryptedError,
   isSingleSurfaceError,
 } from "./tunnelHelpers";
-import { useTunnelLiveSync } from "./useTunnelLiveStatus";
+import { useSysextAutoConnect, useTunnelLiveSync } from "./useTunnelLiveStatus";
 
 export interface UseCoreTunnelCardOptions {
   initialStatus?: TunnelStatusDto;
@@ -106,9 +95,7 @@ export function useCoreTunnelCard({
   }, [mountedBox]);
 
   useEffect(() => {
-    if (initialStatus) {
-      setStatus(initialStatus);
-    }
+    if (initialStatus) setStatus(initialStatus);
   }, [initialStatus]);
 
   useTunnelLiveSync({
@@ -117,14 +104,9 @@ export function useCoreTunnelCard({
     paused,
     status,
     onRefresh: () => {
-      void getTunnelStatus()
-        .then((next) => {
-          if (mountedBox.active) {
-            setStatus(next);
-            onStatusChange?.(next);
-          }
-        })
-        .catch(() => {});
+      void getTunnelStatus().then((next) => {
+        if (mountedBox.active) { setStatus(next); onStatusChange?.(next); }
+      }).catch(() => {});
     },
   });
 
@@ -172,6 +154,21 @@ export function useCoreTunnelCard({
     onStatusChange?.(next);
     void onStateSync?.();
   };
+
+  useSysextAutoConnect({
+    status,
+    onAutoConnect: () => {
+      if (busyLifecycle || status.state === "starting") return;
+      void runSysextAutoConnect({
+        applyStatus,
+        setBusy: setBusyLifecycle,
+        clearUiErrors: () => { setActionError(null); setSoftPrompt(null); },
+        onSuccess: () => onToast?.(copy.controls.startedTitle, undefined, "info"),
+        onConflict: (conflict, retry) => { setActionError(null); setPinConflict(conflict); setPendingRepinAction(() => retry); },
+        onError: (msg) => { setActionError(msg); onToast?.(copy.title, msg, "error"); },
+      });
+    },
+  });
 
   const runGuarded = (
     runner: (allowRepin: boolean) => Promise<TunnelStatusDto>,
@@ -430,17 +427,10 @@ export function useCoreTunnelCard({
     try {
       const readText = typeof navigator !== "undefined" ? navigator.clipboard?.readText?.bind(navigator.clipboard) : undefined;
       const text = readText ? await readText() : "";
-      if (!text.trim()) {
-        setClipboardHint(copy.import.clipboardFallbackHint);
-        focusInputSoon();
-        return;
-      }
+      if (!text.trim()) { setClipboardHint(copy.import.clipboardFallbackHint); focusInputSoon(); return; }
       handleRawInputChange(text.trim());
       focusInputSoon();
-    } catch {
-      setClipboardHint(copy.import.clipboardFallbackHint);
-      focusInputSoon();
-    }
+    } catch { setClipboardHint(copy.import.clipboardFallbackHint); focusInputSoon(); }
   };
 
   const handleImport = async () => {

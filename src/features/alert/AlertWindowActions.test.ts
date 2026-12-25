@@ -428,4 +428,77 @@ describe("AlertWindow actions and confirmForce focus guard", () => {
     expect(lastDialogProps.current?.hotkeys).toBe(false);
     expect(hookRuntime.getReducerState<AlertState>().payload?.id).toBe("high-risk-1");
   });
+
+  it("AllowSession при COOLDOWN_OVERRIDE_REQUIRED показывает подтверждение cooldown и повторяет с confirmCooldownOverride=true", async () => {
+    apiMocks.getGuardPauseStatus.mockResolvedValueOnce({
+      paused: false,
+      mode: "none",
+      gate: "open",
+      manual_killswitch: false,
+    });
+    const onResolved = vi.fn();
+    const initial: RiskInterceptPayload = {
+      id: "allow-cd-1",
+      provider: "anthropic",
+      host: "claude.ai",
+      report: {
+        provider: "anthropic",
+        overall_status: "green",
+        trust_score: 95,
+        telemetry: { ip: "1.2.3.4", country_code: "NL", resolved_at: 1 },
+        geo_result: { status: "ok", code: "OK", message: "ok" },
+        pinning_result: { status: "ok", code: "OK", message: "ok" },
+        travel_result: { status: "ok", code: "OK", message: "ok" },
+        dnsbl_result: { status: "ok", code: "OK", message: "ok" },
+        dnsbl_clean_count: "",
+        asn_result: { status: "ok", code: "OK", message: "ok" },
+        ipv6_result: { status: "ok", code: "OK", message: "ok" },
+        timezone_result: { status: "ok", code: "OK", message: "ok" },
+        checks: [],
+      },
+      ttl_seconds: 60,
+      scope: "network",
+      detected_at_ms: 1,
+      phase: "ready",
+    };
+
+    const render = () => {
+      hookRuntime.beginRender();
+      AlertWindow({ initialPayload: initial, hideIpMode: true, onResolved });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    apiMocks.resolveInterception.mockRejectedValueOnce(
+      'COOLDOWN_OVERRIDE_REQUIRED:{"remaining_secs":13320,"reason":"unexpected_ip_change"}',
+    );
+    const actions = lastDialogProps.current?.actions as Array<{ onSelect: () => Promise<void> }>;
+    await actions[1].onSelect();
+
+    expect(lastDialogProps.current?.title).toBe("IP сменился недавно — высокий риск бана Claude");
+    expect(lastDialogProps.current?.text).toContain("~3 ч 42 мин");
+    expect(onResolved).not.toHaveBeenCalled();
+
+    apiMocks.resolveInterception.mockResolvedValueOnce(true);
+    const cdActions = lastDialogProps.current?.actions as Array<{
+      label: string;
+      variant?: string;
+      onSelect: () => Promise<void>;
+    }>;
+    expect(cdActions[0].label).toBe("Подождать (безопасно)");
+    expect(cdActions[1].label).toBe("Всё равно разрешить на свой риск");
+    expect(cdActions[1].variant).toBe("danger");
+    await cdActions[1].onSelect();
+
+    expect(apiMocks.resolveInterception).toHaveBeenLastCalledWith(
+      "allow-cd-1",
+      "AllowSession",
+      "anthropic",
+      "network",
+      false,
+      true,
+    );
+    expect(onResolved).toHaveBeenCalledWith("AllowSession");
+  });
 });

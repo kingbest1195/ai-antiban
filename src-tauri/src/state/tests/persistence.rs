@@ -539,6 +539,28 @@ async fn test_ip_change_cooldown_helpers_and_ui_redaction() {
     assert_eq!(d.ip_change_cooldown_remaining_secs(2_000_400), Some(14_000));
     d.clear_ip_change_cooldown();
     assert_eq!(d.ip_change_cooldown_remaining_secs(2_000_400), None);
+
+    let until2 = d.start_ip_change_cooldown_with_reason(3_000_000, 0, "unexpected_ip_change");
+    assert_eq!(until2, 3_014_400);
+    assert_eq!(
+        d.effective_ip_change_cooldown_reason(3_000_100).as_deref(),
+        Some("unexpected_ip_change")
+    );
+    let err = d
+        .check_anthropic_cooldown_override(3_000_100, false)
+        .unwrap_err();
+    assert!(err.starts_with(COOLDOWN_OVERRIDE_REQUIRED_PREFIX));
+    let parsed: serde_json::Value =
+        serde_json::from_str(err.strip_prefix(COOLDOWN_OVERRIDE_REQUIRED_PREFIX).unwrap()).unwrap();
+    assert_eq!(parsed["remaining_secs"], 14_300);
+    assert_eq!(parsed["reason"], "unexpected_ip_change");
+    assert!(d.check_anthropic_cooldown_override(3_000_100, true).is_ok());
+    d.clear_ip_change_cooldown();
+    assert_eq!(d.ip_change_cooldown_reason, None);
+    assert!(
+        d.check_anthropic_cooldown_override(3_000_100, false)
+            .is_ok()
+    );
 }
 
 #[test]

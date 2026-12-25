@@ -134,12 +134,14 @@ private func parseIPv4Route(_ cidr: String) -> NEIPv4Route? {
     return NEIPv4Route(destinationAddress: addr, subnetMask: mask)
 }
 
-private func detectActiveUtunInterface() -> String {
+private func findZastavaUtunInterfaceOnce() -> String? {
     var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
-    guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return "utun-ne" }
+    guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return nil }
     defer { freeifaddrs(first) }
 
-    var fallbackUtun: String?
+    var expectedV6 = in6_addr()
+    let hasExpectedV6 = inet_pton(AF_INET6, "fd00:198:19::1", &expectedV6) == 1
+
     var cursor: UnsafeMutablePointer<ifaddrs>? = first
     while let ifa = cursor?.pointee {
         defer { cursor = ifa.ifa_next }
@@ -147,9 +149,8 @@ private func detectActiveUtunInterface() -> String {
         let name = String(cString: namePtr)
         guard name.hasPrefix("utun") else { continue }
         let flags = Int32(ifa.ifa_flags)
-        guard (flags & IFF_UP) != 0 else { continue }
-        if fallbackUtun == nil { fallbackUtun = name }
-        if let sa = ifa.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) {
+        guard (flags & IFF_UP) != 0, let sa = ifa.ifa_addr else { continue }
+        if sa.pointee.sa_family == UInt8(AF_INET) {
             var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             let sinPtr = UnsafeRawPointer(sa).assumingMemoryBound(to: sockaddr_in.self)
             var addr = sinPtr.pointee.sin_addr
@@ -159,9 +160,23 @@ private func detectActiveUtunInterface() -> String {
                     return name
                 }
             }
+        } else if hasExpectedV6 && sa.pointee.sa_family == UInt8(AF_INET6) {
+            let sin6Ptr = UnsafeRawPointer(sa).assumingMemoryBound(to: sockaddr_in6.self)
+            var addr6 = sin6Ptr.pointee.sin6_addr
+            if memcmp(&addr6, &expectedV6, MemoryLayout<in6_addr>.size) == 0 {
+                return name
+            }
         }
     }
-    return fallbackUtun ?? "utun-ne"
+    return nil
+}
+
+private func detectActiveUtunInterface() -> String {
+    if let found = findZastavaUtunInterfaceOnce() {
+        return found
+    }
+    usleep(100_000)
+    return findZastavaUtunInterfaceOnce() ?? "utun-ne"
 }
 
 private func isLoopbackPortReachable(port: UInt16) -> Bool {

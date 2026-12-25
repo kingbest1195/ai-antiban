@@ -24,6 +24,7 @@ pub(super) struct ResolveInterceptionParams<'a> {
     pub(super) provider: &'a str,
     pub(super) scope: Option<&'a str>,
     pub(super) persist_exception: bool,
+    pub(super) confirm_cooldown_override: bool,
     pub(super) proxy_manager: &'a proxy::ProxyManager,
     pub(super) state: &'a state::AppState,
     pub(super) auditor: &'a auditor::Auditor,
@@ -152,6 +153,7 @@ pub(super) async fn resolve_interception_with_params(
         provider,
         scope,
         persist_exception,
+        confirm_cooldown_override,
         proxy_manager,
         state,
         auditor,
@@ -201,6 +203,18 @@ pub(super) async fn resolve_interception_with_params(
 
     match action {
         proxy::InterceptionAction::AllowSession => {
+            if proxy_manager.guard.is_manual_killswitch() {
+                return Err(proxy::AllowError::new(
+                    proxy::AllowErrorCode::BlockedByManualKillswitch,
+                    "manual kill-switch is engaged",
+                ));
+            }
+            if targets.iter().any(|t| t == "anthropic") {
+                state
+                    .check_anthropic_cooldown_override(confirm_cooldown_override)
+                    .await
+                    .map_err(|msg| proxy::AllowError::new(proxy::AllowErrorCode::Internal, msg))?;
+            }
             if is_network_scope {
                 // Network-wide allow: only for the alert that is still current and fully audited
                 // (checked and applied by the guard under its lock). Persists trusted_exceptions
@@ -210,12 +224,6 @@ pub(super) async fn resolve_interception_with_params(
                     .allow_network_alert_with(id, &targets, persist_exception)
                     .await?;
             } else {
-                if proxy_manager.guard.is_manual_killswitch() {
-                    return Err(proxy::AllowError::new(
-                        proxy::AllowErrorCode::BlockedByManualKillswitch,
-                        "manual kill-switch is engaged",
-                    ));
-                }
                 for p in &targets {
                     let (tel_opt, ip_opt) =
                         resolve_provider_telemetry_for_allow(id, p, state, auditor, proxy_manager)
@@ -422,54 +430,4 @@ pub(super) async fn resolve_interception_with_params(
         open_guide,
         pause_status,
     })
-}
-
-#[cfg(test)]
-pub(crate) async fn resolve_interception_core(
-    id: &str,
-    action: proxy::InterceptionAction,
-    provider: &str,
-    scope: Option<&str>,
-    proxy_manager: &proxy::ProxyManager,
-    state: &state::AppState,
-    auditor: &auditor::Auditor,
-) -> Result<ResolveInterceptionOutcome, proxy::AllowError> {
-    resolve_interception_core_with(
-        id,
-        action,
-        provider,
-        scope,
-        false,
-        proxy_manager,
-        state,
-        auditor,
-    )
-    .await
-}
-
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn resolve_interception_core_with(
-    id: &str,
-    action: proxy::InterceptionAction,
-    provider: &str,
-    scope: Option<&str>,
-    persist_exception: bool,
-    proxy_manager: &proxy::ProxyManager,
-    state: &state::AppState,
-    auditor: &auditor::Auditor,
-) -> Result<ResolveInterceptionOutcome, proxy::AllowError> {
-    Box::pin(resolve_interception_with_params(
-        ResolveInterceptionParams {
-            id,
-            action,
-            provider,
-            scope,
-            persist_exception,
-            proxy_manager,
-            state,
-            auditor,
-        },
-    ))
-    .await
 }

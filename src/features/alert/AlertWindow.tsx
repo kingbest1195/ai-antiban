@@ -15,9 +15,9 @@ import { Banner, Dialog } from "../../ui";
 import { alertReducer, allowErrorText, canAllow, classifyAllowError, initialAlertState } from "./alertState";
 import type { AlertEvent, AlertState } from "./alertState";
 import { alertDialog as copy } from "../../shared/copy/ru";
-import { ErrorDetailsSpoiler } from "../../shared/errors";
+import { ErrorDetailsSpoiler, type CooldownOverrideInfo, parseCooldownOverrideError } from "../../shared/errors";
 import { WatchdogMascot } from "../mascot";
-import { AlertInlineConfirm, buildAlertPresentation } from "./alertPresentation";
+import { AlertInlineConfirm, buildAlertCooldownActions, buildAlertPresentation } from "./alertPresentation";
 import { CheckoutAlertView } from "./CheckoutAlertView";
 import type { CheckoutResolutionAction } from "./CheckoutAlertView";
 import { RecoveryToastView } from "./RecoveryToastView";
@@ -50,13 +50,14 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   const [allowError, setAllowError] = useState<string | null>(null);
   const [confirmForce, setConfirmForce] = useState<boolean>(false);
   const [persistException, setPersistException] = useState<boolean>(false);
+  const [cooldownPrompt, setCooldownPrompt] = useState<CooldownOverrideInfo | null>(null);
   const [stateHideIpMode, setStateHideIpMode] = useState<boolean | null>(null);
   const [recoveryToast, setRecoveryToast] = useState<GuardRecoveredPayload | null>(null);
   const recoveryToastRef = useRef<GuardRecoveredPayload | null>(recoveryToast);
   recoveryToastRef.current = recoveryToast;
   const guardPausedRef = useRef<boolean>(false);
   const interactionLockRef = useRef<boolean>(false);
-  interactionLockRef.current = confirmForce || resolving;
+  interactionLockRef.current = confirmForce || resolving || Boolean(cooldownPrompt);
   const popupHiddenRef = useRef<boolean>(false);
   const hadVisibleContentRef = useRef<boolean>(false);
 
@@ -275,6 +276,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     setDemoFeedback(null);
     setConfirmForce(false);
     setPersistException(false);
+    setCooldownPrompt(null);
   }, [state.generation]);
 
   const isDemo = Boolean(payload && (payload.is_simulation || payload.id.startsWith("sim-")));
@@ -282,7 +284,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   const allowEnabled = canAllow(state);
 
   const handleAction = useCallback(
-    async (action: InterceptionAction, immediate: boolean = false) => {
+    async (action: InterceptionAction, immediate = false, confirmCooldownOverride = false) => {
       if (resolving || !payload) return;
       if (action === "AllowSession" && !allowEnabled) return;
       setResolving(true);
@@ -290,37 +292,25 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
 
       if (isDemo) {
         if (immediate) {
-          try {
-            await resolveInterception(payload.id, action, payload.provider, "simulation");
-          } catch (_) {}
+          try { await resolveInterception(payload.id, action, payload.provider, "simulation"); } catch (_) {}
           if (onResolved) onResolved(action);
           setResolving(false);
           return;
         }
-
         setDemoFeedback(action === "AllowSession" ? copy.feedbackAllow : copy.feedbackDefault);
-
         setTimeout(async () => {
-          try {
-            await resolveInterception(payload.id, action, payload.provider, "simulation");
-          } catch (err) {
-            console.error("Failed to resolve demo interception:", err);
-          } finally {
-            if (onResolved) onResolved(action);
-            setResolving(false);
-          }
+          try { await resolveInterception(payload.id, action, payload.provider, "simulation"); }
+          catch (err) { console.error("Failed to resolve demo interception:", err); }
+          finally { if (onResolved) onResolved(action); setResolving(false); }
         }, 900);
         return;
       }
 
       try {
-        const applied = await resolveInterception(
-          payload.id,
-          action,
-          payload.provider,
-          payload.scope,
-          action === "AllowSession" ? persistException : false,
-        );
+        const persist = action === "AllowSession" ? persistException : false;
+        const applied = confirmCooldownOverride
+          ? await resolveInterception(payload.id, action, payload.provider, payload.scope, persist, true)
+          : await resolveInterception(payload.id, action, payload.provider, payload.scope, persist);
         if (action === "BlockUntilNetworkChange") {
           if (!applied && payload.id) {
             await resolveInterception("", action, payload.provider, payload.scope, false).catch(() => false);
@@ -328,13 +318,16 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           guardPausedRef.current = true;
           dispatchAlert({ type: "cleared" });
         } else if (action === "AllowSession") {
+          setCooldownPrompt(null);
           dispatchAlert({ type: "cleared" });
         }
         onResolved?.(action);
       } catch (err) {
         console.error("Failed to resolve interception:", err);
         if (action === "AllowSession") {
-          // Бэкенд отказал (алерт устарел или проверка не завершена): окно остаётся, запросы остановлены.
+          const cooldown = parseCooldownOverrideError(err);
+          if (cooldown) { setCooldownPrompt(cooldown); return; }
+          setCooldownPrompt(null);
           setAllowError(allowErrorText(classifyAllowError(err)));
         } else {
           if (action === "BlockUntilNetworkChange") {
@@ -372,11 +365,12 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     const onKey = (e: KeyboardEvent) => {
       if (resolving || !payload || preloaderTimedOutHidden || e.key !== "Escape") return;
       e.preventDefault();
+      if (cooldownPrompt) { setCooldownPrompt(null); return; }
       handleAction("BlockUntilNetworkChange", true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [resolving, payload, preloaderTimedOutHidden, handleAction]);
+  }, [resolving, payload, preloaderTimedOutHidden, cooldownPrompt, handleAction]);
 
   // До первого события нечего показывать: ни демо-данных, ни пустого диалога.
   if (!payload && recoveryToast) {
@@ -422,14 +416,23 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   ) : undefined;
   const dialogMountKey = state.dialogMountKey + reopenSeq;
 
+  const cooldownView = cooldownPrompt
+    ? buildAlertCooldownActions(
+        cooldownPrompt,
+        resolving,
+        () => setCooldownPrompt(null),
+        () => void handleAction("AllowSession", false, true),
+      )
+    : null;
+
   return (
     <Dialog
       key={dialogMountKey}
       className={preloaderExiting ? "za-pop zs-dialog--exiting" : "za-pop"}
       onAnimationEnd={handleDialogAnimationEnd}
       mascot={<WatchdogMascot state={detecting ? "scanning" : "alert"} reactions={detecting ? ["scan"] : highRisk ? ["alert"] : ["warn"]} size={40} variant="v4" decorative />}
-      title={copy.title}
-      text={text}
+      title={cooldownView ? cooldownView.title : copy.title}
+      text={cooldownView ? cooldownView.text : text}
       banner={
         allowError ? (
           <Banner tone="danger" role="alert" title={copy.allowRefused}>
@@ -446,26 +449,27 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       unknownCountryLabel={copy.unknownCountry}
       demo={isDemo}
       seconds={ttl}
-      hotkeys={!confirmForce}
+      hotkeys={!confirmForce && !cooldownPrompt}
       onTimeout={handleTimeout}
-      onClose={handleClose}
+      onClose={cooldownPrompt ? () => setCooldownPrompt(null) : handleClose}
       closeLabel={copy.closeLabel}
-      inlineConfirm={inlineConfirm}
+      inlineConfirm={cooldownPrompt ? undefined : inlineConfirm}
       details={rawDetailLines ? <ErrorDetailsSpoiler rawDetail={rawDetailLines} hideIpMode={effectiveHideIpMode} title={copy.title} /> : undefined}
       footerNote={<><span>Esc — закрыть, запросы останутся на паузе</span><span>{service}</span></>}
       secondaryDisabledNote={detecting ? copy.secondaryDisabledNote : undefined}
-      actions={[
-        { label: copy.block, disabled: locked, onSelect: () => handleAction("BlockUntilNetworkChange") },
-        {
-          label: copy.allow,
-          variant: highRisk ? "danger" : "secondary",
-          disabled: locked || !allowEnabled,
-          onSelect: () => {
-            if (highRisk) setConfirmForce(true);
-            else void handleAction("AllowSession");
-          },
-        },
-      ]}
+      actions={
+        cooldownView
+          ? cooldownView.actions
+          : [
+              { label: copy.block, disabled: locked, onSelect: () => handleAction("BlockUntilNetworkChange") },
+              {
+                label: copy.allow,
+                variant: highRisk ? "danger" : "secondary",
+                disabled: locked || !allowEnabled,
+                onSelect: () => { if (highRisk) setConfirmForce(true); else void handleAction("AllowSession"); },
+              },
+            ]
+      }
     />
   );
 }

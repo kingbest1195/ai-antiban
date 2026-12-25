@@ -35,9 +35,17 @@ export async function setOnboardingV22Done(done: boolean): Promise<void> {
   mockFlags.onboardingDone = done;
 }
 
-export async function pinCurrentIp(ip: string, provider?: string): Promise<void> {
+export async function pinCurrentIp(
+  ip: string,
+  provider?: string,
+  confirmCooldownOverride?: boolean,
+): Promise<void> {
   if (isTauri()) {
-    return await tauriInvoke("pin_current_ip", { ip, provider: provider ?? null });
+    return await tauriInvoke("pin_current_ip", {
+      ip,
+      provider: provider ?? null,
+      ...(confirmCooldownOverride ? { confirmCooldownOverride: true } : {}),
+    });
   }
   const key = provider || "default";
   mockState.pinned_ips = { ...(mockState.pinned_ips ?? {}), [key]: ip };
@@ -121,9 +129,15 @@ export async function allowProviderSession(
   mockState.trusted_exceptions = nextExceptions;
 }
 
-export async function unblockProvider(provider: ProviderId): Promise<void> {
+export async function unblockProvider(
+  provider: ProviderId,
+  confirmCooldownOverride?: boolean,
+): Promise<void> {
   if (isTauri()) {
-    return await tauriInvoke("unblock_provider_cmd", { provider });
+    return await tauriInvoke("unblock_provider_cmd", {
+      provider,
+      ...(confirmCooldownOverride ? { confirmCooldownOverride: true } : {}),
+    });
   }
   mockState.blocked_providers = mockState.blocked_providers.filter((p) => p !== provider);
 }

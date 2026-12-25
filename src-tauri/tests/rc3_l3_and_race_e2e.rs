@@ -15,7 +15,8 @@ use zastava_lib::commands::tunnel::{
 };
 use zastava_lib::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode};
 use zastava_lib::sysproxy::platform::{
-    classify_full_vpn_third_party_conflict, is_third_party_utun_candidate,
+    UtunIfaceAddr, classify_full_vpn_third_party_conflict, detect_non_zastava_utun_in_entries,
+    detect_zastava_utun_in_entries, is_third_party_utun_candidate,
 };
 use zastava_lib::tunnel::fakes::FakeTunnelBackend;
 use zastava_lib::tunnel::{
@@ -294,6 +295,75 @@ async fn rc3_d_third_party_vpn_conflict_gated_strictly_to_full_vpn_running_and_e
         Some("240.0.0.2".parse().unwrap()),
         Some("utun7"),
     ));
+    // Zastava IPv6 ULA fd00:198:19::/126 (::1, ::2) on utun6 NEVER triggers conflict,
+    // and utun6 carrying 198.19.0.1 + fd00:198:19::1 is auto-excluded even when exclude_iface
+    // is None or "utun-ne", while a competing third-party utun8 DOES trigger conflict.
+    for z_v6 in ["fd00:198:19::1", "fd00:198:19::2"] {
+        let addr: IpAddr = z_v6.parse().unwrap();
+        assert!(!is_third_party_utun_candidate(
+            "utun6",
+            true,
+            false,
+            true,
+            addr,
+            Some(addr),
+            None,
+        ));
+    }
+    let zastava_v4: std::net::Ipv4Addr = "198.19.0.1".parse().unwrap();
+    let zastava_v6: std::net::Ipv6Addr = "fd00:198:19::1".parse().unwrap();
+    let third_v4: std::net::Ipv4Addr = "10.9.0.2".parse().unwrap();
+    let only_zastava = vec![
+        UtunIfaceAddr {
+            name: "utun6".to_string(),
+            is_up_running: true,
+            is_loopback: false,
+            is_point_to_point: true,
+            ip: IpAddr::V4(zastava_v4),
+        },
+        UtunIfaceAddr {
+            name: "utun6".to_string(),
+            is_up_running: true,
+            is_loopback: false,
+            is_point_to_point: true,
+            ip: IpAddr::V6(zastava_v6),
+        },
+    ];
+    assert_eq!(
+        detect_zastava_utun_in_entries(&only_zastava).as_deref(),
+        Some("utun6")
+    );
+    let non_zastava_none = detect_non_zastava_utun_in_entries(
+        &only_zastava,
+        Some(zastava_v4),
+        Some(zastava_v6),
+        Some("utun-ne"),
+    );
+    assert_eq!(non_zastava_none, None);
+    assert_eq!(
+        classify_full_vpn_third_party_conflict(&[], false, non_zastava_none.as_deref()),
+        None
+    );
+
+    let mut with_competitor = only_zastava;
+    with_competitor.push(UtunIfaceAddr {
+        name: "utun8".to_string(),
+        is_up_running: true,
+        is_loopback: false,
+        is_point_to_point: true,
+        ip: IpAddr::V4(third_v4),
+    });
+    let competing = detect_non_zastava_utun_in_entries(
+        &with_competitor,
+        Some(third_v4),
+        Some(zastava_v6),
+        None,
+    );
+    assert_eq!(competing.as_deref(), Some("utun8"));
+    assert_eq!(
+        classify_full_vpn_third_party_conflict(&[], false, competing.as_deref()),
+        Some("сторонний VPN (utun8)".to_string())
+    );
 
     // 2. TunnelStatusDto gating: None when stopped / SmartAiTunnel / PacCompat
     let state = AppState::new_in_memory();

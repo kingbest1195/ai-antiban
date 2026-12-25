@@ -233,6 +233,70 @@ impl AuditSummary {
     }
 }
 
+/// Returns `true` when an unrouted `anthropic` report reflects an unexpected unpinned exit IP or
+/// ASN change while `anthropic` had recent Direct activity within `< 4h` (and not already cleared
+/// by an intentional `>= 4h` gap or covered by an active cooldown).
+pub(crate) fn should_auto_arm_anthropic_ip_cooldown(
+    st: &crate::state::AppStateData,
+    report: &RiskReport,
+    now_u64: u64,
+) -> bool {
+    if report.provider != ProviderId::Anthropic
+        || st.is_provider_disabled("anthropic")
+        || crate::routing::select_route_id(st, "anthropic").is_some()
+        || st
+            .ip_change_cooldown_remaining_secs(now_u64 as i64)
+            .is_some()
+    {
+        return false;
+    }
+    let cur_ip = report.telemetry.ip.trim();
+    if cur_ip.is_empty()
+        || super::policy::is_ip_pinned_for_state(st, ProviderId::Anthropic, cur_ip)
+        || st.is_ip_trusted_for_provider("anthropic", cur_ip)
+    {
+        return false;
+    }
+    let history = st.ip_history_for_selection("anthropic", &crate::routing::RouteSelection::Direct);
+    let Some(prev) = history.last() else {
+        return false;
+    };
+    if now_u64.saturating_sub(prev.timestamp)
+        >= crate::auditor::history::IMPOSSIBLE_TRAVEL_WINDOW_SECS
+    {
+        return false;
+    }
+    let prev_norm = crate::state::normalize_ip_str(&prev.ip);
+    let cur_norm = crate::state::normalize_ip_str(cur_ip);
+    let ip_changed = !prev_norm.is_empty() && !cur_norm.is_empty() && prev_norm != cur_norm;
+    let asn_changed = prev
+        .asn
+        .filter(|&a| a > 0)
+        .zip(report.telemetry.asn.filter(|&a| a > 0))
+        .is_some_and(|(a, b)| a != b);
+    ip_changed || asn_changed
+}
+
+/// Automatically arms the 4-hour (`14_400s`) IP-change cooldown with reason
+/// `"unexpected_ip_change"` when [`should_auto_arm_anthropic_ip_cooldown`] holds.
+pub(crate) async fn maybe_auto_arm_anthropic_ip_cooldown(
+    state: &crate::state::AppState,
+    st: &crate::state::AppStateData,
+    report: &RiskReport,
+    now_u64: u64,
+) -> bool {
+    if !should_auto_arm_anthropic_ip_cooldown(st, report, now_u64) {
+        return false;
+    }
+    state
+        .start_ip_change_cooldown_with_reason(
+            crate::state::DEFAULT_IP_CHANGE_COOLDOWN_SECS,
+            "unexpected_ip_change",
+        )
+        .await
+        .is_ok()
+}
+
 #[cfg(test)]
 pub(super) fn summarize(results: &AuditResults, unrouted: &[&'static str]) -> Option<AuditSummary> {
     let st = crate::state::AppStateData {

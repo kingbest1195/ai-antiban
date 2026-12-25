@@ -1,8 +1,10 @@
 //! Watchdog, status decoration, and CIDR exclusion helpers for [`super::macos_ne_backend`].
 
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use tokio::task::JoinHandle;
 
 use super::backend::{
     TunnelActiveBackend, TunnelBackend, TunnelConfig, TunnelError, TunnelLifecycleState,
@@ -274,4 +276,77 @@ pub(super) fn sanitize_ne_fallback_message(raw: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+pub(super) fn detect_competing_third_party_vpn() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::sysproxy::os_effects_enabled() {
+            return None;
+        }
+        let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
+            &crate::sysproxy::platform::RealPlatform,
+        );
+        let non_zastava_utun =
+            crate::sysproxy::platform::detect_non_zastava_utun_default_route(None);
+        crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
+            &names,
+            temp_dns,
+            non_zastava_utun.as_deref(),
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+pub(super) async fn format_ne_error_fallback(
+    code: &str,
+    message: &str,
+    probe: &Arc<dyn Fn() -> Option<String> + Send + Sync>,
+) -> String {
+    if code == "tunnel_start_failed" {
+        let probe_fn = Arc::clone(probe);
+        let active_vpn = tokio::time::timeout(
+            Duration::from_millis(800),
+            tokio::task::spawn_blocking(move || probe_fn()),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+        if let Some(vpn_name) = active_vpn {
+            return format!("THIRD_PARTY_VPN_BLOCKING:{vpn_name}");
+        }
+    }
+    sanitize_ne_fallback_message(message)
+}
+
+pub(super) fn spawn_ne_watchdog_task(
+    inner: Arc<MihomoSidecarManager>,
+    controller: Arc<dyn MacOsNeController>,
+    ne_state: Arc<Mutex<NeActiveState>>,
+    status_callback: Arc<Mutex<Option<TunnelStatusCallback>>>,
+    interval: Duration,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(interval).await;
+            if !ne_state.lock().unwrap_or_else(|e| e.into_inner()).active {
+                break;
+            }
+            let Ok(st) =
+                check_ne_watchdog_healthy(&inner, controller.as_ref(), &ne_state, &status_callback)
+                    .await
+            else {
+                break;
+            };
+            if st.state != TunnelLifecycleState::Running || !st.tun_elevated {
+                break;
+            }
+        }
+    })
 }

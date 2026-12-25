@@ -8,7 +8,8 @@ use super::tunnel::tunnel_library::{build_grouped_profile_summaries, persist_lib
 use super::tunnel::tunnel_nodes::TunnelNodeDto;
 use super::tunnel::tunnel_nodes::build_tunnel_node_dtos_from_merged;
 use super::tunnel::tunnel_pinning::{
-    check_or_apply_strict_pin, detect_full_vpn_third_party_conflict, format_tunnel_error_ru,
+    check_or_apply_strict_pin, detect_full_vpn_third_party_conflict, detect_macos_sysext_enabled,
+    format_tunnel_error_ru,
 };
 use super::tunnel::{TunnelRuntime, build_tunnel_config, hydrate_profile_if_needed};
 use crate::proxy::NetworkGuard;
@@ -50,6 +51,8 @@ pub struct TunnelStatusDto {
     pub provider_nodes: BTreeMap<String, String>,
     #[serde(default)]
     pub third_party_vpn_conflict: Option<String>,
+    #[serde(default)]
+    pub macos_sysext_enabled: Option<bool>,
 }
 
 pub fn parse_failover_policy(raw: &str) -> Result<FailoverPolicy, String> {
@@ -135,6 +138,13 @@ pub async fn get_tunnel_status_core(
     } else {
         None
     };
+    let macos_sysext_enabled = if data.v50.tunnel_mode == CoreTunnelMode::FullVpnExceptRu
+        && !backend_status.tun_elevated
+    {
+        detect_macos_sysext_enabled().await
+    } else {
+        None
+    };
 
     Ok(TunnelStatusDto {
         state: backend_status.state.as_str().to_string(),
@@ -160,6 +170,7 @@ pub async fn get_tunnel_status_core(
         source_url_present,
         provider_nodes: data.v50.provider_tunnel_nodes,
         third_party_vpn_conflict,
+        macos_sysext_enabled,
     })
 }
 

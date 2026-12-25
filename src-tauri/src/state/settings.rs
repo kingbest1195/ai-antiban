@@ -23,6 +23,7 @@ impl AppStateData {
     /// Clears any active IP-change cooldown.
     pub fn clear_ip_change_cooldown(&mut self) {
         self.ip_change_cooldown_until = None;
+        self.ip_change_cooldown_reason = None;
     }
 
     /// Returns remaining seconds of the post-logout IP-change cooldown relative to `now`, if active.
@@ -435,7 +436,7 @@ impl AppState {
         let until = {
             let mut w = self.inner.write().await;
             w.last_safe_logout_at = Some(now);
-            w.start_ip_change_cooldown(now, secs)
+            w.start_ip_change_cooldown_with_reason(now, secs, "safe_logout")
         };
         self.save_async().await?;
         Ok(until)

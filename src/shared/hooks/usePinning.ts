@@ -11,7 +11,11 @@ import {
 import { writeClipboard } from "../lib/clipboard";
 import { formatIp } from "../lib/format";
 import { common, providers, toast as t } from "../copy/ru";
-import { humanizeErrorText } from "../errors";
+import {
+  type CooldownOverrideInfo,
+  humanizeErrorText,
+  parseCooldownOverrideError,
+} from "../errors";
 import type { ShowToast } from "./useToasts";
 
 interface Options {
@@ -26,9 +30,37 @@ interface Options {
 /** Закрепление IP, строгий режим, копирование IP и ручное снятие блока с ИИ-сервисов. */
 export function usePinning({ state, refreshState, runFullAudit, showToast, currentIp, hideIpMode = false }: Options) {
   const [copiedIp, setCopiedIp] = useState<boolean>(false);
+  const [cooldownPrompt, setCooldownPrompt] = useState<CooldownOverrideInfo | null>(null);
+  const [cooldownBusy, setCooldownBusy] = useState<boolean>(false);
+  const [pendingCooldownAction, setPendingCooldownAction] = useState<{
+    errorTitle: string;
+    run: () => Promise<void>;
+  } | null>(null);
   const copiedTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+
+  const dismissCooldownOverride = useCallback(() => {
+    if (cooldownBusy) return;
+    setCooldownPrompt(null);
+    setPendingCooldownAction(null);
+  }, [cooldownBusy]);
+
+  const confirmCooldownOverride = useCallback(async () => {
+    if (cooldownBusy || !pendingCooldownAction) return;
+    setCooldownBusy(true);
+    try {
+      await pendingCooldownAction.run();
+      setCooldownPrompt(null);
+      setPendingCooldownAction(null);
+    } catch (err: unknown) {
+      setCooldownPrompt(null);
+      setPendingCooldownAction(null);
+      showToast(pendingCooldownAction.errorTitle, humanizeErrorText(err), "error");
+    } finally {
+      setCooldownBusy(false);
+    }
+  }, [cooldownBusy, pendingCooldownAction, showToast]);
 
   const handleCopyIp = useCallback(async () => {
     if (!currentIp || currentIp === "--") return;
@@ -45,12 +77,27 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
 
   const handlePinIp = useCallback(
     async (ip: string, provider?: ProviderId) => {
-      try {
-        await pinCurrentIp(ip, provider);
+      const completePin = async () => {
         await refreshState();
         showToast(t.pinned, t.pinnedText(formatIp(ip, hideIpMode)), "success");
         runFullAudit(false);
-      } catch (err: any) {
+      };
+      try {
+        await pinCurrentIp(ip, provider);
+        await completePin();
+      } catch (err: unknown) {
+        const cooldown = parseCooldownOverrideError(err);
+        if (cooldown) {
+          setCooldownPrompt(cooldown);
+          setPendingCooldownAction({
+            errorTitle: t.pinError,
+            run: async () => {
+              await pinCurrentIp(ip, provider, true);
+              await completePin();
+            },
+          });
+          return;
+        }
         showToast(t.pinError, humanizeErrorText(err), "error");
       }
     },
@@ -64,7 +111,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         await refreshState();
         showToast(t.unpinned, t.unpinnedText, "info");
         runFullAudit(false);
-      } catch (err: any) {
+      } catch (err: unknown) {
         showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
@@ -83,7 +130,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         next ? "warning" : "info",
       );
       runFullAudit(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       showToast(t.genericError, humanizeErrorText(err), "error");
     }
   }, [state, refreshState, runFullAudit, showToast]);
@@ -95,7 +142,7 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         await refreshState();
         showToast(t.accessAllowed, t.accessAllowedText(providers[provider].name), "success");
         await runFullAudit(false);
-      } catch (err: any) {
+      } catch (err: unknown) {
         showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
@@ -104,11 +151,26 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
 
   const handleUnblockProvider = useCallback(
     async (provider: ProviderId) => {
-      try {
-        await unblockProvider(provider);
+      const completeUnblock = async () => {
         await refreshState();
         await runFullAudit(false);
-      } catch (err: any) {
+      };
+      try {
+        await unblockProvider(provider);
+        await completeUnblock();
+      } catch (err: unknown) {
+        const cooldown = parseCooldownOverrideError(err);
+        if (cooldown) {
+          setCooldownPrompt(cooldown);
+          setPendingCooldownAction({
+            errorTitle: t.genericError,
+            run: async () => {
+              await unblockProvider(provider, true);
+              await completeUnblock();
+            },
+          });
+          return;
+        }
         showToast(t.genericError, humanizeErrorText(err), "error");
       }
     },
@@ -125,7 +187,21 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
         }
         await runFullAudit(false);
         return unblocked;
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const cooldown = parseCooldownOverrideError(err);
+        if (cooldown) {
+          setCooldownPrompt(cooldown);
+          setPendingCooldownAction({
+            errorTitle: t.genericError,
+            run: async () => {
+              await unblockProvider(provider, true);
+              await refreshState();
+              showToast(t.accessRestored, t.accessRestoredText(providers[provider].name), "success");
+              await runFullAudit(false);
+            },
+          });
+          return false;
+        }
         showToast(t.genericError, humanizeErrorText(err), "error");
         return false;
       }
@@ -135,6 +211,10 @@ export function usePinning({ state, refreshState, runFullAudit, showToast, curre
 
   return {
     copiedIp,
+    cooldownPrompt,
+    cooldownBusy,
+    confirmCooldownOverride,
+    dismissCooldownOverride,
     handleCopyIp,
     handlePinIp,
     handleUnpinIp,

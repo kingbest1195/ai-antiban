@@ -44,6 +44,7 @@ mod types;
 mod waiter;
 mod wake_grace;
 
+pub(crate) use audit_summary::maybe_auto_arm_anthropic_ip_cooldown;
 pub use decisions::try_auto_unblock_pinned_providers;
 pub use fingerprint::compute_local_route_fingerprint;
 #[cfg(any(test, feature = "test-support"))]

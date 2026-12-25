@@ -78,11 +78,13 @@
 /* Modal */
 .zs-modal__backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:var(--space-4);background:color-mix(in srgb,var(--bg-0) 78%,transparent)}
 .zs-modal{display:flex;flex-direction:column;width:100%;max-width:440px;max-height:100%;border-radius:var(--radius-lg);background:var(--bg-1);color:var(--ink);box-shadow:var(--shadow-pop)}
+.zs-modal--wide{max-width:560px}
 .zs-modal:focus{outline:none}
 .zs-modal__head{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-5) var(--space-5) var(--space-3)}
 .zs-modal__title{margin:0;flex:1;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
 .zs-modal__body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-anchor:none;padding:var(--space-1) var(--space-5)}
 .zs-modal__foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2);min-width:0;padding:var(--space-4) var(--space-5) var(--space-5)}
+.zs-modal--wide .zs-modal__foot{gap:10px}
 
 /* Segmented */
 .zs-seg{display:flex;gap:2px;padding:2px;border-radius:var(--radius-md);background:var(--bg-2)}

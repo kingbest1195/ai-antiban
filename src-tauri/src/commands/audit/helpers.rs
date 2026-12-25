@@ -24,8 +24,8 @@ pub(crate) fn finalize_audit_report_for_state(
     is_pinned
 }
 
-async fn resolve_pin_scope(
-    state: &state::AppState,
+fn resolve_pin_scope_for_state(
+    st: &state::AppStateData,
     provider: Option<&str>,
 ) -> Result<String, String> {
     let Some(raw) = provider.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -36,9 +36,8 @@ async fn resolve_pin_scope(
     }
     let pid =
         auditor::ProviderId::from_id(raw).ok_or_else(|| format!("Неизвестный провайдер: {raw}"))?;
-    let st = state.get_data().await;
     let is_routed = matches!(
-        crate::routing::select_route(&st, pid.as_str()),
+        crate::routing::select_route(st, pid.as_str()),
         crate::routing::RouteSelection::Route(_)
     );
     if is_routed || st.has_explicit_pinned_ip(pid.as_str()) {
@@ -46,6 +45,14 @@ async fn resolve_pin_scope(
     } else {
         Ok("default".to_string())
     }
+}
+
+async fn resolve_pin_scope(
+    state: &state::AppState,
+    provider: Option<&str>,
+) -> Result<String, String> {
+    let st = state.get_data().await;
+    resolve_pin_scope_for_state(&st, provider)
 }
 
 pub(crate) async fn pin_ip_inner(
@@ -97,6 +104,18 @@ pub(crate) async fn unpin_ip_inner(
     }
 }
 
+pub(crate) fn pin_affects_anthropic(st: &state::AppStateData, provider: Option<&str>) -> bool {
+    match resolve_pin_scope_for_state(st, provider) {
+        Ok(scope) if scope == "anthropic" => true,
+        Ok(scope) if scope == "default" => {
+            !st.is_provider_disabled("anthropic")
+                && crate::routing::select_route_id(st, "anthropic").is_none()
+                && !st.has_explicit_pinned_ip("anthropic")
+        }
+        _ => false,
+    }
+}
+
 pub(crate) async fn pin_ip_and_reaudit(
     state: &state::AppState,
     guard: &proxy::NetworkGuard,
@@ -105,6 +124,68 @@ pub(crate) async fn pin_ip_and_reaudit(
 ) -> Result<(), String> {
     pin_ip_inner(state, ip, provider).await?;
     guard.on_pinning_change_reaudit(true).await;
+    Ok(())
+}
+
+pub(crate) async fn pin_ip_and_reaudit_with_confirm(
+    state: &state::AppState,
+    guard: &proxy::NetworkGuard,
+    ip: String,
+    provider: Option<String>,
+    confirm_cooldown_override: bool,
+) -> Result<(), String> {
+    let st = state.get_data().await;
+    if pin_affects_anthropic(&st, provider.as_deref()) {
+        state
+            .check_anthropic_cooldown_override(confirm_cooldown_override)
+            .await?;
+    }
+    pin_ip_and_reaudit(state, guard, ip, provider).await
+}
+
+pub(crate) async fn unblock_provider_inner(
+    provider: &str,
+    confirm_cooldown_override: bool,
+    state: &state::AppState,
+    auditor: &auditor::Auditor,
+    proxy_manager: &proxy::ProxyManager,
+) -> Result<(), String> {
+    let canonical = auditor::ProviderId::from_id(provider)
+        .map(|p| p.as_str())
+        .unwrap_or(provider);
+    if canonical == "anthropic" {
+        state
+            .check_anthropic_cooldown_override(confirm_cooldown_override)
+            .await?;
+    }
+    state
+        .unblock_provider(canonical)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (tel_opt, _ip_opt) =
+        resolve_exit_ip_for_provider(canonical, state, auditor, proxy_manager).await;
+
+    let st_now = state.get_data().await;
+    let is_routed = crate::routing::select_route_id(&st_now, canonical).is_some();
+    let non_standard_exit = !is_routed
+        && tel_opt.as_ref().is_none_or(|t| {
+            crate::core::sanctions::is_blocked_geo_code(&t.country_code)
+                || !st_now.is_ip_pinned_for_provider(canonical, false, &t.ip)
+        });
+    if non_standard_exit && !proxy_manager.guard.is_manual_killswitch() {
+        state
+            .allow_provider_for_session(canonical)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    if !proxy_manager.guard.is_manual_killswitch() {
+        proxy_manager
+            .guard
+            .confirm_provider_session(canonical, tel_opt.as_ref())
+            .await;
+    }
     Ok(())
 }
 

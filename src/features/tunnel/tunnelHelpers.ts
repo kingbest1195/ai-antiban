@@ -23,6 +23,54 @@ export function isSingleSurfaceError(status: TunnelStatusDto): boolean {
   return isQuarantineOrIntegrityIssue(status) || status.state === "error";
 }
 
+const APPROVAL_REQUIRED_RE =
+  /approval_required|ApprovalRequired|System Extension approval required|needsApproval/i;
+const THIRD_PARTY_BLOCKING_RE = /THIRD_PARTY_VPN_BLOCKING:([^\r\n]+)/;
+const PACKET_TUNNEL_STATUS1_RE = /Packet tunnel failed to reach connected state\s*\(status=1\)/i;
+
+export function isTunnelApprovalRequired(
+  rawOrStatus: TunnelStatusDto | string | null | undefined,
+): boolean {
+  const raw =
+    typeof rawOrStatus === "string"
+      ? rawOrStatus
+      : rawOrStatus && typeof rawOrStatus === "object"
+        ? rawOrStatus.last_error
+        : null;
+  return typeof raw === "string" && APPROVAL_REQUIRED_RE.test(raw);
+}
+
+export function isWaitingForSysextApproval(
+  status: TunnelStatusDto | null | undefined,
+): boolean {
+  return Boolean(
+    status &&
+      isTunnelSystemDegraded(status) &&
+      isTunnelApprovalRequired(status.last_error) &&
+      status.macos_sysext_enabled === false,
+  );
+}
+
+export function parseThirdPartyVpnBlockingError(
+  raw: string | null | undefined,
+): string | null {
+  if (!raw) return null;
+  const match = THIRD_PARTY_BLOCKING_RE.exec(raw);
+  if (!match) return null;
+  return match[1].trim() || "сторонний VPN";
+}
+
+export function isPacketTunnelStatus1Error(raw: string | null | undefined): boolean {
+  return typeof raw === "string" && PACKET_TUNNEL_STATUS1_RE.test(raw);
+}
+
+export function formatThirdPartyVpnBlockingMessage(
+  vpnName?: string | null,
+): string {
+  const target = vpnName?.trim() || "сторонний VPN";
+  return `Сначала отключите ${target} (и его kill-switch / постоянный туннель), иначе macOS не даст поднять системный туннель Заставы.`;
+}
+
 export function isTunnelSystemDegraded(status: TunnelStatusDto | null | undefined): boolean {
   return Boolean(
     status &&
@@ -108,7 +156,14 @@ export function humanizeTunnelError(err: unknown, fallback: string = copy.contro
   if (raw.includes("Сначала импортируйте профиль")) {
     return copy.controls.startMissingProfile;
   }
-  if (/ApprovalRequired|needsApproval/i.test(raw)) {
+  const blockingVpn = parseThirdPartyVpnBlockingError(raw);
+  if (blockingVpn) {
+    return formatThirdPartyVpnBlockingMessage(blockingVpn);
+  }
+  if (isPacketTunnelStatus1Error(raw)) {
+    return formatThirdPartyVpnBlockingMessage(null);
+  }
+  if (APPROVAL_REQUIRED_RE.test(raw)) {
     return "Требуется разовое одобрение системного туннеля в Системных настройках macOS → Конфиденциальность и безопасность.";
   }
   if (/extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate/i.test(raw)) {

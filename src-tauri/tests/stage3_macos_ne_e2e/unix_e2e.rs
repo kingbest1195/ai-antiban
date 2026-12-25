@@ -504,3 +504,75 @@ async fn e2e_7_reload_while_ne_active_retains_cached_primary_interface_preventin
 
     backend.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn e2e_8_tunnel_start_failed_with_competing_vpn_emits_third_party_vpn_blocking() {
+    let dir = tempdir().unwrap();
+    let rt_dir = dir.path().join("tunnel");
+    let (_bin, sha) = create_dummy_mihomo(dir.path());
+    let ne_ctrl = Arc::new(FakeMacOsNeController::new().with_start_response(
+        NeControlResponse::Error {
+            code: "tunnel_start_failed".to_string(),
+            message: "Packet tunnel failed to reach connected state (status=1)".to_string(),
+        },
+    ));
+
+    let backend = AppleNeTunnelBackend::new(dir.path().to_path_buf(), rt_dir)
+        .with_expected_sha256(sha)
+        .with_gate_probe(signed_gate())
+        .with_controller(ne_ctrl)
+        .with_third_party_vpn_probe(Arc::new(|| Some("V2BOX Pro".to_string())))
+        .with_readiness_timeout(Duration::from_secs(2));
+
+    let mut cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
+    let clash = spawn_mock_mihomo_listeners(&cfg);
+    cfg.controller_port = clash.controller_port;
+    cfg.mixed_port = clash.mixed_port;
+
+    backend.start(&cfg).await.unwrap();
+    let st = backend.status().await.unwrap();
+    assert_eq!(st.state, TunnelLifecycleState::Running);
+    assert!(!st.tun_elevated);
+    assert_eq!(st.active_backend, TunnelActiveBackend::MixedPortSidecar);
+    assert_eq!(
+        st.last_error.as_deref(),
+        Some("THIRD_PARTY_VPN_BLOCKING:V2BOX Pro")
+    );
+    let diag_snap = zastava_lib::diagnostics::dump();
+    assert!(
+        diag_snap
+            .iter()
+            .any(|line| line.contains("tunnel_start_failed") && line.contains("status=1")),
+        "raw NE failure must be preserved in diagnostics: {diag_snap:?}"
+    );
+    backend.stop().await.unwrap();
+
+    // Without an active competing VPN, regular sanitized fallback is emitted instead.
+    let dir2 = tempdir().unwrap();
+    let (_bin2, sha2) = create_dummy_mihomo(dir2.path());
+    let ne_ctrl2 = Arc::new(FakeMacOsNeController::new().with_start_response(
+        NeControlResponse::Error {
+            code: "tunnel_start_failed".to_string(),
+            message: "Packet tunnel failed to reach connected state (status=1)".to_string(),
+        },
+    ));
+    let backend2 = AppleNeTunnelBackend::new(dir2.path().to_path_buf(), dir2.path().join("t2"))
+        .with_expected_sha256(sha2)
+        .with_gate_probe(signed_gate())
+        .with_controller(ne_ctrl2)
+        .with_third_party_vpn_probe(Arc::new(|| None))
+        .with_readiness_timeout(Duration::from_secs(2));
+    let mut cfg2 = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
+    let clash2 = spawn_mock_mihomo_listeners(&cfg2);
+    cfg2.controller_port = clash2.controller_port;
+    cfg2.mixed_port = clash2.mixed_port;
+    backend2.start(&cfg2).await.unwrap();
+    let st2 = backend2.status().await.unwrap();
+    assert!(
+        !st2.last_error
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("THIRD_PARTY_VPN_BLOCKING:")
+    );
+    backend2.stop().await.unwrap();
+}

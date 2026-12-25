@@ -244,3 +244,194 @@ async fn sec7_6_allow_network_alert_respects_persist_flag_and_manual_killswitch(
             .await
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn auto_arms_4h_cooldown_on_unexpected_anthropic_ip_change_within_4h_and_respects_4h_gap() {
+    let now_u64 = crate::auditor::network::current_timestamp();
+
+    // 1. Intentional >= 4h gap does NOT auto-arm cooldown.
+    let h_gap = harness(
+        slow_audit(
+            Duration::from_millis(20),
+            "185.10.10.2",
+            OverallStatus::Green,
+        ),
+        "185.10.10.2",
+    )
+    .await;
+    h_gap
+        .state
+        .record_ip_history_for_selection(
+            "anthropic",
+            &crate::routing::RouteSelection::Direct,
+            IpHistoryEntry::new("185.10.10.1", "NL", Some(20473), now_u64 - 14_500),
+        )
+        .await
+        .unwrap();
+    h_gap.change("185.10.10.2").await;
+    h_gap
+        .io
+        .wait_for("interceptor://enriched", 2000)
+        .await
+        .expect("alert after >=4h gap");
+    let st_gap = h_gap.state.get_data().await;
+    assert_eq!(
+        st_gap.ip_change_cooldown_remaining_secs(now_u64 as i64),
+        None
+    );
+
+    // 2. Pinned exit IP does NOT auto-arm cooldown even within < 4h.
+    let h_pin = harness(
+        slow_audit(
+            Duration::from_millis(20),
+            "185.10.10.3",
+            OverallStatus::Green,
+        ),
+        "185.10.10.3",
+    )
+    .await;
+    h_pin
+        .state
+        .set_pinned_ip(Some("185.10.10.3".to_string()))
+        .await
+        .unwrap();
+    h_pin
+        .state
+        .record_ip_history_for_selection(
+            "anthropic",
+            &crate::routing::RouteSelection::Direct,
+            IpHistoryEntry::new("185.10.10.1", "NL", Some(20473), now_u64 - 600),
+        )
+        .await
+        .unwrap();
+    h_pin.change("185.10.10.3").await;
+    h_pin
+        .io
+        .wait_for("network://changed", 2000)
+        .await
+        .expect("pinned IP accepted");
+    assert_eq!(
+        h_pin
+            .state
+            .get_data()
+            .await
+            .ip_change_cooldown_remaining_secs(now_u64 as i64),
+        None
+    );
+
+    // 3. Unexpected unpinned exit IP/ASN jump within < 4h auto-arms 4h cooldown with
+    //    reason "unexpected_ip_change".
+    let h_jump = harness(
+        slow_audit(
+            Duration::from_millis(20),
+            "185.10.10.4",
+            OverallStatus::Green,
+        ),
+        "185.10.10.4",
+    )
+    .await;
+    h_jump
+        .state
+        .record_ip_history_for_selection(
+            "anthropic",
+            &crate::routing::RouteSelection::Direct,
+            IpHistoryEntry::new("185.10.10.1", "NL", Some(20473), now_u64 - 600),
+        )
+        .await
+        .unwrap();
+    h_jump.change("185.10.10.4").await;
+    let ev = h_jump
+        .io
+        .wait_for("interceptor://enriched", 2000)
+        .await
+        .expect("cooldown alert on unexpected anthropic IP jump");
+    assert!(
+        ev.0["gate_reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("охлаждения"),
+        "expected cooldown gate_reason, got: {:?}",
+        ev.0["gate_reason"]
+    );
+    let st_jump = h_jump.state.get_data().await;
+    let cur_now = crate::auditor::network::current_timestamp() as i64;
+    let rem = st_jump
+        .ip_change_cooldown_remaining_secs(cur_now)
+        .expect("cooldown must be auto-armed");
+    assert!(rem > 14_300 && rem <= 14_400, "unexpected rem={rem}");
+    assert_eq!(
+        st_jump.ip_change_cooldown_reason.as_deref(),
+        Some("unexpected_ip_change")
+    );
+}
+
+#[tokio::test]
+async fn is_report_allowed_for_connect_gates_unrouted_anthropic_during_active_cooldown_even_without_baseline()
+ {
+    let guard = NetworkGuard::new();
+    let report = test_report(
+        ProviderId::Anthropic,
+        OverallStatus::Green,
+        "185.10.10.9",
+        "NL",
+    );
+    let now = crate::auditor::network::current_timestamp() as i64;
+
+    let mut st = crate::state::AppStateData::default();
+    st.start_ip_change_cooldown_with_reason(now, 14_400, "unexpected_ip_change");
+
+    // Cold start (trusted_baseline_ip == None): Green unpinned Anthropic MUST be blocked/gated during cooldown.
+    assert!(
+        !guard
+            .is_report_allowed_for_connect(&report, &st, false)
+            .await,
+        "unrouted unpinned Anthropic must not pass CONNECT silently during 4h cooldown"
+    );
+
+    // Routed Anthropic (fixed Zastava key) and sibling providers (OpenAI) remain allowed.
+    assert!(
+        guard
+            .is_report_allowed_for_connect(&report, &st, true)
+            .await
+    );
+    let openai_report = test_report(
+        ProviderId::Openai,
+        OverallStatus::Green,
+        "185.10.10.9",
+        "NL",
+    );
+    assert!(
+        guard
+            .is_report_allowed_for_connect(&openai_report, &st, false)
+            .await
+    );
+
+    // Pinned IP or trusted_exception or session allowance permits CONNECT cleanly.
+    let mut st_pinned = st.clone();
+    st_pinned.pinned_ip = Some("185.10.10.9".to_string());
+    assert!(
+        guard
+            .is_report_allowed_for_connect(&report, &st_pinned, false)
+            .await
+    );
+
+    let mut st_session = st.clone();
+    st_session
+        .session_allowed_providers
+        .insert("anthropic".to_string());
+    assert!(
+        guard
+            .is_report_allowed_for_connect(&report, &st_session, false)
+            .await
+    );
+
+    let mut st_excepted = st;
+    st_excepted
+        .trusted_exceptions
+        .insert("anthropic".to_string(), vec!["185.10.10.9".to_string()]);
+    assert!(
+        guard
+            .is_report_allowed_for_connect(&report, &st_excepted, false)
+            .await
+    );
+}

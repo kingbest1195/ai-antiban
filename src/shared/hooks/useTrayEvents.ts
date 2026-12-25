@@ -37,6 +37,8 @@ export interface TrayEventHandlers {
   runFullAudit: (force?: boolean, silentError?: boolean) => Promise<void>;
   /** Перечитать AppStateData (tray://state-changed, tray://profile-switched). */
   refreshState: () => Promise<unknown>;
+  /** Закрепить текущий IP (с обработкой подтверждения 4-часового cooldown). */
+  pinCurrentIp?: (ip: string) => Promise<void> | void;
   /** Перечитать снимок маршрутов. */
   refreshRoutes?: () => Promise<unknown>;
   /** Перечитать фактический статус системного прокси и защиты CLI. */
@@ -309,8 +311,12 @@ export function useTrayEvents(handlers: TrayEventHandlers) {
       try {
         const rep = await auditConnection("anthropic", false);
         if (rep.telemetry.ip) {
-          await pinCurrentIp(rep.telemetry.ip);
-          ref.current.runFullAudit(false);
+          if (ref.current.pinCurrentIp) {
+            await ref.current.pinCurrentIp(rep.telemetry.ip);
+          } else {
+            await pinCurrentIp(rep.telemetry.ip);
+            ref.current.runFullAudit(false);
+          }
         }
       } catch (err) {
         console.warn("Could not pin current IP from tray:", err);

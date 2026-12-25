@@ -342,6 +342,22 @@ impl ProxyServer {
             };
 
         // Step 4: Allow silently only when guard admission permits (strict switch check for unrouted).
+        let st_after_audit = if provider == ProviderId::Anthropic
+            && route.is_none()
+            && !report_from_cache
+            && !is_canary
+            && crate::proxy::guard::maybe_auto_arm_anthropic_ip_cooldown(
+                &self.state,
+                &st_after_audit,
+                &report,
+                crate::auditor::network::current_timestamp(),
+            )
+            .await
+        {
+            self.state.get_data().await
+        } else {
+            st_after_audit
+        };
         let step4_allowed = self
             .guard
             .is_report_allowed_for_connect(&report, &st_after_audit, route.is_some())

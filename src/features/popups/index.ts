@@ -24,3 +24,5 @@ export { WeekInAiSheet } from "./WeekInAiSheet";
 export type { WeekInAiSheetProps } from "./WeekInAiSheet";
 export { BugReportV4Modal } from "./BugReportV4Modal";
 export type { BugReportV4ModalProps } from "./BugReportV4Modal";
+export { CooldownOverrideModal } from "../../shared/components/CooldownOverrideModal";
+export type { CooldownOverrideModalProps } from "../../shared/components/CooldownOverrideModal";

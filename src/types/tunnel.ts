@@ -94,6 +94,7 @@ export interface TunnelStatusDto {
   last_error?: string | null;
   mixed_port?: number | null;
   tun_elevated?: boolean;
+  macos_sysext_enabled?: boolean | null;
   nodes?: TunnelNodeDto[];
   profiles?: TunnelProfileSummaryDto[];
   source_url_present?: boolean;

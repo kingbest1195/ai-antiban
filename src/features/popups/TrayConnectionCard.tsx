@@ -3,7 +3,13 @@ import { Button, Icon, cx } from "../../ui";
 import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
 import { TunnelChannelPill } from "../tunnel";
 import type { TunnelOsPlatform } from "../tunnel/TunnelModeSelector";
-import { detectTunnelPlatform, isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
+import {
+  detectTunnelPlatform,
+  formatThirdPartyVpnBlockingMessage,
+  isPacketTunnelStatus1Error,
+  isTunnelSystemDegraded,
+  parseThirdPartyVpnBlockingError,
+} from "../tunnel/tunnelHelpers";
 import type { TrayConnectionMeta } from "./trayQuotaModel";
 
 export interface TrayConnectionCardProps {
@@ -31,10 +37,20 @@ export function TrayConnectionCard({
   const isRunning = tunnelStatus?.state === "running";
   const isDegraded = isTunnelSystemDegraded(tunnelStatus);
   const fullModeGated = osPlatform === "macos" && !(tunnelStatus?.tun_available ?? false);
-  const vpnConflict =
+  const rawConflict =
     tunnelStatus?.tunnel_mode === "full_vpn_except_ru"
       ? (tunnelStatus.third_party_vpn_conflict ?? thirdPartyVpnConflict)?.trim() || null
       : null;
+  const blockingVpnFromError = parseThirdPartyVpnBlockingError(tunnelStatus?.last_error);
+  const hasStatus1Error = isPacketTunnelStatus1Error(tunnelStatus?.last_error);
+  const vpnConflict = rawConflict || blockingVpnFromError;
+  const showVpnConflict = Boolean(
+    vpnConflict || (tunnelStatus?.tunnel_mode === "full_vpn_except_ru" && hasStatus1Error),
+  );
+  const vpnConflictText =
+    blockingVpnFromError || hasStatus1Error
+      ? formatThirdPartyVpnBlockingMessage(vpnConflict)
+      : `Активен ${vpnConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`;
   const dotClass = cx(
     "za-dot",
     meta.dotTone === "ok" && "za-dot--ok",
@@ -107,16 +123,14 @@ export function TrayConnectionCard({
               );
             })}
           </div>
-          {vpnConflict && (
+          {showVpnConflict && (
             <div
               className="zp-conn__warn"
               role="status"
               data-testid="tray-vpn-conflict-banner"
             >
               <Icon name="alert" size={14} />
-              <span>
-                {`Активен ${vpnConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`}
-              </span>
+              <span>{vpnConflictText}</span>
             </div>
           )}
         </>

@@ -19,6 +19,7 @@ import {
 import { TrayConnectionCard } from "../popups/TrayConnectionCard";
 import { resolveNavMeta, resolveSidebarMascot } from "../shell-v4/sidebarModel";
 import { CoreTunnelCard } from "./CoreTunnelCard";
+import { TunnelStatusBanners } from "./TunnelStatusBanners";
 import { humanizeTunnelError, isTunnelSystemDegraded } from "./tunnelHelpers";
 
 function makeDegradedStatus(over: Partial<TunnelStatusDto> = {}): TunnelStatusDto {
@@ -348,5 +349,40 @@ describe("Wave 2b: Honest degraded status, V2BOX conflict, and 6 live P1 fixes",
     const flowMatch = motionCss.match(/@keyframes\s+za-flow\s*\{[^}]*\}/);
     expect(flowMatch?.[0]).not.toContain("opacity: 0");
     expect(motionCss).not.toMatch(/\.za-page\s*>\s*\*\s*\{[^}]*backwards/);
+  });
+
+  it("P2 polish: TrayConnectionCard и TunnelStatusBanners корректно обрабатывают THIRD_PARTY_VPN_BLOCKING и macos_sysext_enabled=true", () => {
+    const blockingStatus = makeDegradedStatus({
+      third_party_vpn_conflict: null,
+      macos_sysext_enabled: true,
+      last_error: "THIRD_PARTY_VPN_BLOCKING:V2BOX Pro",
+    });
+    const connMeta = resolveTrayConnectionMeta(blockingStatus, DEFAULT_TRAY_STATE);
+    const trayHtml = renderToStaticMarkup(
+      createElement(TrayConnectionCard, {
+        meta: connMeta,
+        tunnelStatus: blockingStatus,
+        thirdPartyVpnConflict: null,
+        busy: false,
+        onToggleTunnel: vi.fn(),
+        onSetTunnelMode: vi.fn(),
+        onOpenConnect: vi.fn(),
+      }),
+    );
+    expect(trayHtml).toContain('data-testid="tray-vpn-conflict-banner"');
+    expect(trayHtml).toContain("Сначала отключите V2BOX Pro");
+
+    const bannersHtml = renderToStaticMarkup(
+      createElement(TunnelStatusBanners, {
+        status: blockingStatus,
+        osPlatform: "macos",
+        retrying: false,
+        onRetryTunnel: vi.fn(),
+      }),
+    );
+    expect(bannersHtml).toContain('data-testid="core-tunnel-degraded-banner"');
+    expect(bannersHtml).not.toContain('data-testid="core-tunnel-open-os-settings-btn"');
+    expect(bannersHtml).toContain('data-testid="core-tunnel-open-vpn-settings-btn"');
+    expect(bannersHtml).toContain("Активен V2BOX Pro");
   });
 });

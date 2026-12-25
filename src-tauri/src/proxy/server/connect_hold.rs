@@ -216,11 +216,10 @@ impl ProxyServer {
                     || st_now.is_provider_disabled(provider.as_str())
                     || crate::routing::select_route_id(&st_now, provider.as_str()).is_some()
                     || st_now.session_allowed_providers.contains(provider.as_str())
-                    || crate::proxy::guard::report_allowed_for_state(
-                        report,
-                        &st_now,
-                        route.is_some(),
-                    );
+                    || self
+                        .guard
+                        .is_report_allowed_for_connect(report, &st_now, route.is_some())
+                        .await;
                 if !now_allowed && !st_now.blocked_providers.contains(provider.as_str()) {
                     let _ = self.state.block_provider(provider.as_str()).await;
                     self.guard.sync_gates_with_state(&self.state).await;
@@ -263,11 +262,10 @@ impl ProxyServer {
                     || provider_disabled
                     || gained_route
                     || session_allowed
-                    || crate::proxy::guard::report_allowed_for_state(
-                        report,
-                        &st_now,
-                        route.is_some(),
-                    );
+                    || self
+                        .guard
+                        .is_report_allowed_for_connect(report, &st_now, route.is_some())
+                        .await;
 
                 if now_allowed {
                     self.hold_queue

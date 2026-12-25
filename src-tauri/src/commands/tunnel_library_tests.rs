@@ -241,3 +241,51 @@ async fn strict_pinning_conflict_returns_json_and_allow_repin_starts_cleanly() {
         Some("🇩🇪 DE-Core")
     );
 }
+
+#[tokio::test]
+async fn macos_sysext_enabled_gating_and_parser() {
+    use super::tunnel_pinning::parse_macos_sysext_enabled;
+    let active_out = "*\t*\tW6955PMSX3\tio.zastava.desktop.packet-tunnel (5.0.0-4/1)\tZastava Packet Tunnel\t[activated enabled]\n";
+    assert!(parse_macos_sysext_enabled(active_out));
+    let pending_out = "\t*\tW6955PMSX3\tio.zastava.desktop.packet-tunnel (5.0.0-4/1)\tZastava Packet Tunnel\t[activated waiting for user]\n";
+    assert!(!parse_macos_sysext_enabled(pending_out));
+    assert!(!parse_macos_sysext_enabled("0 extension(s)\n"));
+
+    let _lock = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+    let dir = tempdir().unwrap();
+    let fake = Arc::new(FakeTunnelBackend::new().with_capabilities(
+        crate::tunnel::TunnelCapabilities {
+            supports_tun: true,
+            supports_mixed_port: true,
+            signing_gate_reason: None,
+        },
+    ));
+    let runtime =
+        TunnelRuntime::with_backend(fake.clone()).with_runtime_dir(dir.path().to_path_buf());
+    let state = AppState::new_in_memory();
+
+    state.write().await.v50.tunnel_mode = crate::state::CoreTunnelMode::SmartAiTunnel;
+    let smart_dto = get_tunnel_status_core(&state, None, &runtime)
+        .await
+        .unwrap();
+    assert_eq!(smart_dto.macos_sysext_enabled, None);
+
+    state.write().await.v50.tunnel_mode = crate::state::CoreTunnelMode::FullVpnExceptRu;
+    crate::tunnel::TunnelBackend::start(
+        fake.as_ref(),
+        &crate::tunnel::TunnelConfig {
+            tun_enabled: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let elev_dto = get_tunnel_status_core(&state, None, &runtime)
+        .await
+        .unwrap();
+    assert!(elev_dto.tun_elevated);
+    assert_eq!(elev_dto.macos_sysext_enabled, None);
+}

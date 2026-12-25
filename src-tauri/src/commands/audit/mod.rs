@@ -5,7 +5,7 @@ mod helpers;
 
 use crate::{auditor, proxy, state};
 use coalesce::global_audit_coalescer;
-use helpers::{resolve_exit_ip_for_provider, sync_tray_with_guard_priority};
+use helpers::sync_tray_with_guard_priority;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
 
@@ -163,12 +163,20 @@ pub async fn audit_connection(
 pub async fn pin_current_ip(
     ip: String,
     provider: Option<String>,
+    confirm_cooldown_override: Option<bool>,
     state: tauri::State<'_, state::AppState>,
     guard: tauri::State<'_, Arc<proxy::NetworkGuard>>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     global_audit_coalescer().invalidate_all();
-    helpers::pin_ip_and_reaudit(&state, &guard, ip, provider).await?;
+    helpers::pin_ip_and_reaudit_with_confirm(
+        &state,
+        &guard,
+        ip,
+        provider,
+        confirm_cooldown_override.unwrap_or(false),
+    )
+    .await?;
     crate::commands::tunnel::reload_running_tunnel_if_active(&app).await;
     let _ = app.emit("network://changed", &());
     Ok(())
@@ -234,43 +242,20 @@ pub async fn allow_provider_session(
 #[tauri::command]
 pub async fn unblock_provider_cmd(
     provider: String,
+    confirm_cooldown_override: Option<bool>,
     state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
-    let canonical = auditor::ProviderId::from_id(&provider)
-        .map(|p| p.as_str())
-        .unwrap_or(&provider);
-    state
-        .unblock_provider(canonical)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Also update IP history to current IP so a stale Impossible Travel doesn't immediately re-flag
-    let (tel_opt, _ip_opt) =
-        resolve_exit_ip_for_provider(canonical, &state, &auditor, &proxy_manager).await;
-
-    let st_now = state.get_data().await;
-    let is_routed = crate::routing::select_route_id(&st_now, canonical).is_some();
-    let non_standard_exit = !is_routed
-        && tel_opt.as_ref().is_none_or(|t| {
-            crate::core::sanctions::is_blocked_geo_code(&t.country_code)
-                || !st_now.is_ip_pinned_for_provider(canonical, false, &t.ip)
-        });
-    if non_standard_exit && !proxy_manager.guard.is_manual_killswitch() {
-        state
-            .allow_provider_for_session(canonical)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-
-    if !proxy_manager.guard.is_manual_killswitch() {
-        proxy_manager
-            .guard
-            .confirm_provider_session(canonical, tel_opt.as_ref())
-            .await;
-    }
+    helpers::unblock_provider_inner(
+        &provider,
+        confirm_cooldown_override.unwrap_or(false),
+        &state,
+        &auditor,
+        &proxy_manager,
+    )
+    .await?;
 
     global_audit_coalescer().invalidate_all();
     let _ = app.emit(

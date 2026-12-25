@@ -122,6 +122,20 @@ impl NetworkGuard {
         };
 
         let now_u64 = crate::auditor::network::current_timestamp();
+        let st = if mode == AuditOutcomeMode::Runtime
+            && let Some(anthropic_report) = summary.reports.get("anthropic")
+            && super::audit_summary::maybe_auto_arm_anthropic_ip_cooldown(
+                &env.state,
+                &st,
+                anthropic_report,
+                now_u64,
+            )
+            .await
+        {
+            env.state.get_data().await
+        } else {
+            st
+        };
         let cooldown_reason = summary.enforce_ip_change_cooldown(
             &st,
             &new_ip,

@@ -1,5 +1,83 @@
+use super::helpers::{
+    ResolveInterceptionOutcome, ResolveInterceptionParams, resolve_interception_with_params,
+};
 use super::*;
 use std::sync::Arc;
+
+async fn resolve_interception_core(
+    id: &str,
+    action: proxy::InterceptionAction,
+    provider: &str,
+    scope: Option<&str>,
+    proxy_manager: &proxy::ProxyManager,
+    state: &state::AppState,
+    auditor: &auditor::Auditor,
+) -> Result<ResolveInterceptionOutcome, proxy::AllowError> {
+    resolve_interception_core_with(
+        id,
+        action,
+        provider,
+        scope,
+        false,
+        proxy_manager,
+        state,
+        auditor,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_interception_core_with(
+    id: &str,
+    action: proxy::InterceptionAction,
+    provider: &str,
+    scope: Option<&str>,
+    persist_exception: bool,
+    proxy_manager: &proxy::ProxyManager,
+    state: &state::AppState,
+    auditor: &auditor::Auditor,
+) -> Result<ResolveInterceptionOutcome, proxy::AllowError> {
+    resolve_interception_core_with_override(
+        id,
+        action,
+        provider,
+        scope,
+        persist_exception,
+        false,
+        proxy_manager,
+        state,
+        auditor,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_interception_core_with_override(
+    id: &str,
+    action: proxy::InterceptionAction,
+    provider: &str,
+    scope: Option<&str>,
+    persist_exception: bool,
+    confirm_cooldown_override: bool,
+    proxy_manager: &proxy::ProxyManager,
+    state: &state::AppState,
+    auditor: &auditor::Auditor,
+) -> Result<ResolveInterceptionOutcome, proxy::AllowError> {
+    Box::pin(resolve_interception_with_params(
+        ResolveInterceptionParams {
+            id,
+            action,
+            provider,
+            scope,
+            persist_exception,
+            confirm_cooldown_override,
+            proxy_manager,
+            state,
+            auditor,
+        },
+    ))
+    .await
+}
 
 #[test]
 fn simulation_network_change_uses_pinned_history_or_defaults() {
@@ -472,5 +550,83 @@ async fn resolve_interception_applies_to_all_coalesced_affected_providers() {
     assert!(state.is_provider_session_allowed("openai").await);
     assert!(state.is_provider_session_allowed("anthropic").await);
     assert!(!state.is_provider_blocked("openai").await);
+    assert!(!state.is_provider_blocked("anthropic").await);
+}
+
+#[tokio::test]
+async fn resolve_interception_allow_session_enforces_anthropic_cooldown_override_gate() {
+    let state = state::AppState::new_in_memory();
+    state.block_provider("anthropic").await.unwrap();
+    state
+        .start_ip_change_cooldown_with_reason(14_400, "unexpected_ip_change")
+        .await
+        .unwrap();
+
+    let auditor = auditor::Auditor::new().unwrap();
+    let tel = auditor::NetworkTelemetry {
+        ip: "185.10.10.77".to_string(),
+        country_code: "NL".to_string(),
+        hostname: None,
+        asn: Some(20473),
+        org: None,
+        isp: None,
+        timezone: None,
+        resolved_at: crate::auditor::network::current_timestamp(),
+    };
+    auditor.resolver.set_cached(tel).await;
+
+    let hq = Arc::new(proxy::HoldQueue::new());
+    let server = Arc::new(
+        proxy::ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), hq, None)
+            .await
+            .unwrap(),
+    );
+    let pm = proxy::ProxyManager::from_server(server);
+    pm.guard.sync_gates_with_state(&state).await;
+
+    let rx = pm
+        .hold_queue
+        .register("hold-cd-1".to_string(), "anthropic")
+        .await;
+    let err = resolve_interception_core_with_override(
+        "hold-cd-1",
+        proxy::InterceptionAction::AllowSession,
+        "anthropic",
+        Some("provider"),
+        false,
+        false,
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .err()
+    .expect("AllowSession during active cooldown without override must fail");
+    let json: serde_json::Value = serde_json::from_str(
+        err.message
+            .strip_prefix(state::COOLDOWN_OVERRIDE_REQUIRED_PREFIX)
+            .expect("expected COOLDOWN_OVERRIDE_REQUIRED message"),
+    )
+    .unwrap();
+    assert_eq!(json["reason"], "unexpected_ip_change");
+    assert!(json["remaining_secs"].as_u64().unwrap() > 0);
+    assert!(state.is_provider_blocked("anthropic").await);
+
+    // Explicit confirm_cooldown_override = true bypasses gate and allows session.
+    let out = resolve_interception_core_with_override(
+        "hold-cd-1",
+        proxy::InterceptionAction::AllowSession,
+        "anthropic",
+        Some("provider"),
+        false,
+        true,
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .unwrap();
+    assert!(out.applied);
+    assert_eq!(rx.await.unwrap(), proxy::HoldResolution::Allow);
     assert!(!state.is_provider_blocked("anthropic").await);
 }

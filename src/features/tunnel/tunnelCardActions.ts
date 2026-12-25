@@ -57,6 +57,34 @@ export function mergeNodePingResults(
   };
 }
 
+export async function runSysextAutoConnect(opts: {
+  applyStatus: (next: TunnelStatusDto) => void;
+  onConflict: (conflict: StrictPinConflict, retry: () => Promise<void>) => void;
+  onError: (message: string) => void;
+  onSuccess: () => void;
+  setBusy: (busy: boolean) => void;
+  clearUiErrors: () => void;
+}): Promise<void> {
+  opts.setBusy(true);
+  opts.clearUiErrors();
+  try {
+    const next = await startTunnel();
+    opts.applyStatus(next);
+    opts.onSuccess();
+  } catch (err) {
+    const conflict = parseStrictPinConflict(err);
+    if (conflict) {
+      opts.onConflict(conflict, async () => {
+        opts.applyStatus(await startTunnel(true));
+      });
+      return;
+    }
+    opts.onError(humanizeTunnelError(err));
+  } finally {
+    opts.setBusy(false);
+  }
+}
+
 export async function runWithStrictPinConflictGuard(opts: {
   runner: (allowRepin: boolean) => Promise<TunnelStatusDto>;
   applyStatus: (next: TunnelStatusDto) => void;

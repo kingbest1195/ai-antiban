@@ -142,3 +142,106 @@ async fn scenario13_pin_unpin_and_toggle_strict_pinning_clear_until_change_and_p
         Some("2001:db8::1")
     );
 }
+
+#[tokio::test]
+async fn pin_and_unblock_enforce_anthropic_cooldown_override_gate() {
+    let state = state::AppState::new_in_memory();
+    let auditor = auditor::Auditor::new().unwrap();
+    let hq = Arc::new(proxy::HoldQueue::new());
+    let server = Arc::new(
+        proxy::ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), hq, None)
+            .await
+            .unwrap(),
+    );
+    let pm = proxy::ProxyManager::from_server(server);
+
+    state
+        .start_ip_change_cooldown_with_reason(14_400, "unexpected_ip_change")
+        .await
+        .unwrap();
+    state.block_provider("anthropic").await.unwrap();
+
+    // 1. pin_current_ip (global or anthropic) requires confirm_cooldown_override when cooldown active.
+    let pin_err = helpers::pin_ip_and_reaudit_with_confirm(
+        &state,
+        &pm.guard,
+        "185.10.10.50".to_string(),
+        None,
+        false,
+    )
+    .await
+    .unwrap_err();
+    let pin_json: serde_json::Value = serde_json::from_str(
+        pin_err
+            .strip_prefix(state::COOLDOWN_OVERRIDE_REQUIRED_PREFIX)
+            .expect("expected COOLDOWN_OVERRIDE_REQUIRED prefix"),
+    )
+    .unwrap();
+    assert_eq!(pin_json["reason"], "unexpected_ip_change");
+    assert!(pin_json["remaining_secs"].as_u64().unwrap() > 0);
+    assert_eq!(state.get_pinned_ip().await, None);
+
+    // Unrouted OpenAI pin resolves to "default" (affecting unrouted/unpinned Anthropic) and
+    // must ALSO return COOLDOWN_OVERRIDE_REQUIRED during active 4h cooldown.
+    let openai_default_err = helpers::pin_ip_and_reaudit_with_confirm(
+        &state,
+        &pm.guard,
+        "185.10.10.51".to_string(),
+        Some("openai".to_string()),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(openai_default_err.starts_with(state::COOLDOWN_OVERRIDE_REQUIRED_PREFIX));
+    assert_eq!(state.get_pinned_ip().await, None);
+
+    // Non-Anthropic pin with an explicit per-provider scope (routed or explicitly pinned) is never
+    // blocked by Anthropic cooldown and does not overwrite "default".
+    state
+        .set_pinned_ip_for("openai", Some("185.10.10.52".to_string()))
+        .await
+        .unwrap();
+    helpers::pin_ip_and_reaudit_with_confirm(
+        &state,
+        &pm.guard,
+        "185.10.10.51".to_string(),
+        Some("openai".to_string()),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        state
+            .get_data()
+            .await
+            .pinned_ips
+            .get("openai")
+            .map(String::as_str),
+        Some("185.10.10.51")
+    );
+    assert_eq!(state.get_pinned_ip().await, None);
+
+    // Explicit confirm_cooldown_override = true bypasses the gate for Anthropic / default pin.
+    helpers::pin_ip_and_reaudit_with_confirm(
+        &state,
+        &pm.guard,
+        "185.10.10.50".to_string(),
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(state.get_pinned_ip().await.as_deref(), Some("185.10.10.50"));
+
+    // 2. unblock_provider_cmd requires confirm_cooldown_override for anthropic and bypasses when true.
+    let unblock_err = helpers::unblock_provider_inner("anthropic", false, &state, &auditor, &pm)
+        .await
+        .unwrap_err();
+    assert!(unblock_err.starts_with(state::COOLDOWN_OVERRIDE_REQUIRED_PREFIX));
+    assert!(state.is_provider_blocked("anthropic").await);
+
+    helpers::unblock_provider_inner("anthropic", true, &state, &auditor, &pm)
+        .await
+        .unwrap();
+    assert!(!state.is_provider_blocked("anthropic").await);
+}

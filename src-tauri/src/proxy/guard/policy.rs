@@ -267,7 +267,7 @@ pub(crate) fn has_same_country_asn_jump(report: &RiskReport) -> bool {
         || report.checks.iter().any(|c| is_instability(&c.code))
 }
 
-pub(super) fn format_cooldown_gate_reason(remaining_secs: u64) -> String {
+pub(crate) fn format_cooldown_gate_reason(remaining_secs: u64) -> String {
     let mins = remaining_secs.div_ceil(60);
     let hours = mins / 60;
     let rem_mins = mins % 60;
@@ -367,6 +367,34 @@ pub(crate) fn report_allowed_on_network_switch(
         return true;
     }
     st.interception_behavior == crate::state::InterceptionBehavior::AutoAllowTrusted
+}
+
+/// True when an active 4-hour post-logout / unexpected-IP-change cooldown must prevent
+/// silent `CONNECT` pass-through for an unrouted, unpinned, unexcepted `anthropic` request.
+pub(crate) fn is_anthropic_cooldown_blocking_connect(
+    report: &RiskReport,
+    st: &crate::state::AppStateData,
+    trusted_baseline_ip: Option<&str>,
+    now_i64: i64,
+) -> bool {
+    if report.provider != ProviderId::Anthropic
+        || st.ip_change_cooldown_remaining_secs(now_i64).is_none()
+        || !matches!(
+            st.interception_behavior,
+            crate::state::InterceptionBehavior::AskPopup
+                | crate::state::InterceptionBehavior::AutoLockSilent
+        )
+    {
+        return false;
+    }
+    let ip = report.telemetry.ip.trim();
+    if st.session_allowed_providers.contains("anthropic")
+        || st.is_ip_pinned_for_provider("anthropic", false, ip)
+        || st.is_ip_trusted_for_provider("anthropic", ip)
+    {
+        return false;
+    }
+    !trusted_baseline_ip.is_some_and(|b| ips_equal(b, ip))
 }
 
 /// Returns `true` when active AI Studio / Vertex AI traffic must be held on IP/ASN instability.

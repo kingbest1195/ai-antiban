@@ -3,10 +3,32 @@ import type { RiskInterceptPayload } from "../../types";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { alertDialog as copy, providers as providerCopy } from "../../shared/copy/ru";
-import { Button } from "../../ui";
+import { COOLDOWN_OVERRIDE_COPY, type CooldownOverrideInfo } from "../../shared/errors";
+import { Button, type DialogAction } from "../../ui";
 import { formatAffectedServices, isDetecting, isFailed, isHighRiskAlert } from "./alertState";
 import type { AlertState } from "./alertState";
 import { isRedundantAlertReason, sanitizeGateReason } from "./alertReason";
+
+export function buildAlertCooldownActions(
+  cooldownPrompt: CooldownOverrideInfo,
+  resolving: boolean,
+  onWait: () => void,
+  onConfirmOverride: () => void,
+): { title: string; text: string; actions: [DialogAction, DialogAction] } {
+  return {
+    title: COOLDOWN_OVERRIDE_COPY.title,
+    text: COOLDOWN_OVERRIDE_COPY.body(cooldownPrompt.remainingSecs),
+    actions: [
+      { label: COOLDOWN_OVERRIDE_COPY.waitButton, disabled: resolving, onSelect: onWait },
+      {
+        label: resolving ? COOLDOWN_OVERRIDE_COPY.confirmingButton : COOLDOWN_OVERRIDE_COPY.confirmButton,
+        variant: "danger",
+        disabled: resolving,
+        onSelect: onConfirmOverride,
+      },
+    ],
+  };
+}
 
 export interface AlertPresentation {
   detecting: boolean;

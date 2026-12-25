@@ -6,6 +6,7 @@ import { switchZastavaToUserVpnMode } from "../features/connect/switchToUserVpn"
 import { hasBrowserTraffic } from "../features/coverage/coverageModel";
 import {
   BugReportV4Modal,
+  CooldownOverrideModal,
   CrashTestV4Modal,
   DeepLinkV4Modal,
   QuitModal,
@@ -114,6 +115,7 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
     gw,
     tz,
     updater,
+    pinning,
     intercept,
     version,
     hideIpMode,
@@ -129,6 +131,21 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
   const activeDeepLinkUrl = pendingDeepLinkKey ?? v33.presetDeepLink ?? v33.setupDeepLink;
   const showWhatsNew = shouldShowWhatsNew(gw.state) && !welcomeOpen;
   const tzSynced = Boolean(tz.osTzStatus?.synced || gw.state?.sync_ai_tz_enabled);
+  const activeCooldown = pinning?.cooldownPrompt
+    ? {
+        prompt: pinning.cooldownPrompt,
+        busy: Boolean(pinning.cooldownBusy),
+        onWait: () => pinning.dismissCooldownOverride?.(),
+        onConfirm: () => void pinning.confirmCooldownOverride?.(),
+      }
+    : intercept?.cooldownPrompt
+      ? {
+          prompt: intercept.cooldownPrompt,
+          busy: Boolean(intercept.cooldownBusy),
+          onWait: () => intercept.dismissCooldownOverride?.(),
+          onConfirm: () => void intercept.confirmCooldownOverride?.(),
+        }
+      : null;
 
   return (
     <>
@@ -282,6 +299,13 @@ export function AppShellDialogs({ ctrl }: AppShellDialogsProps) {
         open={bugReportOpen}
         onClose={() => setBugReportOpen(false)}
         onToast={showToast}
+      />
+
+      <CooldownOverrideModal
+        prompt={activeCooldown?.prompt ?? null}
+        busy={activeCooldown?.busy}
+        onWait={() => activeCooldown?.onWait()}
+        onConfirmOverride={() => activeCooldown?.onConfirm()}
       />
 
       {!isTauri() && (browserSimulation || payload) && (

@@ -297,6 +297,66 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
     }
 }
 
+#[cfg(target_os = "macos")]
+static MACOS_SYSEXT_ENABLED_CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<bool>)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+const MACOS_SYSEXT_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn parse_macos_sysext_enabled(stdout: &str) -> bool {
+    stdout.lines().any(|line| {
+        line.contains(crate::tunnel::macos_signing_gate::MACOS_SYSEXT_BUNDLE_ID)
+            && line.contains("activated enabled")
+    })
+}
+
+/// Side-effect-free cached (2s TTL) check whether Zastava's macOS Packet Tunnel System Extension
+/// is `activated enabled` in `systemextensionsctl list` (never invokes `OSSystemExtensionRequest`).
+pub(in super::super) async fn detect_macos_sysext_enabled() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::sysproxy::os_effects_enabled() {
+            return None;
+        }
+        if let Some((cached_at, cached_res)) = MACOS_SYSEXT_ENABLED_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            && cached_at.elapsed() < MACOS_SYSEXT_CACHE_TTL
+        {
+            return *cached_res;
+        }
+        let res = tokio::time::timeout(
+            std::time::Duration::from_millis(800),
+            tokio::task::spawn_blocking(|| {
+                let output = std::process::Command::new("systemextensionsctl")
+                    .arg("list")
+                    .output()
+                    .ok()?;
+                if !output.status.success() {
+                    return None;
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                Some(parse_macos_sysext_enabled(&stdout))
+            }),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+        *MACOS_SYSEXT_ENABLED_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), res));
+        res
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 pub(in super::super) fn format_tunnel_error_ru(err: &TunnelError) -> String {
     match err {
         TunnelError::FailClosedActive(reason) => {

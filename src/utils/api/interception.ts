@@ -23,6 +23,7 @@ export async function resolveInterception(
   provider: ProviderId,
   scope?: string,
   persistException = false,
+  confirmCooldownOverride?: boolean,
 ): Promise<boolean> {
   if (isTauri()) {
     return await tauriInvoke<boolean>("resolve_interception", {
@@ -31,6 +32,7 @@ export async function resolveInterception(
       provider,
       scope,
       persistException,
+      ...(confirmCooldownOverride ? { confirmCooldownOverride: true } : {}),
     });
   }
   clearMockPendingAlert(id);

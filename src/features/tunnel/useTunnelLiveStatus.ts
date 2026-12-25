@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import { getTunnelStatus, subscribeTunnelEvents } from "../../utils/api/tunnel";
+import { isWaitingForSysextApproval } from "./tunnelHelpers";
 
 export const TUNNEL_CONFLICT_POLL_MS = 5000;
+export const SYSEXT_APPROVAL_POLL_MS = 2500;
 
 export function shouldPollLiveTunnel(
   status: TunnelStatusDto | null | undefined,
@@ -16,6 +18,70 @@ export function shouldPollLiveTunnel(
       status.tunnel_mode === "full_vpn_except_ru" &&
       status.state === "running",
   );
+}
+
+export function resolveLiveTunnelPollMs(
+  status: TunnelStatusDto | null | undefined,
+  visible: boolean,
+  paused: boolean,
+): number | null {
+  if (!shouldPollLiveTunnel(status, visible, paused)) {
+    return null;
+  }
+  return isWaitingForSysextApproval(status)
+    ? SYSEXT_APPROVAL_POLL_MS
+    : TUNNEL_CONFLICT_POLL_MS;
+}
+
+export interface UseSysextAutoConnectOptions {
+  status: TunnelStatusDto;
+  onAutoConnect: () => void;
+}
+
+/** Однократно запускает startTunnel(), как только macos_sysext_enabled переходит false -> true. */
+export function useSysextAutoConnect({
+  status,
+  onAutoConnect,
+}: UseSysextAutoConnectOptions): void {
+  const [sysextBox] = useState<{
+    prevEnabled: boolean | null | undefined;
+    fired: boolean;
+  }>(() => ({
+    prevEnabled: status.macos_sysext_enabled,
+    fired: false,
+  }));
+  const [cbBox] = useState(() => ({ fn: onAutoConnect }));
+  cbBox.fn = onAutoConnect;
+
+  useEffect(() => {
+    const curr = status.macos_sysext_enabled;
+    const prev = sysextBox.prevEnabled;
+    sysextBox.prevEnabled = curr;
+
+    if (curr === false) {
+      sysextBox.fired = false;
+      return;
+    }
+
+    if (
+      prev === false &&
+      curr === true &&
+      !sysextBox.fired &&
+      status.tunnel_mode === "full_vpn_except_ru" &&
+      !status.tun_elevated &&
+      status.state !== "starting"
+    ) {
+      sysextBox.fired = true;
+      cbBox.fn();
+    }
+  }, [
+    status.macos_sysext_enabled,
+    status.tunnel_mode,
+    status.tun_elevated,
+    status.state,
+    sysextBox,
+    cbBox,
+  ]);
 }
 
 export interface UseTunnelLiveSyncOptions {
@@ -77,17 +143,19 @@ export function useTunnelLiveSync({
     };
   }, [enabled, visible, paused, refreshKey, refreshBox]);
 
+  const pollMs = resolveLiveTunnelPollMs(status, visible && docVisible, paused);
+
   useEffect(() => {
-    if (!enabled || !shouldPollLiveTunnel(status, visible && docVisible, paused)) {
+    if (!enabled || pollMs === null) {
       return;
     }
     const timer = globalThis.setInterval(() => {
       refreshBox.fn();
-    }, TUNNEL_CONFLICT_POLL_MS);
+    }, pollMs);
     return () => {
       globalThis.clearInterval(timer);
     };
-  }, [enabled, visible, paused, docVisible, status?.tunnel_mode, status?.state, refreshBox]);
+  }, [enabled, pollMs, refreshBox]);
 }
 
 export interface UseTunnelLiveStatusOptions {

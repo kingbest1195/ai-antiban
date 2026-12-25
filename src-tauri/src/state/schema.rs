@@ -153,6 +153,10 @@ pub struct AppStateData {
     /// Unix timestamp (seconds) until which sudden IP/ASN changes require explicit user confirmation.
     #[serde(default)]
     pub ip_change_cooldown_until: Option<i64>,
+    /// Machine-readable reason why `ip_change_cooldown_until` was armed (e.g. `"safe_logout"`,
+    /// `"unexpected_ip_change"`).
+    #[serde(default)]
+    pub ip_change_cooldown_reason: Option<String>,
     /// Unix timestamp (seconds) of the last Safe Logout of Claude Desktop/CLI.
     #[serde(default)]
     pub last_safe_logout_at: Option<i64>,
@@ -222,6 +226,7 @@ impl std::fmt::Debug for AppStateData {
             .field("profile_route_invalid", &self.profile_route_invalid)
             .field("manual_killswitch", &self.manual_killswitch)
             .field("ip_change_cooldown_until", &self.ip_change_cooldown_until)
+            .field("ip_change_cooldown_reason", &self.ip_change_cooldown_reason)
             .field("last_safe_logout_at", &self.last_safe_logout_at)
             .field("clean_room", &self.clean_room)
             .field("bunker", &self.bunker)

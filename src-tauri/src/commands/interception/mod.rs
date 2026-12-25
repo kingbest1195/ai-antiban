@@ -11,8 +11,6 @@ use helpers::{ResolveInterceptionParams, resolve_interception_with_params};
 use sim::build_simulated_risk_report;
 use tauri::{Emitter, Manager};
 
-#[cfg(test)]
-pub(crate) use helpers::{resolve_interception_core, resolve_interception_core_with};
 pub(crate) use sim::build_simulation_network_change;
 pub(crate) use stop_helper::toggle_or_clear_stop_core;
 
@@ -40,6 +38,7 @@ pub async fn resolve_interception(
     provider: String,
     scope: Option<String>,
     persist_exception: Option<bool>,
+    confirm_cooldown_override: Option<bool>,
     proxy_manager: tauri::State<'_, proxy::ProxyManager>,
     state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
@@ -83,6 +82,7 @@ pub async fn resolve_interception(
             provider: &provider,
             scope: scope.as_deref(),
             persist_exception: persist_exception.unwrap_or(false),
+            confirm_cooldown_override: confirm_cooldown_override.unwrap_or(false),
             proxy_manager: &proxy_manager,
             state: &state,
             auditor: &auditor,

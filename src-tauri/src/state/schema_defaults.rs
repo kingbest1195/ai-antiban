@@ -223,6 +223,7 @@ impl Default for AppStateData {
             split_tunnel_mode: false,
             skipped_routes: Vec::new(),
             ip_change_cooldown_until: None,
+            ip_change_cooldown_reason: None,
             last_safe_logout_at: None,
             clean_room: CleanRoomState::default(),
             bunker: BunkerSettings::default(),
