@@ -239,13 +239,16 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
 
 #[test]
 fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
-    let plist = include_str!("../macos/ZastavaPacketTunnel/Info.plist");
-    let sysext_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaPacketTunnel.entitlements");
-    let app_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaApp.entitlements");
-    let swift = include_str!("../macos/ZastavaPacketTunnel/PacketTunnelProvider.swift");
-    let ne_host_swift = include_str!("../macos/ZastavaNeHost/main.swift");
-    let info_plist = include_str!("../Info.plist");
-    let build_sysext_sh = include_str!("../../scripts/build-macos-sysext.sh");
+    let plist = include_str!("../macos/ZastavaPacketTunnel/Info.plist").replace("\r\n", "\n");
+    let sysext_ent = include_str!("../macos/ZastavaPacketTunnel/ZastavaPacketTunnel.entitlements")
+        .replace("\r\n", "\n");
+    let app_ent =
+        include_str!("../macos/ZastavaPacketTunnel/ZastavaApp.entitlements").replace("\r\n", "\n");
+    let swift = include_str!("../macos/ZastavaPacketTunnel/PacketTunnelProvider.swift")
+        .replace("\r\n", "\n");
+    let ne_host_swift = include_str!("../macos/ZastavaNeHost/main.swift").replace("\r\n", "\n");
+    let info_plist = include_str!("../Info.plist").replace("\r\n", "\n");
+    let build_sysext_sh = include_str!("../../scripts/build-macos-sysext.sh").replace("\r\n", "\n");
 
     assert!(plist.contains("io.zastava.desktop.packet-tunnel"));
     assert!(plist.contains("<string>SYSX</string>"));
