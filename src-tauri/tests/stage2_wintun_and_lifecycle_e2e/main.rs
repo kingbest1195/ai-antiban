@@ -56,6 +56,59 @@ impl Drop for MockServerHandle {
     }
 }
 
+fn read_http_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+    const MAX_REQ_BYTES: usize = 64 * 1024;
+    let mut req_buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let mut header_end: Option<usize> = None;
+
+    while req_buf.len() < MAX_REQ_BYTES {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let remaining = MAX_REQ_BYTES - req_buf.len();
+                req_buf.extend_from_slice(&chunk[..n.min(remaining)]);
+                if header_end.is_none() {
+                    header_end = req_buf.windows(4).position(|w| w == b"\r\n\r\n");
+                    if header_end.is_some() {
+                        break;
+                    }
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
+            Err(_) => break,
+        }
+    }
+
+    if let Some(hdr_end) = header_end {
+        let headers = String::from_utf8_lossy(&req_buf[..hdr_end]);
+        let content_len = headers
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.trim()
+                    .eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        let total_needed = (hdr_end + 4).saturating_add(content_len).min(MAX_REQ_BYTES);
+        while req_buf.len() < total_needed {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let remaining = MAX_REQ_BYTES - req_buf.len();
+                    req_buf.extend_from_slice(&chunk[..n.min(remaining)]);
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
+                Err(_) => break,
+            }
+        }
+    }
+
+    req_buf
+}
+
 fn spawn_mock_version_server(
     port: u16,
     expected_secret: String,
@@ -76,9 +129,8 @@ fn spawn_mock_version_server(
                 Ok((mut stream, _)) => {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                    let mut buf = [0u8; 2048];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let req_buf = read_http_request(&mut stream);
+                    let req = String::from_utf8_lossy(&req_buf);
                     let auth_ok = expected_secret.is_empty()
                         || req.lines().any(|l| {
                             l.eq_ignore_ascii_case(&format!(
@@ -86,16 +138,21 @@ fn spawn_mock_version_server(
                             ))
                         });
                     if !auth_ok {
-                        let _ = stream
-                            .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                        );
                     } else if req.starts_with("POST /exit") {
-                        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+                        );
                         stop_task.store(true, Ordering::SeqCst);
                     } else {
                         let _ = stream.write_all(
-                            b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{\"version\":\"1.19\"}",
+                            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 18\r\n\r\n{\"version\":\"1.19\"}",
                         );
                     }
+                    let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(10))

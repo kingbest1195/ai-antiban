@@ -2,6 +2,14 @@
 
 Крупный мажорный релиз **Застава ${VERSION}** для **macOS** и **Windows**: Застава стала полноценным самостоятельным клиентом с собственным движком подключений, нативным системным туннелем на обеих платформах, официальной цифровой подписью **Apple Developer ID** (macOS) и **Microsoft Azure Artifact Signing** (Windows), переездом с **Happ / v2box** за минуту, усиленным антибаном и полностью обновлённым интерфейсом **DS v4**.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v5/01-overview.png" alt="Главный экран Заставы v5.0.0" width="85%" />
+</p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v5/02-connect-full.png" alt="Подключение, мульти-подписки и маршруты" width="58%" />
+  <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v5/03-tray-popover.png" alt="Живой трей с квотами" width="30%" />
+</p>
+
 <!-- Maintainer release checklist (F5.3): после публикации релиза обязательно подать релизный Windows .exe / установщик в Microsoft WDSI (Security Intelligence — False Positive). -->
 
 ---
