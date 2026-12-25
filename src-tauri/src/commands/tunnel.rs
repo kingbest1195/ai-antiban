@@ -296,7 +296,7 @@ pub fn register_runtime_hooks(app: tauri::AppHandle, state: AppState, guard: Arc
             let stop_task = std::thread::spawn(move || {
                 tauri::async_runtime::block_on(async move {
                     let _ =
-                        tokio::time::timeout(std::time::Duration::from_secs(2), rt.backend.stop())
+                        tokio::time::timeout(std::time::Duration::from_secs(6), rt.backend.stop())
                             .await;
                 });
             });

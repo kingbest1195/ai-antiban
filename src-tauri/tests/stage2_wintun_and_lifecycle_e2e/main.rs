@@ -28,6 +28,7 @@ use zastava_lib::tunnel::{
 };
 
 mod helper_cli_tests;
+mod win_tun_p0_p1_tests;
 
 fn free_loopback_port() -> u16 {
     std::net::TcpListener::bind(("127.0.0.1", 0))
@@ -513,7 +514,7 @@ async fn e2e_wintun_uac_granted_compiles_tun_and_records_dns_journal() {
     let st = backend.status().await.unwrap();
     assert_eq!(st.state, TunnelLifecycleState::Running);
     assert!(st.tun_elevated);
-    assert_eq!(st.active_backend, TunnelActiveBackend::MixedPortSidecar);
+    assert_eq!(st.active_backend, TunnelActiveBackend::TunGated);
 
     let compiled: Value =
         serde_json::from_str(&backend.last_compiled_config().await.unwrap()).unwrap();

@@ -187,7 +187,7 @@ impl MihomoSidecarManager {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .kill_on_drop(true);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x0800_0000);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use super::backend::{TunnelCapabilities, TunnelError};
+use super::backend::{TunnelCapabilities, TunnelDnsJournalPort, TunnelError};
 #[cfg(target_os = "windows")]
 use super::integrity::{EMBEDDED_MIHOMO_SHA256, EMBEDDED_WINTUN_SHA256};
 use super::integrity::{normalize_sha256_hex, sha256_file_hex};
@@ -176,4 +176,36 @@ pub fn platform_tun_capabilities() -> TunnelCapabilities {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_default();
     platform_tun_capabilities_in_dir(&exe_dir)
+}
+
+/// Recovers a stale `dns_journal.json` on startup when no live elevated helper remains.
+pub fn recover_stale_dns_journal_on_start(app_data_dir: &Path) {
+    recover_stale_dns_journal_with(
+        app_data_dir,
+        &super::win_dns_journal::WindowsDnsJournal::from_app_data_dir(app_data_dir),
+        super::profile_store::is_helper_pid_alive_os,
+    );
+}
+
+pub fn recover_stale_dns_journal_with<F>(
+    app_data_dir: &Path,
+    journal: &dyn TunnelDnsJournalPort,
+    is_pid_alive: F,
+) where
+    F: Fn(u32) -> bool,
+{
+    let tunnel_dir = app_data_dir.join("tunnel");
+    if !super::win_dns_journal::dns_journal_path(&tunnel_dir).is_file() {
+        return;
+    }
+    let pid_file = tunnel_dir.join(super::profile_store::HELPER_PID_FILE_NAME);
+    if let Some(meta) = super::wintun_helper_cli::read_helper_pid_metadata(&pid_file)
+        && is_pid_alive(meta.helper_pid)
+    {
+        return;
+    }
+    super::profile_store::terminate_orphaned_mihomo_in_dir(&tunnel_dir);
+    let _ = std::fs::remove_file(tunnel_dir.join(super::profile_store::RUNTIME_CONFIG_FILE_NAME));
+    super::profile_store::cleanup_helper_runtime_files(&tunnel_dir);
+    let _ = journal.rollback();
 }

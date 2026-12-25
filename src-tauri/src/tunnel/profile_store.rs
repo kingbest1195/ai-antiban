@@ -21,7 +21,7 @@ use super::win_dns_journal::WindowsDnsJournal;
 use crate::state::AppState;
 
 pub const ACTIVE_PROFILE_FILE_NAME: &str = "active_profile.json";
-const RUNTIME_CONFIG_FILE_NAME: &str = "mihomo-runtime.json";
+pub(super) const RUNTIME_CONFIG_FILE_NAME: &str = "mihomo-runtime.json";
 
 /// Persisted active tunnel profile stored in `<app_data_dir>/tunnel/active_profile.json`.
 /// Node credentials are kept only on disk with `0600` permissions and redacted in `Debug`.
@@ -221,11 +221,7 @@ pub fn active_mixed_port_addr() -> Option<SocketAddr> {
     let port = ACTIVE_MIXED_PORT.load(Ordering::Acquire);
     #[cfg(test)]
     let port = TEST_ACTIVE_MIXED_PORT.with(|c| c.get());
-    if port == 0 {
-        None
-    } else {
-        Some(SocketAddr::from(([127, 0, 0, 1], port)))
-    }
+    (port != 0).then(|| SocketAddr::from(([127, 0, 0, 1], port)))
 }
 
 pub fn set_active_mixed_port(port: Option<u16>) {
@@ -238,12 +234,10 @@ pub fn set_active_mixed_port(port: Option<u16>) {
 /// Returns the active node name reported by the running Core Tunnel, if any.
 pub fn active_tunnel_node() -> Option<String> {
     #[cfg(not(test))]
-    {
-        ACTIVE_TUNNEL_NODE
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
+    return ACTIVE_TUNNEL_NODE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     #[cfg(test)]
     TEST_ACTIVE_TUNNEL_NODE.with(|c| c.borrow().clone())
 }
@@ -258,9 +252,7 @@ pub fn set_active_tunnel_node(node: Option<&str>) {
         *guard = normalized;
     }
     #[cfg(test)]
-    TEST_ACTIVE_TUNNEL_NODE.with(|c| {
-        *c.borrow_mut() = normalized;
-    });
+    TEST_ACTIVE_TUNNEL_NODE.with(|c| *c.borrow_mut() = normalized);
 }
 
 /// Returns `true` when the tunnel backend is in a fail-closed state (`Error`, `Quarantined`,
@@ -280,18 +272,18 @@ pub fn set_tunnel_fail_closed(fail_closed: bool) {
 }
 
 pub fn sync_active_mixed_port_from_status(status: &TunnelStatus) {
-    let is_active_backend = status.state == TunnelLifecycleState::Running
+    let is_active = status.state == TunnelLifecycleState::Running
         && matches!(
             status.active_backend,
             TunnelActiveBackend::MixedPortSidecar | TunnelActiveBackend::TunGated
         );
-    let port = if is_active_backend {
-        status.mixed_port.filter(|&p| p != 0)
-    } else {
-        None
-    };
-    set_active_mixed_port(port);
-    set_active_tunnel_node(if is_active_backend {
+    set_active_mixed_port(
+        is_active
+            .then_some(status.mixed_port)
+            .flatten()
+            .filter(|&p| p != 0),
+    );
+    set_active_tunnel_node(if is_active {
         status.active_node.as_deref()
     } else {
         None
@@ -343,11 +335,11 @@ pub fn notify_tunnel_fail_closed_suspend() {
     }
     set_active_mixed_port(None);
     set_active_tunnel_node(None);
-    let cb = TUNNEL_HOOKS
+    if let Some(f) = TUNNEL_HOOKS
         .read()
         .ok()
-        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_suspend)));
-    if let Some(f) = cb {
+        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_suspend)))
+    {
         f();
     }
 }
@@ -356,11 +348,11 @@ pub fn notify_tunnel_fail_closed_suspend() {
 /// If no Layer 3 hooks are registered and no mixed port is active, clears `TUNNEL_FAIL_CLOSED` so it
 /// never remains latched for non-Core-Tunnel (`v4.3.0`) users.
 pub fn notify_tunnel_fail_closed_resume() {
-    let cb = TUNNEL_HOOKS
+    if let Some(f) = TUNNEL_HOOKS
         .read()
         .ok()
-        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_resume)));
-    if let Some(f) = cb {
+        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_resume)))
+    {
         f();
     } else if active_mixed_port_addr().is_none() {
         set_tunnel_fail_closed(false);
@@ -371,26 +363,42 @@ pub fn notify_tunnel_fail_closed_resume() {
 pub fn shutdown_tunnel_on_exit() {
     set_active_mixed_port(None);
     set_active_tunnel_node(None);
-    let cb = TUNNEL_HOOKS
+    if let Some(f) = TUNNEL_HOOKS
         .read()
         .ok()
-        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_shutdown)));
-    if let Some(f) = cb {
+        .and_then(|g| g.as_ref().map(|h| Arc::clone(&h.on_shutdown)))
+    {
         f();
     }
-    let _ = WindowsDnsJournal::default_runtime().rollback();
+    let helper_exited = crate::sysproxy::default_app_data_dir()
+        .is_none_or(|dir| stop_orphaned_elevated_helper(&dir.join("tunnel")));
+    if helper_exited && WindowsDnsJournal::default_runtime().has_pending_snapshot() {
+        let _ = WindowsDnsJournal::default_runtime().rollback();
+    }
 }
 
-const HELPER_PID_FILE_NAME: &str = "tunnel-helper.pid";
+pub(super) const HELPER_PID_FILE_NAME: &str = "tunnel-helper.pid";
 const HELPER_STOP_FILE_NAME: &str = "tunnel-helper.stop";
 const HELPER_SECRET_FILE_NAME: &str = "tunnel-helper.secret";
-const HELPER_STOP_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
+const HELPER_STOP_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(5000);
 const HELPER_STOP_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+pub(super) fn is_helper_pid_alive_os(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        crate::win_native::process::is_pid_alive(pid)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
+    }
+}
 
 /// Best-effort cleanup of orphaned tunnel runtime files/processes during `--cleanup --wait`.
 pub fn cleanup_tunnel_on_uninstall(app_data_dir: &Path) {
     let tunnel_dir = app_data_dir.join("tunnel");
-    stop_orphaned_elevated_helper(&tunnel_dir);
+    let _ = stop_orphaned_elevated_helper(&tunnel_dir);
     shutdown_tunnel_on_exit();
     let _ = WindowsDnsJournal::from_app_data_dir(app_data_dir).rollback();
     let _ = fs::remove_file(tunnel_dir.join(RUNTIME_CONFIG_FILE_NAME));
@@ -398,20 +406,28 @@ pub fn cleanup_tunnel_on_uninstall(app_data_dir: &Path) {
     cleanup_helper_runtime_files(&tunnel_dir);
 }
 
-fn stop_orphaned_elevated_helper(tunnel_dir: &Path) {
+fn stop_orphaned_elevated_helper(tunnel_dir: &Path) -> bool {
     let pid_file = tunnel_dir.join(HELPER_PID_FILE_NAME);
     if !pid_file.exists() {
-        return;
+        return true;
     }
-    let stop_file = tunnel_dir.join(HELPER_STOP_FILE_NAME);
-    let _ = fs::write(&stop_file, b"stop\n");
+    let meta = super::wintun_helper_cli::read_helper_pid_metadata(&pid_file);
+    let _ = fs::write(tunnel_dir.join(HELPER_STOP_FILE_NAME), b"stop\n");
     let deadline = std::time::Instant::now() + HELPER_STOP_WAIT_TIMEOUT;
-    while pid_file.exists() && std::time::Instant::now() < deadline {
+    while std::time::Instant::now() < deadline {
+        let pid_gone = !pid_file.exists();
+        let helper_dead = meta
+            .as_ref()
+            .is_none_or(|m| !is_helper_pid_alive_os(m.helper_pid));
+        if pid_gone && helper_dead {
+            return true;
+        }
         std::thread::sleep(HELPER_STOP_POLL_INTERVAL);
     }
+    false
 }
 
-fn cleanup_helper_runtime_files(tunnel_dir: &Path) {
+pub(super) fn cleanup_helper_runtime_files(tunnel_dir: &Path) {
     for name in [
         HELPER_PID_FILE_NAME,
         HELPER_STOP_FILE_NAME,
@@ -422,24 +438,23 @@ fn cleanup_helper_runtime_files(tunnel_dir: &Path) {
 }
 
 #[cfg(target_os = "windows")]
-fn terminate_orphaned_mihomo_in_dir(tunnel_dir: &Path) {
-    let dir_norm = tunnel_dir
-        .to_string_lossy()
-        .replace('/', "\\")
-        .to_ascii_lowercase();
+pub(super) fn terminate_orphaned_mihomo_in_dir(tunnel_dir: &Path) {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let (dir_norm, exe_dir) = (
+        norm(tunnel_dir),
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(norm)),
+    );
     let Ok(procs) = crate::win_native::process::list_processes() else {
         return;
     };
-    for p in procs {
-        if !p.exe_name.eq_ignore_ascii_case("mihomo.exe") {
-            continue;
-        }
+    for p in procs
+        .into_iter()
+        .filter(|p| p.exe_name.eq_ignore_ascii_case("mihomo.exe"))
+    {
         if let Ok(path) = crate::win_native::process::query_process_image_path(p.pid) {
             let path_norm = path.replace('/', "\\").to_ascii_lowercase();
-            let exe_dir = std::env::current_exe().ok().and_then(|e| {
-                e.parent()
-                    .map(|d| d.to_string_lossy().replace('/', "\\").to_ascii_lowercase())
-            });
             if path_norm.contains(&dir_norm)
                 || exe_dir.as_ref().is_some_and(|ed| path_norm.starts_with(ed))
             {
@@ -450,7 +465,7 @@ fn terminate_orphaned_mihomo_in_dir(tunnel_dir: &Path) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn terminate_orphaned_mihomo_in_dir(_tunnel_dir: &Path) {
+pub(super) fn terminate_orphaned_mihomo_in_dir(_tunnel_dir: &Path) {
     // On Unix, sidecar processes are killed directly via Child::kill() in MihomoSidecarManager::stop()
     // and kill_on_drop(true) when Zastava exits.
 }

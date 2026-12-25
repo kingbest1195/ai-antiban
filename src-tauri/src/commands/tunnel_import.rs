@@ -9,7 +9,7 @@ use super::tunnel::tunnel_nodes::format_protocol_label;
 use super::tunnel::{TunnelRuntime, global_tunnel_runtime_for};
 use crate::licensing::{ingest_pro_token_into_state, now_unix_secs, resolve_pro_access_from_state};
 use crate::proxy::NetworkGuard;
-use crate::state::{AppState, CoreTunnelTransportMode};
+use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode};
 use crate::tunnel::{
     ParsedProxyNode, ParsedUpstreamProfile, TunnelConfig, TunnelParseError, TunnelProfile,
     active_mixed_port_addr, collect_route_bypass_ips, fail_closed_snapshot_from,
@@ -336,6 +336,7 @@ pub async fn build_tunnel_config(
     let pro_access = resolve_pro_access_from_state(&data.v43.pro_entitlement, now_unix_secs());
     let (mixed_port, controller_port, dns_port) = runtime.session_ports();
     let tun_enabled = data.v50.transport_mode == CoreTunnelTransportMode::Auto
+        && data.v50.tunnel_mode == CoreTunnelMode::FullVpnExceptRu
         && runtime.backend().capabilities().supports_tun
         && !runtime.is_tun_uac_declined();
     let mut disabled_providers: Vec<String> = data.disabled_providers.iter().cloned().collect();

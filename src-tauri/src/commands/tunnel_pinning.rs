@@ -236,49 +236,64 @@ pub(in super::super) async fn check_or_apply_strict_pin(
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-type VpnConflictCacheEntry = (std::time::Instant, Option<String>, Option<String>);
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+type VpnConflictCacheKey = (Option<String>, bool);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+type VpnConflictCacheEntry = (std::time::Instant, VpnConflictCacheKey, Option<String>);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<Option<VpnConflictCacheEntry>> =
     std::sync::Mutex::new(None);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const THIRD_PARTY_VPN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(in super::super) async fn detect_full_vpn_third_party_conflict(
     _zastava_utun: Option<String>,
+    _tun_elevated: bool,
 ) -> Option<String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         if !crate::sysproxy::os_effects_enabled() {
             return None;
         }
-        if let Some((cached_at, cached_utun, cached_res)) = THIRD_PARTY_VPN_CONFLICT_CACHE
+        let cache_key = (_zastava_utun.clone(), _tun_elevated);
+        if let Some((cached_at, cached_key, cached_res)) = THIRD_PARTY_VPN_CONFLICT_CACHE
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            && cached_utun == &_zastava_utun
+            && cached_key == &cache_key
             && cached_at.elapsed() < THIRD_PARTY_VPN_CACHE_TTL
         {
             return cached_res.clone();
         }
-        let utun_key = _zastava_utun.clone();
         let res = tokio::time::timeout(
             std::time::Duration::from_millis(800),
             tokio::task::spawn_blocking(move || {
-                let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
-                    &crate::sysproxy::platform::RealPlatform,
-                );
-                let non_zastava_utun =
-                    crate::sysproxy::platform::detect_non_zastava_utun_default_route(
-                        _zastava_utun.as_deref(),
+                #[cfg(target_os = "macos")]
+                {
+                    let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
+                        &crate::sysproxy::platform::RealPlatform,
                     );
-                crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
-                    &names,
-                    temp_dns,
-                    non_zastava_utun.as_deref(),
-                )
+                    let non_zastava_utun =
+                        crate::sysproxy::platform::detect_non_zastava_utun_default_route(
+                            _zastava_utun.as_deref(),
+                        );
+                    crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
+                        &names,
+                        temp_dns,
+                        non_zastava_utun.as_deref(),
+                    )
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    let adapters = crate::win_native::network::get_adapters_addresses().ok()?;
+                    crate::proxy::server::vpn_conflict::detect_windows_vpn_conflict_for_tunnel(
+                        &adapters,
+                        _tun_elevated,
+                    )
+                }
             }),
         )
         .await
@@ -288,10 +303,10 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
         *THIRD_PARTY_VPN_CONFLICT_CACHE
             .lock()
             .unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), utun_key, res.clone()));
+            Some((std::time::Instant::now(), cache_key, res.clone()));
         res
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         None
     }

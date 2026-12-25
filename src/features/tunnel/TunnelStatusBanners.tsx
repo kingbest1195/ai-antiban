@@ -32,9 +32,11 @@ export function TunnelStatusBanners({
   onToast,
 }: TunnelStatusBannersProps) {
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const isMacos = osPlatform === "macos";
+  const isWindows = osPlatform === "windows";
   const systemDegraded = isTunnelSystemDegraded(status);
   const approvalRequired = systemDegraded && isTunnelApprovalRequired(status.last_error);
-  const waitingForSysext = approvalRequired && status.macos_sysext_enabled === false;
+  const waitingForSysext = isMacos && approvalRequired && status.macos_sysext_enabled === false;
   const rawConflict =
     status.tunnel_mode === "full_vpn_except_ru"
       ? (status.third_party_vpn_conflict ?? thirdPartyVpnConflict)?.trim() || null
@@ -45,7 +47,8 @@ export function TunnelStatusBanners({
   const showConflictBanner = Boolean(
     conflictName || (status.tunnel_mode === "full_vpn_except_ru" && hasStatus1Error),
   );
-  const hasOsSettingsAction = osPlatform === "macos";
+  const hasOsSettingsAction = isMacos;
+  const hasVpnSettingsAction = isMacos || isWindows;
   const sysextEnabledWithVpnBlocking =
     status.macos_sysext_enabled === true &&
     !approvalRequired &&
@@ -60,21 +63,36 @@ export function TunnelStatusBanners({
 
   const handleOpenOsSettings = async (pane: OsNetworkSettingsPane) => {
     setSettingsError(null);
+    const settingsTitle = isWindows
+      ? "Настройки Windows"
+      : isMacos
+        ? "Настройки macOS"
+        : "Настройки сети";
+    const fallbackMsg = isWindows
+      ? "Не удалось открыть Настройки Windows."
+      : isMacos
+        ? "Не удалось открыть Настройки macOS."
+        : "Не удалось открыть настройки сети.";
     try {
       await openOsNetworkSettings(pane);
     } catch (err) {
-      const msg = humanizeTunnelError(err, "Не удалось открыть Настройки macOS.");
+      const msg = humanizeTunnelError(err, fallbackMsg, osPlatform);
       setSettingsError(msg);
-      onToast?.("Настройки macOS", msg, "error");
+      onToast?.(settingsTitle, msg, "error");
     }
   };
 
+  const retryLabel = retrying
+    ? "Запускаем…"
+    : isWindows
+      ? "Повторить (с правами)"
+      : "Повторить";
   const conflictTitle = conflictName
     ? `Активен ${conflictName}`
     : "Сторонний VPN мешает системному туннелю";
   const conflictBody =
     blockingVpnFromError || hasStatus1Error
-      ? formatThirdPartyVpnBlockingMessage(conflictName)
+      ? formatThirdPartyVpnBlockingMessage(conflictName, osPlatform)
       : `Активен ${conflictName} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`;
 
   return (
@@ -104,7 +122,7 @@ export function TunnelStatusBanners({
                   onClick={onRetryTunnel}
                   data-testid="core-tunnel-retry-btn"
                 >
-                  {retrying ? "Запускаем…" : "Повторить"}
+                  {retryLabel}
                 </Button>
               </div>
             }
@@ -143,7 +161,7 @@ export function TunnelStatusBanners({
             icon="alert"
             title={conflictTitle}
             action={
-              hasOsSettingsAction ? (
+              hasVpnSettingsAction ? (
                 <div className="zt-banner-actions">
                   <Button
                     size="sm"
@@ -151,7 +169,7 @@ export function TunnelStatusBanners({
                     onClick={() => void handleOpenOsSettings("vpn")}
                     data-testid="core-tunnel-open-vpn-settings-btn"
                   >
-                    Открыть VPN в macOS
+                    {isWindows ? "Открыть VPN в Windows" : "Открыть VPN в macOS"}
                   </Button>
                 </div>
               ) : undefined

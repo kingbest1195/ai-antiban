@@ -311,7 +311,7 @@ pub(super) async fn abort_poller(
     }
 }
 
-pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession) {
+pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession) -> bool {
     let meta = read_helper_pid_metadata(&session.pid_file);
     let _ = tokio::fs::write(&session.stop_flag_path, b"stop\n").await;
     if let Some(client) = build_probe_client(Duration::from_millis(300)) {
@@ -321,6 +321,7 @@ pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession
         }
         let _ = req.send().await;
     }
+    let mut exited = false;
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         let pid_gone = !session.pid_file.exists();
@@ -328,15 +329,19 @@ pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession
             !is_helper_pid_alive(m.helper_pid, session.pid_liveness_check.as_ref())
         });
         if pid_gone && helper_dead {
+            exited = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let _ = tokio::fs::remove_file(&session.stop_flag_path).await;
-    let _ = tokio::fs::remove_file(&session.pid_file).await;
+    if exited {
+        let _ = tokio::fs::remove_file(&session.stop_flag_path).await;
+        let _ = tokio::fs::remove_file(&session.pid_file).await;
+    }
     if let Some(ref secret_file) = session.secret_file {
         let _ = tokio::fs::remove_file(secret_file).await;
     }
+    exited
 }
 
 pub(super) fn emit_callback(

@@ -21,6 +21,7 @@ use super::sidecar_core::{
 use super::win_dns_journal::{DnsAdapterOps, WindowsDnsJournal, dns_journal_path};
 use super::wintun_elevation::{
     ElevationAdapter, ElevationOutcome, HelperExitProbe, TunnelProcessLauncher,
+    is_parent_process_alive,
 };
 
 pub(super) const HELPER_SECRET_FILE: &str = "tunnel-helper.secret";
@@ -42,6 +43,7 @@ pub struct TunnelHelperArgs {
     pub secret_file: PathBuf,
     pub journal: PathBuf,
     pub pid_file: PathBuf,
+    pub parent_pid: Option<u32>,
 }
 
 pub fn stop_flag_path_from_pid_file(pid_file: &Path) -> PathBuf {
@@ -53,6 +55,30 @@ pub fn read_helper_pid_metadata(pid_file: &Path) -> Option<TunnelHelperPidMetada
     serde_json::from_str(&raw).ok()
 }
 
+pub fn build_tunnel_helper_params_with_parent(
+    config: &Path,
+    mihomo: &Path,
+    controller_port: u16,
+    secret_file: &Path,
+    journal: &Path,
+    pid_file: &Path,
+    parent_pid: Option<u32>,
+) -> String {
+    let mut base = format!(
+        "--tunnel-helper --config \"{}\" --mihomo \"{}\" --controller-port {} --secret-file \"{}\" --journal \"{}\" --pid-file \"{}\"",
+        config.to_string_lossy(),
+        mihomo.to_string_lossy(),
+        controller_port,
+        secret_file.to_string_lossy(),
+        journal.to_string_lossy(),
+        pid_file.to_string_lossy(),
+    );
+    if let Some(pid) = parent_pid.filter(|&p| p > 0) {
+        base.push_str(&format!(" --parent-pid {pid}"));
+    }
+    base
+}
+
 pub fn build_tunnel_helper_params(
     config: &Path,
     mihomo: &Path,
@@ -61,14 +87,14 @@ pub fn build_tunnel_helper_params(
     journal: &Path,
     pid_file: &Path,
 ) -> String {
-    format!(
-        "--tunnel-helper --config \"{}\" --mihomo \"{}\" --controller-port {} --secret-file \"{}\" --journal \"{}\" --pid-file \"{}\"",
-        config.to_string_lossy(),
-        mihomo.to_string_lossy(),
+    build_tunnel_helper_params_with_parent(
+        config,
+        mihomo,
         controller_port,
-        secret_file.to_string_lossy(),
-        journal.to_string_lossy(),
-        pid_file.to_string_lossy(),
+        secret_file,
+        journal,
+        pid_file,
+        Some(std::process::id()),
     )
 }
 
@@ -92,6 +118,21 @@ pub fn parse_tunnel_helper_cli_args(args: &[String]) -> Option<Result<TunnelHelp
         if port == 0 {
             return Err("--controller-port must be > 0".to_string());
         }
+        let parent_pid = match args.iter().position(|a| a == "--parent-pid") {
+            Some(idx) => {
+                let raw = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --parent-pid".to_string())?;
+                let pid: u32 = raw
+                    .parse()
+                    .map_err(|_| "invalid --parent-pid".to_string())?;
+                if pid == 0 {
+                    return Err("--parent-pid must be > 0".to_string());
+                }
+                Some(pid)
+            }
+            None => None,
+        };
         Ok(TunnelHelperArgs {
             config: PathBuf::from(val("--config")?),
             mihomo: PathBuf::from(val("--mihomo")?),
@@ -99,6 +140,7 @@ pub fn parse_tunnel_helper_cli_args(args: &[String]) -> Option<Result<TunnelHelp
             secret_file: PathBuf::from(val("--secret-file")?),
             journal: PathBuf::from(val("--journal")?),
             pid_file: PathBuf::from(val("--pid-file")?),
+            parent_pid,
         })
     })())
 }
@@ -176,6 +218,14 @@ pub fn run_tunnel_helper_with_hashes(
 
     let runtime_dir = args.config.parent().unwrap_or_else(|| Path::new("."));
     let mut cmd = std::process::Command::new(&args.mihomo);
+    if let Some(mihomo_dir) = args
+        .mihomo
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()))
+    {
+        cmd.current_dir(mihomo_dir);
+    }
     cmd.args([
         "-d",
         &runtime_dir.to_string_lossy(),
@@ -218,6 +268,13 @@ pub fn run_tunnel_helper_with_hashes(
             let _ = child.wait();
             break;
         }
+        if let Some(ppid) = args.parent_pid
+            && !is_parent_process_alive(ppid)
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
         match child.try_wait() {
             Ok(Some(_)) | Err(_) => break,
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
@@ -229,6 +286,7 @@ pub fn run_tunnel_helper_with_hashes(
     let _ = std::fs::remove_file(&args.pid_file);
     let _ = std::fs::remove_file(&stop_flag);
     let _ = std::fs::remove_file(&args.secret_file);
+    let _ = std::fs::remove_file(&args.config);
     rollback_res
 }
 

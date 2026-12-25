@@ -5,6 +5,7 @@ import type {
   TunnelStatusDto,
 } from "../../types/tunnel";
 import type { BadgeTone, IconName } from "../../ui";
+import type { TunnelOsPlatform } from "./TunnelModeSelector";
 
 export interface ChannelBadgeMeta {
   label: string;
@@ -25,6 +26,10 @@ export function isSingleSurfaceError(status: TunnelStatusDto): boolean {
 
 const APPROVAL_REQUIRED_RE =
   /approval_required|ApprovalRequired|System Extension approval required|needsApproval/i;
+const UAC_ELEVATION_RE =
+  /UAC elevation declined|отклонил запрос UAC|ElevationDeclined|ShellExecuteExW|ERROR_CANCELLED|\b(?:elevation|elevate)\b.*\b(?:declined|cancel|failed|required)\b/i;
+const WINTUN_HELPER_RE =
+  /wintun|TUN-адаптер|elevated (?:tunnel )?helper|WinTun.*unavailable/i;
 const THIRD_PARTY_BLOCKING_RE = /THIRD_PARTY_VPN_BLOCKING:([^\r\n]+)/;
 const PACKET_TUNNEL_STATUS1_RE = /Packet tunnel failed to reach connected state\s*\(status=1\)/i;
 
@@ -66,9 +71,12 @@ export function isPacketTunnelStatus1Error(raw: string | null | undefined): bool
 
 export function formatThirdPartyVpnBlockingMessage(
   vpnName?: string | null,
+  platform: TunnelOsPlatform = detectTunnelPlatform(),
 ): string {
   const target = vpnName?.trim() || "сторонний VPN";
-  return `Сначала отключите ${target} (и его kill-switch / постоянный туннель), иначе macOS не даст поднять системный туннель Заставы.`;
+  const osLabel =
+    platform === "macos" ? "macOS" : platform === "windows" ? "Windows" : "система";
+  return `Сначала отключите ${target} (и его kill-switch / постоянный туннель), иначе ${osLabel} не даст поднять системный туннель Заставы.`;
 }
 
 export function isTunnelSystemDegraded(status: TunnelStatusDto | null | undefined): boolean {
@@ -141,7 +149,19 @@ export function humanizeTunnelImportError(err: unknown): string {
   return copy.import.genericError;
 }
 
-export function humanizeTunnelError(err: unknown, fallback: string = copy.controls.actionError): string {
+export function humanizeTunnelError(
+  err: unknown,
+  fallbackOrPlatform: string | TunnelOsPlatform = copy.controls.actionError,
+  platform?: TunnelOsPlatform,
+): string {
+  const isExplicitPlatform =
+    fallbackOrPlatform === "macos" ||
+    fallbackOrPlatform === "windows" ||
+    fallbackOrPlatform === "other";
+  const fallback = isExplicitPlatform ? copy.controls.actionError : fallbackOrPlatform;
+  const resolvedPlatform: TunnelOsPlatform =
+    platform ?? (isExplicitPlatform ? fallbackOrPlatform : detectTunnelPlatform());
+
   const raw = extractRawErrorText(err).trim();
   if (!raw) return fallback;
   if (raw.includes("STRICT_PIN_CONFLICT:") || /fail-closed guard active/i.test(raw)) {
@@ -158,16 +178,34 @@ export function humanizeTunnelError(err: unknown, fallback: string = copy.contro
   }
   const blockingVpn = parseThirdPartyVpnBlockingError(raw);
   if (blockingVpn) {
-    return formatThirdPartyVpnBlockingMessage(blockingVpn);
+    return formatThirdPartyVpnBlockingMessage(blockingVpn, resolvedPlatform);
   }
   if (isPacketTunnelStatus1Error(raw)) {
-    return formatThirdPartyVpnBlockingMessage(null);
+    return formatThirdPartyVpnBlockingMessage(null, resolvedPlatform);
+  }
+  if (UAC_ELEVATION_RE.test(raw)) {
+    return "Нужно подтвердить запрос прав администратора (UAC), чтобы включить системный туннель WinTun.";
+  }
+  if (WINTUN_HELPER_RE.test(raw)) {
+    return "Системный туннель WinTun не запустился. Защита ИИ продолжает работать через локальный шлюз; нажмите «Повторить (с правами)».";
   }
   if (APPROVAL_REQUIRED_RE.test(raw)) {
-    return "Требуется разовое одобрение системного туннеля в Системных настройках macOS → Конфиденциальность и безопасность.";
+    if (resolvedPlatform === "windows") {
+      return "Нужно подтвердить запрос прав администратора (UAC), чтобы включить системный туннель WinTun.";
+    }
+    if (resolvedPlatform === "macos") {
+      return "Требуется разовое одобрение системного туннеля в Системных настройках macOS → Конфиденциальность и безопасность.";
+    }
+    return "Требуется разовое одобрение системного туннеля в настройках системы.";
   }
   if (/extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate/i.test(raw)) {
-    return "Системное расширение macOS ещё не одобрено или не прошло проверку. Откройте Настройки macOS → Вход и расширения и разрешите Заставу.";
+    if (resolvedPlatform === "windows") {
+      return "Системный туннель WinTun не запустился. Защита ИИ продолжает работать через локальный шлюз; нажмите «Повторить (с правами)».";
+    }
+    if (resolvedPlatform === "macos") {
+      return "Системное расширение macOS ещё не одобрено или не прошло проверку. Откройте Настройки macOS → Вход и расширения и разрешите Заставу.";
+    }
+    return "Системный туннель ещё не одобрен или не прошёл проверку. Проверьте разрешения в настройках системы.";
   }
   if (/(?:^|\D)-413\b|\bprovisioning\b/i.test(raw)) {
     return "Системный компонент ещё не подписан или не одобрен системой. Сейчас работает защита только для ИИ.";

@@ -139,7 +139,11 @@ impl SidecarCore {
         let changed = {
             let mut g = self.inner.lock().await;
             g.status.state = TunnelLifecycleState::Running;
-            g.status.active_backend = TunnelActiveBackend::MixedPortSidecar;
+            g.status.active_backend = if tun_elevated {
+                TunnelActiveBackend::TunGated
+            } else {
+                TunnelActiveBackend::MixedPortSidecar
+            };
             g.status.mixed_port = Some(cfg.mixed_port);
             g.status.controller_addr = Some(format!("127.0.0.1:{}", cfg.controller_port));
             g.status.integrity_error = None;
@@ -216,6 +220,11 @@ impl SidecarCore {
             for fwd in g.forwarders.drain(..) {
                 fwd.shutdown().await;
             }
+            g.status.active_backend = if tun_enabled {
+                TunnelActiveBackend::TunGated
+            } else {
+                TunnelActiveBackend::MixedPortSidecar
+            };
             g.apply_setup(setup, cfg, tun_enabled);
             g.take_changed()
         };
@@ -312,16 +321,20 @@ impl SidecarCore {
             let _ = proc_handle.kill().await;
             let _ = proc_handle.wait().await;
         }
-        if let Some(session) = helper_session {
-            stop_elevated_helper_session(&session).await;
-        }
+        let helper_exited = if let Some(session) = helper_session {
+            stop_elevated_helper_session(&session).await
+        } else {
+            true
+        };
         for fwd in forwarders {
             fwd.shutdown().await;
         }
         if let Some(path) = cfg_path {
             let _ = tokio::fs::remove_file(path).await;
         }
-        self.dns_journal.rollback()?;
+        if helper_exited {
+            self.dns_journal.rollback()?;
+        }
         Ok(())
     }
 }

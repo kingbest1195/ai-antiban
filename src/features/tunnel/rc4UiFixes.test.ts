@@ -273,7 +273,10 @@ describe("rc.4 Wave 1b UI/UX fixes", () => {
       }),
     );
     expect(winHtml).not.toContain("core-tunnel-open-os-settings-btn");
-    expect(winHtml).not.toContain("core-tunnel-open-vpn-settings-btn");
+    expect(winHtml).toContain("core-tunnel-open-vpn-settings-btn");
+    expect(winHtml).toContain("Открыть VPN в Windows");
+    expect(winHtml).toContain("Повторить (с правами)");
+    expect(winHtml).not.toContain("macOS");
   });
 
   it("1c: humanizeTunnelError и CoreTunnelCard гуманизируют и не дублируют sysext / NetworkExtension ошибки", () => {

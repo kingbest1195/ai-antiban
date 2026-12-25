@@ -547,7 +547,10 @@ fn mihomo_compiler_emits_fragment_process_toggles_provider_groups_and_tun() {
             Some(true)
         )
     );
-    assert_eq!(tun["dns-hijack"], serde_json::json!(["any:53"]));
+    assert_eq!(
+        tun["dns-hijack"],
+        serde_json::json!(["any:53", "tcp://any:53"])
+    );
     let excludes: Vec<&str> = tun["route-exclude-address"]
         .as_array()
         .unwrap()

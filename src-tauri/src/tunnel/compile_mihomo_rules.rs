@@ -133,7 +133,7 @@ pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
             "auto-route": true,
             "auto-detect-interface": true,
             "strict-route": true,
-            "dns-hijack": ["any:53"],
+            "dns-hijack": ["any:53", "tcp://any:53"],
             "route-exclude-address": TUN_EXCLUDE_CIDRS
         })
     } else {
@@ -143,7 +143,7 @@ pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
             "auto-route": false,
             "auto-detect-interface": false,
             "strict-route": false,
-            "dns-hijack": ["any:53"]
+            "dns-hijack": ["any:53", "tcp://any:53"]
         })
     }
 }
@@ -200,17 +200,14 @@ pub(super) fn build_rules(
     }
     let mut seen_bypass_ips = HashSet::new();
     if opts.tun_enabled {
-        let node_ips = nodes
-            .iter()
-            .filter(|n| n.outline_prefix.is_some())
-            .filter_map(|n| {
-                n.server
-                    .trim()
-                    .trim_start_matches('[')
-                    .trim_end_matches(']')
-                    .parse::<IpAddr>()
-                    .ok()
-            });
+        let node_ips = nodes.iter().filter_map(|n| {
+            n.server
+                .trim()
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<IpAddr>()
+                .ok()
+        });
         for ip in opts.outline_upstream_ips.iter().copied().chain(node_ips) {
             if !ip.is_loopback() && !ip.is_unspecified() && seen_bypass_ips.insert(ip) {
                 rules.push(super::outline_prefix::direct_bypass_rule(ip));

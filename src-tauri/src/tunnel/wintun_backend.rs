@@ -26,8 +26,8 @@ pub use super::wintun_elevation::{
 };
 pub use super::wintun_helper_cli::{
     TunnelHelperArgs, TunnelHelperPidMetadata, build_tunnel_helper_params,
-    parse_tunnel_helper_cli_args, read_helper_pid_metadata, run_tunnel_helper_cli,
-    run_tunnel_helper_with_hashes, stop_flag_path_from_pid_file,
+    build_tunnel_helper_params_with_parent, parse_tunnel_helper_cli_args, read_helper_pid_metadata,
+    run_tunnel_helper_cli, run_tunnel_helper_with_hashes, stop_flag_path_from_pid_file,
 };
 use super::wintun_helper_cli::{spawn_or_elevate_tun_helper, wait_for_controller_readiness_loop};
 use crate::state::CoreTunnelTransportMode;
@@ -275,13 +275,24 @@ impl WinTunBackend {
     async fn reload_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
         self.validate_ports(cfg).await?;
         let (_, currently_elevated) = self.core.running_clash_api().await?;
+        if cfg.tun_enabled != currently_elevated {
+            self.core.stop().await?;
+            return match self.start_impl(cfg).await {
+                Ok(()) => Ok(()),
+                Err(TunnelError::ElevationDeclined(_)) => {
+                    let mut mixed = cfg.clone();
+                    mixed.tun_enabled = false;
+                    mixed.transport = CoreTunnelTransportMode::Auto;
+                    self.start_impl(&mixed).await
+                }
+                Err(err) => Err(err),
+            };
+        }
         super::geo_assets::sync_geo_assets_into_runtime_dir(
             cfg.geo_dir.as_deref(),
             &self.core.runtime_dir,
         )?;
-        self.core
-            .reload_with_tun(cfg, cfg.tun_enabled && currently_elevated)
-            .await
+        self.core.reload_with_tun(cfg, currently_elevated).await
     }
 }
 

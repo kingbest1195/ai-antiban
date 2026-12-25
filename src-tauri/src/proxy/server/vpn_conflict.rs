@@ -141,7 +141,18 @@ fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn collect_windows_vpn_adapter_labels(adapters: &[AdapterInfo]) -> Vec<String> {
+fn is_zastava_wintun_adapter(fields: &[String; 3]) -> bool {
+    const OWN_MARKERS: &[&str] = &["zastava", "wintun", "mihomo"];
+    fields
+        .iter()
+        .any(|f| OWN_MARKERS.iter().any(|m| f.contains(m)))
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn collect_windows_vpn_adapter_labels(
+    adapters: &[AdapterInfo],
+    exclude_zastava_wintun: bool,
+) -> Vec<String> {
     let mut labels = Vec::new();
     for adapter in adapters {
         if !adapter.is_up
@@ -158,6 +169,9 @@ fn collect_windows_vpn_adapter_labels(adapters: &[AdapterInfo]) -> Vec<String> {
             desc.to_ascii_lowercase(),
             raw_name.to_ascii_lowercase(),
         ];
+        if exclude_zastava_wintun && is_zastava_wintun_adapter(&fields) {
+            continue;
+        }
         let is_vpn = adapter.if_type == IF_TYPE_TUNNEL
             || fields
                 .iter()
@@ -184,12 +198,22 @@ fn collect_windows_vpn_adapter_labels(adapters: &[AdapterInfo]) -> Vec<String> {
     labels
 }
 
+/// Pure classifier over Windows `GetAdaptersAddresses` output, optionally excluding Zastava's
+/// own WinTun adapter when `tun_elevated == true`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn detect_windows_vpn_conflict_for_tunnel(
+    adapters: &[AdapterInfo],
+    exclude_zastava_wintun: bool,
+) -> Option<String> {
+    collect_windows_vpn_adapter_labels(adapters, exclude_zastava_wintun)
+        .into_iter()
+        .next()
+}
+
 /// Pure classifier over Windows `GetAdaptersAddresses` output so unit tests run on any OS.
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn detect_windows_vpn_conflict(adapters: &[AdapterInfo]) -> Option<String> {
-    collect_windows_vpn_adapter_labels(adapters)
-        .into_iter()
-        .next()
+    detect_windows_vpn_conflict_for_tunnel(adapters, false)
 }
 
 /// Pure classifier building [`WindowsVpnAdvisory`] from active Windows adapters, `OutlineService`
@@ -200,7 +224,7 @@ pub fn classify_windows_vpn_advisory(
     outline_service_running: bool,
     wininet_heal_suspended: bool,
 ) -> Option<WindowsVpnAdvisory> {
-    let vpn_adapters = collect_windows_vpn_adapter_labels(adapters);
+    let vpn_adapters = collect_windows_vpn_adapter_labels(adapters, false);
     if vpn_adapters.is_empty() && !outline_service_running && !wininet_heal_suspended {
         return None;
     }

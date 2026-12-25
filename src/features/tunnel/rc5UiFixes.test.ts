@@ -122,9 +122,15 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { DEFAULT_MOCK_TUNNEL_STATUS } from "../../utils/api/tunnel";
+import { DEFAULT_TRAY_STATE, resolveTrayConnectionMeta } from "../popups/trayPopoverModel";
+import { TrayConnectionCard } from "../popups/TrayConnectionCard";
 import { CoreTunnelCard } from "./CoreTunnelCard";
 import { TunnelStatusBanners } from "./TunnelStatusBanners";
-import { humanizeTunnelError, parseThirdPartyVpnBlockingError } from "./tunnelHelpers";
+import {
+  formatThirdPartyVpnBlockingMessage,
+  humanizeTunnelError,
+  parseThirdPartyVpnBlockingError,
+} from "./tunnelHelpers";
 import { useCoreTunnelCard } from "./useCoreTunnelCard";
 import { SYSEXT_APPROVAL_POLL_MS } from "./useTunnelLiveStatus";
 
@@ -336,5 +342,123 @@ describe("rc.5 Wave 1b Tunnel UX: 3-step sysext guide, auto-connect & blocking V
     vi.advanceTimersByTime(SYSEXT_APPROVAL_POLL_MS * 3);
     await flushAsync();
     expect(startCalls).toBe(1);
+  });
+
+  it("P0-4 Windows: ZERO macOS строк в баннерах, ошибках и трее + кнопки «Открыть VPN в Windows» и «Повторить (с правами)»", async () => {
+    expect(formatThirdPartyVpnBlockingMessage("V2BOX Pro", "macos")).toContain("иначе macOS не даст");
+    expect(formatThirdPartyVpnBlockingMessage("V2BOX Pro", "windows")).toBe(
+      "Сначала отключите V2BOX Pro (и его kill-switch / постоянный туннель), иначе Windows не даст поднять системный туннель Заставы.",
+    );
+    expect(formatThirdPartyVpnBlockingMessage("V2BOX Pro", "other")).toContain("иначе система не даст");
+
+    const winErrors = [
+      "THIRD_PARTY_VPN_BLOCKING:V2BOX Pro",
+      "Packet tunnel failed to reach connected state (status=1)",
+      "UAC elevation declined by user: cancelled",
+      "Пользователь отклонил запрос UAC для запуска TUN-адаптера",
+      "elevated tunnel helper exited early with code 1",
+      "wintun.dll missing",
+      "System Extension approval required",
+      "sysext_activation_failed",
+    ];
+    for (const raw of winErrors) {
+      const msg = humanizeTunnelError(raw, "windows");
+      expect(msg).not.toContain("macOS");
+      expect(msg).not.toContain("Системных настройках");
+    }
+    expect(humanizeTunnelError("UAC elevation declined by user", "windows")).toBe(
+      "Нужно подтвердить запрос прав администратора (UAC), чтобы включить системный туннель WinTun.",
+    );
+    expect(humanizeTunnelError("THIRD_PARTY_VPN_BLOCKING:V2BOX Pro", "windows")).toBe(
+      "Сначала отключите V2BOX Pro (и его kill-switch / постоянный туннель), иначе Windows не даст поднять системный туннель Заставы.",
+    );
+
+    const winDegraded = makeFullDegraded({
+      last_error: "Пользователь отклонил запрос UAC для запуска TUN-адаптера",
+      third_party_vpn_conflict: "V2BOX Pro",
+      macos_sysext_enabled: null,
+    });
+    const bannersHtml = renderToStaticMarkup(
+      createElement(TunnelStatusBanners, {
+        status: winDegraded,
+        osPlatform: "windows",
+        retrying: false,
+        onRetryTunnel: vi.fn(),
+      }) as ReactElement,
+    );
+    expect(bannersHtml).not.toContain("macOS");
+    expect(bannersHtml).not.toContain("Разрешить в Настройках macOS");
+    expect(bannersHtml).toContain("Повторить (с правами)");
+    expect(bannersHtml).toContain("Открыть VPN в Windows");
+    expect(bannersHtml).toContain('data-testid="core-tunnel-open-vpn-settings-btn"');
+
+    const cardHtml = renderToStaticMarkup(
+      createElement(CoreTunnelCard, {
+        initialStatus: winDegraded,
+        osPlatform: "windows",
+      }),
+    );
+    expect(cardHtml).not.toContain("macOS");
+    expect(cardHtml).not.toContain("Пользователь отклонил запрос UAC");
+    expect(cardHtml).not.toContain('data-testid="core-tunnel-last-error"');
+
+    const connMeta = resolveTrayConnectionMeta(winDegraded, DEFAULT_TRAY_STATE);
+    const trayHtml = renderToStaticMarkup(
+      createElement(TrayConnectionCard, {
+        meta: connMeta,
+        tunnelStatus: makeFullDegraded({
+          last_error: "THIRD_PARTY_VPN_BLOCKING:V2BOX Pro",
+        }),
+        osPlatform: "windows",
+        busy: false,
+        onToggleTunnel: vi.fn(),
+        onSetTunnelMode: vi.fn(),
+        onOpenConnect: vi.fn(),
+      }),
+    );
+    expect(trayHtml).toContain("иначе Windows не даст поднять системный туннель Заставы.");
+    expect(trayHtml).not.toContain("macOS");
+
+    tauriMocks.call.mockResolvedValueOnce(undefined);
+    const onToast = vi.fn();
+    let bannerTree: ReactElement | null = null;
+    hookRuntime.mount(() => {
+      bannerTree = TunnelStatusBanners({
+        status: makeFullDegraded({ third_party_vpn_conflict: "V2BOX Pro" }),
+        osPlatform: "windows",
+        retrying: false,
+        onRetryTunnel: vi.fn(),
+        onToast,
+      });
+    });
+    const findVpnBtn = (node: unknown): ReactElement<Record<string, unknown>> | null => {
+      if (!node || typeof node !== "object") return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findVpnBtn(item);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const el = node as ReactElement<Record<string, unknown>>;
+      if (el.props?.["data-testid"] === "core-tunnel-open-vpn-settings-btn") return el;
+      if (el.props) {
+        for (const val of Object.values(el.props)) {
+          const hit = findVpnBtn(val);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+    const vpnBtn = findVpnBtn(bannerTree);
+    expect(vpnBtn).not.toBeNull();
+    (vpnBtn!.props.onClick as () => void)();
+    await flushAsync();
+    expect(tauriMocks.call).toHaveBeenCalledWith("open_os_network_settings_cmd", { pane: "vpn" });
+
+    tauriMocks.call.mockRejectedValueOnce(new Error("settings failed"));
+    (vpnBtn!.props.onClick as () => void)();
+    await flushAsync();
+    expect(onToast).toHaveBeenCalledWith("Настройки Windows", "settings failed", "error");
   });
 });

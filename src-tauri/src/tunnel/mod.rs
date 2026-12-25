@@ -104,6 +104,7 @@ pub use sidecar::{
     MihomoSidecarManager, fail_closed_snapshot_from, platform_tun_capabilities,
     platform_tun_capabilities_in_dir, windows_tun_capabilities_in_dir_with_hashes,
 };
+pub use sidecar_ops::{recover_stale_dns_journal_on_start, recover_stale_dns_journal_with};
 pub use win_dns_journal::{
     DNS_JOURNAL_FILE_NAME, DnsAdapterOps, DnsJournalSnapshot, InterfaceDnsSnapshot,
     Win32DnsAdapterOps, WindowsDnsJournal, dns_journal_path,

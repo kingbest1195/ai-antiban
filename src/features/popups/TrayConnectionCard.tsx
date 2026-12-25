@@ -49,7 +49,7 @@ export function TrayConnectionCard({
   );
   const vpnConflictText =
     blockingVpnFromError || hasStatus1Error
-      ? formatThirdPartyVpnBlockingMessage(vpnConflict)
+      ? formatThirdPartyVpnBlockingMessage(vpnConflict, osPlatform)
       : `Активен ${vpnConflict} — он перехватывает системный трафик. Отключите его, чтобы Застава покрыла весь интернет без конфликта.`;
   const dotClass = cx(
     "za-dot",

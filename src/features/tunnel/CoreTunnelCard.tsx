@@ -33,7 +33,7 @@ import "./coreTunnel.css";
 
 const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
 const DEGRADED_BANNER_COVERED_ERROR_RE =
-  /approval_required|ApprovalRequired|System Extension approval required|needsApproval|THIRD_PARTY_VPN_BLOCKING:|Packet tunnel failed to reach connected state|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|system[-_\s]?tunnel|системн\w*\s+туннел/i;
+  /approval_required|ApprovalRequired|System Extension approval required|needsApproval|THIRD_PARTY_VPN_BLOCKING:|Packet tunnel failed to reach connected state|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|UAC elevation declined|отклонил запрос UAC|ElevationDeclined|elevated (?:tunnel )?helper|system[-_\s]?tunnel|системн\w*\s+туннел/i;
 
 export interface CoreTunnelCardProps {
   controller?: CoreTunnelController;
@@ -280,7 +280,9 @@ export function CoreTunnelHero({
     rawVisibleError != null &&
     DEGRADED_BANNER_COVERED_ERROR_RE.test(rawVisibleError);
   const visibleError =
-    rawVisibleError && !suppressDegradedError ? humanizeTunnelError(rawVisibleError) : null;
+    rawVisibleError && !suppressDegradedError
+      ? humanizeTunnelError(rawVisibleError, osPlatform)
+      : null;
 
   const hero = resolveHeroDisplayMeta(status, c.hasProfile, routes, upstream, isUsingExternalVpn);
   const primaryLegacyRoute =

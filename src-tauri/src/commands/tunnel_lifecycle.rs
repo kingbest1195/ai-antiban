@@ -134,7 +134,11 @@ pub async fn get_tunnel_status_core(
         && data.v50.transport_mode != CoreTunnelTransportMode::PacCompat
         && (running || desired_running)
     {
-        detect_full_vpn_third_party_conflict(runtime.backend().active_utun_interface()).await
+        detect_full_vpn_third_party_conflict(
+            runtime.backend().active_utun_interface(),
+            backend_status.tun_elevated,
+        )
+        .await
     } else {
         None
     };
@@ -189,6 +193,7 @@ pub async fn start_tunnel_core_with_repin(
     allow_repin: bool,
 ) -> Result<TunnelStatusDto, String> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    runtime.mark_tun_uac_declined(false);
     start_tunnel_locked(state, guard, runtime, allow_repin).await
 }
 
@@ -309,17 +314,11 @@ pub async fn stop_tunnel_core(
     get_tunnel_status_core(state, guard, runtime).await
 }
 
-pub async fn set_tunnel_mode_core(
-    mode: CoreTunnelMode,
+async fn reload_if_running(
     state: &AppState,
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
-) -> Result<TunnelStatusDto, String> {
-    let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
-    hydrate_profile_if_needed(state, runtime).await;
-    state.write().await.v50.tunnel_mode = mode;
-    state.save_async().await.map_err(|e| e.to_string())?;
-
+) -> Result<(), String> {
     let st = runtime
         .backend()
         .status()
@@ -334,7 +333,33 @@ pub async fn set_tunnel_mode_core(
             .reload(&cfg)
             .await
             .map_err(|e| e.to_string())?;
+        if cfg.tun_enabled
+            && !runtime
+                .backend()
+                .status()
+                .await
+                .is_ok_and(|s| s.tun_elevated)
+        {
+            runtime.mark_tun_uac_declined(true);
+        }
     }
+    Ok(())
+}
+
+pub async fn set_tunnel_mode_core(
+    mode: CoreTunnelMode,
+    state: &AppState,
+    guard: Option<&NetworkGuard>,
+    runtime: &TunnelRuntime,
+) -> Result<TunnelStatusDto, String> {
+    let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    hydrate_profile_if_needed(state, runtime).await;
+    if mode == CoreTunnelMode::FullVpnExceptRu {
+        runtime.mark_tun_uac_declined(false);
+    }
+    state.write().await.v50.tunnel_mode = mode;
+    state.save_async().await.map_err(|e| e.to_string())?;
+    reload_if_running(state, guard, runtime).await?;
     get_tunnel_status_core(state, guard, runtime).await
 }
 
@@ -378,22 +403,7 @@ pub async fn set_tunnel_failover_policy_core(
     hydrate_profile_if_needed(state, runtime).await;
     state.write().await.v50.failover_policy = policy;
     state.save_async().await.map_err(|e| e.to_string())?;
-
-    let st = runtime
-        .backend()
-        .status()
-        .await
-        .map_err(|e| e.to_string())?;
-    let transport = state.get_data().await.v50.transport_mode;
-    if st.state == TunnelLifecycleState::Running && transport != CoreTunnelTransportMode::PacCompat
-    {
-        let cfg = build_tunnel_config(state, guard, runtime).await;
-        runtime
-            .backend()
-            .reload(&cfg)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
+    reload_if_running(state, guard, runtime).await?;
     get_tunnel_status_core(state, guard, runtime).await
 }
 

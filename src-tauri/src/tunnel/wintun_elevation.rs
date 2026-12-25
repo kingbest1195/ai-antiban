@@ -78,7 +78,7 @@ impl TunnelProcessLauncher for DefaultSidecarLauncher {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .kill_on_drop(true);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x0800_0000);
@@ -107,7 +107,8 @@ mod win {
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject,
+        GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken,
+        PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
     };
     use windows::Win32::UI::Shell::{
         SEE_MASK_NO_CONSOLE, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
@@ -263,6 +264,22 @@ mod win {
         });
         Ok((ElevationOutcome::ElevatedGranted, Some(probe)))
     }
+
+    pub fn is_parent_process_alive(pid: u32) -> bool {
+        if pid == 0 {
+            return false;
+        }
+        // SAFETY: Opens parent process only with `PROCESS_QUERY_LIMITED_INFORMATION` to read exit status.
+        let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        else {
+            return false;
+        };
+        let guard = OwnedProcessHandle(handle.0 as usize);
+        let mut exit_code: u32 = 0;
+        // SAFETY: `guard.raw()` is valid for limited query and `exit_code` is writable.
+        unsafe { GetExitCodeProcess(guard.raw(), &mut exit_code) }.is_ok()
+            && exit_code == STILL_ACTIVE.0 as u32
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -295,6 +312,29 @@ mod win {
     ) -> Result<(ElevationOutcome, Option<HelperExitProbe>), TunnelError> {
         unsupported()
     }
+    pub fn is_parent_process_alive(pid: u32) -> bool {
+        #[cfg(unix)]
+        {
+            let Ok(raw) = libc::pid_t::try_from(pid) else {
+                return false;
+            };
+            if raw <= 0 {
+                return false;
+            }
+            // SAFETY: `kill(pid, 0)` sends no signal and only checks process existence.
+            let rc = unsafe { libc::kill(raw, 0) };
+            rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pid;
+            true
+        }
+    }
+}
+
+pub(super) fn is_parent_process_alive(pid: u32) -> bool {
+    win::is_parent_process_alive(pid)
 }
 
 impl ElevationAdapter for Win32ElevationAdapter {

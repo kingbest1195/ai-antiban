@@ -82,6 +82,7 @@ async fn e2e_wintun_uac_declined_returns_typed_error_and_gracefully_falls_back()
         "vless://11111111-2222-3333-4444-555555555555@185.10.10.1:443?type=tcp&security=reality&pbk=PUBKEY#NL-Primary".to_string(),
         &state, &rt,
     ).await.unwrap();
+    // P0-1: SmartAiTunnel never triggers UAC and runs MixedPortSidecar.
     let dto = start_tunnel_core(&state, None, &rt).await.unwrap();
     assert_eq!(
         (
@@ -91,12 +92,27 @@ async fn e2e_wintun_uac_declined_returns_typed_error_and_gracefully_falls_back()
         ),
         ("running", "mixed_port_sidecar", false)
     );
+    assert_eq!(elevation.prompts(), prompts_before);
+    stop_tunnel_core(&state, None, &rt).await.unwrap();
+
+    // FullVpnExceptRu triggers UAC and falls back cleanly on decline.
+    state.write().await.v50.tunnel_mode = zastava_lib::state::CoreTunnelMode::FullVpnExceptRu;
+    let dto_full = start_tunnel_core(&state, None, &rt).await.unwrap();
+    assert_eq!(
+        (
+            dto_full.state.as_str(),
+            dto_full.active_backend.as_str(),
+            dto_full.tun_elevated
+        ),
+        ("running", "mixed_port_sidecar", false)
+    );
     assert_eq!(elevation.prompts(), prompts_before + 1);
 
+    // P0-3: Explicit stop + start retries UAC instead of permanently locking out WinTun.
     stop_tunnel_core(&state, None, &rt).await.unwrap();
     let dto2 = start_tunnel_core(&state, None, &rt).await.unwrap();
     assert!((dto2.state == "running") && !dto2.tun_elevated);
-    assert_eq!(elevation.prompts(), prompts_before + 1);
+    assert_eq!(elevation.prompts(), prompts_before + 2);
     stop_tunnel_core(&state, None, &rt).await.unwrap();
 }
 
