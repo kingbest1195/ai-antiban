@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      signpath_test_signing:
+        description: 'Run Windows SignPath test-signing verification (no release, keeps production Azure untouched)'
+        required: false
+        type: boolean
+        default: false
 
 # Права по умолчанию минимальные; каждая job при необходимости повышает их сама.
 permissions:
@@ -24,12 +30,7 @@ jobs:
       attestations: write  # публикация SLSA/provenance-аттестаций артефактов
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            args: '--target universal-apple-darwin'
-          - platform: windows-latest
-            args: ''
+      matrix: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.signpath_test_signing) && '{"include":[{"platform":"windows-latest","args":""}]}' || '{"include":[{"platform":"macos-latest","args":"--target universal-apple-darwin"},{"platform":"windows-latest","args":""}]}') }}
 
     runs-on: ${{ matrix.platform }}
 
@@ -297,6 +298,7 @@ jobs:
         if: ${{ matrix.platform == 'windows-latest' }}
         shell: bash
         env:
+          SIGNPATH_TEST_SIGNING: ${{ github.event_name == 'workflow_dispatch' && inputs.signpath_test_signing }}
           RAW_PROVIDER: ${{ vars.WINDOWS_SIGNING_PROVIDER }}
           SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -315,16 +317,27 @@ jobs:
           ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
         run: |
           set -euo pipefail
+          test_signing="$(printf '%s' "${SIGNPATH_TEST_SIGNING:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           provider="$(printf '%s' "${RAW_PROVIDER:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           signpath_flag="$(printf '%s' "${SIGNPATH_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
 
-          if [ -z "$provider" ] && [ "$signpath_flag" = "true" ]; then
+          if [ "$test_signing" = "true" ]; then
             provider="signpath"
+            signpath_policy="test-signing"
+            allow_self_signed="true"
+          else
+            if [ -z "$provider" ] && [ "$signpath_flag" = "true" ]; then
+              provider="signpath"
+            fi
+            signpath_policy="${SIGNPATH_SIGNING_POLICY_SLUG:-}"
+            allow_self_signed="false"
           fi
 
           if [ -z "$provider" ] || [ "$provider" = "none" ] || [ "$provider" = "false" ]; then
             echo "provider=none" >> "$GITHUB_OUTPUT"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "signpath_policy=" >> "$GITHUB_OUTPUT"
+            echo "allow_self_signed=false" >> "$GITHUB_OUTPUT"
             echo "Windows Authenticode signing: disabled (provider=none)."
             exit 0
           fi
@@ -342,7 +355,9 @@ jobs:
               require_var SIGNPATH_API_TOKEN
               require_var SIGNPATH_ORGANIZATION_ID
               require_var SIGNPATH_PROJECT_SLUG
-              require_var SIGNPATH_SIGNING_POLICY_SLUG
+              if [ "$test_signing" != "true" ]; then
+                require_var SIGNPATH_SIGNING_POLICY_SLUG
+              fi
               ;;
             azure)
               require_var AZURE_CLIENT_ID
@@ -371,7 +386,9 @@ jobs:
 
           echo "provider=$provider" >> "$GITHUB_OUTPUT"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "Windows Authenticode signing: enabled (provider=$provider)."
+          echo "signpath_policy=$signpath_policy" >> "$GITHUB_OUTPUT"
+          echo "allow_self_signed=$allow_self_signed" >> "$GITHUB_OUTPUT"
+          echo "Windows Authenticode signing: enabled (provider=$provider, policy=${signpath_policy:-n/a}, allow_self_signed=$allow_self_signed)."
 
       - name: Prepare Windows tunnel sidecar dependencies
         if: ${{ matrix.platform == 'windows-latest' }}
@@ -471,7 +488,7 @@ jobs:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          signing-policy-slug: ${{ steps.win_sign_cfg.outputs.signpath_policy }}
           github-artifact-id: ${{ steps.upload-windows-exe.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: signed-windows-exe
@@ -526,10 +543,18 @@ jobs:
       - name: Verify pre-bundle zastava.exe Authenticode signature
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: powershell
+        env:
+          ALLOW_SELF_SIGNED: ${{ steps.win_sign_cfg.outputs.allow_self_signed }}
         run: |
           $sig = Get-AuthenticodeSignature "src-tauri/target/release/zastava.exe"
           Write-Host "Pre-bundle zastava.exe signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
-          if ($sig.Status -ne 'Valid') { throw "Pre-bundle zastava.exe signature is not Valid: $($sig.Status)" }
+          if ($env:ALLOW_SELF_SIGNED -eq 'true') {
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -notin @('Valid', 'UnknownError')) {
+              throw "Pre-bundle zastava.exe test signature invalid: $($sig.Status) ($($sig.StatusMessage))"
+            }
+          } else {
+            if ($sig.Status -ne 'Valid') { throw "Pre-bundle zastava.exe signature is not Valid: $($sig.Status)" }
+          }
 
       - name: Build Tauri release artifacts
         uses: tauri-apps/tauri-action@v0
@@ -794,10 +819,18 @@ jobs:
       - name: Verify zastava.exe signature survived bundling
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: powershell
+        env:
+          ALLOW_SELF_SIGNED: ${{ steps.win_sign_cfg.outputs.allow_self_signed }}
         run: |
           $sig = Get-AuthenticodeSignature "src-tauri/target/release/zastava.exe"
           Write-Host "Post-bundle zastava.exe signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
-          if ($sig.Status -ne 'Valid') { throw "Post-bundle zastava.exe signature was invalidated during bundling: $($sig.Status)" }
+          if ($env:ALLOW_SELF_SIGNED -eq 'true') {
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -notin @('Valid', 'UnknownError')) {
+              throw "Post-bundle zastava.exe test signature was invalidated during bundling: $($sig.Status) ($($sig.StatusMessage))"
+            }
+          } else {
+            if ($sig.Status -ne 'Valid') { throw "Post-bundle zastava.exe signature was invalidated during bundling: $($sig.Status)" }
+          }
 
       # --- Post-bundle Windows installers: SignPath.io OSS ---
       - name: Upload Windows installers for SignPath
@@ -819,7 +852,7 @@ jobs:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          signing-policy-slug: ${{ steps.win_sign_cfg.outputs.signpath_policy }}
           github-artifact-id: ${{ steps.upload-windows-installers.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: signed-windows-installers
@@ -904,6 +937,8 @@ jobs:
       - name: Verify Windows installers Authenticode signatures
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}
         shell: powershell
+        env:
+          ALLOW_SELF_SIGNED: ${{ steps.win_sign_cfg.outputs.allow_self_signed }}
         run: |
           $ErrorActionPreference = 'Stop'
           $bundles = @()
@@ -913,7 +948,13 @@ jobs:
           foreach ($b in $bundles) {
             $sig = Get-AuthenticodeSignature $b.FullName
             Write-Host "Installer $($b.Name) signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
-            if ($sig.Status -ne 'Valid') { throw "Installer $($b.Name) signature is not Valid: $($sig.Status)" }
+            if ($env:ALLOW_SELF_SIGNED -eq 'true') {
+              if ($null -eq $sig.SignerCertificate -or $sig.Status -notin @('Valid', 'UnknownError')) {
+                throw "Installer $($b.Name) test signature invalid: $($sig.Status) ($($sig.StatusMessage))"
+              }
+            } else {
+              if ($sig.Status -ne 'Valid') { throw "Installer $($b.Name) signature is not Valid: $($sig.Status)" }
+            }
           }
 
       # После Authenticode-подписи переподписываем minisign (.sig) и обновляем ассеты в draft-релизе.
@@ -951,6 +992,7 @@ jobs:
         shell: powershell
         env:
           WINDOWS_SIGNING_ENABLED: ${{ steps.win_sign_cfg.outputs.enabled }}
+          ALLOW_SELF_SIGNED: ${{ steps.win_sign_cfg.outputs.allow_self_signed }}
         run: |
           $ErrorActionPreference = 'Stop'
           $conf = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
@@ -959,7 +1001,14 @@ jobs:
           if (-not (Test-Path $exePath)) { throw "Missing $exePath" }
           if ($env:WINDOWS_SIGNING_ENABLED -eq 'true') {
             $sig = Get-AuthenticodeSignature $exePath
-            if ($sig.Status -ne 'Valid') { throw "Portable zastava.exe signature is not Valid: $($sig.Status)" }
+            Write-Host "Portable zastava.exe signature: $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($env:ALLOW_SELF_SIGNED -eq 'true') {
+              if ($null -eq $sig.SignerCertificate -or $sig.Status -notin @('Valid', 'UnknownError')) {
+                throw "Portable zastava.exe test signature invalid: $($sig.Status) ($($sig.StatusMessage))"
+              }
+            } else {
+              if ($sig.Status -ne 'Valid') { throw "Portable zastava.exe signature is not Valid: $($sig.Status)" }
+            }
           }
           $stageDir = Join-Path $env:RUNNER_TEMP "zastava-portable-stage"
           Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
