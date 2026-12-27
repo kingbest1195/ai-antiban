@@ -121,32 +121,25 @@ fn terminate_verified_pid(pid: u32, dir: &Path, exe_dir: Option<&Path>) {
 
 /// Terminates any orphaned `mihomo` process recorded under `dir` (`mihomo-sidecar.pid` or
 /// `tunnel-helper.pid`) after verifying the PID belongs to a `mihomo` binary inside `dir`.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub(super) fn terminate_orphaned_mihomo_in_dir(dir: &Path) {
-    #[cfg(unix)]
-    {
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf));
-        let mut candidates = Vec::new();
-        if let Some(pid) = read_sidecar_pid_file(dir) {
-            candidates.push(pid);
-        }
-        let helper_pid_file = dir.join(super::profile_store::HELPER_PID_FILE_NAME);
-        if let Some(meta) = super::wintun_helper_cli::read_helper_pid_metadata(&helper_pid_file)
-            && !candidates.contains(&meta.mihomo_pid)
-        {
-            candidates.push(meta.mihomo_pid);
-        }
-        for pid in candidates {
-            terminate_verified_pid(pid, dir, exe_dir.as_deref());
-        }
-        remove_sidecar_pid_file(dir);
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let mut candidates = Vec::new();
+    if let Some(pid) = read_sidecar_pid_file(dir) {
+        candidates.push(pid);
     }
-    #[cfg(not(unix))]
+    let helper_pid_file = dir.join(super::profile_store::HELPER_PID_FILE_NAME);
+    if let Some(meta) = super::wintun_helper_cli::read_helper_pid_metadata(&helper_pid_file)
+        && !candidates.contains(&meta.mihomo_pid)
     {
-        let _ = dir;
+        candidates.push(meta.mihomo_pid);
     }
+    for pid in candidates {
+        terminate_verified_pid(pid, dir, exe_dir.as_deref());
+    }
+    remove_sidecar_pid_file(dir);
 }
 
 #[cfg(test)]

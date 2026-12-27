@@ -2,7 +2,7 @@
 //!
 //! Isolated from sidecar management modules to keep FFI boundaries minimal and auditable.
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 use std::path::PathBuf;
 
 #[cfg(target_os = "macos")]
@@ -30,7 +30,7 @@ pub(super) fn query_pid_exe_path(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
-#[cfg(all(any(unix, test), not(any(target_os = "macos", target_os = "linux"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
 pub(super) fn query_pid_exe_path(_pid: u32) -> Option<PathBuf> {
     None
 }
