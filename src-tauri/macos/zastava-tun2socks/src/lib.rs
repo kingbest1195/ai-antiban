@@ -7,7 +7,10 @@ mod udp;
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 use tokio::task::LocalSet;
@@ -15,7 +18,27 @@ use tokio::task::LocalSet;
 use crate::engine::run_engine;
 use crate::packet::{family_for_packet, resolve_ip_version};
 
-const PACKET_CHANNEL_CAPACITY: usize = 2048;
+const DEFAULT_MTU: usize = 1400;
+const PACKET_CHANNEL_CAPACITY: usize = 8192;
+const DROP_LOG_INTERVAL_MS: u64 = 5_000;
+
+fn monotonic_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let start = START.get_or_init(Instant::now);
+    start.elapsed().as_millis().min(u64::MAX as u128) as u64
+}
+
+fn record_dropped_packet(dropped: &AtomicU64, last_log_ms: &AtomicU64, now_ms: u64) -> (u64, bool) {
+    let total = dropped.fetch_add(1, Ordering::Relaxed) + 1;
+    let prev = last_log_ms.load(Ordering::Relaxed);
+    if total == 1 || now_ms.saturating_sub(prev) >= DROP_LOG_INTERVAL_MS {
+        let should_log = last_log_ms
+            .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok();
+        return (total, should_log);
+    }
+    (total, false)
+}
 
 pub type ZastavaTunWriteCallback =
     Option<unsafe extern "C" fn(user_ctx: *mut c_void, data: *const u8, len: usize, family: i32)>;
@@ -32,7 +55,12 @@ impl WriteSink {
             return;
         };
         unsafe {
-            (self.cb)(self.user_ctx as *mut c_void, data.as_ptr(), data.len(), family);
+            (self.cb)(
+                self.user_ctx as *mut c_void,
+                data.as_ptr(),
+                data.len(),
+                family,
+            );
         }
     }
 }
@@ -40,6 +68,8 @@ impl WriteSink {
 pub struct TunHandle {
     packet_tx: mpsc::Sender<Vec<u8>>,
     shutdown_tx: watch::Sender<bool>,
+    dropped_packets: AtomicU64,
+    last_drop_log_ms: AtomicU64,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -62,7 +92,7 @@ pub unsafe extern "C" fn zastava_tun_start(
         if mixed_port == 0 {
             return None;
         }
-        let effective_mtu = if mtu == 0 { 1500 } else { mtu as usize };
+        let effective_mtu = if mtu == 0 { DEFAULT_MTU } else { mtu as usize };
         let sink = WriteSink {
             cb,
             user_ctx: user_ctx as usize,
@@ -98,6 +128,8 @@ pub unsafe extern "C" fn zastava_tun_start(
         let handle = Box::new(TunHandle {
             packet_tx,
             shutdown_tx,
+            dropped_packets: AtomicU64::new(0),
+            last_drop_log_ms: AtomicU64::new(0),
             thread: Some(thread),
         });
         Some(Box::into_raw(handle) as *mut c_void)
@@ -128,7 +160,13 @@ pub unsafe extern "C" fn zastava_tun_push_packet(
             return;
         }
         let tun = unsafe { &*(handle as *const TunHandle) };
-        let _ = tun.packet_tx.try_send(slice.to_vec());
+        if tun.packet_tx.try_send(slice.to_vec()).is_err() {
+            let (total, should_log) =
+                record_dropped_packet(&tun.dropped_packets, &tun.last_drop_log_ms, monotonic_ms());
+            if should_log {
+                eprintln!("[zastava-tun2socks] warning: dropped {total} packets (channel full)");
+            }
+        }
     }));
 }
 
@@ -149,4 +187,30 @@ pub unsafe extern "C" fn zastava_tun_stop(handle: *mut c_void) {
             let _ = thread.join();
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constants_match_h3_targets() {
+        assert_eq!(DEFAULT_MTU, 1400);
+        assert!(PACKET_CHANNEL_CAPACITY >= 8192);
+    }
+
+    #[test]
+    fn record_dropped_packet_counts_and_rate_limits_logs() {
+        let dropped = AtomicU64::new(0);
+        let last_log = AtomicU64::new(0);
+
+        assert_eq!(record_dropped_packet(&dropped, &last_log, 100), (1, true));
+        assert_eq!(record_dropped_packet(&dropped, &last_log, 150), (2, false));
+        assert_eq!(
+            record_dropped_packet(&dropped, &last_log, 5_099),
+            (3, false)
+        );
+        assert_eq!(record_dropped_packet(&dropped, &last_log, 5_100), (4, true));
+        assert_eq!(dropped.load(Ordering::Relaxed), 4);
+    }
 }

@@ -75,45 +75,48 @@ fn sc_dynamic_store_primary_interface() -> Option<String> {
     }
     let _store_guard = CfGuard(store);
 
-    let state_key = cf_str("State:/Network/Global/IPv4")?;
-    let val = unsafe { SCDynamicStoreCopyValue(store, state_key.0) };
-    if val.is_null() {
-        return None;
-    }
-    let _val_guard = CfGuard(val);
-    if unsafe { CFGetTypeID(val) != CFDictionaryGetTypeID() } {
-        return None;
-    }
-
     let iface_key = cf_str("PrimaryInterface")?;
-    let iface_ref = unsafe { CFDictionaryGetValue(val, iface_key.0) };
-    if iface_ref.is_null() || unsafe { CFGetTypeID(iface_ref) != CFStringGetTypeID() } {
-        return None;
-    }
-
-    let mut buf = [0 as c_char; 128];
-    let ok = unsafe {
-        CFStringGetCString(
-            iface_ref,
-            buf.as_mut_ptr(),
-            buf.len() as c_long,
-            K_CF_STRING_ENCODING_UTF8,
-        )
+    let read_primary = |state_key_name: &str| -> Option<String> {
+        let state_key = cf_str(state_key_name)?;
+        let val = unsafe { SCDynamicStoreCopyValue(store, state_key.0) };
+        if val.is_null() {
+            return None;
+        }
+        let _val_guard = CfGuard(val);
+        if unsafe { CFGetTypeID(val) != CFDictionaryGetTypeID() } {
+            return None;
+        }
+        let iface_ref = unsafe { CFDictionaryGetValue(val, iface_key.0) };
+        if iface_ref.is_null() || unsafe { CFGetTypeID(iface_ref) != CFStringGetTypeID() } {
+            return None;
+        }
+        let mut buf = [0 as c_char; 128];
+        let ok = unsafe {
+            CFStringGetCString(
+                iface_ref,
+                buf.as_mut_ptr(),
+                buf.len() as c_long,
+                K_CF_STRING_ENCODING_UTF8,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        let iface = unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_string_lossy()
+            .trim()
+            .to_string();
+        is_physical_non_tunnel_name(&iface).then_some(iface)
     };
-    if ok == 0 {
-        return None;
-    }
-    let iface = unsafe { CStr::from_ptr(buf.as_ptr()) }
-        .to_string_lossy()
-        .trim()
-        .to_string();
-    is_physical_non_tunnel_name(&iface).then_some(iface)
+
+    read_primary("State:/Network/Global/IPv4")
+        .or_else(|| read_primary("State:/Network/Global/IPv6"))
 }
 
 /// Detects the primary physical non-tunnel interface (`en0`, etc.).
-/// On macOS, queries `SCDynamicStore` `State:/Network/Global/IPv4` `PrimaryInterface` first
-/// (immune to NetworkExtension `utun` default routes) and falls back to UDP `connect("1.1.1.1:53")`
-/// + `getifaddrs`.
+/// On macOS, queries `SCDynamicStore` `State:/Network/Global/IPv4` `PrimaryInterface` first,
+/// falls back to `State:/Network/Global/IPv6` (for IPv6-only cellular/hotspot networks),
+/// and finally falls back to UDP `connect("1.1.1.1:53")` + `getifaddrs`.
 pub fn detect_primary_physical_interface() -> Option<String> {
     #[cfg(target_os = "macos")]
     if let Some(iface) = sc_dynamic_store_primary_interface() {

@@ -139,7 +139,7 @@ pub fn compile_mihomo(
     let geo_avail = inspect_geo_dir(opts.geo_dir.as_deref());
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
     let rules = build_rules(nodes, opts, geo_avail);
-    let dns = build_dns_block(opts.dns_port);
+    let dns = build_dns_block(opts);
     let tun = build_tun_block(opts);
 
     let mut root = Map::new();
@@ -156,6 +156,32 @@ pub fn compile_mihomo(
     root.insert("allow-lan".to_string(), json!(false));
     root.insert("mode".to_string(), json!("rule"));
     root.insert("log-level".to_string(), json!("warning"));
+    root.insert("tcp-concurrent".to_string(), json!(true));
+    root.insert("keep-alive-interval".to_string(), json!(15));
+    root.insert("unified-delay".to_string(), json!(true));
+    root.insert("find-process-mode".to_string(), json!("strict"));
+    root.insert(
+        "profile".to_string(),
+        json!({
+            "store-selected": false,
+            "store-fake-ip": true
+        }),
+    );
+    root.insert(
+        "sniffer".to_string(),
+        json!({
+            "enable": true,
+            "force-dns-mapping": true,
+            "parse-pure-ip": true,
+            "override-destination": false,
+            "sniff": {
+                "TLS": { "ports": [443, 8443] },
+                "HTTP": { "ports": [80, "8080-8880"], "override-destination": false },
+                "QUIC": { "ports": [443, 8443] }
+            },
+            "skip-domain": ["+.push.apple.com", "Mijia Cloud", "+.apple.com"]
+        }),
+    );
     if geo_avail.geosite_available || geo_avail.geoip_available {
         root.insert("geodata-mode".to_string(), json!(true));
         root.insert("geodata-loader".to_string(), json!("memconservative"));
@@ -228,9 +254,11 @@ fn build_proxy_groups(
             "name": "ZASTAVA_PROXY",
             "type": "url-test",
             "proxies": group_members,
-            "url": "https://www.gstatic.com/generate_204",
-            "interval": 300,
-            "tolerance": 150
+            "url": super::failover::DEFAULT_HEALTHCHECK_URL,
+            "interval": super::failover::PRO_FAILOVER_INTERVAL_SECS,
+            "tolerance": 150,
+            "lazy": true,
+            "max-failed-times": 3
         }),
         FailoverPolicy::Manual => json!({
             "name": "ZASTAVA_PROXY",

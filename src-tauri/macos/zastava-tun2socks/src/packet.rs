@@ -54,6 +54,94 @@ pub fn to_smol_ip(addr: IpAddr) -> IpAddress {
     }
 }
 
+/// Normalizes IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) to plain `IpAddr::V4`.
+pub fn normalize_ip(addr: IpAddr) -> IpAddr {
+    match addr {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(v6),
+        },
+        v4 @ IpAddr::V4(_) => v4,
+    }
+}
+
+/// Maximum unfragmented UDP payload size for the given L3 MTU and destination IP family.
+/// Subtracts 28 bytes (20 IPv4 + 8 UDP) for IPv4, or 48 bytes (40 IPv6 + 8 UDP) for IPv6.
+pub fn max_udp_payload_for_mtu(mtu: usize, dst_ip: IpAddr) -> usize {
+    let overhead = match normalize_ip(dst_ip) {
+        IpAddr::V4(_) => 28,
+        IpAddr::V6(_) => 48,
+    };
+    mtu.saturating_sub(overhead)
+}
+
+/// Finds the end byte offset of the DNS question section (immediately after `qdcount` questions).
+/// Returns `None` if the packet is truncated or contains an invalid label length.
+fn dns_question_end(msg: &[u8], qdcount: usize) -> Option<usize> {
+    let mut offset = 12usize;
+    for _ in 0..qdcount {
+        // Parse QNAME.
+        loop {
+            let &len_byte = msg.get(offset)?;
+            if len_byte == 0 {
+                offset += 1;
+                break;
+            }
+            match len_byte & 0xC0 {
+                0xC0 => {
+                    // Compression pointer occupies 2 bytes and terminates QNAME.
+                    offset = offset.checked_add(2)?;
+                    if offset > msg.len() {
+                        return None;
+                    }
+                    break;
+                }
+                0x00 => {
+                    offset = offset.checked_add(1 + len_byte as usize)?;
+                    if offset > msg.len() {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        // Skip QTYPE (2 bytes) and QCLASS (2 bytes).
+        offset = offset.checked_add(4)?;
+        if offset > msg.len() {
+            return None;
+        }
+    }
+    Some(offset)
+}
+
+/// Builds a clean truncated DNS response (`TC=1`) fitting within `max_payload` bytes.
+/// Preserves the 12-byte header and question section (when valid and within `max_payload`),
+/// sets the `TC` bit (`0x02` in byte 2), and zeroes `ANCOUNT`, `NSCOUNT`, and `ARCOUNT`.
+/// Returns `None` for malformed packets shorter than a DNS header or `max_payload < 12`.
+pub fn truncate_dns_response(response: &[u8], max_payload: usize) -> Option<Vec<u8>> {
+    if response.len() < 12 || max_payload < 12 {
+        return None;
+    }
+    if response.len() <= max_payload {
+        return Some(response.to_vec());
+    }
+
+    let qdcount = u16::from_be_bytes([response[4], response[5]]) as usize;
+    let keep_end = match dns_question_end(response, qdcount) {
+        Some(end) if end <= max_payload => end,
+        _ => 12,
+    };
+
+    let mut out = response[..keep_end].to_vec();
+    out[2] |= 0x02; // Set TC (truncated) bit.
+    if keep_end == 12 {
+        out[4] = 0;
+        out[5] = 0;
+    }
+    out[6..12].fill(0); // ANCOUNT = NSCOUNT = ARCOUNT = 0.
+    Some(out)
+}
+
 /// Parses an L3 IPv4 or IPv6 UDP packet, validating IPv4 header and UDP checksums.
 /// Fragmented IPv4 UDP packets are ignored.
 pub fn parse_udp_packet(raw: &[u8]) -> Option<ParsedUdp<'_>> {
@@ -97,8 +185,7 @@ pub fn parse_udp_packet(raw: &[u8]) -> Option<ParsedUdp<'_>> {
                 return None;
             }
             let udp = UdpPacket::new_checked(ip.payload()).ok()?;
-            if udp.checksum() == 0
-                || !udp.verify_checksum(&to_smol_ip(src_ip), &to_smol_ip(dst_ip))
+            if udp.checksum() == 0 || !udp.verify_checksum(&to_smol_ip(src_ip), &to_smol_ip(dst_ip))
             {
                 return None;
             }
@@ -224,5 +311,111 @@ pub fn parse_tcp_syn(raw: &[u8]) -> Option<TcpFourTuple> {
         })
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    fn make_dns_response_with_question(qname: &[u8], extra_payload_len: usize) -> Vec<u8> {
+        let mut msg = vec![
+            0x12, 0x34, // ID
+            0x81, 0x80, // QR=1, RD=1, RA=1, TC=0
+            0x00, 0x01, // QDCOUNT=1
+            0x00, 0x04, // ANCOUNT=4
+            0x00, 0x02, // NSCOUNT=2
+            0x00, 0x01, // ARCOUNT=1
+        ];
+        msg.extend_from_slice(qname);
+        msg.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]); // QTYPE=A, QCLASS=IN
+        msg.extend(std::iter::repeat(0xAA).take(extra_payload_len));
+        msg
+    }
+
+    #[test]
+    fn normalize_ip_maps_v4_mapped_v6() {
+        let mapped: IpAddr = "::ffff:198.18.5.10".parse().unwrap();
+        assert_eq!(
+            normalize_ip(mapped),
+            IpAddr::V4(Ipv4Addr::new(198, 18, 5, 10))
+        );
+
+        let plain_v6: IpAddr = "2606:4700::1111".parse().unwrap();
+        assert_eq!(
+            normalize_ip(plain_v6),
+            IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0, 0, 0, 0, 0, 0x1111))
+        );
+
+        let plain_v4 = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
+        assert_eq!(normalize_ip(plain_v4), plain_v4);
+    }
+
+    #[test]
+    fn max_udp_payload_accounts_for_ip_and_udp_headers() {
+        let v4 = IpAddr::V4(Ipv4Addr::new(198, 19, 0, 1));
+        let v6 = IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+        assert_eq!(max_udp_payload_for_mtu(1400, v4), 1372);
+        assert_eq!(max_udp_payload_for_mtu(1400, v6), 1352);
+        assert_eq!(max_udp_payload_for_mtu(10, v4), 0);
+    }
+
+    #[test]
+    fn truncate_dns_response_sets_tc_and_preserves_question() {
+        let qname = b"\x07example\x03com\x00";
+        let resp = make_dns_response_with_question(qname, 1400);
+        assert!(resp.len() > 1372);
+
+        let truncated = truncate_dns_response(&resp, 1372).expect("valid truncation");
+        assert!(truncated.len() <= 1372);
+        assert_eq!(truncated.len(), 12 + qname.len() + 4);
+        assert_eq!(&truncated[0..2], &[0x12, 0x34]); // ID preserved
+        assert_ne!(truncated[2] & 0x02, 0); // TC bit set
+        assert_eq!(truncated[2] & 0x81, 0x81); // QR & RD preserved
+        assert_eq!(u16::from_be_bytes([truncated[4], truncated[5]]), 1); // QDCOUNT preserved
+        assert_eq!(&truncated[6..12], &[0; 6]); // ANCOUNT/NSCOUNT/ARCOUNT zeroed
+        assert_eq!(&truncated[12..], &resp[12..12 + qname.len() + 4]);
+    }
+
+    #[test]
+    fn truncate_dns_response_passthrough_when_within_limit() {
+        let qname = b"\x07example\x03com\x00";
+        let resp = make_dns_response_with_question(qname, 100);
+        let out = truncate_dns_response(&resp, 1372).unwrap();
+        assert_eq!(out, resp);
+        assert_eq!(out[2] & 0x02, 0);
+    }
+
+    #[test]
+    fn truncate_dns_response_handles_malformed_and_short_packets_safely() {
+        assert_eq!(truncate_dns_response(&[], 1372), None);
+        assert_eq!(truncate_dns_response(&[0u8; 11], 1372), None);
+        assert_eq!(truncate_dns_response(&[0u8; 100], 11), None);
+
+        // Corrupted label length longer than packet falls back cleanly to 12-byte TC=1 header.
+        let mut malformed = vec![
+            0xab, 0xcd, 0x81, 0x80, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+        ];
+        malformed.push(60); // claims 60-byte label
+        malformed.extend(std::iter::repeat(b'a').take(1400));
+        // Overwrite with invalid label flags so dns_question_end returns None.
+        malformed[12] = 0x80;
+        let out = truncate_dns_response(&malformed, 1372).unwrap();
+        assert_eq!(out.len(), 12);
+        assert_ne!(out[2] & 0x02, 0);
+        assert_eq!(&out[4..12], &[0; 8]);
+
+        // Valid compression pointer in question section.
+        let mut compressed = vec![
+            0x01, 0x02, 0x81, 0x80, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x03, b'w',
+            b'w', b'w', 0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01,
+        ];
+        compressed.extend(std::iter::repeat(0).take(1400));
+        let out = truncate_dns_response(&compressed, 1372).unwrap();
+        assert_eq!(out.len(), 22);
+        assert_ne!(out[2] & 0x02, 0);
+        assert_eq!(u16::from_be_bytes([out[4], out[5]]), 1);
+        assert_eq!(&out[6..12], &[0; 6]);
     }
 }

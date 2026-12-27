@@ -187,8 +187,10 @@ export const settings = {
     label: "Автообновление",
     checkAction: "Проверить обновления",
     checkingAction: "Проверяем…",
+    checkingSub: "Запрашиваем актуальную версию на GitHub.",
     upToDate: (version: string) => `У вас последняя версия v${version}`,
     availableAction: (version: string) => `Доступна v${version} — Обновить`,
+    availableSub: (version: string) => `Вышла версия v${version} — можно обновиться.`,
     checkErrorTitle: "Не удалось проверить обновления",
   },
   rollback: {

@@ -67,12 +67,12 @@ export function UpdatesSection({
   const [rollbackOpen, setRollbackOpen] = useState(false);
 
   const versionSub = checkingUpdate
-    ? copy.updates.checkingAction
+    ? copy.updates.checkingSub
     : lastCheckError
       ? copy.updates.checkErrorTitle
       : updateInfo
         ? updateInfo.update_available
-          ? copy.updates.availableAction(updateInfo.latest_version)
+          ? copy.updates.availableSub(updateInfo.latest_version)
           : copy.updates.upToDate(updateInfo.current_version)
         : copy.rollback.currentSub;
 
@@ -108,6 +108,7 @@ export function UpdatesSection({
       <div className="zs-settings__subsection">
         <Rows>
           <Row
+            className="zs-row--wrap zs-settings__rollback-row"
             icon="info"
             title={
               <>
@@ -219,6 +220,7 @@ export function UpdatesSection({
                   return (
                     <Row
                       key={rel.version}
+                      className={isConfirming ? "zs-row--wrap zs-settings__rollback-row" : undefined}
                       icon="refresh"
                       title={
                         <span className="zs-settings__rollback-title">

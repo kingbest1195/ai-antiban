@@ -28,34 +28,19 @@ pub(super) fn node_to_mihomo_proxy(
 
     match node.protocol {
         ProxyProtocol::Zastava => {
-            let is_https = node.security == SecurityKind::Tls;
-            let entry = node.zastava_route.as_ref().and_then(|r| {
-                r.entries
-                    .iter()
-                    .find(|e| {
-                        e.host == node.server
-                            && e.port == node.port
-                            && e.username == node.username
-                            && e.sni == node.sni
-                            && (e.proto == crate::routing::EntryProto::Https) == is_https
-                    })
-                    .or_else(|| r.entries.first())
-            });
-            let proto = entry.map(|e| e.proto).unwrap_or(if is_https {
-                crate::routing::EntryProto::Https
-            } else {
-                crate::routing::EntryProto::Socks5
-            });
+            let proto = super::os_bypass_presets::resolve_zastava_entry_proto(node);
             match proto {
                 crate::routing::EntryProto::Socks5 => {
                     m.insert("type".to_string(), json!("socks5"));
                 }
                 crate::routing::EntryProto::Http => {
                     m.insert("type".to_string(), json!("http"));
+                    m.insert("udp".to_string(), json!(false));
                 }
                 crate::routing::EntryProto::Https => {
                     m.insert("type".to_string(), json!("http"));
                     m.insert("tls".to_string(), json!(true));
+                    m.insert("udp".to_string(), json!(false));
                     if let Some(sni) = &node.sni {
                         m.insert("sni".to_string(), json!(sni));
                     }

@@ -168,15 +168,45 @@ impl SidecarInner {
     }
 }
 
+/// Tracks consecutive watchdog `/version` probe failures before declaring tunnel dead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct WatchdogStreak {
+    consecutive_failures: u32,
+    threshold: u32,
+}
+
+impl WatchdogStreak {
+    pub(super) const DEFAULT_THRESHOLD: u32 = 5;
+
+    pub(super) fn new(threshold: u32) -> Self {
+        Self {
+            consecutive_failures: 0,
+            threshold: threshold.max(1),
+        }
+    }
+
+    pub(super) fn record_success(&mut self) {
+        self.consecutive_failures = 0;
+    }
+
+    /// Records a failed probe; returns `true` once consecutive failures reach `threshold`.
+    pub(super) fn record_failure(&mut self) -> bool {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        self.consecutive_failures >= self.threshold
+    }
+}
+
 pub(super) fn spawn_watchdog_task(
+    runtime_dir: PathBuf,
     inner: Arc<Mutex<SidecarInner>>,
     dns_journal: Arc<dyn TunnelDnsJournalPort>,
     poller: Arc<std::sync::Mutex<Option<PollerHandle>>>,
     callback: Arc<std::sync::Mutex<Option<TunnelStatusCallback>>>,
 ) -> JoinHandle<()> {
-    let probe_client = build_probe_client(Duration::from_millis(500));
+    let probe_client = build_probe_client(Duration::from_millis(1500));
     tokio::spawn(async move {
-        let (mut saw_pid_file, mut ticks, mut failures) = (false, 0u32, 0u32);
+        let (mut saw_pid_file, mut ticks) = (false, 0u32);
+        let mut streak = WatchdogStreak::new(WatchdogStreak::DEFAULT_THRESHOLD);
         loop {
             tokio::time::sleep(Duration::from_millis(200)).await;
             ticks = ticks.wrapping_add(1);
@@ -202,7 +232,7 @@ pub(super) fn spawn_watchdog_task(
                 } else if let Some(session) = g.helper_session.clone() {
                     if let Some(reason) = check_helper_liveness(&session, &mut saw_pid_file) {
                         exited = Some(g.apply_unexpected_exit(&reason));
-                    } else if ticks.is_multiple_of(5) {
+                    } else if ticks.is_multiple_of(10) {
                         probe_target = Some((session.controller_port, session.controller_secret));
                     }
                 } else {
@@ -213,22 +243,20 @@ pub(super) fn spawn_watchdog_task(
                 && let (Some(client), Some((port, secret))) = (probe_client.as_ref(), probe_target)
             {
                 if probe_controller_version(client, port, &secret).await {
-                    failures = 0;
-                } else {
-                    failures += 1;
-                    if failures >= 2 {
-                        let mut g = inner.lock().await;
-                        if g.intentional_stop || g.helper_session.is_none() {
-                            break;
-                        }
-                        exited = Some(g.apply_unexpected_exit(
-                            "elevated tunnel controller stopped responding",
-                        ));
+                    streak.record_success();
+                } else if streak.record_failure() {
+                    let mut g = inner.lock().await;
+                    if g.intentional_stop || g.helper_session.is_none() {
+                        break;
                     }
+                    exited = Some(
+                        g.apply_unexpected_exit("elevated tunnel controller stopped responding"),
+                    );
                 }
             }
             if let Some(ch) = exited {
                 abort_poller(&poller, false).await;
+                super::unix_orphan::remove_sidecar_pid_file(&runtime_dir);
                 emit_callback(&callback, ch);
                 let _ = dns_journal.rollback();
                 break;
@@ -314,15 +342,8 @@ pub(super) async fn abort_poller(
 pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession) -> bool {
     let meta = read_helper_pid_metadata(&session.pid_file);
     let _ = tokio::fs::write(&session.stop_flag_path, b"stop\n").await;
-    if let Some(client) = build_probe_client(Duration::from_millis(300)) {
-        let mut req = client.post(format!("http://127.0.0.1:{}/exit", session.controller_port));
-        if !session.controller_secret.is_empty() {
-            req = req.bearer_auth(&session.controller_secret);
-        }
-        let _ = req.send().await;
-    }
     let mut exited = false;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(6);
     while Instant::now() < deadline {
         let pid_gone = !session.pid_file.exists();
         let helper_dead = meta.as_ref().is_none_or(|m| {
@@ -356,5 +377,23 @@ pub(super) fn emit_callback(
         .cloned()
     {
         f(st);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WatchdogStreak;
+
+    #[test]
+    fn watchdog_streak_survives_four_failures_resets_and_triggers_on_fifth() {
+        let mut s = WatchdogStreak::new(WatchdogStreak::DEFAULT_THRESHOLD);
+        for _ in 0..4 {
+            assert!(!s.record_failure());
+        }
+        s.record_success();
+        for _ in 0..4 {
+            assert!(!s.record_failure());
+        }
+        assert!(s.record_failure());
     }
 }

@@ -5,8 +5,7 @@ use std::sync::atomic::Ordering;
 
 pub use super::tunnel::tunnel_library::{TunnelNodeSummaryDto, TunnelProfileSummaryDto};
 use super::tunnel::tunnel_library::{build_grouped_profile_summaries, persist_library_files};
-use super::tunnel::tunnel_nodes::TunnelNodeDto;
-use super::tunnel::tunnel_nodes::build_tunnel_node_dtos_from_merged;
+use super::tunnel::tunnel_nodes::{TunnelNodeDto, build_tunnel_node_dtos_from_merged};
 use super::tunnel::tunnel_pinning::{
     check_or_apply_strict_pin, detect_full_vpn_third_party_conflict, detect_macos_sysext_enabled,
     format_tunnel_error_ru,
@@ -16,7 +15,7 @@ use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy};
 use crate::tunnel::{
     TunnelActiveBackend, TunnelChannelStatus, TunnelError, TunnelLifecycleState,
-    default_ai_reset_hosts, fail_closed_snapshot_from, merge_library_nodes,
+    default_ai_reset_hosts, fail_closed_snapshot_from, merge_library_nodes, network_refresh,
     profile_store::set_tunnel_fail_closed, record_sidecar_sha256, set_active_mixed_port,
     set_active_tunnel_node, sync_active_mixed_port_from_status, verify_and_read_sidecar_sha256,
 };
@@ -77,7 +76,11 @@ pub async fn get_tunnel_status_core(
         .status()
         .await
         .map_err(|e| e.to_string())?;
-    sync_active_mixed_port_from_status(&backend_status);
+    let sleeping =
+        network_refresh::is_tunnel_sleeping() || network_refresh::is_wake_rebind_in_flight();
+    if !sleeping {
+        sync_active_mixed_port_from_status(&backend_status);
+    }
     let fail_closed_snap = fail_closed_snapshot_from(&data, guard);
 
     let lib = runtime
@@ -92,11 +95,9 @@ pub async fn get_tunnel_status_core(
     let node_count = merged.len();
     let active_prof = lib.active_profile();
     let profile_name = active_prof.map(|p| p.name.clone());
-    let source_url_present = active_prof.is_some_and(|p| {
-        p.source_url
-            .as_deref()
-            .is_some_and(|u| !u.trim().is_empty())
-    });
+    let source_url_present = active_prof
+        .and_then(|p| p.source_url.as_deref())
+        .is_some_and(|u| !u.trim().is_empty());
 
     let effective_backend = if data.v50.transport_mode == CoreTunnelTransportMode::PacCompat {
         TunnelActiveBackend::PacCompat
@@ -163,7 +164,9 @@ pub async fn get_tunnel_status_core(
         profile_name,
         node_count,
         integrity_error: backend_status.integrity_error,
-        fail_closed_active: backend_status.fail_closed_active || fail_closed_snap.is_blocked(),
+        fail_closed_active: backend_status.fail_closed_active
+            || fail_closed_snap.is_blocked()
+            || sleeping,
         active_node,
         available_nodes,
         last_error: backend_status.last_error,
@@ -228,11 +231,11 @@ pub(super) async fn start_tunnel_locked(
 
     let cfg = build_tunnel_config(state, guard, runtime).await;
 
-    // Clear suspension before starting while holding `lifecycle_lock` so concurrent
-    // resume/pause hooks cannot race into duplicate spawns or UAC prompts.
+    // Clear suspension before starting while holding `lifecycle_lock` to avoid duplicate spawns.
     runtime
         .suspended_by_fail_closed
         .store(false, Ordering::SeqCst);
+    network_refresh::clear_sleep_state();
 
     match runtime.backend().start(&cfg).await {
         Ok(()) => {}
@@ -261,10 +264,7 @@ pub(super) async fn start_tunnel_locked(
         }
     }
     runtime.desired_running.store(true, Ordering::SeqCst);
-    {
-        let mut w = state.write().await;
-        w.v50.tunnel_active_primary = true;
-    }
+    state.write().await.v50.tunnel_active_primary = true;
     let _ = state.save_async().await;
     crate::diagnostics::record(
         "tunnel:start",
@@ -290,18 +290,23 @@ pub(super) async fn start_tunnel_locked(
     get_tunnel_status_core(state, guard, runtime).await
 }
 
+fn clear_runtime_stop_flags(runtime: &TunnelRuntime) {
+    runtime.desired_running.store(false, Ordering::SeqCst);
+    runtime
+        .suspended_by_fail_closed
+        .store(false, Ordering::SeqCst);
+    network_refresh::clear_sleep_state();
+    set_active_mixed_port(None);
+    set_active_tunnel_node(None);
+}
+
 pub async fn stop_tunnel_core(
     state: &AppState,
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
 ) -> Result<TunnelStatusDto, String> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
-    runtime.desired_running.store(false, Ordering::SeqCst);
-    runtime
-        .suspended_by_fail_closed
-        .store(false, Ordering::SeqCst);
-    set_active_mixed_port(None);
-    set_active_tunnel_node(None);
+    clear_runtime_stop_flags(runtime);
     runtime
         .backend()
         .stop()
@@ -381,12 +386,7 @@ pub async fn set_tunnel_transport_mode_core(
     state.save_async().await.map_err(|e| e.to_string())?;
 
     if transport == CoreTunnelTransportMode::PacCompat {
-        runtime.desired_running.store(false, Ordering::SeqCst);
-        runtime
-            .suspended_by_fail_closed
-            .store(false, Ordering::SeqCst);
-        set_active_mixed_port(None);
-        set_active_tunnel_node(None);
+        clear_runtime_stop_flags(runtime);
         runtime.backend().stop().await.map_err(|e| e.to_string())?;
         set_tunnel_fail_closed(false);
     }
@@ -430,8 +430,8 @@ pub async fn select_tunnel_node_core_with_repin(
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
     hydrate_profile_if_needed(state, runtime).await;
 
-    let st = runtime
-        .backend()
+    let backend = runtime.backend();
+    let st = backend
         .status()
         .await
         .map_err(|e| format_tunnel_error_ru(&e))?;
@@ -468,14 +468,12 @@ pub async fn select_tunnel_node_core_with_repin(
     if st.state == TunnelLifecycleState::Running {
         if allow_repin || !st.available_nodes.iter().any(|n| n == trimmed) {
             let cfg = build_tunnel_config(state, guard, runtime).await;
-            runtime
-                .backend()
+            backend
                 .reload(&cfg)
                 .await
                 .map_err(|e| format_tunnel_error_ru(&e))?;
         }
-        runtime
-            .backend()
+        backend
             .select_node("ZASTAVA_PROXY", trimmed)
             .await
             .map_err(|e| format_tunnel_error_ru(&e))?;
@@ -484,16 +482,12 @@ pub async fn select_tunnel_node_core_with_repin(
 }
 
 pub async fn reset_ai_tunnel_connections_core(runtime: &TunnelRuntime) -> Result<usize, String> {
-    let st = runtime
-        .backend()
-        .status()
-        .await
-        .map_err(|e| e.to_string())?;
+    let backend = runtime.backend();
+    let st = backend.status().await.map_err(|e| e.to_string())?;
     if st.state != TunnelLifecycleState::Running {
         return Ok(0);
     }
-    runtime
-        .backend()
+    backend
         .reset_connections(&default_ai_reset_hosts())
         .await
         .map_err(|e| e.to_string())

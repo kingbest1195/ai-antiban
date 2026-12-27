@@ -219,11 +219,8 @@ async fn e2e_2_signed_macos_auto_unlocks_apple_ne_tunnel_and_sets_tun_elevated()
     let calls = ne_ctrl.start_calls();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].mixed_port, cfg.mixed_port);
-    assert_eq!(calls[0].mtu, 1500);
-    assert_eq!(
-        calls[0].dns_servers,
-        vec!["1.1.1.1".to_string(), "8.8.8.8".to_string()]
-    );
+    assert_eq!(calls[0].mtu, 1400);
+    assert!(calls[0].dns_servers.is_empty());
 
     let st = backend.status().await.unwrap();
     assert_eq!(st.state, TunnelLifecycleState::Running);

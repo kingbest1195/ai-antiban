@@ -2,11 +2,14 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::time::Duration;
 
+use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 const SOCKS5_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const TCP_KEEPALIVE_TIME: Duration = Duration::from_secs(60);
+const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const SOCKS5_VERSION: u8 = 0x05;
 const SOCKS5_AUTH_NONE: u8 = 0x00;
 const SOCKS5_CMD_CONNECT: u8 = 0x01;
@@ -15,16 +18,35 @@ const SOCKS5_ATYP_IPV4: u8 = 0x01;
 const SOCKS5_ATYP_DOMAIN: u8 = 0x03;
 const SOCKS5_ATYP_IPV6: u8 = 0x04;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Socks5Addr {
+    Ip(SocketAddr),
+    Domain(String, u16),
+}
+
+fn enable_tcp_keepalive(stream: &TcpStream) {
+    let keepalive = TcpKeepalive::new()
+        .with_time(TCP_KEEPALIVE_TIME)
+        .with_interval(TCP_KEEPALIVE_INTERVAL);
+    let sock_ref = SockRef::from(stream);
+    if sock_ref.set_tcp_keepalive(&keepalive).is_err() {
+        let _ = sock_ref.set_keepalive(true);
+    }
+}
+
 async fn open_socks5_control(mixed_port: u16) -> io::Result<TcpStream> {
     let proxy_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), mixed_port);
     let mut stream = timeout(SOCKS5_CONNECT_TIMEOUT, TcpStream::connect(proxy_addr))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "SOCKS5 connect timed out"))??;
     let _ = stream.set_nodelay(true);
+    enable_tcp_keepalive(&stream);
 
     // Method selection: VER=5, NMETHODS=1, METHOD=NO_AUTH (0x00)
     timeout(SOCKS5_CONNECT_TIMEOUT, async {
-        stream.write_all(&[SOCKS5_VERSION, 0x01, SOCKS5_AUTH_NONE]).await?;
+        stream
+            .write_all(&[SOCKS5_VERSION, 0x01, SOCKS5_AUTH_NONE])
+            .await?;
         let mut resp = [0u8; 2];
         stream.read_exact(&mut resp).await?;
         if resp[0] != SOCKS5_VERSION || resp[1] != SOCKS5_AUTH_NONE {
@@ -171,7 +193,7 @@ pub fn encode_socks5_udp_frame(dst: SocketAddr, payload: &[u8]) -> Vec<u8> {
 }
 
 /// Decodes a SOCKS5 UDP datagram (RFC 1928 §7). Fragmented packets (`FRAG != 0`) are dropped.
-pub fn decode_socks5_udp_frame(datagram: &[u8]) -> Option<(SocketAddr, &[u8])> {
+pub fn decode_socks5_udp_frame(datagram: &[u8]) -> Option<(Socks5Addr, &[u8])> {
     if datagram.len() < 4 || datagram[0] != 0 || datagram[1] != 0 || datagram[2] != 0 {
         return None;
     }
@@ -182,7 +204,34 @@ pub fn decode_socks5_udp_frame(datagram: &[u8]) -> Option<(SocketAddr, &[u8])> {
             }
             let ip = Ipv4Addr::new(datagram[4], datagram[5], datagram[6], datagram[7]);
             let port = u16::from_be_bytes([datagram[8], datagram[9]]);
-            Some((SocketAddr::V4(SocketAddrV4::new(ip, port)), &datagram[10..]))
+            Some((
+                Socks5Addr::Ip(SocketAddr::V4(SocketAddrV4::new(ip, port))),
+                &datagram[10..],
+            ))
+        }
+        SOCKS5_ATYP_DOMAIN => {
+            if datagram.len() < 5 {
+                return None;
+            }
+            let domain_len = datagram[4] as usize;
+            let addr_end = 5usize.checked_add(domain_len)?;
+            let header_end = addr_end.checked_add(2)?;
+            if domain_len == 0 || datagram.len() < header_end {
+                return None;
+            }
+            let domain = std::str::from_utf8(&datagram[5..addr_end]).ok()?;
+            let port = u16::from_be_bytes([datagram[addr_end], datagram[addr_end + 1]]);
+            if let Ok(ip) = domain.parse::<IpAddr>() {
+                Some((
+                    Socks5Addr::Ip(SocketAddr::new(ip, port)),
+                    &datagram[header_end..],
+                ))
+            } else {
+                Some((
+                    Socks5Addr::Domain(domain.to_string(), port),
+                    &datagram[header_end..],
+                ))
+            }
         }
         SOCKS5_ATYP_IPV6 => {
             if datagram.len() < 22 {
@@ -193,10 +242,83 @@ pub fn decode_socks5_udp_frame(datagram: &[u8]) -> Option<(SocketAddr, &[u8])> {
             let ip = Ipv6Addr::from(octets);
             let port = u16::from_be_bytes([datagram[20], datagram[21]]);
             Some((
-                SocketAddr::V6(SocketAddrV6::new(ip, port, 0, 0)),
+                Socks5Addr::Ip(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, 0))),
                 &datagram[22..],
             ))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_socks5_udp_frame_supports_ipv4_ipv6_and_domain() {
+        // IPv4
+        let v4 = [
+            0,
+            0,
+            0,
+            SOCKS5_ATYP_IPV4,
+            8,
+            8,
+            4,
+            4,
+            0x01,
+            0xbb,
+            b'h',
+            b'i',
+        ];
+        let (addr, payload) = decode_socks5_udp_frame(&v4).unwrap();
+        assert_eq!(addr, Socks5Addr::Ip("8.8.4.4:443".parse().unwrap()));
+        assert_eq!(payload, b"hi");
+
+        // IPv6
+        let mut v6 = vec![0, 0, 0, SOCKS5_ATYP_IPV6];
+        v6.extend_from_slice(&Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888).octets());
+        v6.extend_from_slice(&53u16.to_be_bytes());
+        v6.extend_from_slice(b"dns");
+        let (addr, payload) = decode_socks5_udp_frame(&v6).unwrap();
+        assert_eq!(
+            addr,
+            Socks5Addr::Ip("[2001:4860:4860::8888]:53".parse().unwrap())
+        );
+        assert_eq!(payload, b"dns");
+
+        // Domain hostname
+        let domain = b"example.com";
+        let mut dom = vec![0, 0, 0, SOCKS5_ATYP_DOMAIN, domain.len() as u8];
+        dom.extend_from_slice(domain);
+        dom.extend_from_slice(&443u16.to_be_bytes());
+        dom.extend_from_slice(b"ok");
+        let (addr, payload) = decode_socks5_udp_frame(&dom).unwrap();
+        assert_eq!(addr, Socks5Addr::Domain("example.com".to_string(), 443));
+        assert_eq!(payload, b"ok");
+
+        // Domain encoding a literal IP
+        let ip_dom = b"1.1.1.1";
+        let mut dom_ip = vec![0, 0, 0, SOCKS5_ATYP_DOMAIN, ip_dom.len() as u8];
+        dom_ip.extend_from_slice(ip_dom);
+        dom_ip.extend_from_slice(&53u16.to_be_bytes());
+        dom_ip.extend_from_slice(b"p");
+        let (addr, payload) = decode_socks5_udp_frame(&dom_ip).unwrap();
+        assert_eq!(addr, Socks5Addr::Ip("1.1.1.1:53".parse().unwrap()));
+        assert_eq!(payload, b"p");
+    }
+
+    #[test]
+    fn decode_socks5_udp_frame_rejects_malformed_and_fragmented() {
+        // Non-zero FRAG
+        assert!(decode_socks5_udp_frame(&[0, 0, 1, SOCKS5_ATYP_IPV4, 1, 2, 3, 4, 0, 53]).is_none());
+        // Truncated domain header / length
+        assert!(decode_socks5_udp_frame(&[0, 0, 0, SOCKS5_ATYP_DOMAIN]).is_none());
+        assert!(decode_socks5_udp_frame(&[0, 0, 0, SOCKS5_ATYP_DOMAIN, 0, 0, 53]).is_none());
+        assert!(decode_socks5_udp_frame(&[0, 0, 0, SOCKS5_ATYP_DOMAIN, 10, b'a', b'b']).is_none());
+        // Invalid UTF-8 in domain
+        assert!(
+            decode_socks5_udp_frame(&[0, 0, 0, SOCKS5_ATYP_DOMAIN, 2, 0xff, 0xfe, 0, 53]).is_none()
+        );
     }
 }

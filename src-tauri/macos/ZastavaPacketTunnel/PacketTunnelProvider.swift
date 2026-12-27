@@ -4,8 +4,13 @@ import Foundation
 import NetworkExtension
 
 private let kBundleIdentifier = "io.zastava.desktop.packet-tunnel"
-private let kDefaultMtu = 1500
+private let kDefaultMtu = 1400
+private let kTunnelDnsServer = "198.19.0.2"
 private let kSidecarWatchdogIntervalSec: TimeInterval = 2.0
+private let kSidecarWatchdogConnectTimeoutMs: Int32 = 1500
+private let kSidecarWatchdogFailureThreshold = 5
+private let kSidecarUdpDnsTimeoutMs: Int32 = 400
+private let kMaxOutboundWriteBatch = 64
 
 // MARK: - Wire Contract (mirrors src-tauri/src/tunnel/macos_ne_ipc_wire.rs)
 
@@ -15,9 +20,21 @@ private struct NeStartConfig: Equatable {
     let tunnelMode: String
     let excludedCidrs: [String]
     let mtu: UInt16
+    let enableIPv6: Bool
 
     var usesL3Tun: Bool {
         tunnelMode == "full_vpn_except_ru" && dnsPort > 0
+    }
+
+    func withExcludedCidrs(_ cidrs: [String]) -> NeStartConfig {
+        NeStartConfig(
+            mixedPort: mixedPort,
+            dnsPort: dnsPort,
+            tunnelMode: tunnelMode,
+            excludedCidrs: cidrs,
+            mtu: mtu,
+            enableIPv6: enableIPv6
+        )
     }
 }
 
@@ -25,6 +42,7 @@ private enum NeControlRequest {
     case start(sessionToken: String, config: NeStartConfig)
     case stop(sessionToken: String)
     case status(sessionToken: String)
+    case updateRoutes(sessionToken: String, excludedCidrs: [String])
 
     static func decode(from data: Data) throws -> NeControlRequest {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -49,14 +67,29 @@ private enum NeControlRequest {
             let excludedCidrs = (obj["excluded_cidrs"] as? [String]) ?? []
             let mtuVal = (obj["mtu"] as? NSNumber)?.intValue ?? kDefaultMtu
             let mtu = (mtuVal > 0 && mtuVal <= Int(UInt16.max)) ? UInt16(mtuVal) : UInt16(kDefaultMtu)
+            let enableIPv6 = (obj["enable_ipv6"] as? Bool) ?? false
+            // Note: `dns_servers` is accepted for wire backwards compatibility only;
+            // L3 FakeIP mode always binds the local virtual tunnel DNS (198.19.0.2).
             let cfg = NeStartConfig(
                 mixedPort: UInt16(portVal),
                 dnsPort: dnsPort,
                 tunnelMode: tunnelMode,
                 excludedCidrs: excludedCidrs,
-                mtu: mtu
+                mtu: mtu,
+                enableIPv6: enableIPv6
             )
             return .start(sessionToken: token, config: cfg)
+        case "update_routes":
+            let excludedCidrs: [String]
+            if let raw = obj["excluded_cidrs"] {
+                guard let list = raw as? [String] else {
+                    throw NeIpcError.invalidRequest("invalid excluded_cidrs")
+                }
+                excludedCidrs = list
+            } else {
+                excludedCidrs = []
+            }
+            return .updateRoutes(sessionToken: token, excludedCidrs: excludedCidrs)
         case "stop":
             return .stop(sessionToken: token)
         case "status":
@@ -70,6 +103,7 @@ private enum NeControlRequest {
 private enum NeControlResponse {
     case started(utunInterface: String)
     case stopped
+    case routesUpdated(count: Int)
     case status(running: Bool, utunInterface: String?, approvalRequired: Bool)
     case approvalRequired(message: String)
     case error(code: String, message: String)
@@ -81,6 +115,8 @@ private enum NeControlResponse {
             dict = ["type": "started", "utun_interface": utunInterface]
         case .stopped:
             dict = ["type": "stopped"]
+        case let .routesUpdated(count):
+            dict = ["type": "routes_updated", "count": count]
         case let .status(running, utunInterface, approvalRequired):
             dict = [
                 "type": "status",
@@ -179,17 +215,14 @@ private func detectActiveUtunInterface() -> String {
     return findZastavaUtunInterfaceOnce() ?? "utun-ne"
 }
 
-private func isLoopbackPortReachable(port: UInt16) -> Bool {
+private func isLoopbackPortReachable(port: UInt16, timeoutMs: Int32 = kSidecarWatchdogConnectTimeoutMs) -> Bool {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { return false }
     defer { close(fd) }
 
-    var tv = timeval(tv_sec: 0, tv_usec: 300_000)
-    _ = withUnsafePointer(to: &tv) {
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, $0, socklen_t(MemoryLayout<timeval>.size))
-    }
-    _ = withUnsafePointer(to: &tv) {
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, $0, socklen_t(MemoryLayout<timeval>.size))
+    let flags = fcntl(fd, F_GETFL, 0)
+    if flags >= 0 {
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
     }
 
     var addr = sockaddr_in()
@@ -203,7 +236,73 @@ private func isLoopbackPortReachable(port: UInt16) -> Bool {
             Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
         }
     }
-    return rc == 0
+    if rc == 0 {
+        return true
+    }
+    guard errno == EINPROGRESS else { return false }
+
+    var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+    let pollRc = poll(&pfd, 1, timeoutMs)
+    guard pollRc > 0, (pfd.revents & Int16(POLLOUT)) != 0 else {
+        return false
+    }
+    var soErr: Int32 = 0
+    var soLen = socklen_t(MemoryLayout<Int32>.size)
+    guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 else {
+        return false
+    }
+    return soErr == 0
+}
+
+private func isLoopbackUdpDnsReady(port: UInt16, timeoutMs: Int32 = kSidecarUdpDnsTimeoutMs) -> Bool {
+    guard port > 0 else { return true }
+    let fd = socket(AF_INET, SOCK_DGRAM, 0)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = port.bigEndian
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+    let connRc = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard connRc == 0 else { return false }
+
+    // Minimal DNS A query for `localhost.` to verify the UDP DNS listener is bound.
+    let probeQuery: [UInt8] = [
+        0x5A, 0x53, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x09, 0x6C, 0x6F, 0x63, 0x61, 0x6C, 0x68, 0x6F, 0x73, 0x74, 0x00,
+        0x00, 0x01, 0x00, 0x01,
+    ]
+    let sent = probeQuery.withUnsafeBytes { raw in
+        Darwin.send(fd, raw.baseAddress, raw.count, 0)
+    }
+    if sent < 0 {
+        return errno != ECONNREFUSED
+    }
+
+    var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    let pollRc = poll(&pfd, 1, timeoutMs)
+    if pollRc > 0 {
+        var buf = [UInt8](repeating: 0, count: 64)
+        let n = Darwin.recv(fd, &buf, buf.count, 0)
+        if n < 0 && errno == ECONNREFUSED {
+            return false
+        }
+        return true
+    }
+
+    var soErr: Int32 = 0
+    var soLen = socklen_t(MemoryLayout<Int32>.size)
+    if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 && soErr == ECONNREFUSED {
+        return false
+    }
+    return true
 }
 
 // MARK: - L3 Tun2Socks Relay Box
@@ -211,10 +310,14 @@ private func isLoopbackPortReachable(port: UInt16) -> Bool {
 private final class TunRelayBox: @unchecked Sendable {
     private let pushLock = NSLock()
     private let stateLock = NSLock()
+    private let pendingLock = NSLock()
     let writeQueue = DispatchQueue(label: "\(kBundleIdentifier).packet-write")
     weak var provider: PacketTunnelProvider?
     private var tunHandle: UnsafeMutableRawPointer?
     private var stopped = false
+    private var pendingPackets: [Data] = []
+    private var pendingProtocols: [NSNumber] = []
+    private var drainScheduled = false
 
     init(provider: PacketTunnelProvider) {
         self.provider = provider
@@ -248,9 +351,53 @@ private final class TunRelayBox: @unchecked Sendable {
 
     func enqueueWrite(data: Data, proto: NSNumber) {
         guard !isStopped else { return }
+        let shouldSchedule: Bool
+        pendingLock.lock()
+        pendingPackets.append(data)
+        pendingProtocols.append(proto)
+        if drainScheduled {
+            shouldSchedule = false
+        } else {
+            drainScheduled = true
+            shouldSchedule = true
+        }
+        pendingLock.unlock()
+
+        guard shouldSchedule else { return }
         writeQueue.async { [weak self] in
-            guard let self, !self.isStopped, let flow = self.provider?.packetFlow else { return }
-            flow.writePackets([data], withProtocols: [proto])
+            self?.drainPendingWrites()
+        }
+    }
+
+    private func drainPendingWrites() {
+        while true {
+            let stoppedNow = isStopped
+            pendingLock.lock()
+            if stoppedNow || pendingPackets.isEmpty {
+                pendingPackets.removeAll(keepingCapacity: false)
+                pendingProtocols.removeAll(keepingCapacity: false)
+                drainScheduled = false
+                pendingLock.unlock()
+                return
+            }
+            let count = min(pendingPackets.count, kMaxOutboundWriteBatch)
+            let batch: [Data]
+            let protos: [NSNumber]
+            if count == pendingPackets.count {
+                batch = pendingPackets
+                protos = pendingProtocols
+                pendingPackets.removeAll(keepingCapacity: true)
+                pendingProtocols.removeAll(keepingCapacity: true)
+            } else {
+                batch = Array(pendingPackets.prefix(count))
+                protos = Array(pendingProtocols.prefix(count))
+                pendingPackets.removeFirst(count)
+                pendingProtocols.removeFirst(count)
+            }
+            pendingLock.unlock()
+
+            guard let flow = provider?.packetFlow else { continue }
+            flow.writePackets(batch, withProtocols: protos)
         }
     }
 
@@ -258,6 +405,12 @@ private final class TunRelayBox: @unchecked Sendable {
         stateLock.lock()
         stopped = true
         stateLock.unlock()
+
+        pendingLock.lock()
+        pendingPackets.removeAll(keepingCapacity: false)
+        pendingProtocols.removeAll(keepingCapacity: false)
+        drainScheduled = false
+        pendingLock.unlock()
 
         pushLock.lock()
         let handle = tunHandle
@@ -286,6 +439,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var isTunnelRunning = false
     private var currentUtun: String?
     private var watchdogTimer: DispatchSourceTimer?
+    private var consecutiveWatchdogFailures = 0
+    private var defaultPathObservation: NSKeyValueObservation?
     private var tunBox: TunRelayBox?
     private var tunBoxOpaque: UnsafeMutableRawPointer?
 
@@ -295,17 +450,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         "172.16.0.0/12",
         "192.168.0.0/16",
         "169.254.0.0/16",
+        "100.64.0.0/10",
+        "224.0.0.0/4",
+        "255.255.255.255/32",
+        "17.0.0.0/8",
     ]
 
     private static let mandatoryExcludedV6Cidrs: [String] = [
         "::1/128",
         "fe80::/10",
         "fc00::/7",
+        "ff00::/8",
     ]
 
     private static let fullVpnExceptionList: [String] = [
         "localhost", "127.0.0.1", "::1", "*.local",
         "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+        "100.64.0.0/10", "224.0.0.0/4", "255.255.255.255/32", "17.0.0.0/8",
         "10.*", "192.168.*", "*.ru", "ru", "*.рф", "рф", "*.xn--p1ai", "xn--p1ai", "*.su", "su",
     ]
 
@@ -336,13 +497,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     ]
 
     deinit {
+        stopDefaultPathObserver()
         stopSidecarWatchdog()
         stopTun2Socks()
     }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         if let cfg = parseStartConfig(from: options) {
-            guard isLoopbackPortReachable(port: cfg.mixedPort) else {
+            guard isLoopbackPortReachable(port: cfg.mixedPort, timeoutMs: kSidecarWatchdogConnectTimeoutMs) else {
                 let err = NSError(
                     domain: kBundleIdentifier,
                     code: 503,
@@ -351,10 +513,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 completionHandler(err)
                 return
             }
+            if cfg.dnsPort > 0 && !isLoopbackUdpDnsReady(port: cfg.dnsPort) {
+                NSLog("ZastavaPacketTunnel startup warning: UDP dns_port %u refused probe", cfg.dnsPort)
+                if cfg.usesL3Tun {
+                    let err = NSError(
+                        domain: kBundleIdentifier,
+                        code: 503,
+                        userInfo: [NSLocalizedDescriptionKey: "loopback mihomo DNS 127.0.0.1:\(cfg.dnsPort)/udp is not reachable"]
+                    )
+                    completionHandler(err)
+                    return
+                }
+            }
             applyTunnelConfiguration(cfg) { [weak self] result in
                 switch result {
                 case .success:
-                    self?.startSidecarWatchdog(port: cfg.mixedPort)
+                    self?.startDefaultPathObserver()
+                    self?.startSidecarWatchdog(mixedPort: cfg.mixedPort, dnsPort: cfg.dnsPort)
                     completionHandler(nil)
                 case let .failure(err):
                     completionHandler(err)
@@ -373,6 +548,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        stopDefaultPathObserver()
         stopSidecarWatchdog()
         stopTun2Socks()
         stateQueue.sync {
@@ -407,9 +583,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func wake() {
         stateQueue.async { [weak self] in
-            guard let self, self.isTunnelRunning, let port = self.activeConfig?.mixedPort else { return }
-            if !isLoopbackPortReachable(port: port) {
-                self.failClosed(reason: "mihomo loopback proxy unavailable after wake")
+            guard let self, self.isTunnelRunning, let cfg = self.activeConfig else { return }
+            NSLog("ZastavaPacketTunnel wake: verifying loopback sidecar %u", cfg.mixedPort)
+            // Avoid spurious teardown right after sleep/wake; let consecutive watchdog threshold handle real loss.
+            if isLoopbackPortReachable(port: cfg.mixedPort, timeoutMs: kSidecarWatchdogConnectTimeoutMs)
+                && (cfg.dnsPort == 0 || isLoopbackUdpDnsReady(port: cfg.dnsPort))
+            {
+                self.consecutiveWatchdogFailures = 0
+            } else {
+                self.consecutiveWatchdogFailures += 1
+                NSLog(
+                    "ZastavaPacketTunnel wake probe failed (%d/%d)",
+                    self.consecutiveWatchdogFailures,
+                    kSidecarWatchdogFailureThreshold
+                )
             }
         }
     }
@@ -419,21 +606,33 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func handleControlRequest(_ request: NeControlRequest, reply: @escaping (NeControlResponse) -> Void) {
         switch request {
         case let .start(_, config):
-            guard isLoopbackPortReachable(port: config.mixedPort) else {
+            guard isLoopbackPortReachable(port: config.mixedPort, timeoutMs: kSidecarWatchdogConnectTimeoutMs) else {
                 reply(.error(code: "sidecar_unavailable", message: "loopback mihomo proxy 127.0.0.1:\(config.mixedPort) is not reachable"))
                 return
+            }
+            if config.dnsPort > 0 && !isLoopbackUdpDnsReady(port: config.dnsPort) {
+                NSLog("ZastavaPacketTunnel start warning: UDP dns_port %u refused probe", config.dnsPort)
+                if config.usesL3Tun {
+                    reply(.error(code: "sidecar_dns_unavailable", message: "loopback mihomo DNS 127.0.0.1:\(config.dnsPort)/udp is not reachable"))
+                    return
+                }
             }
             applyTunnelConfiguration(config) { [weak self] result in
                 switch result {
                 case let .success(utun):
-                    self?.startSidecarWatchdog(port: config.mixedPort)
+                    self?.startDefaultPathObserver()
+                    self?.startSidecarWatchdog(mixedPort: config.mixedPort, dnsPort: config.dnsPort)
                     reply(.started(utunInterface: utun))
                 case let .failure(err):
                     reply(.error(code: "apply_settings_failed", message: err.localizedDescription))
                 }
             }
 
+        case let .updateRoutes(_, excludedCidrs):
+            applyUpdatedRoutes(excludedCidrs, reply: reply)
+
         case .stop:
+            stopDefaultPathObserver()
             stopSidecarWatchdog()
             stopTun2Socks()
             stateQueue.sync {
@@ -449,6 +648,33 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .status:
             let snapshot = stateQueue.sync { (self.isTunnelRunning, self.currentUtun) }
             reply(.status(running: snapshot.0, utunInterface: snapshot.1, approvalRequired: false))
+        }
+    }
+
+    private func applyUpdatedRoutes(_ excludedCidrs: [String], reply: @escaping (NeControlResponse) -> Void) {
+        let current: NeStartConfig? = stateQueue.sync {
+            guard self.isTunnelRunning else { return nil }
+            return self.activeConfig
+        }
+        guard let current else {
+            reply(.error(code: "not_running", message: "packet tunnel is not running"))
+            return
+        }
+        let updated = current.withExcludedCidrs(excludedCidrs)
+        let settings = buildNetworkSettings(for: updated)
+        setTunnelNetworkSettings(settings) { [weak self] error in
+            if let error {
+                NSLog("ZastavaPacketTunnel update_routes failed: %@", error.localizedDescription)
+                reply(.error(code: "apply_settings_failed", message: error.localizedDescription))
+                return
+            }
+            self?.stateQueue.sync {
+                if self?.isTunnelRunning == true {
+                    self?.activeConfig = updated
+                }
+            }
+            NSLog("ZastavaPacketTunnel update_routes applied (%d excluded CIDRs)", excludedCidrs.count)
+            reply(.routesUpdated(count: excludedCidrs.count))
         }
     }
 
@@ -476,7 +702,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let excluded = (options["excluded_cidrs"] as? [String]) ?? []
         let mtuVal = (options["mtu"] as? NSNumber)?.intValue ?? kDefaultMtu
         let mtu = (mtuVal > 0 && mtuVal <= Int(UInt16.max)) ? UInt16(mtuVal) : UInt16(kDefaultMtu)
-        return NeStartConfig(mixedPort: UInt16(port), dnsPort: dnsPort, tunnelMode: mode, excludedCidrs: excluded, mtu: mtu)
+        let enableIPv6 = (options["enable_ipv6"] as? Bool) ?? false
+        return NeStartConfig(mixedPort: UInt16(port), dnsPort: dnsPort, tunnelMode: mode, excludedCidrs: excluded, mtu: mtu, enableIPv6: enableIPv6)
     }
 
     private func buildExcludedRoutes(from cidrs: [String]) -> [NEIPv4Route] {
@@ -518,12 +745,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             ipv4.excludedRoutes = excludedV4
             settings.ipv4Settings = ipv4
 
-            let ipv6 = NEIPv6Settings(addresses: ["fd00:198:19::1"], networkPrefixLengths: [126])
-            ipv6.includedRoutes = [NEIPv6Route.default()]
-            ipv6.excludedRoutes = buildExcludedV6Routes(from: config.excludedCidrs)
-            settings.ipv6Settings = ipv6
+            if config.enableIPv6 {
+                let ipv6 = NEIPv6Settings(addresses: ["fd00:198:19::1"], networkPrefixLengths: [126])
+                ipv6.includedRoutes = [NEIPv6Route.default()]
+                ipv6.excludedRoutes = buildExcludedV6Routes(from: config.excludedCidrs)
+                settings.ipv6Settings = ipv6
+            }
 
-            let dns = NEDNSSettings(servers: ["198.19.0.2"])
+            let dns = NEDNSSettings(servers: [kTunnelDnsServer])
             dns.matchDomains = [""]
             settings.dnsSettings = dns
             return settings
@@ -646,17 +875,73 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
-    private func startSidecarWatchdog(port: UInt16) {
+    private func startDefaultPathObserver() {
+        stopDefaultPathObserver()
+        let observation = observe(\.defaultPath, options: [.old, .new]) { [weak self] _, change in
+            guard let self else { return }
+            let oldStatus = change.oldValue??.status
+            let newStatus = change.newValue??.status
+            let pathDesc = change.newValue??.description ?? "nil"
+            NSLog(
+                "ZastavaPacketTunnel defaultPath transition: %@ -> %@ (%@)",
+                String(describing: oldStatus),
+                String(describing: newStatus),
+                pathDesc
+            )
+            self.stateQueue.async { [weak self] in
+                guard let self, self.isTunnelRunning else { return }
+                // Avoid spurious teardown on Wi-Fi/DHCP/interface handoffs; reset transient failures once usable.
+                if newStatus == .satisfied {
+                    self.consecutiveWatchdogFailures = 0
+                }
+            }
+        }
+        stateQueue.sync {
+            defaultPathObservation = observation
+        }
+    }
+
+    private func stopDefaultPathObserver() {
+        let obs: NSKeyValueObservation? = stateQueue.sync {
+            let current = defaultPathObservation
+            defaultPathObservation = nil
+            return current
+        }
+        obs?.invalidate()
+    }
+
+    private func startSidecarWatchdog(mixedPort: UInt16, dnsPort: UInt16) {
         stopSidecarWatchdog()
         let timer = DispatchSource.makeTimerSource(queue: stateQueue)
         timer.schedule(deadline: .now() + kSidecarWatchdogIntervalSec, repeating: kSidecarWatchdogIntervalSec)
         timer.setEventHandler { [weak self] in
             guard let self, self.isTunnelRunning else { return }
-            if !isLoopbackPortReachable(port: port) {
-                self.failClosed(reason: "loopback mihomo proxy 127.0.0.1:\(port) stopped responding")
+            let tcpOk = isLoopbackPortReachable(port: mixedPort, timeoutMs: kSidecarWatchdogConnectTimeoutMs)
+            let udpOk = dnsPort == 0 || isLoopbackUdpDnsReady(port: dnsPort)
+            if tcpOk && udpOk {
+                if self.consecutiveWatchdogFailures > 0 {
+                    NSLog(
+                        "ZastavaPacketTunnel watchdog recovered after %d failure(s)",
+                        self.consecutiveWatchdogFailures
+                    )
+                    self.consecutiveWatchdogFailures = 0
+                }
+                return
+            }
+            self.consecutiveWatchdogFailures += 1
+            let detail = !tcpOk ? "TCP 127.0.0.1:\(mixedPort)" : "UDP DNS 127.0.0.1:\(dnsPort)"
+            NSLog(
+                "ZastavaPacketTunnel watchdog probe failed for %@ (%d/%d)",
+                detail,
+                self.consecutiveWatchdogFailures,
+                kSidecarWatchdogFailureThreshold
+            )
+            if self.consecutiveWatchdogFailures >= kSidecarWatchdogFailureThreshold {
+                self.failClosed(reason: "loopback mihomo \(detail) stopped responding after \(kSidecarWatchdogFailureThreshold) consecutive failures")
             }
         }
         stateQueue.sync {
+            consecutiveWatchdogFailures = 0
             watchdogTimer = timer
         }
         timer.resume()
@@ -664,6 +949,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private func stopSidecarWatchdog() {
         stateQueue.sync {
+            consecutiveWatchdogFailures = 0
             watchdogTimer?.cancel()
             watchdogTimer = nil
         }
@@ -672,6 +958,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// Must be invoked strictly on `stateQueue`.
     private func failClosed(reason: String) {
         NSLog("ZastavaPacketTunnel fail-closed: %@", reason)
+        let pathObs = defaultPathObservation
+        defaultPathObservation = nil
+        pathObs?.invalidate()
+        consecutiveWatchdogFailures = 0
         watchdogTimer?.cancel()
         watchdogTimer = nil
         let (box, opaque) = (tunBox, tunBoxOpaque)

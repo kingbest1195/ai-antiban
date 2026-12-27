@@ -45,6 +45,7 @@ pub async fn run_engine(
     };
 
     let mut device = TunDevice::new(mtu);
+    let effective_mtu = device.mtu();
     let iface = build_interface(&mut device, smol_now());
     let shared = Rc::new(RefCell::new(StackShared {
         iface,
@@ -54,7 +55,7 @@ pub async fn run_engine(
         stack_notify: Rc::new(Notify::new()),
     }));
 
-    let mut udp_manager = UdpManager::new(mixed_port, dns_port, write_sink.clone());
+    let mut udp_manager = UdpManager::new(mixed_port, dns_port, effective_mtu, write_sink.clone());
     let stack_notify = Rc::clone(&shared.borrow().stack_notify);
 
     loop {
@@ -98,10 +99,10 @@ pub async fn run_engine(
                 let Some(first_pkt) = maybe_pkt else {
                     break;
                 };
-                process_incoming_packet(&shared, &mut udp_manager, mixed_port, first_pkt);
+                process_incoming_packet(&shared, &mut udp_manager, mixed_port, dns_port, first_pkt);
                 for _ in 0..63 {
                     match packet_rx.try_recv() {
-                        Ok(pkt) => process_incoming_packet(&shared, &mut udp_manager, mixed_port, pkt),
+                        Ok(pkt) => process_incoming_packet(&shared, &mut udp_manager, mixed_port, dns_port, pkt),
                         Err(_) => break,
                     }
                 }
@@ -115,7 +116,9 @@ pub async fn run_engine(
     let mut st = shared.borrow_mut();
     let handles: Vec<_> = st.active_tcp.values().copied().collect();
     for handle in handles {
-        st.sockets.get_mut::<smoltcp::socket::tcp::Socket>(handle).abort();
+        st.sockets
+            .get_mut::<smoltcp::socket::tcp::Socket>(handle)
+            .abort();
     }
     st.active_tcp.clear();
 }
@@ -124,6 +127,7 @@ fn process_incoming_packet(
     shared: &Rc<RefCell<StackShared>>,
     udp_manager: &mut UdpManager,
     mixed_port: u16,
+    dns_port: u16,
     pkt: Vec<u8>,
 ) {
     if let Some(udp) = parse_udp_packet(&pkt) {
@@ -132,7 +136,7 @@ fn process_incoming_packet(
     }
 
     if let Some(tuple) = parse_tcp_syn(&pkt) {
-        accept_syn_if_new(shared, tuple, mixed_port);
+        accept_syn_if_new(shared, tuple, mixed_port, dns_port);
     }
 
     shared.borrow_mut().device.enqueue_rx(pkt);

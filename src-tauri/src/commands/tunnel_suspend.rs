@@ -56,6 +56,18 @@ pub async fn suspend_tunnel_for_fail_closed(
     runtime
         .suspended_by_fail_closed
         .store(true, Ordering::SeqCst);
+    // On OS sleep without a hard kill-switch/pause/blocked gate, keep the elevated WinTun
+    // helper or macOS NE process alive to avoid UAC prompts on every wake while fail-closed
+    // remains armed until post-wake rebind validates the network.
+    let hard_block = data.manual_killswitch
+        || guard.is_some_and(|g| {
+            g.is_manual_killswitch() || g.is_paused() || g.any_provider_gate_blocked()
+        });
+    if crate::tunnel::network_refresh::is_os_sleep_active() && !hard_block {
+        crate::tunnel::network_refresh::set_tunnel_sleeping(true);
+        drop(data);
+        return get_tunnel_status_core(state, guard, runtime).await.ok();
+    }
     state.write().await.v50.tunnel_active_primary = false;
     let _ = runtime.backend().stop_keeping_fail_closed(reason).await;
     get_tunnel_status_core(state, guard, runtime).await.ok()
@@ -70,7 +82,9 @@ pub async fn resume_tunnel_if_eligible(
 ) -> Option<TunnelStatusDto> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
     if !runtime.suspended_by_fail_closed.load(Ordering::SeqCst) {
-        if let Ok(st) = runtime.backend().status().await
+        if !crate::tunnel::network_refresh::is_tunnel_sleeping()
+            && !crate::tunnel::network_refresh::is_wake_rebind_in_flight()
+            && let Ok(st) = runtime.backend().status().await
             && !matches!(
                 st.state,
                 TunnelLifecycleState::Error | TunnelLifecycleState::Quarantined
@@ -87,15 +101,67 @@ pub async fn resume_tunnel_if_eligible(
         runtime
             .suspended_by_fail_closed
             .store(false, Ordering::SeqCst);
+        crate::tunnel::network_refresh::clear_sleep_state();
         return None;
     }
     if fail_closed_snapshot_from(&data, guard).is_blocked() {
         return None;
     }
     drop(data);
-    let dto = start_tunnel_locked(state, guard, runtime, false)
+    // Keep-alive wake path: rebind in place if the backend survived sleep; only fall back to
+    // full `start_tunnel_locked()` restart when the sidecar/NE genuinely died during sleep.
+    let mut wake_guard = Some(crate::tunnel::network_refresh::enter_wake_rebind());
+    let was_sleeping = crate::tunnel::network_refresh::take_tunnel_sleeping();
+    if was_sleeping {
+        let cfg = super::build_tunnel_config(state, guard, runtime).await;
+        match crate::tunnel::network_refresh::handle_wake_or_network_change(
+            runtime.backend(),
+            &cfg,
+            "os_wake",
+        )
         .await
-        .ok()?;
+        {
+            crate::tunnel::network_refresh::NetworkRefreshAction::Rebound { .. } => {
+                runtime
+                    .suspended_by_fail_closed
+                    .store(false, Ordering::SeqCst);
+                if let Ok(st) = runtime.backend().status().await {
+                    sync_active_mixed_port_from_status(&st);
+                }
+                set_tunnel_fail_closed(false);
+                drop(wake_guard.take());
+                if let Some(g) = guard {
+                    g.wake();
+                }
+                return get_tunnel_status_core(state, guard, runtime).await.ok();
+            }
+            crate::tunnel::network_refresh::NetworkRefreshAction::Noop => {
+                crate::tunnel::network_refresh::set_tunnel_sleeping(true);
+                drop(wake_guard.take());
+                return get_tunnel_status_core(state, guard, runtime).await.ok();
+            }
+            crate::tunnel::network_refresh::NetworkRefreshAction::RestartRequired => {}
+        }
+    } else {
+        drop(wake_guard.take());
+    }
+    let dto = match start_tunnel_locked(state, guard, runtime, false).await {
+        Ok(dto) => dto,
+        Err(_) => {
+            if was_sleeping {
+                crate::tunnel::network_refresh::set_tunnel_sleeping(true);
+            }
+            return None;
+        }
+    };
+    let needs_post_wake_sync = wake_guard.take().is_some();
+    let dto = if needs_post_wake_sync && dto.state == "running" {
+        get_tunnel_status_core(state, guard, runtime)
+            .await
+            .unwrap_or(dto)
+    } else {
+        dto
+    };
     if dto.state == "running"
         && let Some(g) = guard
     {

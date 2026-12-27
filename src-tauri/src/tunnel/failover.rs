@@ -18,8 +18,10 @@ pub(super) use super::sidecar_setup::{
 use crate::core::pro_token::ProAccessStatus;
 use crate::state::FailoverPolicy;
 
-const DEFAULT_HEALTHCHECK_URL: &str = "https://www.gstatic.com/generate_204";
-const PRO_FAILOVER_INTERVAL_SECS: u64 = 30;
+pub const DEFAULT_HEALTHCHECK_URL: &str = "https://www.gstatic.com/generate_204";
+pub const FALLBACK_HEALTHCHECK_URL: &str = "https://cp.cloudflare.com/generate_204";
+pub const HEALTHCHECK_URLS: &[&str] = &[DEFAULT_HEALTHCHECK_URL, FALLBACK_HEALTHCHECK_URL];
+pub const PRO_FAILOVER_INTERVAL_SECS: u64 = 60;
 
 /// Transport resilience tier used to order Pro auto-failover chains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -293,6 +295,8 @@ pub fn build_failover_proxy_group_json(plan: &FailoverChainPlan) -> Value {
             "proxies": members,
             "url": plan.test_url,
             "interval": plan.interval_secs,
+            "lazy": true,
+            "max-failed-times": 3,
         })
     } else {
         json!({

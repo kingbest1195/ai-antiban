@@ -49,6 +49,7 @@ private enum HostCommand {
     case start(rawJson: String, rawData: Data, sessionToken: String)
     case stop(rawData: Data)
     case status(rawData: Data)
+    case updateRoutes(rawData: Data)
 }
 
 private final class RequestCompletion: @unchecked Sendable {
@@ -212,6 +213,8 @@ private func parseRequest(_ rawJson: String) -> Result<HostCommand, HostResponse
         return .success(.stop(rawData: lineData))
     case "status":
         return .success(.status(rawData: lineData))
+    case "update_routes":
+        return .success(.updateRoutes(rawData: lineData))
     default:
         return .failure(.error(code: "invalid_request", message: "unsupported request type: \(type)"))
     }
@@ -258,6 +261,10 @@ private func handleStart(
             let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
             proto.providerBundleIdentifier = kSysextBundleID
             proto.serverAddress = "127.0.0.1"
+            proto.excludeLocalNetworks = true
+            if #available(macOS 13.3, *) {
+                proto.excludeAPNs = true
+            }
             manager.protocolConfiguration = proto
             manager.localizedDescription = kTunnelDescription
             manager.isEnabled = true
@@ -442,6 +449,33 @@ private func handleStatus(rawData: Data, completion: RequestCompletion) {
     }
 }
 
+private func handleUpdateRoutes(rawData: Data, completion: RequestCompletion) {
+    NETunnelProviderManager.loadAllFromPreferences { managers, loadError in
+        if let loadError {
+            completion.finish(.error(code: "ne_load_failed", message: loadError.localizedDescription))
+            return
+        }
+        guard let manager = findZastavaManager(in: managers),
+              let session = manager.connection as? NETunnelProviderSession,
+              session.status == .connected
+        else {
+            completion.finish(.error(code: "not_running", message: "packet tunnel is not connected"))
+            return
+        }
+        do {
+            try session.sendProviderMessage(rawData) { responseData in
+                if let responseData {
+                    completion.finishRawJsonLine(responseData)
+                } else {
+                    completion.finish(.error(code: "empty_response", message: "no response from PacketTunnelProvider"))
+                }
+            }
+        } catch {
+            completion.finish(.error(code: "send_provider_message_failed", message: error.localizedDescription))
+        }
+    }
+}
+
 @_cdecl("zastava_ne_request_json")
 public func zastava_ne_request_json(
     _ requestJson: UnsafePointer<CChar>?,
@@ -474,6 +508,8 @@ public func zastava_ne_request_json(
             handleStop(rawData: rawData, completion: completion)
         case let .status(rawData):
             handleStatus(rawData: rawData, completion: completion)
+        case let .updateRoutes(rawData):
+            handleUpdateRoutes(rawData: rawData, completion: completion)
         }
     }
 

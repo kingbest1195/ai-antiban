@@ -200,7 +200,7 @@ fi
 chmod 0755 "$HOST_DYLIB"
 
 # Render Info.plist: resolve Xcode-style placeholders for direct swiftc bundling.
-APP_VERSION="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$REPO_ROOT/src-tauri/tauri.conf.json" 2>/dev/null || printf '5.0.0')"
+APP_VERSION="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$REPO_ROOT/src-tauri/tauri.conf.json" 2>/dev/null || printf '5.0.1')"
 
 node -e '
   const fs = require("fs");

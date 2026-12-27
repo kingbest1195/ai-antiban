@@ -136,6 +136,9 @@ impl SidecarCore {
             SidecarProcessHandle::ElevatedHelper(s) => (None, Some(s)),
         };
         let needs_watchdog = child.is_some() || helper_session.is_some();
+        if let Some(pid) = child.as_ref().and_then(|c| c.id()) {
+            super::unix_orphan::write_sidecar_pid_file(&self.runtime_dir, pid);
+        }
         let changed = {
             let mut g = self.inner.lock().await;
             g.status.state = TunnelLifecycleState::Running;
@@ -156,6 +159,7 @@ impl SidecarCore {
             g.take_changed()
         };
         self.emit(changed);
+        super::win_dns_recovery::flush_dns_resolver_cache_best_effort();
         if needs_watchdog {
             self.spawn_watchdog();
         }
@@ -164,6 +168,7 @@ impl SidecarCore {
 
     pub async fn handle_unexpected_exit(&self, reason: &str) -> Result<(), TunnelError> {
         abort_poller(&self.poller, false).await;
+        super::unix_orphan::remove_sidecar_pid_file(&self.runtime_dir);
         let changed = self.inner.lock().await.apply_unexpected_exit(reason);
         self.emit(changed);
         self.dns_journal.rollback()
@@ -171,6 +176,7 @@ impl SidecarCore {
 
     pub fn spawn_watchdog(&self) {
         let handle = spawn_watchdog_task(
+            self.runtime_dir.clone(),
             Arc::clone(&self.inner),
             Arc::clone(&self.dns_journal),
             Arc::clone(&self.poller),
@@ -215,6 +221,7 @@ impl SidecarCore {
             Err(err) => return Err(self.abort_if_fail_closed(err).await),
         };
         clash_api.put_config_force(&setup.yaml).await?;
+        super::win_dns_recovery::flush_dns_resolver_cache_best_effort();
         let changed = {
             let mut g = self.inner.lock().await;
             for fwd in g.forwarders.drain(..) {
@@ -332,9 +339,13 @@ impl SidecarCore {
         if let Some(path) = cfg_path {
             let _ = tokio::fs::remove_file(path).await;
         }
-        if helper_exited {
-            self.dns_journal.rollback()?;
+        super::unix_orphan::remove_sidecar_pid_file(&self.runtime_dir);
+        if !helper_exited {
+            eprintln!(
+                "[zastava] warning: elevated tunnel helper did not exit within timeout; forcing DNS journal rollback"
+            );
         }
+        self.dns_journal.rollback()?;
         Ok(())
     }
 }

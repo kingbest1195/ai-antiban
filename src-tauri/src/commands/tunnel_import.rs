@@ -351,7 +351,7 @@ pub async fn build_tunnel_config(
                 .cloned()
                 .filter(|s| !s.trim().is_empty())
         });
-    TunnelConfig {
+    let cfg = TunnelConfig {
         profile_id: data.v50.tunnel_profile_id.clone(),
         profile_name,
         nodes,
@@ -362,7 +362,7 @@ pub async fn build_tunnel_config(
         mixed_port,
         controller_port,
         dns_port: Some(dns_port),
-        primary_interface: None,
+        primary_interface: crate::tunnel::network_refresh::detect_primary_physical_interface(),
         controller_secret: runtime.controller_secret.clone(),
         tun_enabled,
         is_pro_allowed: pro_access.is_pro_allowed(),
@@ -381,5 +381,7 @@ pub async fn build_tunnel_config(
         bypass_ips: collect_route_bypass_ips(&data.routes),
         routing_rules: data.v50.routing_rules,
         geo_dir: runtime.runtime_dir_path(),
-    }
+    };
+    crate::tunnel::network_refresh::record_last_tunnel_config(&cfg);
+    cfg
 }

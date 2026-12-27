@@ -132,7 +132,10 @@ fn tcp_l3_syn_data_fin_roundtrip_via_socks5() {
         2,
     );
     run_tcp_roundtrip_case(
-        SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2)), 51002),
+        SocketAddr::new(
+            IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2)),
+            51002,
+        ),
         SocketAddr::new(
             IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0, 0, 0, 0, 0, 0x1111)),
             443,
@@ -157,8 +160,15 @@ fn udp_dns_53_roundtrip_ipv4_and_ipv6() {
 
     let (tx, rx) = mpsc::channel::<OutboundPkt>();
     let ctx = Box::into_raw(Box::new(tx));
-    let handle =
-        unsafe { zastava_tun_start(1080, dns_port, 1500, Some(test_write_cb), ctx as *mut c_void) };
+    let handle = unsafe {
+        zastava_tun_start(
+            1080,
+            dns_port,
+            1500,
+            Some(test_write_cb),
+            ctx as *mut c_void,
+        )
+    };
     assert!(!handle.is_null());
 
     let c4 = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 2)), 53001);
@@ -167,15 +177,24 @@ fn udp_dns_53_roundtrip_ipv4_and_ipv6() {
     unsafe { zastava_tun_push_packet(handle, q4.as_ptr(), q4.len(), 2) };
     let (f4, p4) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
     let (rs, rd, payload) = parse_verified_udp_reply(f4, &p4);
-    assert_eq!((rs, rd, payload.as_slice()), (d4, c4, b"\xab\xcdquery4:resolved".as_slice()));
+    assert_eq!(
+        (rs, rd, payload.as_slice()),
+        (d4, c4, b"\xab\xcdquery4:resolved".as_slice())
+    );
 
-    let c6 = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2)), 53002);
+    let c6 = SocketAddr::new(
+        IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2)),
+        53002,
+    );
     let d6 = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)), 53);
     let q6 = build_l3_udp(c6, d6, b"\x12\x34query6");
     unsafe { zastava_tun_push_packet(handle, q6.as_ptr(), q6.len(), 0) };
     let (f6, p6) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
     let (rs, rd, payload) = parse_verified_udp_reply(f6, &p6);
-    assert_eq!((rs, rd, payload.as_slice()), (d6, c6, b"\x12\x34query6:resolved".as_slice()));
+    assert_eq!(
+        (rs, rd, payload.as_slice()),
+        (d6, c6, b"\x12\x34query6:resolved".as_slice())
+    );
 
     unsafe {
         zastava_tun_stop(handle);
@@ -230,7 +249,10 @@ fn udp_non_53_socks5_udp_associate_roundtrip() {
 
     let (fam, pkt) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
     let (rs, rd, payload) = parse_verified_udp_reply(fam, &pkt);
-    assert_eq!((rs, rd, payload.as_slice()), (remote, client, b"udp-pong:quic-hello".as_slice()));
+    assert_eq!(
+        (rs, rd, payload.as_slice()),
+        (remote, client, b"udp-pong:quic-hello".as_slice())
+    );
 
     unsafe {
         zastava_tun_stop(handle);

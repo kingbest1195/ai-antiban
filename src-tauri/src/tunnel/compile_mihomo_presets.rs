@@ -9,7 +9,7 @@ use crate::state::{
     parse_network_port_pattern, validate_custom_rule,
 };
 
-const RU_DIRECT_DOMAIN_SUFFIXES: &[&str] = &[
+pub(super) const RU_DIRECT_DOMAIN_SUFFIXES: &[&str] = &[
     "ru",
     "su",
     "xn--p1ai",

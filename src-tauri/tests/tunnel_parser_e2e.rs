@@ -353,7 +353,7 @@ fn mihomo_compiler_prevents_yaml_injection_and_rewrites_outline_and_modes() {
     let root = parsed.as_mapping().unwrap();
 
     // Only expected top-level keys exist (malicious name could not inject new keys).
-    assert_eq!(root.len(), 11);
+    assert_eq!(root.len(), 17);
     let proxies = root["proxies"].as_sequence().unwrap();
     assert_eq!(proxies[0]["name"].as_str(), Some(malicious_name));
     assert_eq!(proxies[0]["server"].as_str(), Some("127.0.0.1"));
@@ -547,6 +547,8 @@ fn mihomo_compiler_emits_fragment_process_toggles_provider_groups_and_tun() {
             Some(true)
         )
     );
+    assert_eq!(tun["mtu"], 1400);
+    assert_eq!(tun["endpoint-independent-nat"], true);
     assert_eq!(
         tun["dns-hijack"],
         serde_json::json!(["any:53", "tcp://any:53"])

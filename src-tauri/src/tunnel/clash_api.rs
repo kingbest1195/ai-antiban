@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::backend::TunnelError;
+use super::failover::{DEFAULT_HEALTHCHECK_URL, FALLBACK_HEALTHCHECK_URL};
 
 const CLASH_API_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -371,7 +372,8 @@ impl ClashApiClient {
         Ok(())
     }
 
-    /// Measures latency (ms) of a single proxy node via `GET /proxies/{name}/delay`.
+    /// Measures latency (ms) of a single proxy node via `GET /proxies/{name}/delay`,
+    /// falling back from Google `generate_204` to Cloudflare `generate_204` if the primary probe fails.
     pub async fn test_proxy_delay(
         &self,
         proxy_name: &str,
@@ -384,11 +386,29 @@ impl ClashApiClient {
             ));
         }
         let clamped_timeout = timeout_ms.clamp(250, 15_000);
+        match self
+            .test_proxy_delay_url(trimmed, clamped_timeout, DEFAULT_HEALTHCHECK_URL)
+            .await
+        {
+            Ok(ms) => Ok(ms),
+            Err(primary_err) => self
+                .test_proxy_delay_url(trimmed, clamped_timeout, FALLBACK_HEALTHCHECK_URL)
+                .await
+                .map_err(|_| primary_err),
+        }
+    }
+
+    async fn test_proxy_delay_url(
+        &self,
+        trimmed: &str,
+        clamped_timeout: u32,
+        probe_url: &str,
+    ) -> Result<u32, TunnelError> {
         let mut url = self.endpoint_url(&["proxies", trimmed, "delay"])?;
         {
             let mut pairs = url.query_pairs_mut();
             pairs.append_pair("timeout", &clamped_timeout.to_string());
-            pairs.append_pair("url", "https://www.gstatic.com/generate_204");
+            pairs.append_pair("url", probe_url);
         }
         let req_timeout = Duration::from_millis(u64::from(clamped_timeout).saturating_add(1_500))
             .max(CLASH_API_TIMEOUT);

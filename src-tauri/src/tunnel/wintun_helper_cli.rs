@@ -64,19 +64,15 @@ pub fn build_tunnel_helper_params_with_parent(
     pid_file: &Path,
     parent_pid: Option<u32>,
 ) -> String {
-    let mut base = format!(
-        "--tunnel-helper --config \"{}\" --mihomo \"{}\" --controller-port {} --secret-file \"{}\" --journal \"{}\" --pid-file \"{}\"",
-        config.to_string_lossy(),
-        mihomo.to_string_lossy(),
+    super::wintun_helper_ops::build_helper_params_string(
+        config,
+        mihomo,
         controller_port,
-        secret_file.to_string_lossy(),
-        journal.to_string_lossy(),
-        pid_file.to_string_lossy(),
-    );
-    if let Some(pid) = parent_pid.filter(|&p| p > 0) {
-        base.push_str(&format!(" --parent-pid {pid}"));
-    }
-    base
+        secret_file,
+        journal,
+        pid_file,
+        parent_pid,
+    )
 }
 
 pub fn build_tunnel_helper_params(
@@ -238,7 +234,7 @@ pub fn run_tunnel_helper_with_hashes(
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
+        cmd.creation_flags(super::wintun_helper_ops::CREATE_NO_WINDOW_NEW_GROUP);
     }
     let mut child = cmd.spawn().map_err(|err| {
         let _ = journal.rollback();
@@ -264,15 +260,19 @@ pub fn run_tunnel_helper_with_hashes(
     let stop_flag = stop_flag_path_from_pid_file(&args.pid_file);
     loop {
         if stop_flag.exists() {
-            let _ = child.kill();
-            let _ = child.wait();
+            super::wintun_helper_ops::wait_or_terminate_child(
+                &mut child,
+                super::wintun_helper_ops::HELPER_GRACEFUL_STOP_TIMEOUT,
+            );
             break;
         }
         if let Some(ppid) = args.parent_pid
             && !is_parent_process_alive(ppid)
         {
-            let _ = child.kill();
-            let _ = child.wait();
+            super::wintun_helper_ops::wait_or_terminate_child(
+                &mut child,
+                super::wintun_helper_ops::HELPER_GRACEFUL_STOP_TIMEOUT,
+            );
             break;
         }
         match child.try_wait() {

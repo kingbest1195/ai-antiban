@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -11,15 +12,44 @@ use tokio::sync::{mpsc, Semaphore};
 use tokio::task::spawn_local;
 use tokio::time::{sleep, timeout};
 
-use crate::packet::{build_udp_reply, ParsedUdp};
-use crate::socks5::{decode_socks5_udp_frame, encode_socks5_udp_frame, socks5_udp_associate};
+use crate::packet::{
+    build_udp_reply, max_udp_payload_for_mtu, normalize_ip, truncate_dns_response, ParsedUdp,
+};
+use crate::socks5::{
+    decode_socks5_udp_frame, encode_socks5_udp_frame, socks5_udp_associate, Socks5Addr,
+};
 use crate::WriteSink;
 
-const MAX_CONCURRENT_DNS: usize = 256;
+const MAX_CONCURRENT_DNS: usize = 512;
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_UDP_SESSIONS: usize = 256;
+const MAX_UDP_SESSIONS: usize = 512;
 const UDP_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
-const UDP_QUEUE_CAPACITY: usize = 64;
+const UDP_QUEUE_CAPACITY: usize = 256;
+
+fn resolve_udp_reply_addr(
+    addr: Socks5Addr,
+    key_is_v6: bool,
+    last_dst: Option<SocketAddr>,
+) -> Option<SocketAddr> {
+    match addr {
+        Socks5Addr::Ip(sa) => {
+            let ip = normalize_ip(sa.ip());
+            if ip.is_ipv6() == key_is_v6 {
+                Some(SocketAddr::new(ip, sa.port()))
+            } else {
+                None
+            }
+        }
+        Socks5Addr::Domain(_, port) => last_dst.and_then(|dst| {
+            let ip = normalize_ip(dst.ip());
+            if dst.port() == port && ip.is_ipv6() == key_is_v6 {
+                Some(SocketAddr::new(ip, port))
+            } else {
+                None
+            }
+        }),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct UdpClientKey {
@@ -37,6 +67,7 @@ struct UdpNatEntry {
 pub struct UdpManager {
     mixed_port: u16,
     dns_port: u16,
+    mtu: usize,
     write_sink: WriteSink,
     dns_sem: Arc<Semaphore>,
     sessions: Rc<RefCell<HashMap<UdpClientKey, UdpNatEntry>>>,
@@ -44,10 +75,11 @@ pub struct UdpManager {
 }
 
 impl UdpManager {
-    pub fn new(mixed_port: u16, dns_port: u16, write_sink: WriteSink) -> Self {
+    pub fn new(mixed_port: u16, dns_port: u16, mtu: usize, write_sink: WriteSink) -> Self {
         Self {
             mixed_port,
             dns_port,
+            mtu,
             write_sink,
             dns_sem: Arc::new(Semaphore::new(MAX_CONCURRENT_DNS)),
             sessions: Rc::new(RefCell::new(HashMap::new())),
@@ -72,6 +104,7 @@ impl UdpManager {
         };
 
         let dns_port = self.dns_port;
+        let mtu = self.mtu;
         let write_sink = self.write_sink.clone();
         let query = pkt.payload.to_vec();
         let client_ip = pkt.src_ip;
@@ -91,9 +124,16 @@ impl UdpManager {
             let Ok(Ok((n, _))) = timeout(DNS_TIMEOUT, sock.recv_from(&mut buf)).await else {
                 return;
             };
-            if let Some(reply) =
-                build_udp_reply(dns_ip, 53, client_ip, client_port, &buf[..n])
-            {
+            let max_payload = max_udp_payload_for_mtu(mtu, client_ip);
+            let payload: Cow<'_, [u8]> = if n > max_payload {
+                let Some(truncated) = truncate_dns_response(&buf[..n], max_payload) else {
+                    return;
+                };
+                Cow::Owned(truncated)
+            } else {
+                Cow::Borrowed(&buf[..n])
+            };
+            if let Some(reply) = build_udp_reply(dns_ip, 53, client_ip, client_port, &payload) {
                 write_sink.send(&reply);
             }
         });
@@ -193,6 +233,7 @@ async fn run_udp_nat_session(
 
     let mut recv_buf = vec![0u8; 65535];
     let mut ctrl_buf = [0u8; 64];
+    let mut last_dst: Option<SocketAddr> = None;
     let idle_sleep = sleep(UDP_IDLE_TIMEOUT);
     tokio::pin!(idle_sleep);
 
@@ -202,6 +243,7 @@ async fn run_udp_nat_session(
                 let Some((dst, payload)) = maybe_pkt else {
                     break;
                 };
+                last_dst = Some(dst);
                 let frame = encode_socks5_udp_frame(dst, &payload);
                 if udp_sock.send_to(&frame, relay_addr).await.is_err() {
                     break;
@@ -218,10 +260,10 @@ async fn run_udp_nat_session(
                     break;
                 };
                 if let Some((remote_addr, data)) = decode_socks5_udp_frame(&recv_buf[..n]) {
-                    if remote_addr.is_ipv6() == key.is_v6 {
+                    if let Some(resolved) = resolve_udp_reply_addr(remote_addr, key.is_v6, last_dst) {
                         if let Some(pkt) = build_udp_reply(
-                            remote_addr.ip(),
-                            remote_addr.port(),
+                            resolved.ip(),
+                            resolved.port(),
                             key.src_ip,
                             key.src_port,
                             data,
@@ -250,4 +292,71 @@ async fn run_udp_nat_session(
     }
 
     cleanup();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv6Addr;
+
+    #[test]
+    fn udp_constants_match_h3_targets() {
+        assert!(MAX_CONCURRENT_DNS >= 512);
+        assert_eq!(MAX_UDP_SESSIONS, 512);
+        assert!(UDP_QUEUE_CAPACITY >= 256);
+    }
+
+    #[test]
+    fn resolve_udp_reply_addr_normalizes_v4_mapped_v6_and_handles_domain() {
+        // IPv4-mapped IPv6 matches IPv4 client session.
+        let mapped: SocketAddr = "[::ffff:8.8.4.4]:443".parse().unwrap();
+        assert_eq!(
+            resolve_udp_reply_addr(Socks5Addr::Ip(mapped), false, None),
+            Some("8.8.4.4:443".parse().unwrap())
+        );
+        // Must not match IPv6 client session after normalization.
+        assert_eq!(
+            resolve_udp_reply_addr(Socks5Addr::Ip(mapped), true, None),
+            None
+        );
+
+        // Plain IPv6 matches IPv6 session only.
+        let v6 = SocketAddr::new(
+            IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0, 0, 0, 0, 0, 0x1111)),
+            443,
+        );
+        assert_eq!(
+            resolve_udp_reply_addr(Socks5Addr::Ip(v6), true, None),
+            Some(v6)
+        );
+        assert_eq!(
+            resolve_udp_reply_addr(Socks5Addr::Ip(v6), false, None),
+            None
+        );
+
+        // ATYP_DOMAIN matches last_dst with same port & family.
+        let last: SocketAddr = "1.1.1.1:443".parse().unwrap();
+        assert_eq!(
+            resolve_udp_reply_addr(
+                Socks5Addr::Domain("one.one.one.one".into(), 443),
+                false,
+                Some(last)
+            ),
+            Some(last)
+        );
+        // Different port does not match.
+        assert_eq!(
+            resolve_udp_reply_addr(
+                Socks5Addr::Domain("one.one.one.one".into(), 80),
+                false,
+                Some(last)
+            ),
+            None
+        );
+        // No last_dst returns None safely.
+        assert_eq!(
+            resolve_udp_reply_addr(Socks5Addr::Domain("example.com".into(), 443), false, None),
+            None
+        );
+    }
 }

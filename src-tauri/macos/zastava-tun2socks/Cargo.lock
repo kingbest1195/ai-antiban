@@ -248,5 +248,6 @@ name = "zastava-tun2socks"
 version = "0.1.0"
 dependencies = [
  "smoltcp",
+ "socket2",
  "tokio",
 ]

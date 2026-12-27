@@ -463,7 +463,7 @@ impl StartupSteps for RealSteps {
                 }
                 crate::clean_room::win_tz_sandbox::recover_sandbox_tz_on_start(dir);
                 #[cfg(target_os = "windows")]
-                crate::tunnel::recover_stale_dns_journal_on_start(dir);
+                crate::tunnel::win_dns_recovery::recover_stale_dns_journal_on_start(dir);
             }
             None => eprintln!("Застава: каталог данных недоступен, восстановление отложено"),
         }

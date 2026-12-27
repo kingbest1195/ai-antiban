@@ -16,10 +16,13 @@ pub mod integrity;
 pub mod macos_ne_backend;
 pub mod macos_ne_ipc;
 mod macos_ne_ipc_wire;
+mod macos_ne_routes;
 mod macos_ne_watchdog;
 #[cfg(target_os = "macos")]
 mod macos_signing_ffi;
 pub mod macos_signing_gate;
+pub mod network_refresh;
+pub mod os_bypass_presets;
 pub mod outline_prefix;
 pub mod parser;
 pub mod profile_library;
@@ -30,10 +33,14 @@ mod sidecar_core;
 mod sidecar_core_helpers;
 mod sidecar_ops;
 mod sidecar_setup;
+mod unix_orphan;
+mod unix_proc_path;
 pub mod win_dns_journal;
+pub mod win_dns_recovery;
 pub mod wintun_backend;
 mod wintun_elevation;
 mod wintun_helper_cli;
+mod wintun_helper_ops;
 
 pub use backend::{
     DEFAULT_AI_RESET_HOSTS, FailClosedSnapshot, NoopDnsJournal, TunnelActiveBackend, TunnelBackend,
@@ -46,9 +53,10 @@ pub use compile_mihomo::{
 };
 pub(crate) use compile_mihomo_rules::collect_route_bypass_ips;
 pub use failover::{
-    FailoverChainPlan, FailoverTier, build_failover_chain, build_failover_chain_for_config,
-    build_failover_chain_with_exits, build_failover_proxy_group_json, classify_node_tier,
-    resolve_channel_status,
+    DEFAULT_HEALTHCHECK_URL, FALLBACK_HEALTHCHECK_URL, FailoverChainPlan, FailoverTier,
+    HEALTHCHECK_URLS, PRO_FAILOVER_INTERVAL_SECS, build_failover_chain,
+    build_failover_chain_for_config, build_failover_chain_with_exits,
+    build_failover_proxy_group_json, classify_node_tier, resolve_channel_status,
 };
 pub use geo_assets::{
     GEOIP_DOWNLOAD_URL, GEOIP_FILE_NAME, GEOSITE_DOWNLOAD_URL, GEOSITE_FILE_NAME,

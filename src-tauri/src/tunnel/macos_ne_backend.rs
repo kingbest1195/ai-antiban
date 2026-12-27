@@ -17,7 +17,10 @@ use super::backend::{
 };
 use super::integrity::EMBEDDED_MIHOMO_SHA256;
 use super::macos_ne_ipc::{
-    InProcessNeHostController, MacOsNeController, NeControlResponse, NeStartParams,
+    InProcessNeHostController, MacOsNeController, NeControlResponse, resolve_ne_host_dylib_path,
+};
+use super::macos_ne_routes::{
+    build_ne_start_params, sync_ne_routes_on_reload, tunnel_mode_wire_name,
 };
 use super::macos_ne_watchdog::{
     NeActiveState, check_ne_watchdog_healthy, decorate_status_with,
@@ -31,7 +34,6 @@ use super::macos_signing_gate::{macos_tun_capabilities_in_dir, resolve_macos_sid
 use super::sidecar::MihomoSidecarManager;
 use crate::state::{CoreTunnelMode, CoreTunnelTransportMode};
 
-const DEFAULT_NE_MTU: u16 = 1500;
 const DEFAULT_READINESS_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_WATCHDOG_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_NE_BG_WATCHDOG_INTERVAL: Duration = Duration::from_secs(3);
@@ -40,6 +42,7 @@ const DEFAULT_NE_BG_WATCHDOG_INTERVAL: Duration = Duration::from_secs(3);
 pub struct AppleNeTunnelBackend {
     inner: Arc<MihomoSidecarManager>,
     controller: Arc<dyn MacOsNeController>,
+    ne_host_dylib_path: Option<PathBuf>,
     gate_probe: Arc<dyn Fn() -> TunnelCapabilities + Send + Sync>,
     primary_iface_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     third_party_vpn_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
@@ -58,11 +61,13 @@ impl AppleNeTunnelBackend {
         if let Some(sha) = EMBEDDED_MIHOMO_SHA256 {
             inner = inner.with_expected_sha256(sha);
         }
+        let ne_host_dylib_path = Some(resolve_ne_host_dylib_path(&sidecar_dir));
         let controller = Arc::new(InProcessNeHostController::for_exe_dir(&sidecar_dir));
         let gate_dir = sidecar_dir;
         Self {
             inner: Arc::new(inner),
             controller,
+            ne_host_dylib_path,
             gate_probe: Arc::new(move || macos_tun_capabilities_in_dir(&gate_dir)),
             primary_iface_probe: Arc::new(detect_primary_physical_interface),
             third_party_vpn_probe: Arc::new(detect_competing_third_party_vpn),
@@ -99,6 +104,7 @@ impl AppleNeTunnelBackend {
     }
     pub fn with_controller(mut self, controller: Arc<dyn MacOsNeController>) -> Self {
         self.controller = controller;
+        self.ne_host_dylib_path = None;
         self
     }
     pub fn with_gate_probe(
@@ -225,16 +231,18 @@ impl AppleNeTunnelBackend {
         g.utun_interface = None;
         g.fallback_notice = None;
         g.last_watchdog_check = None;
+        g.last_excluded_cidrs.clear();
         was_active
     }
 
-    fn mark_ne_active(&self, utun_interface: String) {
+    fn mark_ne_active(&self, utun_interface: String, excluded_cidrs: Vec<String>) {
         {
             let mut g = self.ne_state.lock().unwrap_or_else(|e| e.into_inner());
             g.active = true;
             g.utun_interface = Some(utun_interface);
             g.fallback_notice = None;
             g.last_watchdog_check = Some(Instant::now());
+            g.last_excluded_cidrs = excluded_cidrs;
         }
         self.spawn_ne_watchdog();
     }
@@ -295,14 +303,8 @@ impl AppleNeTunnelBackend {
         } else {
             Vec::new()
         };
-        let params = NeStartParams {
-            mixed_port: cfg.mixed_port,
-            dns_port: cfg.dns_port,
-            tunnel_mode: tunnel_mode_wire_name(cfg.mode).to_string(),
-            excluded_cidrs: build_ne_excluded_cidrs_with_resolved(cfg, &resolved_ips),
-            dns_servers: vec!["1.1.1.1".to_string(), "8.8.8.8".to_string()],
-            mtu: DEFAULT_NE_MTU,
-        };
+        let params = build_ne_start_params(cfg, &resolved_ips);
+        let initial_excluded_cidrs = params.excluded_cidrs.clone();
         match self.controller.start_ne(params).await {
             Ok(NeControlResponse::Started { utun_interface }) => {
                 crate::diagnostics::record(
@@ -312,7 +314,7 @@ impl AppleNeTunnelBackend {
                         tunnel_mode_wire_name(cfg.mode)
                     ),
                 );
-                self.mark_ne_active(utun_interface);
+                self.mark_ne_active(utun_interface, initial_excluded_cidrs);
             }
             Ok(NeControlResponse::Status {
                 running: true,
@@ -321,7 +323,7 @@ impl AppleNeTunnelBackend {
             }) => {
                 let iface = utun_interface.unwrap_or_else(|| "utun".to_string());
                 crate::diagnostics::record("tunnel:ne", &format!("NE already active on {iface}"));
-                self.mark_ne_active(iface);
+                self.mark_ne_active(iface, initial_excluded_cidrs);
             }
             Ok(NeControlResponse::ApprovalRequired { message }) => {
                 crate::diagnostics::record(
@@ -384,6 +386,7 @@ impl AppleNeTunnelBackend {
         }
         if res.is_ok() && self.is_ne_active() {
             let _ = self.ensure_watchdog_healthy().await;
+            sync_ne_routes_on_reload(cfg, &self.ne_state, self.ne_host_dylib_path.as_deref()).await;
         }
         res
     }
@@ -470,13 +473,6 @@ impl TunnelBackend for AppleNeTunnelBackend {
     }
     fn set_status_callback(&self, callback: TunnelStatusCallback) {
         AppleNeTunnelBackend::set_status_callback(self, callback);
-    }
-}
-
-fn tunnel_mode_wire_name(mode: CoreTunnelMode) -> &'static str {
-    match mode {
-        CoreTunnelMode::SmartAiTunnel => "smart_ai_tunnel",
-        CoreTunnelMode::FullVpnExceptRu => "full_vpn_except_ru",
     }
 }
 

@@ -20,8 +20,9 @@ smoltcp = { version = "0.14.0", default-features = false, features = [
     "fragmentation-buffer-size-4096",
     "reassembly-buffer-size-4096",
     "socket-tcp",
-    "auto-icmp-echo-reply",
+    "socket-tcp-cubic",
 ] }
+socket2 = "0.6"
 tokio = { version = "1", features = [
     "rt",
     "net",

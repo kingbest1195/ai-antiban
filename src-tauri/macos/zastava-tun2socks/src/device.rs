@@ -18,6 +18,10 @@ impl TunDevice {
         }
     }
 
+    pub fn mtu(&self) -> usize {
+        self.mtu
+    }
+
     pub fn enqueue_rx(&mut self, packet: Vec<u8>) {
         self.rx_queue.push_back(packet);
     }
@@ -57,8 +61,14 @@ impl TxToken for TunTxToken<'_> {
 }
 
 impl Device for TunDevice {
-    type RxToken<'a> = TunRxToken where Self: 'a;
-    type TxToken<'a> = TunTxToken<'a> where Self: 'a;
+    type RxToken<'a>
+        = TunRxToken
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = TunTxToken<'a>
+    where
+        Self: 'a;
 
     fn receive(&mut self, _timestamp: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
         let packet = self.rx_queue.pop_front()?;
@@ -81,5 +91,25 @@ impl Device for TunDevice {
         caps.medium = Medium::Ip;
         caps.max_transmission_unit = self.mtu;
         caps
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tun_device_caps_mtu_at_1400_and_clamps_bounds() {
+        let dev = TunDevice::new(1400);
+        assert_eq!(dev.mtu(), 1400);
+        assert_eq!(dev.capabilities().max_transmission_unit, 1400);
+
+        let low = TunDevice::new(100);
+        assert_eq!(low.mtu(), 576);
+        assert_eq!(low.capabilities().max_transmission_unit, 576);
+
+        let high = TunDevice::new(90000);
+        assert_eq!(high.mtu(), 65535);
+        assert_eq!(high.capabilities().max_transmission_unit, 65535);
     }
 }

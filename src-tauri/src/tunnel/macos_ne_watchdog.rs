@@ -11,6 +11,7 @@ use super::backend::{
     TunnelStatus, TunnelStatusCallback,
 };
 use super::macos_ne_ipc::{MacOsNeController, NeControlResponse};
+use super::os_bypass_presets::OS_DIRECT_CIDRS;
 use super::sidecar::MihomoSidecarManager;
 
 const DNS_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -21,6 +22,7 @@ pub(super) struct NeActiveState {
     pub utun_interface: Option<String>,
     pub fallback_notice: Option<String>,
     pub last_watchdog_check: Option<Instant>,
+    pub last_excluded_cidrs: Vec<String>,
 }
 
 pub(super) fn set_ne_fallback(ne_state: &Mutex<NeActiveState>, reason: impl Into<String>) {
@@ -139,17 +141,7 @@ pub fn build_ne_excluded_cidrs_with_resolved(
     cfg: &TunnelConfig,
     resolved_ips: &[IpAddr],
 ) -> Vec<String> {
-    let mut cidrs = vec![
-        "127.0.0.0/8".into(),
-        "10.0.0.0/8".into(),
-        "172.16.0.0/12".into(),
-        "192.168.0.0/16".into(),
-        "169.254.0.0/16".into(),
-        "100.64.0.0/10".into(),
-        "::1/128".into(),
-        "fc00::/7".into(),
-        "fe80::/10".into(),
-    ];
+    let mut cidrs: Vec<String> = OS_DIRECT_CIDRS.iter().map(|&s| s.to_string()).collect();
     let push_ip = |cidrs: &mut Vec<String>, ip: IpAddr| {
         if !ip.is_loopback() && !ip.is_unspecified() {
             let cidr = match ip {

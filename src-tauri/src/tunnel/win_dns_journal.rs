@@ -296,7 +296,7 @@ impl WindowsDnsJournal {
         read_snapshot_file(&self.journal_path)
     }
 }
-fn read_snapshot_file(path: &Path) -> Result<Option<DnsJournalSnapshot>, TunnelError> {
+pub(super) fn read_snapshot_file(path: &Path) -> Result<Option<DnsJournalSnapshot>, TunnelError> {
     let raw = match fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -436,8 +436,8 @@ pub fn is_access_denied_error(err: &TunnelError) -> bool {
 
 pub fn build_rollback_dns_journal_params(journal_path: &Path) -> String {
     format!(
-        "--rollback-dns-journal --journal \"{}\"",
-        journal_path.to_string_lossy()
+        "--rollback-dns-journal --journal {}",
+        super::wintun_helper_ops::quote_windows_arg(&journal_path.to_string_lossy())
     )
 }
 

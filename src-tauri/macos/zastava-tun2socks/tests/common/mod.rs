@@ -14,12 +14,7 @@ pub type OutboundPkt = (i32, Vec<u8>);
 ///
 /// # Safety
 /// `ctx` must be a valid pointer to `Sender<OutboundPkt>`, and `data` must be valid for `len` bytes.
-pub unsafe extern "C" fn test_write_cb(
-    ctx: *mut c_void,
-    data: *const u8,
-    len: usize,
-    family: i32,
-) {
+pub unsafe extern "C" fn test_write_cb(ctx: *mut c_void, data: *const u8, len: usize, family: i32) {
     let tx = &*(ctx as *const Sender<OutboundPkt>);
     let bytes = std::slice::from_raw_parts(data, len).to_vec();
     let _ = tx.send((family, bytes));
@@ -62,7 +57,12 @@ pub fn build_l3_tcp(
             let mut ip_pkt = Ipv4Packet::new_unchecked(&mut buf);
             ip_repr.emit(&mut ip_pkt, &caps);
             let mut tcp_pkt = TcpPacket::new_unchecked(ip_pkt.payload_mut());
-            tcp_repr.emit(&mut tcp_pkt, &IpAddress::Ipv4(s), &IpAddress::Ipv4(d), &caps);
+            tcp_repr.emit(
+                &mut tcp_pkt,
+                &IpAddress::Ipv4(s),
+                &IpAddress::Ipv4(d),
+                &caps,
+            );
             buf
         }
         (IpAddr::V6(s), IpAddr::V6(d)) => {
@@ -77,7 +77,12 @@ pub fn build_l3_tcp(
             let mut ip_pkt = Ipv6Packet::new_unchecked(&mut buf);
             ip_repr.emit(&mut ip_pkt);
             let mut tcp_pkt = TcpPacket::new_unchecked(ip_pkt.payload_mut());
-            tcp_repr.emit(&mut tcp_pkt, &IpAddress::Ipv6(s), &IpAddress::Ipv6(d), &caps);
+            tcp_repr.emit(
+                &mut tcp_pkt,
+                &IpAddress::Ipv6(s),
+                &IpAddress::Ipv6(d),
+                &caps,
+            );
             buf
         }
         _ => panic!("mismatched IP families"),

@@ -306,5 +306,6 @@ fn e2e_p1_8_p2_9_tun_emits_direct_bypass_for_all_literal_ip_nodes_and_tcp_dns_hi
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert!(!off_rules.contains(&"IP-CIDR,185.10.10.11/32,DIRECT,no-resolve"));
+    assert!(off_rules.contains(&"IP-CIDR,185.10.10.11/32,DIRECT,no-resolve"));
+    assert!(off_rules.contains(&"DOMAIN,edge.example.com,DIRECT"));
 }

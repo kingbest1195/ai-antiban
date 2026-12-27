@@ -83,7 +83,7 @@ export const V4_SHELL_COPY = {
   freeClientFooterNote: "Застава бесплатна",
   localRuntimeNote: "Работает локально",
   compactFooterNote: "Бесплатно · локально",
-  defaultVersion: "5.0.0",
+  defaultVersion: "5.0.1",
   settingsFreeNoteTitle: "Застава всегда бесплатна",
   settingsFreeNoteText: "Вся защита открыта без подписок — денег за клиент не берём. Работает локально: чаты не читаются, трафик не уходит на наши серверы.",
   supportFreeNoteTitle: "Застава всегда бесплатна",

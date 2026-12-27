@@ -465,7 +465,6 @@ pub(super) fn terminate_orphaned_mihomo_in_dir(tunnel_dir: &Path) {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(super) fn terminate_orphaned_mihomo_in_dir(_tunnel_dir: &Path) {
-    // On Unix, sidecar processes are killed directly via Child::kill() in MihomoSidecarManager::stop()
-    // and kill_on_drop(true) when Zastava exits.
+pub(super) fn terminate_orphaned_mihomo_in_dir(tunnel_dir: &Path) {
+    super::unix_orphan::terminate_orphaned_mihomo_in_dir(tunnel_dir);
 }

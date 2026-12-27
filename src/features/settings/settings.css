@@ -32,7 +32,14 @@
 .zs-settings__danger{margin-top:var(--space-3)}
 .zs-settings__source{margin:var(--space-3) 0 0}
 .zs-settings__rollback-title{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
-.zs-settings__rollback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.zs-settings__rollback-row .zs-row__body{flex:1 1 260px;min-width:min(260px,100%)}
+.zs-settings__rollback-row .zs-row__trail{flex:1 1 100%;max-width:100%;margin-left:0;justify-content:flex-start;padding-left:calc(var(--space-8) + var(--space-3))}
+.zs-settings__rollback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);max-width:100%}
+.zs-settings__rollback-actions .zs-btn{min-height:28px}
+.za-win--compact .zs-settings__rollback-row .zs-row__body{flex:1 1 160px;min-width:0}
+.za-win--compact .zs-settings__rollback-row .zs-row__trail{padding-left:0;width:100%}
+.za-win--compact .zs-settings__rollback-actions{width:100%;justify-content:flex-start}
+.za-win--compact .zs-settings__rollback-actions .zs-btn{height:auto;min-height:28px;white-space:normal;text-align:center}
 .zs-settings__exc-actions{margin-top:var(--space-2);display:flex;justify-content:flex-end}
 .zs-settings__tg-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .zs-settings__tg-code{flex:0 0 144px;width:144px;height:28px;padding:0 var(--space-2);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
@@ -63,4 +70,8 @@
   .zs-settings__tz-actions{width:100%;justify-content:flex-start}
   .zs-settings__tz-actions .zs-btn{height:auto;min-height:28px;padding:var(--space-1) var(--space-3);white-space:normal;text-align:center}
   .zs-settings__tz-actions .zs-btn>span:not(.zi){white-space:normal;overflow:visible;text-overflow:clip}
+  .zs-settings__rollback-row .zs-row__body{flex:1 1 160px;min-width:0}
+  .zs-settings__rollback-row .zs-row__trail{padding-left:0;width:100%}
+  .zs-settings__rollback-actions{width:100%;justify-content:flex-start}
+  .zs-settings__rollback-actions .zs-btn{height:auto;min-height:28px;white-space:normal;text-align:center}
 }

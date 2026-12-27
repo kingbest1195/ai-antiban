@@ -23,6 +23,8 @@ pub enum PowerEvent {
 }
 
 const GUARD_NET_CHANGE_DEBOUNCE: Duration = Duration::from_millis(350);
+const NETWORK_REFRESH_DEBOUNCE: Duration =
+    Duration::from_millis(crate::tunnel::network_refresh::NETWORK_REFRESH_DEBOUNCE_MS);
 #[cfg(target_os = "macos")]
 const TEMP_DNS_CACHE_DEBOUNCE: Duration = Duration::from_millis(1200);
 #[cfg(not(target_os = "macos"))]
@@ -98,6 +100,26 @@ pub fn should_resume_tunnel_after_wake(guard: &NetworkGuard) -> bool {
     !guard.is_manual_killswitch() && !guard.is_paused() && !guard.any_provider_gate_blocked()
 }
 
+fn spawn_debounced_network_refresh() {
+    if crate::tunnel::network_refresh::is_os_sleep_active()
+        || crate::tunnel::network_refresh::is_tunnel_sleeping()
+    {
+        return;
+    }
+    let Some(cfg) = crate::tunnel::network_refresh::last_tunnel_config() else {
+        return;
+    };
+    let rt = crate::commands::tunnel::global_tunnel_runtime_for(None);
+    tauri::async_runtime::spawn(async move {
+        let _ = crate::tunnel::network_refresh::handle_wake_or_network_change(
+            rt.backend(),
+            &cfg,
+            "network_changed",
+        )
+        .await;
+    });
+}
+
 /// Starts the platform-native OS power and network change observers in dedicated
 /// background threads and dispatches events to [`NetworkGuard`].
 pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaStore) {
@@ -118,6 +140,7 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
     tauri::async_runtime::spawn(async move {
         let mut guard_net_debounce = LeadingTrailingDebounce::new(GUARD_NET_CHANGE_DEBOUNCE);
         let mut temp_dns_debounce = LeadingTrailingDebounce::new(TEMP_DNS_CACHE_DEBOUNCE);
+        let mut network_refresh_debounce = LeadingTrailingDebounce::new(NETWORK_REFRESH_DEBOUNCE);
         #[cfg(target_os = "windows")]
         let mut sysproxy_debounce = LeadingTrailingDebounce::new(SYSPROXY_CHANGE_DEBOUNCE);
 
@@ -125,6 +148,7 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
             let next_deadline = [
                 guard_net_debounce.next_deadline(),
                 temp_dns_debounce.next_deadline(),
+                network_refresh_debounce.next_deadline(),
                 #[cfg(target_os = "windows")]
                 sysproxy_debounce.next_deadline(),
             ]
@@ -145,17 +169,21 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
                         PowerEvent::WillSleep => {
                             guard_net_debounce.clear_pending();
                             temp_dns_debounce.clear_pending();
+                            network_refresh_debounce.clear_pending();
                             #[cfg(target_os = "windows")]
                             sysproxy_debounce.clear_pending();
                             let _ = ai_dna.flush_now();
+                            crate::tunnel::network_refresh::set_os_sleep_active(true);
                             crate::tunnel::notify_tunnel_fail_closed_suspend();
                             guard.on_os_sleep().await;
                         }
                         PowerEvent::DidWake => {
                             guard_net_debounce.clear_pending();
                             temp_dns_debounce.mark_fired(now);
+                            network_refresh_debounce.mark_fired(now);
                             #[cfg(target_os = "windows")]
                             sysproxy_debounce.clear_pending();
+                            crate::tunnel::network_refresh::set_os_sleep_active(false);
                             crate::sysproxy::platform::invalidate_temp_dns_cache();
                             let _ = guard.on_os_wake().await;
                             if should_resume_tunnel_after_wake(&guard) {
@@ -168,6 +196,9 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
                             }
                             if guard_net_debounce.on_event(now) {
                                 guard.on_os_network_changed().await;
+                            }
+                            if network_refresh_debounce.on_event(now) {
+                                spawn_debounced_network_refresh();
                             }
                         }
                         #[cfg(target_os = "windows")]
@@ -199,6 +230,9 @@ pub fn spawn_power_event_monitor(guard: Arc<NetworkGuard>, ai_dna: state::AiDnaS
                     }
                     if guard_net_debounce.take_due(now) {
                         guard.on_os_network_changed().await;
+                    }
+                    if network_refresh_debounce.take_due(now) {
+                        spawn_debounced_network_refresh();
                     }
                     #[cfg(target_os = "windows")]
                     if sysproxy_debounce.take_due(now) {
