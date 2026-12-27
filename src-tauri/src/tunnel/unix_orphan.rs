@@ -42,6 +42,7 @@ pub(super) fn remove_sidecar_pid_file(runtime_dir: &Path) {
     let _ = fs::remove_file(runtime_dir.join(SIDECAR_PID_FILE_NAME));
 }
 
+#[cfg(any(unix, test))]
 pub(super) fn read_sidecar_pid_file(runtime_dir: &Path) -> Option<u32> {
     let raw = fs::read_to_string(runtime_dir.join(SIDECAR_PID_FILE_NAME)).ok()?;
     raw.trim().parse::<u32>().ok().filter(|&p| p > 0)
@@ -49,6 +50,7 @@ pub(super) fn read_sidecar_pid_file(runtime_dir: &Path) -> Option<u32> {
 
 /// Returns `true` only when `exe_path` points to a `mihomo` binary residing inside `dir`
 /// (or inside `exe_dir`, where bundled sidecars live).
+#[cfg(any(unix, test))]
 pub(super) fn is_mihomo_path_in_dir(exe_path: &Path, dir: &Path, exe_dir: Option<&Path>) -> bool {
     let Some(name) = exe_path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -119,6 +121,7 @@ fn terminate_verified_pid(pid: u32, dir: &Path, exe_dir: Option<&Path>) {
 
 /// Terminates any orphaned `mihomo` process recorded under `dir` (`mihomo-sidecar.pid` or
 /// `tunnel-helper.pid`) after verifying the PID belongs to a `mihomo` binary inside `dir`.
+#[cfg(any(unix, test))]
 pub(super) fn terminate_orphaned_mihomo_in_dir(dir: &Path) {
     #[cfg(unix)]
     {

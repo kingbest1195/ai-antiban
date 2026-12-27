@@ -241,9 +241,18 @@ pub struct WakeRebindGuard(());
 
 impl Drop for WakeRebindGuard {
     fn drop(&mut self) {
-        let _ = WAKE_REBIND_DEPTH.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |cur| {
-            Some(cur.saturating_sub(1))
-        });
+        let mut cur = WAKE_REBIND_DEPTH.load(Ordering::SeqCst);
+        while cur > 0 {
+            match WAKE_REBIND_DEPTH.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(next) => cur = next,
+            }
+        }
     }
 }
 

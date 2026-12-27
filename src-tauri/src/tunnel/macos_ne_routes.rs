@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
+#[cfg(any(unix, test))]
 use serde_json::json;
 
 use super::backend::{TunnelConfig, TunnelError};
@@ -72,6 +73,7 @@ pub(super) fn excluded_cidrs_changed(previous: &[String], next: &[String]) -> bo
 
 /// Encodes the live `"update_routes"` control message expected by `ZastavaNeHost` and
 /// `PacketTunnelProvider.handleAppMessage`.
+#[cfg(any(unix, test))]
 pub(super) fn build_update_routes_request_json(
     session_token: &str,
     excluded_cidrs: &[String],
@@ -85,7 +87,7 @@ pub(super) fn build_update_routes_request_json(
 }
 
 /// Parses the JSON response returned by `"update_routes"`.
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(any(unix, test))]
 pub(super) fn parse_update_routes_response(bytes: &[u8]) -> Result<usize, String> {
     let val: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|e| format!("invalid update_routes JSON: {e}"))?;
