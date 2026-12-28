@@ -22,7 +22,7 @@
 .zs-settings__badges{margin:var(--space-2) 0 0;display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
 .zs-settings__rows{margin-top:var(--space-2)}
 .zs-settings__preview-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-2)}
-.zs-settings__preview-item{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);border-radius:var(--radius-md);background:var(--bg-1);border:1px solid var(--line);min-width:0}
+.zs-settings__preview-item{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);border-radius:var(--radius-md);background:var(--bg-1);min-width:0}
 .zs-settings__preview-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}
 .zs-settings__preview-title{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--ink)}
 .zs-settings__preview-desc{margin:0;font-size:13px;line-height:18px;color:var(--ink-2)}
@@ -55,7 +55,6 @@
 .za-win--compact .zs-settings__corner-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
 .za-win--compact .zs-settings__corner-seg .za-seg__thumb{display:none}
 .za-win--compact .zs-settings__corner-seg .za-seg__opt{white-space:normal;overflow:visible;text-overflow:clip;line-height:15px;padding:6px var(--space-2)}
-.za-win--compact .zs-settings__corner-seg .za-seg__opt[aria-checked="true"]{background:var(--bg-3) !important}
 .zs-settings__tz-row{align-items:center;flex-wrap:wrap;row-gap:var(--space-2)}
 .zs-settings__tz-actions{margin-top:0;display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);max-width:100%}
 .zs-settings__tz-actions .zs-btn{min-height:28px}
@@ -66,7 +65,7 @@
   .zs-settings__corner-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
   .zs-settings__corner-seg .za-seg__thumb{display:none}
   .zs-settings__corner-seg .za-seg__opt{white-space:normal;overflow:visible;text-overflow:clip;line-height:15px;padding:6px var(--space-2)}
-  .zs-settings__corner-seg .za-seg__opt[aria-checked="true"]{background:var(--bg-3) !important}
+  .zs-settings__corner-seg .za-seg__opt[aria-checked="true"]{background:var(--ink) !important;color:var(--bg-0);font-weight:600}
   .zs-settings__tz-actions{width:100%;justify-content:flex-start}
   .zs-settings__tz-actions .zs-btn{height:auto;min-height:28px;padding:var(--space-1) var(--space-3);white-space:normal;text-align:center}
   .zs-settings__tz-actions .zs-btn>span:not(.zi){white-space:normal;overflow:visible;text-overflow:clip}
@@ -75,3 +74,9 @@
   .zs-settings__rollback-actions{width:100%;justify-content:flex-start}
   .zs-settings__rollback-actions .zs-btn{height:auto;min-height:28px;white-space:normal;text-align:center}
 }
+/* DS v5.1 hero (1:1 design/desktop-v5.1/source/settings.html) */
+.za-settings-group > .za5-t1{padding:0 4px}
+.za5-settings-hero{min-height:176px}
+.za5-settings-hero>.za5-hero-in{position:relative;inset:auto;padding:62px 26px 50px;z-index:3}
+.za5-cmp .za5-settings-hero>.za5-hero-in{padding:58px 18px 48px}
+@media (max-width:400px){.za5-cmp .za5-settings-hero>.za5-hero-in{padding:54px 14px 44px}}

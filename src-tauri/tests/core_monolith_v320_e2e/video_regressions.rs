@@ -222,7 +222,7 @@ async fn e2e_video_2_switch_to_se_strict_pinning_tray_never_shows_yellow_attenti
         tray_color, "red",
         "tray must NEVER show yellow 'Внимание · SE' while risk alert is active; got {tray_color} ({tray_title})"
     );
-    assert_eq!(tray_title, " СТОП СЕТИ");
+    assert_eq!(tray_title, " ИИ на паузе");
     assert_eq!(server.guard.gate_for(ProviderId::Openai), Gate::Open);
     assert_connect_ok_echo(server.bound_addr, "api.openai.com").await;
 }

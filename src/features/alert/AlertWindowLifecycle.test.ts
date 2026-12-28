@@ -215,6 +215,7 @@ vi.mock("../../utils/api", () => ({
 vi.mock("../../ui", () => ({
   Banner: () => null,
   Button: () => null,
+  Flag: () => null,
   Dialog: DialogStub,
   Skeleton: () => null,
 }));

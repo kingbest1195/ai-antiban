@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, UIEvent } from "react";
 import type { ExplainContextState, ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
-import { MascotSayBubble, TelegramGuardModal, useGuardBridge, useMascotExplain } from "../mascot";
+import { cx } from "../../ui";
+import { MascotSayBubble, TelegramGuardModal, readStoredGuardianCloak, useGuardBridge, useMascotExplain } from "../mascot";
 import type { UseMascotExplainResult } from "../mascot";
 import { BugReportV4Modal } from "../popups/BugReportV4Modal";
 import { CommandPalette } from "./CommandPalette";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
-import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "./types";
+import type { FloodTone, ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "./types";
 
 export const COMPACT_BREAKPOINT_PX = 760;
 
@@ -79,6 +80,12 @@ export function useExplainProps(key: ExplainKey) {
   return ctx ? ctx.getExplainProps(key) : { "data-explain": key };
 }
 
+function resolveStageTone(section: ShellV4SectionId, status: ShellV4Status): FloodTone {
+  if (section === "overview") return status.floodTone ?? "quiet";
+  if (section === "cleanroom") return "room";
+  return "quiet";
+}
+
 export interface ShellV4LayoutProps {
   section: ShellV4SectionId;
   onSelectSection: (section: ShellV4SectionId) => void;
@@ -91,6 +98,7 @@ export interface ShellV4LayoutProps {
   onOpenBugReport?: () => void;
   onOpenSupport?: () => void;
   onOpenGithub?: () => void;
+  onTogglePower?: () => void;
   onCheckUpdates?: () => void;
   onOpenGuide?: (guideId?: string) => void;
   onOpenSos?: (branch?: "persona" | "sms" | "payment" | "banned") => void;
@@ -108,10 +116,10 @@ export interface ShellV4LayoutProps {
 }
 
 /**
- * Основной каркас окна DS v4:
- * - отслеживает компактный режим (`< 760px`, безопасно для SSR);
- * - прокидывает контекст подсказок маскота `.za-say` и рендерит облачко;
- * - объединяет `Sidebar` (12 разделов), `Topbar` и `CommandPalette` (`⌘K`).
+ * Основной каркас окна DS v5.1:
+ * - `.za5-win` + `.za5-stage` + прокручиваемый `.za5-scr` (фон `Topbar` после 30px прокрутки);
+ * - прокидывает контекст подсказок маскота `.za-say` и компактный режим (`< 760px`);
+ * - объединяет `Sidebar` (12 разделов со spring-подложкой), `Topbar` и `CommandPalette` (`⌘K`).
  */
 export function ShellV4Layout({
   section,
@@ -125,6 +133,7 @@ export function ShellV4Layout({
   onOpenBugReport,
   onOpenSupport,
   onOpenGithub,
+  onTogglePower,
   onCheckUpdates,
   onOpenGuide,
   onOpenSos,
@@ -144,8 +153,9 @@ export function ShellV4Layout({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tgModalOpen, setTgModalOpen] = useState(false);
   const [internalBugOpen, setInternalBugOpen] = useState(false);
-  const [compactBubbleTop, setCompactBubbleTop] = useState<number>(62);
+  const [scrolled, setScrolled] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
+  const scrRef = useRef<HTMLDivElement | null>(null);
   const { status: tgStatus } = useGuardBridge();
 
   const anyModalOpen = Boolean(
@@ -172,21 +182,15 @@ export function ShellV4Layout({
   }, [openTelegramModalSeq]);
 
   useEffect(() => {
-    if (!isCompact || typeof ResizeObserver === "undefined") {
-      setCompactBubbleTop(62);
-      return;
+    setScrolled(false);
+    if (scrRef.current) {
+      scrRef.current.scrollTop = 0;
     }
-    const header = mainRef.current?.querySelector<HTMLElement>(".za-top");
-    if (!header) return;
-    const syncTop = () => {
-      const h = header.getBoundingClientRect().height;
-      setCompactBubbleTop(h > 0 ? Math.max(62, Math.ceil(h) + 8) : 62);
-    };
-    syncTop();
-    const ro = new ResizeObserver(syncTop);
-    ro.observe(header);
-    return () => ro.disconnect();
-  }, [isCompact]);
+  }, [section]);
+
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    setScrolled(event.currentTarget.scrollTop > 30);
+  }, []);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
@@ -196,86 +200,97 @@ export function ShellV4Layout({
     else setInternalBugOpen(true);
   }, [onOpenBugReport]);
 
-  const winClass = ["za-win", isCompact ? "za-win--compact" : "", className ?? ""]
-    .filter(Boolean)
-    .join(" ");
+  const stageTone = resolveStageTone(section, status);
+  const guardianCloak = status.guardian ? readStoredGuardianCloak() : undefined;
+  const winClass = cx("za-win za5-win", isCompact && "za-win--compact za5-cmp", className);
 
   return (
     <ShellV4NavigateContext.Provider value={onSelectSection}>
       <ShellV4CompactContext.Provider value={isCompact}>
         <ShellV4ExplainContext.Provider value={explain}>
-        <div className={winClass} data-compact={isCompact ? "true" : "false"}>
-        <Sidebar
-          section={section}
-          onSelectSection={onSelectSection}
-          onOpenPalette={openPalette}
-          onOpenSupport={onOpenSupport}
-          onOpenGithub={onOpenGithub}
-          onMascotClick={status.guardian && !tourOpen ? () => { explain.triggerGuardianReply(); } : undefined}
-          onOpenTelegramGuard={() => setTgModalOpen(true)}
-          telegramConnected={tgStatus.connected}
-          telegramDeviceLabel={tgStatus.device_label}
-          isCompact={isCompact}
-          isTalking={explain.isTalking}
-          status={status}
-        />
+          <div className={winClass} data-compact={isCompact ? "true" : "false"}>
+            <Sidebar
+              section={section}
+              onSelectSection={onSelectSection}
+              onOpenPalette={openPalette}
+              onOpenSupport={onOpenSupport}
+              onOpenGithub={onOpenGithub}
+              onTogglePower={onTogglePower}
+              onMascotClick={!tourOpen ? explain.triggerPet : undefined}
+              onOpenTelegramGuard={() => setTgModalOpen(true)}
+              telegramConnected={tgStatus.connected}
+              telegramDeviceLabel={tgStatus.device_label}
+              isCompact={isCompact}
+              isTalking={explain.isTalking}
+              petMood={explain.petMood}
+              status={status}
+            />
 
-        <main ref={mainRef} className="za-main">
-          <Topbar
-            section={section}
-            status={status}
-            isCompact={isCompact}
-            onRefresh={onRefresh}
-            refreshing={refreshing}
-            onOpenBugReport={handleOpenBugReport}
-            onStartTour={onStartTour}
-            getExplainProps={explain.getExplainProps}
-          />
-          <div className="za-scroll">{children}</div>
-          {tourOverlay}
-        </main>
+            <main ref={mainRef} className="za-main za5-stage">
+              <Topbar
+                section={section}
+                status={status}
+                isCompact={isCompact}
+                scrolled={scrolled}
+                stageTone={stageTone}
+                onRefresh={onRefresh}
+                refreshing={refreshing}
+                onOpenBugReport={handleOpenBugReport}
+                onStartTour={onStartTour}
+                getExplainProps={explain.getExplainProps}
+              />
+              <div
+                ref={scrRef}
+                className="za-scroll za5-scr"
+                onScroll={handleScroll}
+              >
+                {children}
+              </div>
+              {tourOverlay}
+              <MascotSayBubble
+                entry={anyModalOpen ? null : explain.entry}
+                compact={isCompact}
+                nearHero={section === "overview" && !scrolled && !isCompact}
+                tone={stageTone}
+                cloak={guardianCloak}
+              />
+            </main>
 
-        <MascotSayBubble
-          entry={anyModalOpen ? null : explain.entry}
-          compact={isCompact}
-          topOffset={isCompact ? compactBubbleTop : undefined}
-        />
+            <TelegramGuardModal
+              open={tgModalOpen}
+              onClose={() => setTgModalOpen(false)}
+              guardian={status.guardian}
+              onToast={onToast}
+              onStateUpdated={onRefreshState}
+            />
 
-        <TelegramGuardModal
-          open={tgModalOpen}
-          onClose={() => setTgModalOpen(false)}
-          guardian={status.guardian}
-          onToast={onToast}
-          onStateUpdated={onRefreshState}
-        />
+            {!onOpenBugReport && (
+              <BugReportV4Modal
+                open={internalBugOpen}
+                onClose={() => setInternalBugOpen(false)}
+                onToast={onToast}
+              />
+            )}
 
-        {!onOpenBugReport && (
-          <BugReportV4Modal
-            open={internalBugOpen}
-            onClose={() => setInternalBugOpen(false)}
-            onToast={onToast}
-          />
-        )}
-
-        <CommandPalette
-          open={paletteOpen}
-          onClose={closePalette}
-          onToggle={togglePalette}
-          onNavigate={onSelectSection}
-          quickActions={quickActions}
-          onRecheck={onRefresh}
-          onOpenBugReport={handleOpenBugReport}
-          onOpenSupport={onOpenSupport}
-          onCheckUpdates={onCheckUpdates}
-          onOpenGuide={onOpenGuide}
-          onOpenSos={onOpenSos}
-          onOpenCleanRoom={onOpenCleanRoom}
-          onFocusConnectKey={onFocusConnectKey}
-          onStartTour={onStartTour}
-        />
-      </div>
-      </ShellV4ExplainContext.Provider>
-    </ShellV4CompactContext.Provider>
+            <CommandPalette
+              open={paletteOpen}
+              onClose={closePalette}
+              onToggle={togglePalette}
+              onNavigate={onSelectSection}
+              quickActions={quickActions}
+              onRecheck={onRefresh}
+              onOpenBugReport={handleOpenBugReport}
+              onOpenSupport={onOpenSupport}
+              onCheckUpdates={onCheckUpdates}
+              onOpenGuide={onOpenGuide}
+              onOpenSos={onOpenSos}
+              onOpenCleanRoom={onOpenCleanRoom}
+              onFocusConnectKey={onFocusConnectKey}
+              onStartTour={onStartTour}
+            />
+          </div>
+        </ShellV4ExplainContext.Provider>
+      </ShellV4CompactContext.Provider>
     </ShellV4NavigateContext.Provider>
   );
 }

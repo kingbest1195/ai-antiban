@@ -1,0 +1,128 @@
+/* Застава v5.1 — страж: позы (d-hp, d-elp, d-erp) и живые движения.
+   Точный 1:1 перенос из design/desktop-v5.1/mascot.css. Цвета через --cl --cs --sh --on --mz --fur --furs --eye. */
+
+.dg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dg .fl { transition: fill 0.45s var(--ease); }
+.dg g, .dg .d-br, .dg .d-ec, .dg .d-eh, .dg .d-mc { transform-box: view-box; }
+
+.d-b { transform-origin: 120px 210px; animation: d-br 3.8s ease-in-out infinite; }
+.d-hp { transform-origin: 120px 138px; transition: transform 0.62s cubic-bezier(0.3, 1.45, 0.45, 1); }
+.d-hl { transform-origin: 120px 140px; animation: d-hd 7.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+.d-elp { transform-origin: 82px 60px; transition: transform 0.78s cubic-bezier(0.25, 1.7, 0.4, 1) 0.05s; }
+.d-erp { transform-origin: 158px 60px; transition: transform 0.78s cubic-bezier(0.25, 1.7, 0.4, 1) 0.09s; }
+.d-el { transform-origin: 82px 60px; animation: d-el 8.9s ease-in-out infinite; }
+.d-er { transform-origin: 158px 60px; animation: d-er 12.7s ease-in-out 1.3s infinite; }
+.d-ey { transform-origin: 120px 83px; animation: d-bk 6.3s linear infinite; }
+.d-ep { animation: d-gz 13s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.d-eo { transition: transform 0.22s ease-in, opacity 0.12s; transform-origin: 120px 84px; }
+.d-ec, .d-eh, .d-mo, .d-br { opacity: 0; transition: opacity 0.16s linear, transform 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.d-br { transform-origin: 120px 68px; transform: translateY(-5px); }
+.d-mo { transform-origin: 120px 121px; transform: scaleY(0.1); }
+.d-mc { transition: opacity 0.1s; }
+.d-n { transform-origin: 120px 104px; animation: d-sn 9.7s ease-in-out infinite; }
+
+.p-l { transform-origin: 62px 40px; }
+.p-r { transform-origin: 178px 40px; }
+.pw { display: block; width: 100%; height: 100%; }
+.pw g { transform-box: view-box; transition: transform 0.5s cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+@keyframes d-br { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.008, 1.026); } }
+@keyframes d-hd {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  22% { transform: translateY(-2.4px) rotate(-1.1deg); }
+  48% { transform: translateY(0.6px) rotate(0.3deg); }
+  74% { transform: translateY(-2px) rotate(1.3deg); }
+}
+@keyframes d-el { 0%, 58%, 72%, 100% { transform: rotate(0); } 61% { transform: rotate(-9deg); } 64% { transform: rotate(3deg); } 67% { transform: rotate(-4deg); } }
+@keyframes d-er { 0%, 30%, 44%, 100% { transform: rotate(0); } 33% { transform: rotate(10deg); } 37% { transform: rotate(-3deg); } 40% { transform: rotate(2deg); } }
+@keyframes d-bk { 0%, 38%, 41.5%, 78%, 80.6%, 82%, 84.8%, 100% { transform: scaleY(1); } 39.6%, 79.2%, 83.4% { transform: scaleY(0.06); } }
+@keyframes d-gz { 0%, 18%, 46%, 64%, 100% { transform: translate(0, 0); } 22%, 40% { transform: translate(-4.5px, 1px); } 50%, 60% { transform: translate(4.5px, -1.5px); } }
+@keyframes d-sn { 0%, 86%, 100% { transform: scale(1); } 88%, 92% { transform: scale(1.07, 0.94); } 90%, 94% { transform: scale(1); } }
+
+/* m-scan */
+.m-scan .d-elp { transform: rotate(5deg) scaleY(1.06); }
+.m-scan .d-erp { transform: rotate(-5deg) scaleY(1.06); }
+.m-scan .d-hl { animation: d-lk 2.6s cubic-bezier(0.6, 0, 0.35, 1) infinite; }
+.m-scan .d-ep { animation: d-ge 2.6s cubic-bezier(0.6, 0, 0.35, 1) infinite; }
+.m-scan .d-n { animation: d-sf 0.65s ease-in-out infinite; }
+@keyframes d-lk { 0%, 100% { transform: rotate(-6deg) translateX(-3px); } 50% { transform: rotate(6deg) translateX(3px); } }
+@keyframes d-ge { 0%, 100% { transform: translate(-5.5px, 1px); } 50% { transform: translate(5.5px, 1px); } }
+@keyframes d-sf { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06, 0.95); } }
+
+/* m-ask */
+.m-ask .d-hp { transform: rotate(-11deg) translateY(-2px); }
+.m-ask .d-elp { transform: rotate(9deg) scaleY(1.05); }
+.m-ask .d-erp { transform: rotate(12deg); }
+.m-ask .d-br { opacity: 1; transform: translateY(-7px); }
+
+/* m-bad */
+.m-bad .d-hp { transform: translateY(-7px); }
+.m-bad .d-elp { transform: rotate(8deg) scaleY(1.1); }
+.m-bad .d-erp { transform: rotate(-8deg) scaleY(1.1); }
+.m-bad .d-br { opacity: 1; transform: none; }
+.m-bad .d-b { animation-duration: 1.9s; }
+.m-bad .d-hl { animation: d-gd 3.4s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.m-bad .d-ep { animation: d-ge 3.4s cubic-bezier(0.7, 0, 0.2, 1) infinite; }
+@keyframes d-gd { 0%, 100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.4deg); } }
+
+/* m-cool */
+.m-cool .d-hp { transform: rotate(-5deg); }
+.m-cool .d-ep { animation: d-up 7s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.m-cool .d-br { opacity: 1; transform: translateY(-6px); }
+@keyframes d-up { 0%, 12%, 92%, 100% { transform: none; } 20%, 56% { transform: translate(-5px, -3.5px); } 64%, 84% { transform: translate(-2px, 2px); } }
+.m-cool .p-l { animation: d-tp 4.2s ease-in-out infinite; }
+@keyframes d-tp { 0%, 52%, 82%, 100% { transform: none; } 57%, 67%, 77% { transform: translateY(-5px) rotate(-6deg); } 62%, 72% { transform: none; } }
+
+/* m-off */
+.m-off .d-hp { transform: translateY(46px) rotate(2deg); transition: transform 1.15s cubic-bezier(0.4, 0, 0.25, 1); }
+.m-off .d-elp { transform: rotate(-17deg) scaleY(0.94); transition: transform 1.3s cubic-bezier(0.35, 0, 0.2, 1.15) 0.12s; }
+.m-off .d-erp { transform: rotate(17deg) scaleY(0.94); transition: transform 1.3s cubic-bezier(0.35, 0, 0.2, 1.15) 0.12s; }
+.m-off .d-eo { transform: scaleY(0.04); opacity: 0; transition: transform 0.5s ease-in 0.35s, opacity 0.1s linear 0.8s; }
+.m-off .d-ec { opacity: 1; transition: opacity 0.15s linear 0.82s; }
+.m-off .d-b { animation: d-bs 5.2s ease-in-out infinite; }
+.m-off .d-hl { animation: d-hs 5.2s ease-in-out 0.18s infinite; }
+.m-off .d-n, .m-off .d-er { animation: none; }
+.m-off .d-el { animation-duration: 14s; }
+@keyframes d-bs { 0%, 100% { transform: scale(1); } 42%, 56% { transform: scale(1.014, 1.045); } }
+@keyframes d-hs { 0%, 100% { transform: translateY(0); } 42%, 56% { transform: translateY(-4px) rotate(-0.6deg); } }
+.m-off .p-l { transform: translateX(4px) scaleY(0.92); }
+.m-off .p-r { transform: translateX(-4px) scaleY(0.92); }
+
+/* m-happy */
+.m-happy .d-hl { animation: d-hh 0.72s cubic-bezier(0.35, 0, 0.4, 1) infinite; }
+.m-happy .d-el { animation: d-fl 0.72s ease-in-out 0.06s infinite; }
+.m-happy .d-er { animation: d-fr 0.72s ease-in-out 0.1s infinite; }
+.m-happy .d-eo { opacity: 0; }
+.m-happy .d-eh { opacity: 1; }
+.m-happy .d-mo { opacity: 1; transform: none; }
+.m-happy .d-mc { opacity: 0; }
+.m-happy .d-b { animation: d-bh 0.72s ease-in-out infinite; }
+@keyframes d-hh { 0%, 100% { transform: translateY(0) rotate(-3.5deg); } 25%, 75% { transform: translateY(-9px) rotate(0); } 50% { transform: translateY(0) rotate(3.5deg); } }
+@keyframes d-bh { 0%, 50%, 100% { transform: scale(1.012, 0.985); } 25%, 75% { transform: scale(0.995, 1.02); } }
+@keyframes d-fl { 0%, 50%, 100% { transform: rotate(-12deg); } 25%, 75% { transform: rotate(5deg); } }
+@keyframes d-fr { 0%, 50%, 100% { transform: rotate(12deg); } 25%, 75% { transform: rotate(-5deg); } }
+
+/* m-talk */
+.m-talk .d-hl { animation: d-tk 2.7s ease-in-out infinite; }
+.m-talk .d-mo { opacity: 1; transform: none; animation: d-ta 1.9s ease-in-out infinite; }
+.m-talk .d-mc { opacity: 0; }
+.m-talk .d-erp { transform: rotate(7deg); }
+@keyframes d-tk { 0%, 100% { transform: rotate(1.6deg); } 30% { transform: translateY(-3px) rotate(3.6deg); } 62% { transform: translateY(1px) rotate(-1.4deg); } }
+@keyframes d-ta {
+  0%, 100% { transform: scaleY(0.18); }
+  9% { transform: scaleY(0.75); }
+  18% { transform: scaleY(0.3); }
+  29% { transform: scaleY(0.95); }
+  40% { transform: scaleY(0.25); }
+  52% { transform: scaleY(0.7); }
+  62%, 88% { transform: scaleY(0.14); }
+}
+
+/* Обёртка v5.1 маскота + пауза и prefers-reduced-motion */
+.za-v51-mascot { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 100%; height: 100%; }
+.za-v51-mascot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.zs-mascot--paused *, .za-v51-still * { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dg, .dg *, .pw, .pw *, .za-v51-mascot, .za-v51-mascot * { animation: none !important; }
+}

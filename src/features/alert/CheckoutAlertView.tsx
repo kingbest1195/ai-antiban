@@ -10,9 +10,11 @@ import {
 import { maskIpsInText } from "../../shared/lib/format";
 import { alertDialog as copy } from "../../shared/copy/ru";
 import { ErrorDetailsSpoiler } from "../../shared/errors";
-import { WatchdogMascot } from "../mascot";
-import { Badge, Button, Icon, Kbd } from "../../ui";
+import { WatchdogPaws } from "../mascot";
+import { Badge, Button, Flag, Icon, Kbd } from "../../ui";
 import type { BadgeTone } from "../../ui";
+import { AlertV51Header } from "./AlertV51Header";
+import "./alert.css";
 
 export type CheckoutResolutionAction = "cancelAndInspect" | "allowCheckout15m";
 
@@ -34,12 +36,8 @@ function inferAiService(provider?: string, domain?: string): AiPaymentService {
   if (host.includes("pay.google") || host.includes("gemini") || host.includes("aistudio") || provider === "gemini") {
     return "gemini";
   }
-  if (host.includes("openai") || host.includes("chatgpt") || provider === "openai") {
-    return "chatgpt";
-  }
-  if (host.includes("cursor")) {
-    return "cursor";
-  }
+  if (host.includes("openai") || host.includes("chatgpt") || provider === "openai") return "chatgpt";
+  if (host.includes("cursor")) return "cursor";
   return "claude_pro";
 }
 
@@ -61,8 +59,8 @@ function radarBadgeLabel(stats: BinRadarLookupStats): string {
 }
 
 /**
- * Карточка предупреждения перед оплатой (440×470) без расшифровки HTTPS.
- * Кнопки: 1 — «Отменить и проверить» (primary), 2 — «Продолжить на свой риск (15 мин)» (secondary).
+ * Карточка предупреждения перед оплатой DS v5.1 (`52-PopCheckout.png`).
+ * Кнопки: 1 / Esc — «Отменить и проверить», 2 — «Продолжить на свой риск» (15 минут).
  */
 export function CheckoutAlertView({
   payload,
@@ -70,8 +68,8 @@ export function CheckoutAlertView({
   initialRadarStats,
   onResolved,
 }: CheckoutAlertViewProps) {
-  const [busy, setBusy] = useState<boolean>(false);
-  const [left, setLeft] = useState<number>(payload.ttl_seconds || 60);
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(payload.ttl_seconds || 60);
   const [radarStats, setRadarStats] = useState<BinRadarLookupStats | null>(initialRadarStats ?? null);
   const risk = payload.checkout_risk;
   const domain = risk?.domain || payload.host;
@@ -82,14 +80,11 @@ export function CheckoutAlertView({
   const rawAction = risk?.recommendedAction ? maskIpsInText(risk.recommendedAction, hideIpMode) : null;
   const explicitBin = cleanBinPrefix(risk?.binPrefix);
   const service = inferAiService(payload.provider, domain);
-
+  const exitCountry = payload.network_change?.new_country || payload.report?.telemetry?.country_code || null;
   const firedTimeoutRef = useRef(false);
 
   useEffect(() => {
-    if (initialRadarStats !== undefined) {
-      setRadarStats(initialRadarStats);
-      return;
-    }
+    if (initialRadarStats !== undefined) { setRadarStats(initialRadarStats); return; }
     let cancelled = false;
     const loadRadar = async () => {
       let targetBin = explicitBin;
@@ -107,30 +102,21 @@ export function CheckoutAlertView({
         for (const profileId of candidates) {
           const passport = await getPaymentPassport(profileId).catch(() => null);
           const candidateBin = cleanBinPrefix(passport?.binPrefix);
-          if (candidateBin) {
-            targetBin = candidateBin;
-            break;
-          }
+          if (candidateBin) { targetBin = candidateBin; break; }
         }
       }
       if (!targetBin || cancelled) return;
       const stats = await getBinRadarStats(targetBin, service).catch(() => null);
-      if (!cancelled && stats) {
-        setRadarStats(stats);
-      }
+      if (!cancelled && stats) setRadarStats(stats);
     };
     void loadRadar();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [explicitBin, initialRadarStats, payload.id, service]);
 
   useEffect(() => {
     firedTimeoutRef.current = false;
     setLeft(payload.ttl_seconds || 60);
-    const id = window.setInterval(() => {
-      setLeft((v) => (v <= 0 ? 0 : v - 1));
-    }, 1000);
+    const id = window.setInterval(() => setLeft((v) => (v <= 0 ? 0 : v - 1)), 1000);
     return () => window.clearInterval(id);
   }, [payload.id, payload.ttl_seconds]);
 
@@ -160,16 +146,8 @@ export function CheckoutAlertView({
     }
   }, [busy, payload.id, domain, onResolved]);
 
-  const actionsRef = useRef({
-    busy,
-    cancel: handleCancelAndInspect,
-    allow: handleAllow15m,
-  });
-  actionsRef.current = {
-    busy,
-    cancel: handleCancelAndInspect,
-    allow: handleAllow15m,
-  };
+  const actionsRef = useRef({ busy, cancel: handleCancelAndInspect, allow: handleAllow15m });
+  actionsRef.current = { busy, cancel: handleCancelAndInspect, allow: handleAllow15m };
 
   useEffect(() => {
     if (left === 0 && !firedTimeoutRef.current) {
@@ -196,96 +174,84 @@ export function CheckoutAlertView({
   }, []);
 
   return (
-    <div
+    <section
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="checkout-alert-title"
       aria-describedby="checkout-alert-reason"
-      className="zs-dialog za-pop"
+      className="za5-alert-dlg za5-ton is-wrn"
     >
-      <div className="zs-dialog__head">
-        <div className="zs-dialog__mascot">
-          <WatchdogMascot state="alert" reactions={["warn"]} size={40} variant="v4" decorative />
-        </div>
-        <h2 className="zs-dialog__title" id="checkout-alert-title">
-          {copy.checkout.title}
-        </h2>
-        <Badge tone="warn" role="timer" aria-label={`Осталось ${left} с`}>
-          {left} с
-        </Badge>
-        <Button
-          variant="quiet"
-          size="sm"
-          iconOnly
-          icon="x"
-          aria-label={copy.closeLabel}
-          onClick={() => void handleCancelAndInspect()}
-        />
-      </div>
-
-      <p className="zs-dialog__text" id="checkout-alert-reason">
-        <span className="zs-alert-reason">{reason}</span>
-        {rawAction && <span>{rawAction}</span>}
-      </p>
-
-      <div className="zs-route">
-        <b>{copy.checkout.serviceLabel}</b>
-        <Icon name="arrow" />
-        <span className="zs-mono">{domain}</span>
-        <Badge tone={tierTone(tier)} icon={tier === "green" ? "check" : "alert"}>
-          <span className="zs-tabular">{score} / 100</span>
-        </Badge>
-      </div>
-
-      {radarStats && (
-        <div className="zs-checkout-radar" data-testid="checkout-bin-radar">
-          <b>{copy.checkout.radarLabel}</b>
-          <span className="zs-mono">{radarStats.binPrefix}</span>
-          <span className="zs-checkout-radar__summary">{radarStats.summaryRu}</span>
-          <Badge tone={radarBadgeTone(radarStats)} icon={radarStats.status === "sufficient" ? "check" : "alert"}>
-            {radarBadgeLabel(radarStats)}
-          </Badge>
-        </div>
-      )}
-
-      <div className="zs-dialog__actions">
-        <Button
-          variant="primary"
-          size="lg"
-          block
-          icon="shield"
-          disabled={busy}
-          onClick={() => void handleCancelAndInspect()}
-        >
-          {copy.checkout.cancelAndInspect}
-          <Kbd>1</Kbd>
-        </Button>
-        <Button
-          variant="secondary"
-          size="lg"
-          block
-          disabled={busy}
-          onClick={() => void handleAllow15m()}
-        >
-          {copy.checkout.allow15m}
-          <Kbd>2</Kbd>
-        </Button>
-      </div>
-
-      <ErrorDetailsSpoiler
-        rawDetail={[
-          `service: ${domain}`,
-          `score: ${score}/100 (${tier})`,
-          radarStats ? `bin: ${radarStats.binPrefix} (${radarStats.status})` : null,
-          rawReason ? `reason: ${rawReason}` : null,
-        ].filter(Boolean).join("\n")}
-        hideIpMode={hideIpMode}
-        title={copy.checkout.title}
+      <AlertV51Header
+        title={"Проверьте\nдо оплаты"}
+        subtitle="Карта и сервер требуют внимания"
+        mood="m-ask"
+        closeLabel={copy.closeLabel}
+        onClose={() => void handleCancelAndInspect()}
+        testId="checkout-v51-header"
       />
+      <div className="za5-db">
+        <div className="za5-dpw">
+          <WatchdogPaws mood="m-on" />
+        </div>
 
-      <div className="zs-dialog__foot">
-        <span>«Продолжить на свой риск» откроет страницу оплаты на 15 минут, потом снова проверим</span>
+        <p className="za5-chk-reason" id="checkout-alert-reason">
+          <span className="zs-alert-reason">{reason}</span>
+          {rawAction && <span>{rawAction}</span>}
+        </p>
+
+        <div className="za5-ls">
+          <div className="za5-rw">
+            <span className="za5-tl">{exitCountry ? <Flag code={exitCountry} size={22} /> : <Icon name="shield" size={18} />}</span>
+            <span className="za5-rw-body">
+              <b id="checkout-alert-title">{copy.checkout.serviceLabel}</b>
+              <span className="zs-mono">{domain}</span>
+            </span>
+            <Badge tone={tierTone(tier)} icon={tier === "green" ? "check" : "alert"}>
+              <span className="zs-tabular">{score} / 100</span>
+            </Badge>
+          </div>
+
+          {radarStats && (
+            <div className="za5-rw" data-testid="checkout-bin-radar">
+              <span className="za5-tl"><Icon name="info" size={18} /></span>
+              <span className="za5-rw-body">
+                <b>{copy.checkout.radarLabel} · <span className="zs-mono">{radarStats.binPrefix}</span></b>
+                <span>{radarStats.summaryRu}</span>
+              </span>
+              <Badge tone={radarBadgeTone(radarStats)} icon={radarStats.status === "sufficient" ? "check" : "alert"}>
+                {radarBadgeLabel(radarStats)}
+              </Badge>
+            </div>
+          )}
+        </div>
+
+        <div className="za5-dlg-acts">
+          <Button variant="primary" size="lg" icon="shield" disabled={busy} onClick={() => void handleCancelAndInspect()}>
+            {copy.checkout.cancelAndInspect}
+            <Kbd>1</Kbd>
+          </Button>
+          <Button variant="secondary" size="lg" disabled={busy} onClick={() => void handleAllow15m()}>
+            Продолжить на свой риск
+            <Kbd>2</Kbd>
+          </Button>
+        </div>
+
+        <ErrorDetailsSpoiler
+          rawDetail={[
+            `service: ${domain}`,
+            `score: ${score}/100 (${tier})`,
+            radarStats ? `bin: ${radarStats.binPrefix} (${radarStats.status})` : null,
+            rawReason ? `reason: ${rawReason}` : null,
+          ].filter(Boolean).join("\n")}
+          hideIpMode={hideIpMode}
+          title={copy.checkout.title}
+        />
+
+        <div className="za5-chk-foot">
+          <span>Если продолжить, страница откроется на 15 минут. Потом проверим снова</span>
+          <Badge tone="warn" role="timer" aria-label={`Осталось ${left} с`}>{left} с</Badge>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

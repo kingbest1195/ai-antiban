@@ -20,13 +20,14 @@ describe("sos feature: 4-branch decision tree & Safety Charter", () => {
     setMockScenario("clean");
   });
 
-  it("Branch 1A (RU-only): спокойное предупреждение + 3-шаговый Протокол выживания (Бункер + отмена + BYOK/OpenRouter)", () => {
+  it("Branch 1A (RU-only): мягкое предупреждение iOS parity + 3 шага (Бункер + отмена + BYOK/OpenRouter)", () => {
     const html = renderToStaticMarkup(
       createElement(PersonaBranch, { initialChoice: "ru_only", onToast: vi.fn() }),
     );
-    expect(html).toContain("Не загружайте документы РФ/РБ и не используйте подделки");
+    expect(html).toContain("Только свои документы");
+    expect(html).toContain("Что сделать прямо сейчас");
     expect(html).not.toContain("STOP — НЕ ЗАГРУЖАЙТЕ");
-    expect(html).toContain("~60 секунд");
+    expect(html).not.toContain("почти гарантированно");
     expect(html).toContain("Создать копию сейчас");
     expect(html).toContain("reportaproblem.apple.com");
     expect(html).toContain("OpenRouter");

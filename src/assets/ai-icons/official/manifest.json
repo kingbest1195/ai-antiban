@@ -1,0 +1,38 @@
+{
+  "claude": {
+    "enabled": false,
+    "file": "claude.svg",
+    "fallback": "claude.svg",
+    "permission": ""
+  },
+  "chatgpt": {
+    "enabled": false,
+    "file": "chatgpt.svg",
+    "fallback": "chatgpt.svg",
+    "permission": ""
+  },
+  "gemini": {
+    "enabled": false,
+    "file": "gemini.svg",
+    "fallback": "gemini.svg",
+    "permission": ""
+  },
+  "antigravity": {
+    "enabled": false,
+    "file": "antigravity.svg",
+    "fallback": "antigravity.svg",
+    "permission": ""
+  },
+  "codex": {
+    "enabled": false,
+    "file": "codex.svg",
+    "fallback": "codex.svg",
+    "permission": ""
+  },
+  "cursor": {
+    "enabled": false,
+    "file": "cursor.svg",
+    "fallback": "cursor.svg",
+    "permission": ""
+  }
+}

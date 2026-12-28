@@ -1,0 +1,177 @@
+/* Застава v5.1 — живые фоны и обёртки разделов.
+   Точный перенос из desk.css. Только токены var(--...) без сырых значений цвета. */
+
+.za5-sec-root { display: flex; flex-direction: column; width: 100%; min-height: 100%; }
+.za5-sec-hero {
+  position: sticky; top: 0; z-index: 1; flex: none; min-height: 224px;
+  overflow: hidden; background: var(--f); color: var(--ft);
+  transition: color 0.3s var(--ease);
+}
+.za5-sec-hero--tall { min-height: 268px; }
+.za5-sec-hero--risk { min-height: 256px; }
+.za5-sec-hero--room { min-height: 224px; }
+.za5-sec-hero-in {
+  position: relative; inset: auto; padding: 62px 26px 54px;
+  color: var(--ft); z-index: 3; animation: za5-hin 0.6s var(--ease-out);
+}
+.za5-sec-head { display: flex; align-items: flex-start; gap: 14px; max-width: 440px; }
+.za5-sec-head-body { display: flex; flex-direction: column; min-width: 0; }
+.za5-sec-title {
+  margin: 0; font-weight: 700; font-size: 36px; line-height: 38px;
+  letter-spacing: -0.036em; white-space: pre-line; color: var(--ft);
+}
+.za5-sec-sub {
+  margin: 8px 0 0; font-size: 15px; line-height: 21px; max-width: 370px;
+  color: var(--ft); opacity: 0.88; text-wrap: balance;
+}
+.za5-sec-sub.is-pap { color: var(--ink-on-room); opacity: 1; }
+.za5-sec-acts {
+  position: relative; left: auto; bottom: auto; margin-top: 18px;
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; z-index: 4;
+}
+.za5-sec-sheet {
+  position: relative; z-index: 2; margin-top: -28px;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--bg-0); padding: 20px 18px 28px;
+  display: flex; flex-direction: column; gap: 20px; flex: 1;
+}
+.za5-sec-sheet .zs-card, .za5-sec-sheet .za-card { border-radius: var(--radius-card); }
+.za5-sec-flag {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px;
+  padding: 4px 10px; border-radius: var(--radius-pill);
+  background: var(--fk); color: var(--ft); font-size: 12px; font-weight: 600; width: fit-content;
+}
+.za5-sec-bsw { height: 52px; width: 186px; --bsw-k: 42px; }
+.za5-bgm { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+
+.za5-sec-hero--tall .za5-sec-head { max-width: 400px; }
+.za5-sec-hero--tall .za5-sec-sub { max-width: 320px; }
+/* Claude: звуковая волна (при тишине — плоская зелёная линия) */
+.za5-wv {
+  position: absolute; right: 22px; bottom: 52px; height: 130px;
+  display: flex; align-items: center; gap: 4px; pointer-events: none; z-index: 2;
+}
+.za5-wv i {
+  display: block; width: 6px; border-radius: 4px; background: var(--warn);
+  height: var(--h, 40px); transition: height 0.7s var(--ease-out), background 0.5s var(--ease);
+  animation: za5-wv 1.1s ease-in-out infinite; animation-delay: var(--dl, 0s);
+}
+.za5-wv.is-quiet i { height: 7px; background: var(--brand); animation: none; }
+@keyframes za5-wv { 50% { transform: scaleY(0.35); } }
+
+/* Antigravity: летящие частицы и 3D-логотип */
+.za5-ptc i {
+  position: absolute; bottom: -12px; left: var(--x, 50%);
+  width: var(--sz, 6px); height: var(--sz, 6px); border-radius: 50%;
+  background: var(--ai-antigravity); opacity: 0.56;
+  animation: za5-upz var(--d, 7s) linear infinite; animation-delay: var(--dl, 0s);
+}
+.za5-ptc.is-ok i { background: var(--brand-text); opacity: 0.62; }
+@keyframes za5-upz { to { transform: translateY(-330px); } }
+.za5-ag3d {
+  position: absolute; right: 32px; bottom: 26px; width: 174px; height: 174px;
+  overflow: visible; pointer-events: none; z-index: 2;
+}
+.za5-ag3d-body { animation: za5-ag-float 4.8s ease-in-out infinite; }
+.za5-ag3d-shadow {
+  transform-box: fill-box; transform-origin: center;
+  animation: za5-ag-shadow 4.8s ease-in-out infinite;
+}
+@keyframes za5-ag-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-13px); }
+}
+@keyframes za5-ag-shadow {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(0.8); opacity: 0.44; }
+}
+
+/* Чистая комната: анимированная дверь на светлом фоне */
+.za5-door {
+  position: absolute; right: 48px; bottom: 28px; width: 164px; height: 164px;
+  pointer-events: none; z-index: 2;
+}
+.za5-door-leaf { transform-origin: 148px 90px; animation: za5-door 6s ease-in-out infinite; }
+@keyframes za5-door {
+  0%, 60%, 100% { transform: scaleX(1); }
+  72%, 86% { transform: scaleX(0.72); }
+}
+
+/* Аккаунты и риск: дуга шкалы */
+.za5-arc {
+  position: absolute; right: 30px; bottom: -74px; width: 270px; height: 270px;
+  pointer-events: none; z-index: 2;
+}
+.za5-arc circle { transition: stroke-dasharray 0.8s var(--ease-out), stroke 0.4s var(--ease); }
+.za5-arcn {
+  position: absolute; right: 30px; width: 270px; text-align: center; bottom: 54px;
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700;
+  font-size: 64px; line-height: 64px; letter-spacing: -0.04em; color: var(--ft); z-index: 3;
+}
+
+/* Программы: веер потоков и быстрые плитки ИИ */
+.za5-fan {
+  position: absolute; right: 20px; bottom: 36px; width: 340px; height: 180px;
+  pointer-events: none; z-index: 2;
+}
+.za5-flw { animation: za5-fl 1.7s linear infinite; }
+@keyframes za5-fl { to { stroke-dashoffset: -34.1; } }
+.za5-apps-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.za5-apps-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 14px; border: 0; border-radius: var(--radius-card); background: var(--bg-1);
+  color: var(--ink); text-align: left; cursor: pointer;
+  transition: background 0.2s var(--ease), transform 0.2s var(--spring);
+}
+.za5-apps-tile:hover { background: var(--bg-2); transform: translateY(-2px); }
+.za5-apps-tile b { font-size: 14px; font-weight: 600; line-height: 18px; }
+.za5-apps-tile span { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.za5-apps-tile .is-ok { color: var(--brand-text); }
+.za5-apps-tile .is-warn { color: var(--warn-text); }
+.za5-apps-tile .is-bad { color: var(--danger-text); }
+
+/* Бункер: стопка копий */
+.za5-stk {
+  position: absolute; right: 44px; bottom: 28px; width: 210px; height: 170px;
+  pointer-events: none; z-index: 2;
+}
+.za5-stk i {
+  position: absolute; left: 0; right: 0; height: 46px; border-radius: 14px 14px 0 0;
+  background: var(--bg-3); transition: transform 0.6s var(--spring);
+  box-shadow: inset 0 1.5px 0 var(--surface-tint-hover);
+}
+
+/* Проверки: сетка 7x2 плиток */
+.za5-cks {
+  display: grid; grid-template-columns: repeat(7, 37px); gap: 7px;
+  position: absolute; right: 28px; bottom: 86px; pointer-events: none; z-index: 2;
+}
+.za5-ck {
+  width: 37px; height: 37px; border-radius: 12px; background: var(--bg-3); color: var(--ink-3);
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.4s var(--spring);
+}
+.za5-ck.is-ok { background: var(--brand); color: var(--on-brand); }
+.za5-ck.is-wn { background: var(--warn); color: var(--on-warn); }
+.za5-ck.is-rn { background: var(--ink); color: var(--bg-0); transform: scale(1.14); }
+.za5-acc-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Компактные режимы (< 760px: 420x660, 352x440) */
+.za5-cmp .za5-sec-hero-in { padding: 58px 18px 48px; }
+.za5-cmp .za5-sec-title { font-size: 28px; line-height: 30px; }
+.za5-cmp .za5-sec-sub { font-size: 13px; line-height: 18px; }
+.za5-cmp .za5-sec-acts { left: auto; bottom: auto; margin-top: 14px; flex-wrap: wrap; }
+.za5-cmp .za5-sec-sheet { padding: 16px 12px 24px; gap: 16px; }
+.za5-cmp .za5-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.za5-cmp .za5-cks, .za5-cmp .za5-wv, .za5-cmp .za5-fan, .za5-cmp .za5-stk,
+.za5-cmp .za5-ag3d, .za5-cmp .za5-door, .za5-cmp .za5-deco { display: none; }
+.za5-cmp .za5-arc { right: 14px; bottom: -44px; width: 170px; height: 170px; }
+.za5-cmp .za5-arcn { right: 14px; width: 170px; font-size: 40px; line-height: 40px; bottom: 44px; }
+@media (max-width: 400px) {
+  .za5-cmp .za5-sec-hero-in { padding: 54px 14px 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .za5-sec-hero-in, .za5-wv i, .za5-ptc i, .za5-ag3d-body, .za5-ag3d-shadow, .za5-door-leaf,
+  .za5-flw, .za5-arc circle, .za5-stk i, .za5-ck { animation: none !important; transition: none !important; }
+}

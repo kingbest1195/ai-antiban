@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Banner, Button, Field, Icon, Modal, Mono, Spinner } from "../../ui";
+import { WatchdogMascot, WatchdogPaws } from "../mascot";
 import { humanizeErrorText } from "../../shared/errors";
 import type { ShowToast } from "../../shared/hooks";
 import {
@@ -8,6 +9,7 @@ import {
   type SavedDiagnosticResult,
 } from "../../utils/api/diagnostics";
 import "./bugReport.css";
+import "./trayPopover.css";
 
 const MIN_DESC_LEN = 5;
 const MAX_DESC_LEN = 2000;
@@ -106,6 +108,7 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
       open={open}
       onClose={onClose}
       title="Сообщить о проблеме"
+      className="za5-sheet-dlg za5-ton"
       footer={
         <div className="zp-bug-foot">
           <Button
@@ -140,7 +143,31 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
         </div>
       }
     >
-      <div className="zp-bug-form">
+      <div className="za5-sh-dh za5-sh-dh--sm">
+        <Button
+          variant="quiet"
+          size="sm"
+          iconOnly
+          icon="x"
+          className="za5-sh-cls"
+          aria-label="Закрыть"
+          onClick={onClose}
+        />
+        <h2 className="za5-sh-title za5-sh-title--sm">Нашли баг?</h2>
+        <p className="za5-sh-sub">Прочитаем каждый отчёт. Ключей и IP в нём нет</p>
+        <div className="za5-sh-dog za5-sh-dog--sm">
+          <WatchdogMascot variant="v51" state="alert" mood="m-ask" decorative />
+        </div>
+      </div>
+
+      <div className="za5-sh-db-wrap">
+        <div className="za5-sh-paws za5-sh-paws--sm">
+          <WatchdogPaws mood="m-on" />
+        </div>
+
+        <div className="za5-sh-db">
+
+        <div className="zp-bug-form">
         <div className="zs-field">
           <div className="zp-bug-counter-row">
             <label className="zs-field__label" htmlFor={descId}>
@@ -201,6 +228,8 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
             <Mono>{savedFile.path}</Mono>
           </Banner>
         )}
+        </div>
+        </div>
       </div>
     </Modal>
   );

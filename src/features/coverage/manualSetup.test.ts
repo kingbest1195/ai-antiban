@@ -61,9 +61,9 @@ describe("buildManualSetup: реальный адрес шлюза", () => {
 
 describe("buildManualSetup: режим CLI меняет шаги", () => {
   const node = app("node-cli", "cli", ["set_env_proxy"], "off");
-  it("ai_only: node/python/curl идут напрямую, шаг про «Глобальный перехват терминала»", () => {
+  it("ai_only: node/python/curl идут напрямую, шаг про «Весь терминал»", () => {
     const s = buildManualSetup(node, snap("ai_only"));
-    expect(s.steps.map((x) => x.text).join(" ")).toContain("Глобальный перехват терминала");
+    expect(s.steps.map((x) => x.text).join(" ")).toContain("Весь терминал");
   });
   it("global_terminal: для той же программы шагов про прямой режим нет", () => {
     const g = buildManualSetup(app("node-cli", "cli", ["enable_protection", "set_env_proxy"], "off"), snap("global_terminal"));
@@ -76,7 +76,7 @@ describe("buildManualSetup: режим CLI меняет шаги", () => {
     expect(s.steps[0].title).toContain("CLI и IDE");
     expect(s.hints.join(" ")).toContain("Только ИИ-клиенты и IDE");
     const g = buildManualSetup(app("claude-code", "cli", ["enable_protection", "set_env_proxy"], "off"), snap("global_terminal"));
-    expect(g.hints.join(" ")).toContain("Глобальный перехват терминала");
+    expect(g.hints.join(" ")).toContain("Весь терминал");
   });
   it("CLI Configured: только «откройте новый терминал»", () => {
     const s = buildManualSetup(app("gemini-cli", "cli", ["reopen_terminal"], "configured"), snap());

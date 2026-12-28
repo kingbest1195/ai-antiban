@@ -7,7 +7,7 @@ import type {
   TunnelStatusDto,
 } from "../../types/tunnel";
 import { DIRECT_ROUTE_ID } from "../../utils/api";
-import { Banner, Card, Collapse, Icon, Select } from "../../ui";
+import { AiMark, Banner, Card, Collapse, Flag, Icon, Select, type AiMarkId } from "../../ui";
 import { cx } from "../../ui/cx";
 import { connect as copy } from "../../shared/copy/ru";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
@@ -20,11 +20,11 @@ import {
 import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { resolveProviderExitCountry } from "./ConnectScreen";
 
-const PROVIDERS: { id: ProviderId; name: string }[] = [
-  { id: "anthropic", name: copy.routes.services.anthropic },
-  { id: "openai", name: copy.routes.services.openai },
-  { id: "gemini", name: copy.routes.services.gemini },
-  { id: "antigravity", name: copy.routes.services.antigravity },
+const PROVIDERS: { id: ProviderId; name: string; aiMark: AiMarkId }[] = [
+  { id: "anthropic", name: copy.routes.services.anthropic, aiMark: "claude" },
+  { id: "openai", name: copy.routes.services.openai, aiMark: "chatgpt" },
+  { id: "gemini", name: copy.routes.services.gemini, aiMark: "gemini" },
+  { id: "antigravity", name: copy.routes.services.antigravity, aiMark: "antigravity" },
 ];
 
 const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
@@ -118,7 +118,7 @@ export function ProviderRoutesSection({
   };
 
   return (
-    <Card>
+    <Card className="zc-panel">
       <button
         type="button"
         className="za-press za-grid2__toggle"
@@ -181,11 +181,29 @@ export function ProviderRoutesSection({
               tunnelStatus?.state === "running" && currentValue === "direct";
 
             const hasStandaloneSection = standaloneTunnelNodes.length > 0 || routes.length > 0;
+            const countryLabel = exitCountry && exitCountry !== "--"
+              ? (formatCountryWithCode(exitCountry) || exitCountry)
+              : null;
 
             return (
-              <div key={p.id} className="zs-stack gap-2 p-2 rounded-lg bg-bg-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span className="font-medium text-ink">{p.name}</span>
+              <div key={p.id} className="zc-provider-row">
+                <div className="zc-provider-row__main">
+                  <div className="zc-provider-meta">
+                    <AiMark provider={p.aiMark} size="md" />
+                    <div className="zc-provider-meta__text">
+                      <span className="zc-provider-meta__name">{p.name}</span>
+                      <span className="zc-provider-meta__sub">
+                        {countryLabel ? <Flag code={exitCountry} size="sm" /> : null}
+                        <span>
+                          {currentValue === "direct"
+                            ? "Через ваш VPN"
+                            : currentValue === "default"
+                              ? `${countryLabel ?? "Основной сервер"}, как у всех`
+                              : countryLabel ?? "Выбранный сервер"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
                   <div className="w-full sm:w-80">
                     <Select
                       value={currentValue}

@@ -42,7 +42,10 @@ export {
 export type { ShellV4LayoutProps } from "./ShellV4Layout";
 export type {
   ExplainBinder,
+  FloodTone,
+  MascotMoodV51,
   NavDotTone,
+  OverviewHeroState,
   ShellV4NavBadge,
   ShellV4QuickAction,
   ShellV4RouteGroup,

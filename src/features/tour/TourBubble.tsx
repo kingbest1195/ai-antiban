@@ -1,6 +1,7 @@
 import type { CSSProperties, RefObject } from "react";
 import { Button, Icon, cx } from "../../ui";
 import { V4_SECTION_TITLES } from "../../shared/copy/ru/v4ShellCopy";
+import { WatchdogPaws, WatchdogV51Svg } from "../mascot";
 import type { TourBubblePlacement } from "./tourPosition";
 import type { TourStep } from "./tourSteps";
 
@@ -35,13 +36,9 @@ export function TourBubble({
   const posStyle: CSSProperties =
     placement.mode === "dock"
       ? {}
-      : {
-          top: placement.top,
-          left: placement.left,
-          ...(placement.arrowLeft !== undefined
-            ? ({ "--tour-arrow-left": `${placement.arrowLeft}px` } as CSSProperties)
-            : {}),
-        };
+      : compact
+        ? { top: placement.top }
+        : { top: placement.top, left: placement.left };
 
   return (
     <div
@@ -60,6 +57,13 @@ export function TourBubble({
       )}
       style={posStyle}
     >
+      <div className="za5-sdg" aria-hidden="true">
+        <WatchdogV51Svg mood="m-talk" decorative />
+      </div>
+      <div className="za5-sdp" aria-hidden="true">
+        <WatchdogPaws mood="m-on" />
+      </div>
+
       <div className="za-tour-bubble__head">
         <span className="za-tour-bubble__section">{sectionLabel}</span>
         <span className="za-tour-bubble__count" data-testid="v4-tour-counter">

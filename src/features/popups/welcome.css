@@ -2,8 +2,6 @@
 .za-sheet.za-welcome {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 20px;
   max-height: calc(100vh - 32px);
   overflow: hidden;
 }
@@ -126,10 +124,6 @@
 }
 
 @media (max-width: 520px) {
-  .za-sheet.za-welcome {
-    padding: 14px;
-    gap: 8px;
-  }
   .za-welcome__tray-grid {
     grid-template-columns: minmax(0, 1fr);
   }

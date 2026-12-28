@@ -212,7 +212,7 @@ describe("4-hour ip_change_cooldown override helpers, API & modal", () => {
       "Осталось подождать ~3 ч 42 мин из обязательной 4-часовой паузы. Мгновенный вход с нового IP часто приводит к блокировке аккаунта Anthropic.",
     );
     expect(html).toContain("Подождать (безопасно)");
-    expect(html).toContain("Всё равно разрешить на свой риск");
+    expect(html).toContain("Снять паузу");
     expect(html).toContain("zs-btn--primary");
     expect(html).toContain("zs-btn--danger");
   });

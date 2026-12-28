@@ -81,7 +81,6 @@
   padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--bg-2);
-  border: 1px solid var(--line);
 }
 
 .zs-claude-privacy__layer {
@@ -118,7 +117,7 @@
   background: var(--bg-3);
   color: var(--ink-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .zs-claude-privacy__note-ok {

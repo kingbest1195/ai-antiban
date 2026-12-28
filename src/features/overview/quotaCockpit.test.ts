@@ -302,7 +302,7 @@ describe("F2: QuotaCockpitV4Card и quotaCockpitModel", () => {
     const html = renderToStaticMarkup(
       createElement(QuotaCockpitV4Card, { initialSnapshot: snap, initialMode: "remaining" }),
     );
-    expect(html).toContain("Пульт квот и комнат");
+    expect(html).toContain("Лимиты");
     expect(html).toContain("Сеть на паузе · только локально");
     expect(html).toContain("Codex");
     expect(html).toContain("· Plus");
@@ -626,7 +626,7 @@ describe("F2: QuotaCockpitV4Card и quotaCockpitModel", () => {
       }),
     );
     expect(html).toContain('data-testid="quota-cockpit-card"');
-    expect(html).toContain("Пульт квот и комнат");
+    expect(html).toContain("Лимиты");
   });
 
   afterEach(() => {

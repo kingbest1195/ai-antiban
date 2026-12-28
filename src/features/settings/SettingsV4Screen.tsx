@@ -21,9 +21,10 @@ import { SystemV4Section } from "./sections/SystemV4Section";
 import { TelegramGuardRow } from "./sections/TelegramGuardRow";
 import { ProQuotaSection } from "./sections/ProQuotaSection";
 import { UpdatesSection } from "./sections/UpdatesSection";
+import { SettingsDevicesCard } from "./SettingsDevicesCard";
 import { useSettingsController } from "./useSettingsController";
 import { useSettingsV4State } from "./useSettingsV4State";
-
+import "../../styles/za-v51-sections.css";
 import "./settings.css";
 
 export interface SettingsV4ScreenProps {
@@ -66,7 +67,7 @@ export interface SettingsV4ScreenProps {
   onOpenAbout?: () => void;
 }
 
-/** Полноценный экран настроек DS v4 со 100% Zero-Regression v3.4.3 (§11.5 #1–#10). */
+/** Экран «Настройки» DS v5.1: тёмный верх + лист с секциями, «Устройства» (при сигнале iOS) и Zero-Regression §11.5 #1–#10. */
 export function SettingsV4Screen({
   autoUpdateEnabled,
   onToggleAutoUpdate,
@@ -131,150 +132,163 @@ export function SettingsV4Screen({
   const v4State = useSettingsV4State({ onToast });
 
   return (
-    <div className="za-page">
-      <div data-tour="settings-behavior">
-        <BehaviorV4Section
-          behavior={ctrl.behavior}
-          windowCorner={v4State.windowCorner}
-          strictPinningEnabled={ctrl.strictPinningEnabled}
-          strictPinningBusy={ctrl.strictPinningBusy}
-          hasAnyPinnedIp={ctrl.hasAnyPinnedIp}
-          onBehaviorChange={ctrl.handleBehaviorChange}
-          onWindowCornerChange={v4State.setWindowCorner}
-          onToggleStrictPinning={ctrl.handleToggleStrictPinning}
+    <div className="za5-scr" data-testid="settings-v4-screen">
+      <section className="za5-hero za5-ton za5-settings-hero" aria-label="Настройки">
+        <div className="za5-hero-in">
+          <h1 className="za5-d2">Настройки</h1>
+          <p className="za5-sub">
+            Застава {appVersion}. Чаты не читает, на наши серверы ничего не шлёт
+          </p>
+        </div>
+      </section>
+
+      <div className="za5-sheet za-page">
+        <div data-tour="settings-behavior">
+          <BehaviorV4Section
+            behavior={ctrl.behavior}
+            windowCorner={v4State.windowCorner}
+            strictPinningEnabled={ctrl.strictPinningEnabled}
+            strictPinningBusy={ctrl.strictPinningBusy}
+            hasAnyPinnedIp={ctrl.hasAnyPinnedIp}
+            onBehaviorChange={ctrl.handleBehaviorChange}
+            onWindowCornerChange={v4State.setWindowCorner}
+            onToggleStrictPinning={ctrl.handleToggleStrictPinning}
+          />
+        </div>
+
+        <AutostartV4Section
+          autostartStatus={ctrl.autostartStatus}
+          autostartBusy={ctrl.autostartBusy}
+          onToggleAutostart={ctrl.handleToggleAutostart}
+          coworkStatus={ctrl.coworkStatus}
+          coworkBusy={ctrl.coworkBusy}
+          onRefreshCoworkGuard={ctrl.handleRefreshCoworkGuard}
+          onToast={onToast}
+        />
+
+        <SystemV4Section
+          cliMode={ctrl.cliMode}
+          terminalBusy={ctrl.terminalBusy}
+          onCliModeChange={ctrl.handleCliModeChange}
+          editorTz={ctrl.syncTz}
+          editorTzBusy={ctrl.terminalBusy}
+          onToggleEditorTz={ctrl.handleToggleSyncTz}
+          keepTzOnExit={ctrl.keepOsTzOnExit}
+          keepTzBusy={ctrl.keepOsTzBusy}
+          onToggleKeepTzOnExit={ctrl.handleToggleKeepOsTzOnExit}
+          osTzStatus={ctrl.osTz.osTzStatus}
+          osTzLoading={ctrl.osTz.osTzLoading}
+          osTzError={ctrl.osTz.osTzError}
+          onSyncOsTimezone={ctrl.osTz.syncOsTimezone}
+          onRestoreOsTimezone={ctrl.osTz.restoreOsTimezone}
+          onOpenOsClock={onOpenOsClock}
+          splitVpn={ctrl.splitTunnelMode}
+          splitVpnBusy={ctrl.splitTunnelBusy}
+          onToggleSplitVpn={ctrl.handleToggleSplitTunnel}
+          hideIpMode={hideIpMode}
+          onToggleHideIpMode={onToggleHideIpMode}
+          cleaningProxy={ctrl.cleaningProxy}
+          proxyResult={ctrl.proxyResult}
+          onRequestCleanProxy={() => ctrl.setConfirmProxy(true)}
+        />
+
+        <section className="za-settings-group">
+          <h2 className="za5-t1">{copy.updates.section}</h2>
+          <div className="zs-card">
+            <UpdatesSection
+              appVersion={appVersion}
+              autoUpdateEnabled={autoUpdateEnabled}
+              updatingToggle={ctrl.updatingToggle}
+              onToggleAutoUpdate={ctrl.handleToggleAutoUpdate}
+              rollbackReleases={rollbackReleases}
+              rollbackLoading={rollbackLoading}
+              rollbackLoaded={rollbackLoaded}
+              rollbackError={rollbackError}
+              rollingBackVersion={rollingBackVersion}
+              installingUpdate={installingUpdate}
+              updateProgress={updateProgress}
+              updaterStatus={updaterStatus}
+              confirmRollbackVersion={ctrl.confirmRollbackVersion}
+              setConfirmRollbackVersion={ctrl.setConfirmRollbackVersion}
+              onLoadRollbackVersions={onLoadRollbackVersions}
+              onInstallRollback={onInstallRollback}
+              checkingUpdate={checkingUpdate}
+              updateInfo={updateInfo}
+              lastCheckError={lastCheckError}
+              onCheckUpdates={onCheckUpdates}
+              onOpenUpdateModal={onOpenUpdateModal}
+            />
+          </div>
+        </section>
+
+        <TelegramGuardRow onToast={onToast} onStateUpdated={onStateUpdated} />
+
+        <ProQuotaSection onToast={onToast} />
+
+        <SettingsDevicesCard onToast={onToast} />
+
+        <section className="za-settings-group">
+          <h2 className="za5-t1">Под капотом: служба, подсказки и диагностика</h2>
+          <div className="zs-card">
+            <SystemGuardSection
+              autoUpdateEnabled={autoUpdateEnabled}
+              coworkStatus={ctrl.coworkStatus}
+              coworkBusy={ctrl.coworkBusy}
+              coworkError={ctrl.coworkError}
+              onInstallCoworkGuard={ctrl.handleInstallCoworkGuard}
+              onRefreshCoworkGuard={ctrl.handleRefreshCoworkGuard}
+              exportBusy={ctrl.exportBusy}
+              onExportDiagnostics={ctrl.handleExportDiagnostics}
+              previewItems={ctrl.previewItems}
+              previewLoading={ctrl.previewLoading}
+              previewError={ctrl.previewError}
+              previewOpen={ctrl.previewOpen}
+              onTogglePreview={() => ctrl.setPreviewOpen((v) => !v)}
+              hintsResetBusy={ctrl.hintsResetBusy}
+              onResetDismissedHints={ctrl.handleResetDismissedHints}
+              onReplayOnboarding={onReplayOnboarding}
+              onStartTour={onStartTour}
+            />
+          </div>
+        </section>
+
+        <section className="za-settings-group">
+          <h2 className="za5-t1">Сервисы под наблюдением и исключения</h2>
+          <div className="zs-card">
+            <MonitoringSection
+              disabledSet={ctrl.disabledSet}
+              monitoringBusy={ctrl.monitoringBusy}
+              exceptionEntries={ctrl.exceptionEntries}
+              exceptionsBusy={ctrl.exceptionsBusy}
+              hideIpMode={hideIpMode}
+              customDomains={ctrl.customDomains}
+              newDomainInput={ctrl.newDomainInput}
+              domainBusy={ctrl.domainBusy}
+              proxyGithubOauth={ctrl.proxyGithubOauth}
+              proxyGithubOauthBusy={ctrl.proxyGithubOauthBusy}
+              proxyXOauth={ctrl.proxyXOauth}
+              proxyXOauthBusy={ctrl.proxyXOauthBusy}
+              providerLabel={ctrl.providerLabel}
+              onToggleProviderMonitoring={ctrl.handleToggleProviderMonitoring}
+              onToggleProxyGithubOauth={ctrl.handleToggleProxyGithubOauth}
+              onToggleProxyXOauth={ctrl.handleToggleProxyXOauth}
+              onRemoveTrustedException={ctrl.handleRemoveTrustedException}
+              onClearTrustedExceptions={ctrl.handleClearTrustedExceptions}
+              onNewDomainInputChange={ctrl.setNewDomainInput}
+              onAddDomain={ctrl.handleAddDomain}
+              onRemoveDomain={ctrl.handleRemoveDomain}
+            />
+          </div>
+        </section>
+
+        <CommunityV4Section
+          appVersion={appVersion}
+          isGuardian={isGuardian}
+          onOpenAiRhythm={onOpenAiRhythm}
+          onOpenSupporter={onOpenSupporter}
+          onOpenAbout={onOpenAbout ?? (() => setAboutOpen(true))}
         />
       </div>
-
-      <AutostartV4Section
-        autostartStatus={ctrl.autostartStatus}
-        autostartBusy={ctrl.autostartBusy}
-        onToggleAutostart={ctrl.handleToggleAutostart}
-        coworkStatus={ctrl.coworkStatus}
-        coworkBusy={ctrl.coworkBusy}
-        onRefreshCoworkGuard={ctrl.handleRefreshCoworkGuard}
-        onToast={onToast}
-      />
-
-      <SystemV4Section
-        cliMode={ctrl.cliMode}
-        terminalBusy={ctrl.terminalBusy}
-        onCliModeChange={ctrl.handleCliModeChange}
-        editorTz={ctrl.syncTz}
-        editorTzBusy={ctrl.terminalBusy}
-        onToggleEditorTz={ctrl.handleToggleSyncTz}
-        keepTzOnExit={ctrl.keepOsTzOnExit}
-        keepTzBusy={ctrl.keepOsTzBusy}
-        onToggleKeepTzOnExit={ctrl.handleToggleKeepOsTzOnExit}
-        osTzStatus={ctrl.osTz.osTzStatus}
-        osTzLoading={ctrl.osTz.osTzLoading}
-        osTzError={ctrl.osTz.osTzError}
-        onSyncOsTimezone={ctrl.osTz.syncOsTimezone}
-        onRestoreOsTimezone={ctrl.osTz.restoreOsTimezone}
-        onOpenOsClock={onOpenOsClock}
-        splitVpn={ctrl.splitTunnelMode}
-        splitVpnBusy={ctrl.splitTunnelBusy}
-        onToggleSplitVpn={ctrl.handleToggleSplitTunnel}
-        hideIpMode={hideIpMode}
-        onToggleHideIpMode={onToggleHideIpMode}
-        cleaningProxy={ctrl.cleaningProxy}
-        proxyResult={ctrl.proxyResult}
-        onRequestCleanProxy={() => ctrl.setConfirmProxy(true)}
-      />
-
-      <section className="za-settings-group">
-        <h2 className="zs-overline">{copy.updates.section}</h2>
-        <div className="zs-card">
-          <UpdatesSection
-            appVersion={appVersion}
-            autoUpdateEnabled={autoUpdateEnabled}
-            updatingToggle={ctrl.updatingToggle}
-            onToggleAutoUpdate={ctrl.handleToggleAutoUpdate}
-            rollbackReleases={rollbackReleases}
-            rollbackLoading={rollbackLoading}
-            rollbackLoaded={rollbackLoaded}
-            rollbackError={rollbackError}
-            rollingBackVersion={rollingBackVersion}
-            installingUpdate={installingUpdate}
-            updateProgress={updateProgress}
-            updaterStatus={updaterStatus}
-            confirmRollbackVersion={ctrl.confirmRollbackVersion}
-            setConfirmRollbackVersion={ctrl.setConfirmRollbackVersion}
-            onLoadRollbackVersions={onLoadRollbackVersions}
-            onInstallRollback={onInstallRollback}
-            checkingUpdate={checkingUpdate}
-            updateInfo={updateInfo}
-            lastCheckError={lastCheckError}
-            onCheckUpdates={onCheckUpdates}
-            onOpenUpdateModal={onOpenUpdateModal}
-          />
-        </div>
-      </section>
-
-      <TelegramGuardRow onToast={onToast} onStateUpdated={onStateUpdated} />
-
-      <ProQuotaSection onToast={onToast} />
-
-      <section className="za-settings-group">
-        <h2 className="zs-overline">Под капотом: служба, подсказки и диагностика</h2>
-        <div className="zs-card">
-          <SystemGuardSection
-            autoUpdateEnabled={autoUpdateEnabled}
-            coworkStatus={ctrl.coworkStatus}
-            coworkBusy={ctrl.coworkBusy}
-            coworkError={ctrl.coworkError}
-            onInstallCoworkGuard={ctrl.handleInstallCoworkGuard}
-            onRefreshCoworkGuard={ctrl.handleRefreshCoworkGuard}
-            exportBusy={ctrl.exportBusy}
-            onExportDiagnostics={ctrl.handleExportDiagnostics}
-            previewItems={ctrl.previewItems}
-            previewLoading={ctrl.previewLoading}
-            previewError={ctrl.previewError}
-            previewOpen={ctrl.previewOpen}
-            onTogglePreview={() => ctrl.setPreviewOpen((v) => !v)}
-            hintsResetBusy={ctrl.hintsResetBusy}
-            onResetDismissedHints={ctrl.handleResetDismissedHints}
-            onReplayOnboarding={onReplayOnboarding}
-            onStartTour={onStartTour}
-          />
-        </div>
-      </section>
-
-      <section className="za-settings-group">
-        <h2 className="zs-overline">Сервисы под наблюдением и исключения</h2>
-        <div className="zs-card">
-          <MonitoringSection
-            disabledSet={ctrl.disabledSet}
-            monitoringBusy={ctrl.monitoringBusy}
-            exceptionEntries={ctrl.exceptionEntries}
-            exceptionsBusy={ctrl.exceptionsBusy}
-            hideIpMode={hideIpMode}
-            customDomains={ctrl.customDomains}
-            newDomainInput={ctrl.newDomainInput}
-            domainBusy={ctrl.domainBusy}
-            proxyGithubOauth={ctrl.proxyGithubOauth}
-            proxyGithubOauthBusy={ctrl.proxyGithubOauthBusy}
-            proxyXOauth={ctrl.proxyXOauth}
-            proxyXOauthBusy={ctrl.proxyXOauthBusy}
-            providerLabel={ctrl.providerLabel}
-            onToggleProviderMonitoring={ctrl.handleToggleProviderMonitoring}
-            onToggleProxyGithubOauth={ctrl.handleToggleProxyGithubOauth}
-            onToggleProxyXOauth={ctrl.handleToggleProxyXOauth}
-            onRemoveTrustedException={ctrl.handleRemoveTrustedException}
-            onClearTrustedExceptions={ctrl.handleClearTrustedExceptions}
-            onNewDomainInputChange={ctrl.setNewDomainInput}
-            onAddDomain={ctrl.handleAddDomain}
-            onRemoveDomain={ctrl.handleRemoveDomain}
-          />
-        </div>
-      </section>
-
-      <CommunityV4Section
-        appVersion={appVersion}
-        isGuardian={isGuardian}
-        onOpenAiRhythm={onOpenAiRhythm}
-        onOpenSupporter={onOpenSupporter}
-        onOpenAbout={onOpenAbout ?? (() => setAboutOpen(true))}
-      />
 
       <ConfirmModal
         open={ctrl.confirmGlobal}

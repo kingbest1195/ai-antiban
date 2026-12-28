@@ -21,6 +21,8 @@ import "./claudePrivacy.css";
 
 export interface ClaudePrivacyV4CardProps {
   initialStatus?: ClaudeTelemetryStatus | null;
+  onStatusChange?: (status: ClaudeTelemetryStatus) => void;
+  toggleRequest?: number;
   onToast?: ShowToast;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
@@ -56,6 +58,8 @@ function explainPropsFor(
  */
 export function ClaudePrivacyV4Card({
   initialStatus = null,
+  onStatusChange,
+  toggleRequest = 0,
   onToast,
   getExplainProps,
 }: ClaudePrivacyV4CardProps) {
@@ -70,10 +74,11 @@ export function ClaudePrivacyV4Card({
     try {
       const next = await getClaudeTelemetryStatus();
       setStatus(next);
+      onStatusChange?.(next);
     } catch {
       // Фоновое обновление не блокирует экран.
     }
-  }, []);
+  }, [onStatusChange]);
 
   useEffect(() => {
     if (!initialStatus) {
@@ -83,7 +88,12 @@ export function ClaudePrivacyV4Card({
 
   const active = status.profile !== "off";
   const isStrictSelected = status.profile === "strict" || (!active && status.strict_mode);
-  const badge = claudePrivacyBadgeOf(status.verification);
+  const rawBadge = claudePrivacyBadgeOf(status.verification);
+  const badge = status.verification === "off"
+    ? { label: "Выключена", tone: "neutral" as const }
+    : status.verification === "protected"
+      ? { label: "Включена (защищено)", tone: "ok" as const }
+      : rawBadge;
   const needsRestartBanner =
     !restartHintDismissed &&
     (status.verification === "partial_restart_needed" || status.stale_processes_count > 0);
@@ -95,6 +105,7 @@ export function ClaudePrivacyV4Card({
     try {
       const next = await toggleClaudeTelemetry(nextEnabled);
       setStatus(next);
+      onStatusChange?.(next);
       setRestartHintDismissed(false);
       onToast?.(
         nextEnabled ? "Телеметрия Claude отключена" : "Настройки телеметрии Claude возвращены",
@@ -114,6 +125,13 @@ export function ClaudePrivacyV4Card({
     }
   };
 
+  useEffect(() => {
+    if (toggleRequest > 0) {
+      void handleToggle(status.profile === "off");
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toggleRequest]);
+
   const handleProfileChange = async (nextProfile: "safe" | "strict") => {
     if (busy) return;
     setBusy(true);
@@ -121,6 +139,7 @@ export function ClaudePrivacyV4Card({
     try {
       const next = await setClaudeTelemetryProfile(nextProfile);
       setStatus(next);
+      onStatusChange?.(next);
       setRestartHintDismissed(false);
     } catch (err) {
       const human = humanizeAppError(err);
@@ -196,7 +215,7 @@ export function ClaudePrivacyV4Card({
         <div className="zs-claude-privacy__head">
           <div className="zs-claude-privacy__title-wrap">
             <div className="zs-claude-privacy__title-row">
-              <h3 className="zs-claude-privacy__title">Тишина Claude · без телеметрии</h3>
+              <h3 className="zs-claude-privacy__title">Тишина Claude</h3>
               <Badge tone={badge.tone}>{badge.label}</Badge>
             </div>
             <p className="zs-claude-privacy__sub">
@@ -212,7 +231,7 @@ export function ClaudePrivacyV4Card({
               checked={active}
               disabled={busy}
               onChange={(checked) => void handleToggle(checked)}
-              aria-label="Тишина Claude · без телеметрии"
+              aria-label="Тишина Claude"
             />
           </div>
         </div>

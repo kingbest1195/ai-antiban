@@ -1,11 +1,13 @@
-import { Badge, Button, Icon, Menu, Switch, Tip, cx } from "../../ui";
-import type { ExplainTargetProps } from "../mascot";
+import { useEffect, useRef, useState } from "react";
+import { Power } from "lucide-react";
+import "../../styles/za-v51-overview.css";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
-import type { TunnelStatusDto } from "../../types/tunnel";
-import { TunnelChannelPill } from "../tunnel";
 import { formatCountryWithCode } from "../../shared/lib/country";
-import { formatIp } from "../../shared/lib/format";
-import { buildOverviewIpMenuItems, formatHeroPinBadge } from "./overviewIpMenu";
+import type { TunnelStatusDto } from "../../types/tunnel";
+import { cx } from "../../ui";
+import { WatchdogMascot } from "../mascot";
+import type { ExplainTargetProps, GuardianCloak, MascotMoodV51, MascotState } from "../mascot";
+import type { FloodTone, OverviewHeroState } from "../shell-v4/types";
 import { useOffConfirm } from "./useOffConfirm";
 
 export interface OverviewHeroSelectiveRoute {
@@ -49,269 +51,171 @@ export interface OverviewHeroV4Props {
   onStopTraffic: () => void;
   onResumeTraffic: () => void;
   getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
+  heroStateOverride?: OverviewHeroState;
+  forceOverrideActive?: boolean;
+  forceResetting?: boolean;
+  onResetForceOverride?: () => void;
+  cooldownActive?: boolean;
+  cooldownText?: string;
+  cooldownCountry?: string;
+  onCooldownReturn?: () => void;
+  onCooldownDismiss?: () => void;
+  onSwitchServer?: () => void;
+  onRetry?: () => void;
+  onPetMascot?: () => void;
+  isTalking?: boolean;
+  petMood?: "m-happy" | null;
+  guardian?: boolean;
+  cloak?: GuardianCloak;
+  compact?: boolean;
 }
 
-function explainAttrs(
-  key: ExplainKey,
-  getExplainProps?: (k: ExplainKey) => ExplainTargetProps,
-): Partial<ExplainTargetProps> {
-  return getExplainProps ? getExplainProps(key) : { "data-explain": key };
+const explainAttrs = (key: ExplainKey, fn?: (k: ExplainKey) => ExplainTargetProps): Partial<ExplainTargetProps> =>
+  fn ? fn(key) : { "data-explain": key };
+const toneCls = (t: FloodTone) => (t === "ok" ? "is-ok" : t === "warn" ? "is-wrn" : t === "danger" ? "is-bad" : t === "room" ? "is-pap" : "");
+const stripCode = (s?: string | null) => (s ?? "").replace(/\s*\([A-Z]{2}\)\s*$/i, "").trim();
+
+interface HeroCopySpec { tone: FloodTone; mood: MascotMoodV51; mascotState: MascotState; title: string; sub: string; titleCls: string; }
+
+function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, trustScore: number, vpnConnected: boolean, offLeft: number, riskLabel: string): HeroCopySpec {
+  switch (heroState) {
+    case "on": return { tone: "ok", mood: "m-on", mascotState: "protected", title: "Можно\nработать", sub: countryLabel ? `ИИ видят вас в ${countryLabel}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}` : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`, titleCls: "za5-d1" };
+    case "wait": return { tone: "quiet", mood: "m-scan", mascotState: "scanning", title: "Включаем\nзащиту", sub: "Проверяем сервер, это пара секунд", titleCls: "za5-d1" };
+    case "ask": return { tone: "warn", mood: "m-ask", mascotState: "warmup", title: "Точно\nвыключить?", sub: `Нажмите ещё раз · отмена через ${offLeft} с`, titleCls: "za5-d1" };
+    case "drop": return { tone: "danger", mood: "m-bad", mascotState: "alert", title: "Связь упала.\nИИ на паузе", sub: "Ваш настоящий IP остался скрыт", titleCls: "za5-d2" };
+    case "cool": return { tone: "warn", mood: "m-cool", mascotState: "warmup", title: "Пока не входите\nи не платите", sub: "ИИ видят вас в другой стране. Осталось подождать:", titleCls: "za5-d2" };
+    case "force": return { tone: "warn", mood: "m-bad", mascotState: "alert", title: "ИИ работают\nбез защиты", sub: "Вы разрешили это сами. ИИ видят ваш настоящий IP", titleCls: "za5-d2" };
+    case "off": return { tone: "quiet", mood: "m-off", mascotState: "sleep", title: "Защита\nвыключена", sub: vpnConnected ? "Защита выключена · трафик идёт через ваш VPN" : "ИИ видят ваш настоящий IP", titleCls: "za5-d1" };
+    case "stopped": return { tone: "quiet", mood: "m-off", mascotState: "sleep", title: "ИИ\nна паузе", sub: "Трафик к ИИ остановлен вручную. Обычные сайты работают", titleCls: "za5-d1" };
+  }
 }
 
 /**
- * Герой «Обзора» DS v4 (`.za-hero`):
- * - 2-клик fool-proofing выключения (1-й клик: янтарный `.za-hero--confirm`, отсчёт 4 → 1 с; 2-й клик: выкл)
- * - Включение в 1 клик
- * - Меню адреса `⋯` (строгий режим строго при `pinned`) + глаз (`hideIpMode`) + бейдж статуса пина
- * - Кнопка «Остановить ИИ» (`StopNetwork`) / «Возобновить трафик к ИИ»
+ * Sticky-герой «Обзора» DS v5.1 (`.za5-hero.za5-ton`): 8 состояний, круговая заливка `.za5-fld`,
+ * 2-клик выключение (4 с из `useOffConfirm`) и страж `.za5-hdog` (`<WatchdogMascot variant="v51" />`).
  */
 export function OverviewHeroV4(props: OverviewHeroV4Props) {
   const {
-    protectionOn,
-    startupPending = false,
-    toggling = false,
-    stopped,
-    alert,
-    vpnConnected = false,
-    currentIp,
-    countryCode,
-    countryName,
-    trustScore,
-    riskLabel = "Риск блокировки: низкий",
-    riskTone = "ok",
-    dnsExemptNote = null,
-    selectiveRoute = null,
-    tunnelStatus = null,
-    pinned,
-    strictPin,
-    hideIpMode,
-    onToggleHideIp,
-    onCopyIp,
-    onTogglePin,
-    onToggleStrictPin,
-    onEnableProtection,
-    onDisableProtection,
-    onFirstOffClick,
-    onStopTraffic,
-    onResumeTraffic,
-    getExplainProps,
+    protectionOn, startupPending = false, toggling = false, stopped, alert, vpnConnected = false,
+    countryCode, countryName, trustScore, riskLabel = "Риск блокировки: низкий",
+    onEnableProtection, onDisableProtection, onFirstOffClick, onStopTraffic, onResumeTraffic,
+    getExplainProps, heroStateOverride, forceOverrideActive = false, forceResetting = false,
+    onResetForceOverride, cooldownActive = false, cooldownText, onSwitchServer, onRetry,
+    onPetMascot, isTalking = false, petMood = null, guardian = false, cloak, compact = false,
   } = props;
 
   const locked = Boolean(startupPending || toggling);
   const { offConfirm, offLeft, handleToggle } = useOffConfirm({
-    on: protectionOn,
-    locked,
-    onEnable: onEnableProtection,
-    onDisable: onDisableProtection,
-    onFirstClick: onFirstOffClick,
+    on: protectionOn, locked, onEnable: onEnableProtection, onDisable: onDisableProtection, onFirstClick: onFirstOffClick,
   });
 
-  const pinBadge = formatHeroPinBadge(pinned, strictPin);
-  const canStop = protectionOn && !stopped && !alert;
-  const heroFacts = protectionOn && !stopped;
-  const showStoppedAction = stopped;
-
-  const countryLabel =
-    countryName?.trim() ||
-    (countryCode ? formatCountryWithCode(countryCode) : "") ||
-    "Адрес выхода";
-
-  const heroCls = cx(
-    "za-hero",
-    offConfirm && protectionOn && !stopped && "za-hero--confirm za-hero--warn",
-    (!protectionOn || alert || stopped) && (!offConfirm || stopped) && "za-hero--danger",
+  const baseState: OverviewHeroState = heroStateOverride ?? (
+    stopped ? "stopped" : alert ? "drop" : !protectionOn ? "off" : startupPending ? "wait"
+      : forceOverrideActive ? "force" : cooldownActive ? "cool" : "on"
   );
+  const heroState: OverviewHeroState = offConfirm && protectionOn && !stopped && !alert ? "ask" : baseState;
+  const countryLabel = stripCode(countryName) || (countryCode ? stripCode(formatCountryWithCode(countryCode)) : "");
+  const spec = resolveHeroSpec(heroState, countryLabel, trustScore, vpnConnected, offLeft, riskLabel);
 
-  const heroTitle = stopped
-    ? "Трафик к ИИ остановлен вручную"
-    : startupPending
-      ? "Запуск защиты…"
-      : !protectionOn
-        ? "Защита выключена"
-        : alert
-          ? "Запросы к ИИ остановлены"
-          : "Вы защищены";
+  const hydratedRef = useRef(false);
+  const prevToneRef = useRef<FloodTone>(spec.tone);
+  const [prevTone, setPrevTone] = useState<FloodTone>(spec.tone);
+  const [floodSeq, setFloodSeq] = useState(0);
+  const [flooding, setFlooding] = useState(false);
+  const [userToggled, setUserToggled] = useState(false);
 
-  const heroMetaCountry = stopped
-    ? "Запросы ждут"
-    : !protectionOn
-      ? vpnConnected
-        ? "Защита выключена · трафик идёт через ваш VPN"
-        : "Запросы к ИИ идут напрямую"
-      : countryLabel;
+  useEffect(() => {
+    if (prevToneRef.current !== spec.tone) {
+      if (!hydratedRef.current) {
+        prevToneRef.current = spec.tone;
+        setPrevTone(spec.tone);
+        setFlooding(false);
+      } else {
+        setPrevTone(prevToneRef.current);
+        prevToneRef.current = spec.tone;
+        setFloodSeq((seq) => seq + 1);
+        setFlooding(true);
+      }
+    }
+    if (!startupPending) {
+      hydratedRef.current = true;
+    }
+  }, [spec.tone, startupPending]);
 
-  const displayIp = formatIp(currentIp, hideIpMode);
-  const menuItems = buildOverviewIpMenuItems({
-    pinned,
-    strictPin,
-    canPin: Boolean(currentIp && currentIp !== "--" && currentIp !== "—"),
-    onCopyIp,
-    onTogglePin,
-    onToggleStrictPin,
-  });
+  useEffect(() => {
+    if (!flooding) return;
+    const timer = window.setTimeout(() => {
+      setPrevTone(spec.tone);
+      setFlooding(false);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [flooding, floodSeq, spec.tone]);
 
-  const switchLabel = offConfirm && protectionOn ? "Точно выключить?" : "Защита";
+  const handleFloodAnimationEnd = () => {
+    setPrevTone(spec.tone);
+    setFlooding(false);
+  };
+
+  const curToneCls = toneCls(spec.tone);
+  const cloakCls = guardian && cloak === "gold" ? "is-gold" : guardian && cloak === "obsidian" ? "is-obsidian" : "";
+  const showPowerSwitch = heroState === "on" || heroState === "ask" || heroState === "cool" || heroState === "off";
+  const showStopBtn = !compact && (heroState === "on" || heroState === "force");
+  const switchLabel = heroState === "ask" ? `Выключить · ${offLeft} с` : heroState === "off" ? "Включить" : "Включена";
+
+  const effectiveMood: MascotMoodV51 =
+    petMood ?? (isTalking && heroState !== "off" && heroState !== "stopped" ? "m-talk" : spec.mood);
 
   return (
-    <section className={heroCls} aria-label="Состояние защиты" data-tour="overview-hero">
-      <div className="za-hero__body">
-        <h2 className="za-hero__title">{heroTitle}</h2>
-        <div className="za-hero__meta">
-          <span className="za-hero__ip">
-            <span>{heroMetaCountry}</span>
-            {currentIp && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="zs-mono">{displayIp}</span>
-              </>
-            )}
-            <button
-              className="za-iconbtn"
-              type="button"
-              aria-label={hideIpMode ? "Показать адрес" : "Скрыть адрес для скриншотов"}
-              aria-pressed={hideIpMode}
-              onClick={onToggleHideIp}
-            >
-              <Icon name={hideIpMode ? "eyeOff" : "eye"} size={14} />
+    <section
+      className={cx("za5-hero za5-ton", !flooding || floodSeq === 0 ? curToneCls : toneCls(prevTone))}
+      style={{ height: 336 }}
+      aria-label="Состояние защиты"
+      data-tour="overview-hero"
+      data-hero-state={heroState}
+    >
+      <i
+        key={floodSeq}
+        className={cx("za5-fld za5-ton", curToneCls, flooding && floodSeq > 0 && (floodSeq % 2 === 1 ? "is-a" : "is-b"))}
+        onAnimationEnd={handleFloodAnimationEnd}
+        aria-hidden="true"
+      />
+      <div className={cx("za5-hero-in za5-ton", curToneCls)}>
+        <h2 className={spec.titleCls}>{spec.title}</h2>
+        <p className="za5-sub" role={heroState === "ask" ? "status" : undefined} aria-live={heroState === "ask" ? "polite" : undefined}>{spec.sub}</p>
+        {heroState === "cool" && cooldownText && <div className="za5-num za5-hero-cool-num">{cooldownText}</div>}
+      </div>
+
+      {heroState !== "wait" && (
+        <div className={cx("za5-acts za5-ton", curToneCls, showStopBtn && heroState === "force" && "is-multi")}>
+          {showPowerSwitch && (
+            <button type="button" className={cx("za5-bsw", heroState !== "off" && "is-r", heroState === "ask" && "is-ask", userToggled && "is-anim")} role="switch" aria-checked={protectionOn} aria-label="Защита" disabled={locked} onClick={() => { setUserToggled(true); handleToggle(); }} {...explainAttrs("protection", getExplainProps)}>
+              <b><Power size={23} strokeWidth={2.4} aria-hidden="true" /></b>
+              <span>{switchLabel}</span>
             </button>
-            <Menu items={menuItems} label="Действия с адресом" align="end" getExplainProps={getExplainProps} />
-          </span>
+          )}
+          {heroState === "drop" && (
+            <>
+              <button type="button" className="za5-b is-dk is-lg" onClick={onRetry ?? onEnableProtection}>Вернуть связь</button>
+              {onSwitchServer && <button type="button" className="za5-b is-fk is-lg" onClick={onSwitchServer}>Сменить сервер</button>}
+            </>
+          )}
+          {heroState === "force" && (
+            <button type="button" className="za5-b is-dk is-lg" disabled={forceResetting} onClick={onResetForceOverride} {...explainAttrs("forceAllow", getExplainProps)}>
+              {forceResetting ? "Сбрасываем…" : "Снова проверять"}
+            </button>
+          )}
+          {heroState === "stopped" && (
+            <button type="button" className="za5-b is-dk is-lg" onClick={onResumeTraffic} {...explainAttrs("resume", getExplainProps)}>Возобновить</button>
+          )}
+          {showStopBtn && (
+            <button type="button" className="za5-b is-fk is-lg" onClick={onStopTraffic} {...explainAttrs("stop", getExplainProps)}><span>Остановить ИИ</span></button>
+          )}
         </div>
+      )}
 
-        {heroFacts && (
-          <div className="za-hero__facts">
-            <Badge tone={trustScore >= 70 ? "ok" : trustScore >= 40 ? "warn" : "danger"} icon="shield">
-              Доверие к адресу {trustScore} из 100
-            </Badge>
-            {pinBadge.tooltip ? (
-              <Tip title="Адрес не закреплён" text={pinBadge.tooltip} toggleOnClick>
-                <Badge tone={pinBadge.tone} icon={pinBadge.icon} tabIndex={0}>
-                  {pinBadge.label}
-                </Badge>
-              </Tip>
-            ) : (
-              <Badge tone={pinBadge.tone} icon={pinBadge.icon}>
-                {pinBadge.label}
-              </Badge>
-            )}
-            <Badge
-              tone={riskTone}
-              icon={riskTone === "ok" ? undefined : riskTone === "neutral" || riskTone === "info" ? "shield" : "alert"}
-            >
-              {riskLabel}
-            </Badge>
-            <TunnelChannelPill status={tunnelStatus} testId="overview-tunnel-channel-pill" />
-            {dnsExemptNote && (
-              <span className="za-hero__note" data-testid="hero-dns-exempt-note">
-                {dnsExemptNote}
-              </span>
-            )}
-            {selectiveRoute && (
-              <div className="za-hero__split" data-testid="hero-selective-split">
-                <div className="za-hero__split-row">
-                  <span className="za-hero__split-k">
-                    {selectiveRoute.primaryTargetLabel || "ИИ-трафик"}
-                  </span>
-                  <span aria-hidden="true"> → </span>
-                  {selectiveRoute.primaryExitLabel ? (
-                    <strong className="za-hero__split-direct">{selectiveRoute.primaryExitLabel}</strong>
-                  ) : (
-                    <>
-                      <strong className="za-hero__split-v">
-                        {selectiveRoute.countryLabel}
-                        {selectiveRoute.ip ? ` · ${selectiveRoute.ip}` : ""}
-                      </strong>
-                      <span className="za-hero__split-meta">
-                        {" "}({selectiveRoute.routeLabel || "ключ Заставы"})
-                      </span>
-                    </>
-                  )}
-                </div>
-                {selectiveRoute.note && (
-                  <div className="za-hero__split-row">
-                    <span className="za-hero__split-meta">{selectiveRoute.note}</span>
-                  </div>
-                )}
-                {selectiveRoute.secondaryTargetLabel && selectiveRoute.secondaryExitLabel && (
-                  <div className="za-hero__split-row">
-                    <span className="za-hero__split-k">{selectiveRoute.secondaryTargetLabel}</span>
-                    <span aria-hidden="true"> → </span>
-                    <strong className="za-hero__split-direct">{selectiveRoute.secondaryExitLabel}</strong>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {!protectionOn && !startupPending && !stopped && (
-          <div className="za-hero__facts">
-            <Button
-              variant="primary"
-              icon="shield"
-              disabled={locked}
-              onClick={onEnableProtection}
-              {...explainAttrs("protection", getExplainProps)}
-            >
-              Включить защиту
-            </Button>
-            <span className="zs-row__sub" style={{ alignSelf: "center" }}>
-              {vpnConnected
-                ? "Включите Заставу, чтобы страховать ИИ-приложения поверх вашего VPN"
-                : "Обычные сайты работают как прежде"}
-            </span>
-          </div>
-        )}
-
-        {showStoppedAction && (
-          <div className="za-hero__facts">
-            <Button
-              variant="primary"
-              icon="power"
-              onClick={onResumeTraffic}
-              {...explainAttrs("resume", getExplainProps)}
-            >
-              Возобновить трафик к ИИ
-            </Button>
-            <span className="zs-row__sub" style={{ alignSelf: "center" }}>
-              Обычные сайты работают
-            </span>
-          </div>
-        )}
-      </div>
-
-      <div className="za-hero__side">
-        <label
-          className={cx("za-hero__switch", offConfirm && protectionOn && "za-hero__switch--confirm")}
-          {...explainAttrs("protection", getExplainProps)}
-        >
-          <span>{switchLabel}</span>
-          <Switch
-            checked={protectionOn}
-            disabled={locked}
-            aria-label="Защита"
-            onChange={handleToggle}
-          />
-        </label>
-
-        {offConfirm && protectionOn && (
-          <p className="za-hero__confirm" role="status" aria-live="polite">
-            Нажмите ещё раз · отмена через {offLeft} с
-          </p>
-        )}
-
-        {canStop && (
-          <Button
-            variant="danger"
-            size="sm"
-            icon="power"
-            onClick={onStopTraffic}
-            {...explainAttrs("stop", getExplainProps)}
-          >
-            <span>Остановить ИИ</span>
-          </Button>
-        )}
-      </div>
+      <button type="button" className={cx("za5-hdog za5-ton", curToneCls, cloakCls)} aria-label="Спросить стража" onClick={onPetMascot}>
+        <WatchdogMascot variant="v51" state={spec.mascotState} mood={effectiveMood} guardian={guardian} cloak={cloak} decorative />
+      </button>
     </section>
   );
 }

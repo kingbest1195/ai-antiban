@@ -101,8 +101,8 @@ describe("KeyV2 UX & routeExpiry", () => {
 
   it("formats tier labels and quota_gb cleanly", () => {
     expect(getRouteTierLabel("dedicated_isp")).toBe("Личный IP");
-    expect(getRouteTierLabel("isp")).toBe("Shared ISP");
-    expect(getRouteTierLabel("residential")).toBe("Residential");
+    expect(getRouteTierLabel("isp")).toBe("Общий IP");
+    expect(getRouteTierLabel("residential")).toBe("Домашний IP");
     expect(getRouteTierLabel("trial")).toBe("Триал");
     expect(getRouteTierLabel("unknown_future_tier")).toBeNull();
 
@@ -177,9 +177,9 @@ describe("KeyV2 UX & routeExpiry", () => {
     expect(html).toContain("Триал");
     expect(html).toContain("Личный IP");
     expect(html).toContain("5 ГБ");
-    expect(html).toContain("Shared ISP");
+    expect(html).toContain("Общий IP");
     expect(html).toContain("2 ГБ");
-    expect(html).toContain("Residential");
+    expect(html).toContain("Домашний IP");
     expect(html).toContain("1,5 ГБ");
     expect(html).toContain(copy.key.botRenew);
 
@@ -302,7 +302,7 @@ describe("KeyV2 UX & routeExpiry", () => {
     const html = renderToStaticMarkup(
       createElement(AlertWindow, { initialPayload: payload, hideIpMode: false, onResolved: vi.fn() }),
     );
-    for (const forbidden of ["Остаток / продлить", "Личный IP", "Shared ISP", "Триал", "t.me/zastava_app_bot", "донат", "апселл"]) {
+    for (const forbidden of ["Остаток / продлить", "Личный IP", "Общий IP", "Shared ISP", "Триал", "t.me/zastava_app_bot", "донат", "апселл"]) {
       expect(html.toLowerCase()).not.toContain(forbidden.toLowerCase());
     }
   });

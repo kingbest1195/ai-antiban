@@ -38,7 +38,7 @@ export function CommunityV4Section({
               icon="shield"
               tone={isGuardian ? "warn" : "neutral"}
               title="Поддержать проект"
-              sub="✓ Цель #1 (Apple) собрана · Цель #2: подпись Windows · Застава всегда бесплатна"
+              sub="Цель 1 (Apple) собрана · Цель 2: подпись Windows · Застава всегда бесплатна"
               trail={
                 <div className="zs-settings__badges">
                   {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}
@@ -52,7 +52,7 @@ export function CommunityV4Section({
           {onOpenAiRhythm && (
             <Row
               icon="pulse"
-              title="Твоя неделя в ИИ / AI-ритм"
+              title="Ваша неделя в ИИ / AI-ритм"
               sub="Локальная карточка ваших моделей и сработавшей защиты"
               trail={
                 <Button size="sm" variant="secondary" onClick={onOpenAiRhythm}>
@@ -124,6 +124,11 @@ export function CommunityV4Section({
                 О программе
               </Button>
             }
+          />
+          <Row
+            icon="info"
+            title="О товарных знаках"
+            sub="Застава не связана с Anthropic, OpenAI и Google. Названия и знаки принадлежат их владельцам."
           />
         </Rows>
         {isGuardian && (

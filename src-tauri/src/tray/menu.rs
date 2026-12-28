@@ -27,7 +27,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let stats_i = MenuItem::with_id(
         app,
         "stats_header",
-        "Защищено запросов: 0 · Отражено сбоев: 0",
+        "Защищено запросов: 0 · Остановлено: 0",
         false,
         None::<&str>,
     )?;
@@ -37,7 +37,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let killswitch_i = IconMenuItem::with_id(
         app,
         "toggle_killswitch_tray",
-        "СТОП СЕТИ — Заморозить трафик ИИ",
+        "Остановить ИИ",
         true,
         Image::from_bytes(TRAY_ICON_RED).ok(),
         None::<&str>,
@@ -110,14 +110,14 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let behavior_auto_lock_i = MenuItem::with_id(
         app,
         "behavior_auto_lock",
-        "Тихая авто-пауза (без всплывающих окон)",
+        "Держать на паузе (без всплывающих окон)",
         true,
         None::<&str>,
     )?;
     let behavior_auto_allow_i = MenuItem::with_id(
         app,
         "behavior_auto_allow",
-        "Авто-пропуск безопасных стран (NL / DE / US)",
+        "Решать по стране",
         true,
         None::<&str>,
     )?;

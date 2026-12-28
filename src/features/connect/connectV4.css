@@ -1,96 +1,180 @@
-/* Стили экрана «Подключение» DS v4 — строго токены из src/styles/tokens.css */
+/* Стили экрана «Подключение» DS v5.1 — строго токены из src/styles/tokens.css */
 
-.zc-vpn-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4);
+.zc-screen { display: flex; flex-direction: column; min-height: 100%; }
+
+.zc-hero { position: sticky; top: 0; z-index: 1; min-height: 256px; border-radius: 0; overflow: hidden; }
+.zc-hero__bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.zc-hero__bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 330px 190px at 60px 100%, var(--bg-1) 45%, transparent);
+}
+.za5-mapi {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.zc-hero__arc { position: absolute; inset: 0; width: 100%; height: 100%; }
+.zc-hero__arc-line { fill: none; stroke: var(--brand); stroke-width: 4; stroke-linecap: round; }
+.zc-hero__arc-flow {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 34;
+  animation: zc-arc-flow 1.7s linear infinite;
+}
+.zc-hero__arc-ping {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: za5-ping 2.6s var(--ease-out) infinite;
+}
+.zc-hero__arc-origin { fill: var(--ink); }
+.zc-hero__arc-node { fill: var(--brand); }
+.zc-hero__arc-core { fill: var(--bg-0); }
+
+@keyframes zc-arc-flow { to { stroke-dashoffset: -34.1; } }
+@keyframes za5-ping {
+  0% { transform: scale(0.6); opacity: 0.8; }
+  100% { transform: scale(3.2); opacity: 0; }
 }
 
-.zc-vpn-strip__info {
+.zc-hero__in { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 6px; padding: 64px 24px 52px; }
+.zc-hero__title {
+  margin: 0;
+  font: var(--text-verdict);
+  letter-spacing: -0.036em;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.zc-hero__sub { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.zc-hero__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+
+.zc-sheet {
+  position: relative;
+  z-index: 2;
+  margin-top: -28px;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--bg-0);
+  padding: 20px 18px 28px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  flex: 1 1 240px;
+  gap: 18px;
 }
 
-.zc-vpn-strip__head {
+.zc-tabs { width: 100%; }
+.zc-panel { border-radius: var(--radius-card); }
+.zc-g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+
+.zc-inline-card {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-1);
 }
-
-.zc-vpn-strip__title {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.zc-vpn-strip__sub {
-  margin: 0;
+.zc-inline-card__title { margin: 0; font: var(--text-block); color: var(--ink); }
+.zc-inline-card__note { margin: 0; font-size: 12px; line-height: 17px; color: var(--ink-3); }
+.zc-inline-card .za-seg button,
+.zc-inline-card .za-seg__opt {
+  flex: 1 1 auto;
+  padding: 5px 8px;
   font-size: 12px;
-  line-height: 17px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.zc-inline-card__links { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+
+.zc-support-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
   color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.zc-vpn-strip__action {
-  flex: 0 0 auto;
-}
-
-.za-win--compact .zc-vpn-strip__action {
-  width: 100%;
-}
-
-.za-win--compact .zc-vpn-strip__action .zs-btn {
-  width: 100%;
-}
-
-.zc-provider-routes__title {
-  flex: 0 0 auto;
-  font-size: 14px;
-  line-height: 20px;
+.zc-arm-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: var(--danger);
+  color: var(--on-danger);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
 }
+.zc-arm-btn:disabled { opacity: 0.55; cursor: default; }
 
-.zc-provider-routes__body {
-  padding-top: var(--space-3);
+.zc-sub-group__head-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+
+.zc-iphone-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-1);
 }
-
-.zc-provider-routes__chev {
-  flex: none;
-  color: var(--ink-3);
-  transition: transform 0.22s var(--ease);
-}
-
-.zc-provider-routes__chev--open {
-  transform: rotate(90deg);
-}
-
-.zc-flags {
+.zc-iphone-card__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zc-iphone-notice {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 2px 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--info-soft);
+  color: var(--info-text);
+  font-size: 13px;
+  line-height: 18px;
 }
 
+.zc-provider-routes__title { flex: 0 0 auto; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.zc-provider-routes__body { padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.zc-provider-routes__chev { flex: none; color: var(--ink-3); transition: transform 0.22s var(--ease); }
+.zc-provider-routes__chev--open { transform: rotate(90deg); }
+
+.zc-provider-row { display: flex; flex-direction: column; gap: var(--space-2); padding: 10px 12px; border-radius: var(--radius-lg); background: var(--bg-2); }
+.zc-provider-row__main { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.zc-provider-meta { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 200px; }
+.zc-provider-meta__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.zc-provider-meta__name { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.zc-provider-meta__sub { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+.zc-flags { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
 .zc-flag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
+  gap: 5px;
+  height: 24px;
   padding: 0 8px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
   background: var(--bg-2);
   color: var(--ink-2);
   font-size: 12px;
@@ -98,41 +182,26 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.zc-flag--more { color: var(--ink-3); font-weight: 600; }
 
-.zc-flag--more {
-  color: var(--ink-3);
-  font-weight: 600;
-}
+.zc-showcase .za-plans,
+.zc-showcase .za-offers { align-items: stretch; }
+.zc-showcase .za-plan,
+.zc-showcase .za-offer { height: 100%; }
 
-.zc-showcase .za-plans {
-  align-items: stretch;
-}
-
-.zc-showcase .za-plan {
-  height: 100%;
-}
-
-.zc-showcase .za-offers {
-  align-items: stretch;
-}
-
-.zc-showcase .za-offer {
-  height: 100%;
-}
+.za-win--compact .zc-g2 { grid-template-columns: minmax(0, 1fr); }
+.za5-cmp .za5-mapi,
+.za5-cmp .zc-hero__arc { transform: translate(46px, -26px); }
 
 @media (max-width: 759px) {
-  .zc-showcase .za-offers,
-  .zc-showcase .za-grid2 {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .zc-g2, .zc-showcase .za-offers, .zc-showcase .za-grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 440px) {
-  .zc-vpn-strip__action {
-    width: 100%;
-  }
+  .zc-hero__in { padding: 60px 14px 48px; }
+  .zc-sheet { padding: 16px 12px 24px; }
+}
 
-  .zc-vpn-strip__action .zs-btn {
-    width: 100%;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .zc-hero__arc-flow, .zc-hero__arc-ping { animation: none; }
 }

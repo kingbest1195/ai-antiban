@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 
 use crate::auditor::network::current_timestamp;
 use crate::auditor::quota_cockpit::{
-    AntigravityQuotaStatus, CodexQuotaStatus, orca_cache, resolve_codex_home, resolve_home_dir,
-    scan_antigravity_quota_in, scan_codex_quota_in,
+    AntigravityQuotaStatus, CodexQuotaStatus, orca_cache, reset_radar_tracker, resolve_codex_home,
+    resolve_home_dir, scan_antigravity_quota_in, scan_claude_quota_in, scan_codex_quota_in,
 };
 use crate::licensing::resolve_pro_access_from_state;
 use crate::proxy::NetworkGuard;
@@ -202,18 +202,30 @@ pub async fn check_periodic_quota_alerts_in(
         .codex
         .as_ref()
         .and_then(|c| c.remaining_pct);
+    let mut cache = data.v43.quota_cockpit_cache.clone();
+    let mut buckets = data.v43.claude_usage_buckets.clone();
+    let home_scan = home.clone();
+    let codex_home_scan = codex_home.clone();
 
-    let Ok((codex, ag)) = tokio::task::spawn_blocking(move || {
-        let mut codex = scan_codex_quota_in(&codex_home, now_secs);
-        if let Some(orca_codex) =
-            orca_cache::read_orca_usage_in_home(&home, now_secs).and_then(|r| r.codex)
-        {
-            orca_cache::apply_orca_codex(&mut codex, &orca_codex, now_secs);
-        }
-        let ag = scan_antigravity_quota_in(&home, now_secs);
-        (codex, ag)
-    })
-    .await
+    let Ok((codex, claude, ag, claude_changed, cache, buckets)) =
+        tokio::task::spawn_blocking(move || {
+            let orca_usage = orca_cache::read_orca_usage_in_home(&home_scan, now_secs);
+            let mut codex = scan_codex_quota_in(&codex_home_scan, now_secs);
+            if let Some(ref orca_codex) = orca_usage.as_ref().and_then(|r| r.codex.clone()) {
+                orca_cache::apply_orca_codex(&mut codex, orca_codex, now_secs);
+            }
+            let (mut claude, claude_changed) =
+                scan_claude_quota_in(&home_scan, &mut cache, &mut buckets, now_secs);
+            if let Some(ref orca_claude) = orca_usage.as_ref().and_then(|r| r.claude.clone()) {
+                orca_cache::apply_orca_claude(&mut claude, orca_claude, now_secs);
+            }
+            let mut ag = scan_antigravity_quota_in(&home_scan, now_secs);
+            if let Some(ref orca_ag) = orca_usage.as_ref().and_then(|r| r.antigravity.clone()) {
+                orca_cache::apply_orca_antigravity(&mut ag, orca_ag);
+            }
+            (codex, claude, ag, claude_changed, cache, buckets)
+        })
+        .await
     else {
         return;
     };
@@ -233,8 +245,60 @@ pub async fn check_periodic_quota_alerts_in(
     )
     .await;
 
-    if codex.installed_or_seen && codex.primary_remaining_pct.is_some() {
-        let snap = ProviderQuotaSnapshot {
+    let tracker_outcome = reset_radar_tracker::process_quota_readings_in(
+        state,
+        state.storage_dir().as_deref(),
+        &home,
+        &codex_home,
+        &codex,
+        &claude,
+        &ag,
+        false,
+        now_secs,
+    )
+    .await;
+
+    if !tracker_outcome.fired_events.is_empty() {
+        let _send_guard = alert_send_lock().lock().await;
+        let can_send = {
+            let r = state.read().await;
+            !guard.is_manual_killswitch()
+                && !guard.is_paused()
+                && !r.manual_killswitch
+                && resolve_pro_access_from_state(&r.v43.pro_entitlement, now_secs).is_pro_allowed()
+                && r.v42.guard_bridge.enabled
+                && r.v42
+                    .guard_bridge
+                    .device_token_enc
+                    .as_deref()
+                    .is_some_and(|t| !t.trim().is_empty())
+        };
+        if can_send {
+            for ev in &tracker_outcome.fired_events {
+                let provider_label = match ev.provider.as_str() {
+                    "codex" => "Codex",
+                    "claude" => "Claude",
+                    "antigravity" => "Antigravity",
+                    other => other,
+                };
+                let payload = serde_json::json!({
+                    "reason": "unexpected_reset",
+                    "route_label": provider_label,
+                    "score": 100,
+                });
+                if !matches!(
+                    send_event(state, guard, "quota_low", payload, gateway_port).await,
+                    Ok(true)
+                ) {
+                    state.rollback_reset_radar_fired_key(&ev.id).await;
+                }
+            }
+        }
+    }
+
+    let mut codex_changed = false;
+    let codex_snap = (codex.installed_or_seen && codex.primary_remaining_pct.is_some()).then(|| {
+        ProviderQuotaSnapshot {
             provider: "codex".to_string(),
             fetched_at: now_secs,
             remaining_pct: codex.primary_remaining_pct,
@@ -243,20 +307,28 @@ pub async fn check_periodic_quota_alerts_in(
             plan_label: codex.plan_type.clone(),
             status: "ok".to_string(),
             ..Default::default()
-        };
-        let changed = {
-            let mut w = state.write().await;
+        }
+    });
+    if claude_changed || codex_snap.is_some() {
+        let mut w = state.write().await;
+        if claude_changed {
+            w.v43.quota_cockpit_cache.claude_jsonl = cache.claude_jsonl;
+            w.v43.claude_usage_buckets = buckets;
+        }
+        if let Some(snap) = codex_snap {
             let same = w.v43.quota_cockpit_cache.codex.as_ref().is_some_and(|p| {
                 p.remaining_pct == snap.remaining_pct && p.reset_at == snap.reset_at
             });
             if !same {
                 w.v43.quota_cockpit_cache.codex = Some(snap);
-                w.v43.quota_cockpit_cache.updated_at = Some(now_secs);
+                codex_changed = true;
             }
-            !same
-        };
-        if changed {
-            let _ = state.save_async().await;
         }
+        if claude_changed || codex_changed {
+            w.v43.quota_cockpit_cache.updated_at = Some(now_secs);
+        }
+    }
+    if claude_changed || codex_changed {
+        let _ = state.save_async().await;
     }
 }

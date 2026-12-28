@@ -152,7 +152,7 @@ describe("Wave 3A: Overview, Topbar и Sidebar sync с активным встр
     expect(status.connectHint).toBe("NL");
     expect(status.connectDot).toBe("ok");
 
-    const topHtml = renderToStaticMarkup(createElement(Topbar, { section: "overview", status }));
+    const topHtml = renderToStaticMarkup(createElement(Topbar, { section: "connect", status }));
     expect(topHtml).toContain("Нидерланды (NL) · 52 мс");
     expect(topHtml).not.toContain("Швеция");
 
@@ -164,7 +164,7 @@ describe("Wave 3A: Overview, Topbar и Sidebar sync с активным встр
         status,
       }),
     );
-    expect(sideHtml).toContain(">NL<");
+    expect(sideHtml).toContain('data-country="NL"');
     expect(sideHtml).not.toContain("Подключено");
     expect(sideHtml).not.toContain("Ваш VPN");
   });

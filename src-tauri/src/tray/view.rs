@@ -55,7 +55,7 @@ impl TrayColor {
     }
 }
 
-pub(crate) const STOP_TITLE: &str = " СТОП СЕТИ";
+pub(crate) const STOP_TITLE: &str = " ИИ на паузе";
 pub(crate) const PAUSED_TITLE: &str = " Пауза";
 const PROTECTION_OFF_TITLE: &str = " Защита выключена";
 const PROTECTION_OFF_HEADER: &str = "Защита выключена";
@@ -71,8 +71,8 @@ pub(crate) const CHECKING_TITLE: &str = " Проверяем…";
 pub(crate) const CHECKING_HEADER: &str = "Проверяем…";
 const CHECKING_TOOLTIP: &str = "проверяем сеть и защиту";
 const NO_DATA_TOOLTIP: &str = "не удалось выполнить проверку сети";
-pub(crate) const KS_UNFREEZE_TEXT: &str = "Снять СТОП СЕТИ — Возобновить работу ИИ";
-pub(crate) const KS_FREEZE_TEXT: &str = "СТОП СЕТИ — Заморозить трафик ИИ";
+pub(crate) const KS_UNFREEZE_TEXT: &str = "Возобновить";
+pub(crate) const KS_FREEZE_TEXT: &str = "Остановить ИИ";
 
 /// "1 проверку не удалось выполнить" / "3 проверки ..." / "5 проверок ...".
 pub(crate) fn unfinished_checks_text(n: u8) -> String {
@@ -125,7 +125,7 @@ impl TrayView {
         unknown_count: u8,
     ) -> Self {
         let (color, title, header_suffix) = if has_blocked {
-            (TrayColor::Red, STOP_TITLE.to_string(), "СТОП СЕТИ")
+            (TrayColor::Red, STOP_TITLE.to_string(), "ИИ на паузе")
         } else {
             match status {
                 // Green with unfinished checks is not "protected": yellow, never a green icon.
@@ -152,7 +152,7 @@ impl TrayView {
                     "Требуется внимание",
                 ),
                 auditor::OverallStatus::Red => {
-                    (TrayColor::Red, STOP_TITLE.to_string(), "СТОП СЕТИ")
+                    (TrayColor::Red, STOP_TITLE.to_string(), "ИИ на паузе")
                 }
             }
         };
@@ -171,10 +171,10 @@ impl TrayView {
             icon: Some(color),
             title: Some(title),
             tooltip: Some(format!(
-                "Застава · IP: {ip} ({country}){unfinished} · Защищено запросов: {protected} · Отражено сбоев: {leaks}"
+                "Застава · IP: {ip} ({country}){unfinished} · Защищено запросов: {protected} · Остановлено: {leaks}"
             )),
             stats_text: Some(format!(
-                "Защищено запросов: {protected} · Отражено сбоев: {leaks}"
+                "Защищено запросов: {protected} · Остановлено: {leaks}"
             )),
             header: Some((
                 format!("Застава v{} — {header_suffix}", env!("CARGO_PKG_VERSION")),
@@ -187,10 +187,10 @@ impl TrayView {
     }
 
     /// Strict top-to-bottom priority resolver shared by guard transitions, report updates, and watchers:
-    /// 1) `manual_killswitch` -> Red " СТОП СЕТИ"
+    /// 1) `manual_killswitch` -> Red " ИИ на паузе"
     /// 2) `pause_mode == UntilNetworkChange` -> Gray " Пауза"
     /// 3) `any_provider_gate_pending()` -> Yellow " Проверяем…"
-    /// 4) `any_provider_gate_blocked()` or `blocked_in_state` -> Red " СТОП СЕТИ"
+    /// 4) `any_provider_gate_blocked()` or `blocked_in_state` -> Red " ИИ на паузе"
     /// 5) `startup_ready && !sysproxy_active` -> Gray " Защита выключена"
     /// 6) `None` -> caller proceeds to `TrayView::from_report` (Green/Yellow with country & pin).
     pub(crate) fn resolve_guard_priority(
@@ -220,8 +220,8 @@ impl TrayView {
             return Some(TrayView {
                 icon: Some(TrayColor::Red),
                 title: Some(STOP_TITLE.to_string()),
-                tooltip: Some("Застава · СТОП СЕТИ (Ручная блокировка ИИ)".to_string()),
-                header: Some((format!("Застава v{ver} — СТОП СЕТИ"), TrayColor::Red)),
+                tooltip: Some("Застава · ИИ на паузе (Ручная блокировка ИИ)".to_string()),
+                header: Some((format!("Застава v{ver} — ИИ на паузе"), TrayColor::Red)),
                 killswitch: Some((KS_UNFREEZE_TEXT, TrayColor::Green)),
                 report_backed: Some(false),
                 ..Default::default()
@@ -291,7 +291,7 @@ impl TrayView {
                 icon: Some(TrayColor::Red),
                 title: Some(STOP_TITLE.to_string()),
                 tooltip: Some(tip),
-                header: Some((format!("Застава v{ver} — СТОП СЕТИ"), TrayColor::Red)),
+                header: Some((format!("Застава v{ver} — ИИ на паузе"), TrayColor::Red)),
                 killswitch: Some((KS_UNFREEZE_TEXT, TrayColor::Green)),
                 report_backed: Some(false),
                 ..Default::default()

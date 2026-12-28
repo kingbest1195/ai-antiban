@@ -475,7 +475,7 @@ describe("PayShield mounted interactions", () => {
 
     const buttons = collectElements(mounted.tree, (el) => el.type === Button);
     const cancelBtn = buttons.find((b) => String(b.props.children).includes(alertDialog.checkout.cancelAndInspect));
-    const allowBtn = buttons.find((b) => String(b.props.children).includes(alertDialog.checkout.allow15m));
+    const allowBtn = buttons.find((b) => String(b.props.children).includes("Продолжить на свой риск"));
 
     expect(cancelBtn).toBeDefined();
     expect(allowBtn).toBeDefined();
@@ -544,7 +544,7 @@ describe("PayShield mounted interactions", () => {
     expect(checkoutView).toBeDefined();
     const childTree = CheckoutAlertView(checkoutView.props as unknown as Parameters<typeof CheckoutAlertView>[0]);
     const allowBtn = collectElements(childTree, (el) => el.type === Button).find((b) =>
-      String(b.props.children).includes(alertDialog.checkout.allow15m),
+      String(b.props.children).includes("Продолжить на свой риск"),
     );
     expect(allowBtn).toBeDefined();
 

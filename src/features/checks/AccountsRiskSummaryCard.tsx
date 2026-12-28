@@ -8,6 +8,7 @@ export interface AccountsRiskSummaryCardProps {
   report: PersonaRiskReport | null;
   loading: boolean;
   backingUp: boolean;
+  hideRing?: boolean;
   onEmergencyBackup: () => void;
   onFixTarget?: (target: PersonaRiskFixTarget) => void;
   onNavigateToCleanRoom?: (step?: number) => void;
@@ -31,6 +32,7 @@ export function AccountsRiskSummaryCard({
   report,
   loading,
   backingUp,
+  hideRing = false,
   onEmergencyBackup,
   onFixTarget,
   onNavigateToCleanRoom,
@@ -56,11 +58,13 @@ export function AccountsRiskSummaryCard({
       ) : report ? (
         <>
           <div className="zs-accounts-risk__hero">
-            <RiskRing
-              score={report.score}
-              tone={ringToneForLevel(report.level)}
-              aria-label={copy.accounts.riskAriaLabel(report.score)}
-            />
+            {!hideRing && (
+              <RiskRing
+                score={report.score}
+                tone={ringToneForLevel(report.level)}
+                aria-label={copy.accounts.riskAriaLabel(report.score)}
+              />
+            )}
             <div className="zs-accounts-risk__hero-body">
               <div className="zs-accounts-risk__hero-head">
                 <p className="zs-overline">{copy.accounts.riskOverline}</p>

@@ -68,3 +68,14 @@ export { HintCard, isHintDismissed } from "./HintCard";
 export type { HintCardProps, HintCardAction } from "./HintCard";
 export { ErrorBoundary } from "./ErrorBoundary";
 export type { ErrorBoundaryProps } from "./ErrorBoundary";
+export { Flag, resolveFlagUrl, FLAG_ASSET_COUNT } from "./Flag";
+export type { FlagProps, FlagSize } from "./Flag";
+export { AiMark, resolveAiMark } from "./AiMark";
+export type {
+  AiMarkId,
+  AiMarkSize,
+  AiManifestEntry,
+  AiManifest,
+  ResolvedAiMark,
+  AiMarkProps,
+} from "./AiMark";

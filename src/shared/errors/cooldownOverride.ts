@@ -10,7 +10,7 @@ export const COOLDOWN_OVERRIDE_COPY = {
   body: (remainingSecs: number): string =>
     `Осталось подождать ~${formatRemainingCooldownRu(remainingSecs)} из обязательной 4-часовой паузы. Мгновенный вход с нового IP часто приводит к блокировке аккаунта Anthropic.`,
   waitButton: "Подождать (безопасно)",
-  confirmButton: "Всё равно разрешить на свой риск",
+  confirmButton: "Снять паузу",
   confirmingButton: "Разрешаем…",
 } as const;
 

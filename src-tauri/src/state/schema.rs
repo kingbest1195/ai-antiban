@@ -14,6 +14,7 @@ use super::schema_v33::V33State;
 use super::schema_v42::V42State;
 use super::schema_v43::V43State;
 use super::schema_v50::V50State;
+use super::schema_v51::V51State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
@@ -185,6 +186,8 @@ pub struct AppStateData {
     pub v43: V43State,
     #[serde(default)]
     pub v50: V50State,
+    #[serde(default)]
+    pub v51: V51State,
 }
 
 impl std::fmt::Debug for AppStateData {
@@ -240,6 +243,7 @@ impl std::fmt::Debug for AppStateData {
             .field("v42", &self.v42)
             .field("v43", &self.v43)
             .field("v50", &self.v50)
+            .field("v51", &self.v51)
             .field(
                 "skipped_routes",
                 &format_args!("<{} not shown>", self.skipped_routes.len()),
@@ -268,6 +272,7 @@ impl AppStateData {
         d.v42.redact_for_ui();
         d.v43.redact_for_ui();
         d.v50.redact_for_ui();
+        d.v51.redact_for_ui();
         // `upstream_proxy.password` / `.username` are not read by the interface. `raw_key` is still
         // passed around by it (AppShell -> BackupTab props), so it is left as in v1.3.x for now.
         if let Some(u) = d.upstream_proxy.as_mut() {

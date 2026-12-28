@@ -140,9 +140,9 @@ describe("v4ShellCopy и exTexts", () => {
     expect(V4_TARIFFS_COPY.botHandle).toBe("@zastava_app_bot");
     expect(V4_TARIFFS_COPY.botUrl).toBe("https://t.me/zastava_app_bot");
     expect(V4_TARIFFS_COPY.proxyForAi.title).toBe("Прокси для ИИ");
-    expect(V4_TARIFFS_COPY.proxyForAi.subtitle).toBe("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
+    expect(V4_TARIFFS_COPY.proxyForAi.subtitle).toBe("Домашние IP · IP нет в спам-базах · 10–12 стран");
     expect(V4_TARIFFS_COPY.proxyForAi.bullets).toEqual([
-      "Домашние адреса — 100% андетект для антифрода ИИ",
+      "Домашние IP, соседей мало или нет",
       "10–12 стран на выбор: 🇺🇸 🇳🇱 🇩🇪 🇬🇧 🇫🇮 🇸🇪 🇵🇱 🇫🇷 🇨🇦 🇸🇬 (+ 🇯🇵 🇪🇪)",
       "Сайты .ru и банки идут напрямую — экономит трафик",
       "Включается в 1 клик на Mac и Windows",
@@ -159,11 +159,11 @@ describe("v4ShellCopy и exTexts", () => {
     expect(V4_TARIFFS_COPY.zastavaPro.priceQuarter).toBe("490 ₽ / 3 мес");
     expect(V4_TARIFFS_COPY.zastavaPro.badge).toContain("3 дня бесплатно · до 3 ПК");
     expect(V4_TARIFFS_COPY.zastavaPro.summary).toContain("Полный пульт в Telegram");
-    expect(V4_TARIFFS_COPY.zastavaPro.summary).toContain("трекер прогрева 72ч");
+    expect(V4_TARIFFS_COPY.zastavaPro.summary).toContain("трекер прогрева 72–96 ч");
     expect(V4_TARIFFS_COPY.zastavaPro.summary).toContain("В «Личном домашнем IP» включён бесплатно");
     expect(V4_TARIFFS_COPY.giftForFriend.title).toBe("Подарить другу 5 дней");
-    expect(V4_TARIFFS_COPY.giftForFriend.summary).toContain("2 ГБ чистого резидентского прокси");
-    expect(V4_TARIFFS_COPY.giftForFriend.summary).toContain("без риска бана");
+    expect(V4_TARIFFS_COPY.giftForFriend.summary).toContain("5 дней и 2 ГБ чистого прокси без карты");
+    expect(V4_TARIFFS_COPY.giftForFriend.summary).not.toContain("без риска бана");
     expect(V4_TARIFFS_COPY.conciergeSetup.title).toContain("4 990 ₽");
     expect(V4_TARIFFS_COPY.conciergeSetup.title).not.toContain("1 490");
     expect(V4_TARIFFS_COPY.zastavaVpn.priceMonth).toBe("769 ₽");
@@ -173,7 +173,7 @@ describe("v4ShellCopy и exTexts", () => {
     expect(V4_SHELL_COPY.supportFreeNoteTitle).toContain("бесплатна");
     expect(V4_SHELL_COPY.settingsFreeNoteTitle).toContain("бесплатна");
     expect(V4_PALETTE_COPY.placeholder).toContain("добавить сайт");
-    expect(V4_MASCOT_COPY.allProtected).toBe("Всё под защитой");
+    expect(V4_MASCOT_COPY.allProtected).toBe("Можно работать");
     expect(V4_MASCOT_COPY.manyAdvice(3)).toBe("Есть 3 совета");
     expect(Object.keys(V4_MASCOT_COPY)).toEqual([
       "allProtected",
@@ -329,6 +329,9 @@ describe("v4ShellCopy и exTexts", () => {
       /Long-poll/iu,
       /\bDNSBL\b/iu,
       /(?<![\p{L}\p{N}_])ASN(?![\p{L}\p{N}_])/iu,
+      /100%\s*андетект/iu,
+      /0%\s*спам-рейтинг/iu,
+      /без\s+риска\s+бана/iu,
     ];
 
     for (const [name, text] of uiAndDataEntries) {

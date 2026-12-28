@@ -1,0 +1,43 @@
+/* Застава v5.1 — диалог переноса настроек на iPhone (PairIphoneModal). Только var(--...). */
+.za5-pair-scrim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: var(--space-4); background: var(--scrim-deep); animation: za5-pair-fade 0.2s var(--ease); }
+.za5-pair-dlg { position: relative; display: flex; flex-direction: column; width: 500px; max-width: 100%; max-height: calc(100vh - 32px); border-radius: var(--radius-sheet); background: var(--bg-1); color: var(--ink); overflow: hidden; box-shadow: var(--shadow-pop), 0 0 0 1px var(--pop-border); animation: za5-pair-pop 0.42s var(--spring); }
+.za5-pair-dh { position: relative; flex: 0 0 auto; height: 158px; padding: 22px 24px 0; background: var(--f); color: var(--ft); overflow: hidden; }
+.za5-pair-title { margin: 0; max-width: 280px; font-family: var(--font-sans); font-weight: 700; font-size: 24px; line-height: 28px; letter-spacing: -0.03em; }
+.za5-pair-sub { margin: 6px 0 0; max-width: 256px; font-size: 13px; line-height: 18px; opacity: 0.92; }
+.za5-pair-cls { position: absolute; right: 14px; top: 14px; z-index: 5; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius-pill); background: var(--fk); color: var(--ft); cursor: pointer; }
+.za5-pair-dog { position: absolute; right: 36px; bottom: 18px; width: 144px; height: 126px; pointer-events: none; }
+.za5-pair-dog > * { display: block; width: 100%; height: 100%; }
+.za5-pair-db { position: relative; flex: 1 1 auto; min-height: 0; margin-top: -24px; border-radius: 24px 24px 0 0; background: var(--bg-1); padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; scrollbar-width: none; }
+.za5-pair-db::-webkit-scrollbar { display: none; }
+.za5-pair-paws { position: absolute; right: 36px; top: -6px; z-index: 3; width: 144px; height: 24px; pointer-events: none; }
+.za5-pair-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius-card); background: var(--bg-2); }
+.za5-pair-qr-row { display: flex; align-items: center; gap: 14px; }
+.za5-pair-qr-box { flex: none; width: 156px; height: 156px; padding: 8px; border-radius: var(--radius-md); background: var(--ink); display: flex; align-items: center; justify-content: center; }
+.za5-pair-qr-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.za5-pair-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.za5-pair-pin { display: inline-block; padding: 6px 12px; border-radius: var(--radius-md); background: var(--bg-0); color: var(--ink); font-family: var(--font-mono); font-size: 24px; line-height: 28px; font-weight: 700; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; }
+.za5-pair-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.za5-pair-desc { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.za5-pair-err { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--danger-text); }
+.za5-pair-ok { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--brand-text); overflow-wrap: anywhere; }
+.za5-pair-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.za5-pair-prog { height: 6px; border-radius: var(--radius-pill); background: var(--bg-3); overflow: hidden; }
+.za5-pair-prog > i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 0.2s var(--ease-out); }
+.za5-pair-field { display: flex; flex-direction: column; gap: 4px; }
+.za5-pair-label { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-2); }
+.za5-pair-input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--bg-0); color: var(--ink); font: inherit; font-size: 13px; }
+.za5-pair-input::placeholder { color: var(--ink-3); }
+.za5-pair-opts { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--bg-2); }
+.za5-pair-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 18px; color: var(--ink); cursor: pointer; }
+.za5-pair-check input { margin-top: 2px; accent-color: var(--brand); flex: none; }
+.za5-pair-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .za5-pair-qr-row { flex-direction: column; align-items: stretch; }
+  .za5-pair-qr-box { align-self: center; }
+  .za5-pair-dog, .za5-pair-paws { display: none; }
+}
+@keyframes za5-pair-fade { from { opacity: 0; } }
+@keyframes za5-pair-pop { from { opacity: 0; transform: translateY(26px) scale(0.97); } }
+@media (prefers-reduced-motion: reduce) {
+  .za5-pair-scrim, .za5-pair-dlg, .za5-pair-prog > i { animation: none; transition: none; }
+}

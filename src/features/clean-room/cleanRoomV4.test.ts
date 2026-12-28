@@ -218,6 +218,7 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectV4Screen, {
         state: null,
+        initialTab: "shop",
         routesSnapshot: {
           routes: ROUTES,
           default_route_id: "route-us-1",
@@ -243,12 +244,12 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(html).toContain("1 490 ₽/мес");
     expect(html).toContain("Оптимум 15 ГБ");
     expect(html).toContain("Zastava Pro · 199 ₽/мес");
-    expect(html).toContain("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
+    expect(html).toContain("Домашние IP, нет в спам-базах · 12 стран");
     expect(html).toContain("Полный пульт в Telegram");
     expect(html).not.toContain("390 ₽");
     expect(html).not.toContain("1/1");
     expect(html).toContain("Подарить другу 5 дней");
-    expect(html).toContain("2 ГБ чистого резидентского прокси");
+    expect(html).toContain("5 дней и 2 ГБ чистого прокси без карты");
     expect(html).toContain("Настройка под ключ · 4 990 ₽");
     expect(html).toContain("4 990 ₽");
     expect(html).toContain("6 990 ₽");
@@ -261,10 +262,33 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     expect(html).toContain("Бесплатно");
     expect(html).not.toContain("Concierge Team");
     expect(html).not.toContain('data-explain="proxy"');
-    expect(html).toContain('data-explain="key"');
-    expect(html).toContain('data-explain="route"');
     expect(html).toContain('data-explain="drop"');
-    expect(html).not.toContain('<div data-tour="connect-key" data-explain="key">');
+
+    const serversHtml = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        initialTab: "servers",
+        routesSnapshot: {
+          routes: ROUTES,
+          default_route_id: "route-us-1",
+          provider_routes: {},
+          effective: {},
+          dangling: [
+            { kind: "provider", provider: "openai", route_id: "gone" },
+          ],
+          profile_route_error: null,
+        },
+        currentIp: "198.51.100.10",
+        currentCountry: "US",
+        onRefreshState: vi.fn().mockResolvedValue(undefined),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(serversHtml).toContain('data-explain="key"');
+    expect(serversHtml).toContain('data-explain="route"');
+    expect(serversHtml).toContain('data-explain="drop"');
+    expect(serversHtml).not.toContain('<div data-tour="connect-key" data-explain="key">');
   });
 
   it("does not render misleading 'Сейчас:' card when routes exist and providers use direct VPN", () => {

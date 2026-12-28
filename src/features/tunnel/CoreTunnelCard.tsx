@@ -11,7 +11,7 @@ import type {
   TunnelNodeSummaryDto,
   TunnelStatusDto,
 } from "../../types/tunnel";
-import { Badge, Button, Card, Collapse, Icon, cx } from "../../ui";
+import { Badge, Button, Card, Collapse, Flag, Icon, cx } from "../../ui";
 import { StrictPinConflictModal } from "../connect/StrictPinConflictModal";
 import type { ExplainTargetProps } from "../mascot";
 import { TunnelChannelPill } from "./TunnelChannelPill";
@@ -59,6 +59,7 @@ export interface CoreTunnelCardProps {
 interface HeroDisplayMeta {
   title: string;
   flag: string;
+  countryCode: string | null;
   protocolPill: string | null;
   countryPill: string | null;
   latencyMs: number | null;
@@ -111,6 +112,7 @@ function resolveHeroDisplayMeta(
       return {
         title: rawName,
         flag: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? flag : "",
+        countryCode: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? countryCode : null,
         protocolPill,
         countryPill,
         latencyMs: typeof latencyMs === "number" ? Math.round(latencyMs) : null,
@@ -157,6 +159,7 @@ function resolveHeroDisplayMeta(
     return {
       title,
       flag: flag && !LEADING_FLAG_RE.test(title) ? flag : "",
+      countryCode: flag && !LEADING_FLAG_RE.test(title) ? cc : null,
       protocolPill: typeLabel,
       countryPill: cc ? formatCountryWithCode(cc) : null,
       latencyMs,
@@ -172,6 +175,7 @@ function resolveHeroDisplayMeta(
     return {
       title: upstream.host || "Сторонний прокси",
       flag: "",
+      countryCode: null,
       protocolPill: "Прокси",
       countryPill: null,
       latencyMs: null,
@@ -186,6 +190,7 @@ function resolveHeroDisplayMeta(
   return {
     title: isUsingExternalVpn ? "Работает ваш VPN" : copy.title,
     flag: "",
+    countryCode: null,
     protocolPill: null,
     countryPill: null,
     latencyMs: null,
@@ -335,8 +340,8 @@ export function CoreTunnelHero({
           <div className="zt-hero-head">
             <div className="zt-hero-head__left">
               <span className={cx("zt-hero-icon", hero.isConnected && "zt-hero-icon--active")}>
-                {hero.flag ? (
-                  <span className="zt-hero-icon__flag" aria-hidden="true">{hero.flag}</span>
+                {hero.flag && hero.countryCode ? (
+                  <Flag code={hero.countryCode} size="sm" />
                 ) : (
                   <Icon name="shield" size={18} />
                 )}

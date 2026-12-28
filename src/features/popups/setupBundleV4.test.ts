@@ -153,7 +153,7 @@ describe("Wave 3B SetupBundleV1 (ZSTV-XXXX-XXXX) frontend", () => {
     );
     expect(welcomeHtml).toContain("У меня есть ключ или подписка");
     expect(welcomeHtml).toContain("Я работаю через свой VPN");
-    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
+    expect(welcomeHtml).toContain("Прокси для ИИ, 5 дней бесплатно");
     expect(welcomeHtml).not.toContain("4 990");
     expect(welcomeHtml).not.toMatch(JARGON_RE);
 

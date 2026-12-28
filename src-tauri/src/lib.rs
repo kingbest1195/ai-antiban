@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod guard_bridge;
 pub mod licensing;
 pub mod os_tz;
+pub mod pair;
 pub mod popup;
 pub mod proxy;
 pub mod routing;

@@ -491,7 +491,7 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
       }),
     );
     expect(html).toContain("Подарить другу 5 дней");
-    expect(html).toContain("2 ГБ чистого резидентского прокси");
+    expect(html).toContain("5 дней и 2 ГБ чистого прокси без карты");
     expect(html).toContain("Подарить 5 дней в Telegram");
     expect(html).not.toMatch(/zs-row__trail[^>]*>[^<]*<button[^>]*>Подарить/);
   });

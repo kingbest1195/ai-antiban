@@ -55,6 +55,9 @@ export function AboutModal({
         </div>
 
         <p className="zs-modal-text">{copy.privacy}</p>
+        <p className="zs-t-caption" style={{ color: "var(--ink-3)", margin: 0 }}>
+          Застава не связана с Anthropic, OpenAI и Google. Названия и знаки принадлежат их владельцам.
+        </p>
 
         {(onOpenAiRhythm || onOpenSupporter) && (
           <Card>
@@ -62,7 +65,7 @@ export function AboutModal({
               {onOpenAiRhythm && (
                 <Row
                   icon="pulse"
-                  title="Твоя неделя в ИИ / AI-ритм"
+                  title="Ваша неделя в ИИ / AI-ритм"
                   sub="Локальная карточка вашего ритма и сработавших щитов"
                   trail={
                     <Button size="sm" variant="secondary" onClick={onOpenAiRhythm}>
@@ -75,11 +78,11 @@ export function AboutModal({
                 <Row
                   icon="shield"
                   tone={isGuardian ? "warn" : "neutral"}
-                  title="Поддержать проект ❤️"
+                  title="Поддержать проект"
                   sub={
                     isGuardian
                       ? "Статус «Страж Заставы» активен на этом устройстве"
-                      : "✓ Цель #1 (Apple Developer) собрана · Цель #2: подпись Windows · всё бесплатно"
+                      : "Цель 1 (Apple Developer) собрана · Цель 2: подпись Windows · всё бесплатно"
                   }
                   trail={
                     <Button size="sm" variant="secondary" onClick={onOpenSupporter}>

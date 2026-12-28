@@ -372,8 +372,10 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
         onOpenSupporter: vi.fn(),
       }),
     );
-    expect(aboutHtml).toContain("Твоя неделя в ИИ / AI-ритм");
-    expect(aboutHtml).toContain("Поддержать проект ❤️");
+    expect(aboutHtml).toContain("Ваша неделя в ИИ / AI-ритм");
+    expect(aboutHtml).toContain("Поддержать проект");
+    expect(aboutHtml).not.toContain("Поддержать проект ❤️");
+    expect(aboutHtml).toContain("Застава не связана с Anthropic, OpenAI и Google.");
     expect(aboutHtml).toContain("Страж Заставы");
     expect(aboutHtml).toContain("@zastava_app_bot");
     expect(aboutHtml).toContain(ZASTAVA_BOT_URL);
@@ -390,8 +392,9 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
         onOpenSupporter: vi.fn(),
       }),
     );
-    expect(settingsHtml).toContain("Твоя неделя в ИИ / AI-ритм");
+    expect(settingsHtml).toContain("Ваша неделя в ИИ / AI-ритм");
     expect(settingsHtml).toContain("Поддержать проект");
+    expect(settingsHtml).toContain("Застава не связана с Anthropic, OpenAI и Google.");
     expect(settingsHtml).toContain("Страж Заставы");
     expect(settingsHtml).toContain("@zastava_app_bot");
     for (const u of ZASTAVA_SITE_UTILITIES) {
@@ -402,7 +405,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
   it("GuidesScreen и Connect flow содержат подарок 5 дней Прокси для ИИ, ссылки zastava.site, каталог v2 и «Для продвинутых» для VPS", () => {
     const guidesHtml = renderToStaticMarkup(createElement(GuidesScreen));
     expect(guidesHtml).toContain("Подарить другу 5 дней");
-    expect(guidesHtml).toContain("2 ГБ чистого резидентского прокси");
+    expect(guidesHtml).toContain("5 дней и 2 ГБ чистого прокси без карты");
     expect(guidesHtml).toContain("Подарить 5 дней в Telegram");
     expect(guidesHtml).not.toMatch(
       /zs-row__trail[^>]*>[^<]*<button[^>]*>(?:Подарить|Получить 5 дней|Выбрать пакет|Открыть сценарий|Оставить заявку|Перейти в Kupikod)/,
@@ -450,7 +453,7 @@ describe("v3.3.0 Desktop Wiring: deep-link pre-routing, modals, anti-crisis & hu
       }),
     );
     expect(connectHtml).toContain("Подарить другу 5 дней");
-    expect(connectHtml).toContain("2 ГБ чистого резидентского прокси");
+    expect(connectHtml).toContain("5 дней и 2 ГБ чистого прокси без карты");
     expect((connectHtml.match(/zs-btn--primary/g) ?? []).length).toBeLessThanOrEqual(1);
   });
 

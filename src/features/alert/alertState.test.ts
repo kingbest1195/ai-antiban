@@ -366,7 +366,7 @@ describe("Dialog & AlertWindow (Было → Стало, 2 кнопки)", () =>
     );
     expect(html).toContain("zs-alert-reason");
     expect(html).toContain("Адрес выхода сменился на RU");
-    expect(html).toContain("Пауза до смены сети");
+    expect(html).toContain("Держать на паузе");
   });
 
   it("маскирует currentIp, previousIp и gate_reason при hideIpMode=true", () => {
@@ -436,7 +436,8 @@ describe("Dialog & AlertWindow (Было → Стало, 2 кнопки)", () =>
   });
 
   it("§7.6: по умолчанию persistException выключен и текст подтверждения не обещает автосохранение исключения", () => {
-    expect(alertDialog.persistExceptionLabel).toContain("постоянное исключение");
+    expect(alertDialog.persistExceptionLabel).toContain("Запомнить для этого IP");
+    expect(alertDialog.persistExceptionLabel).toContain("Отменить можно в «Настройках»");
     expect(alertDialog.confirmForceText).not.toContain("Сохранить исключение для этого адреса автоматически");
   });
 

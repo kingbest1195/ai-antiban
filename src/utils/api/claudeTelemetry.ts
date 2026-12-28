@@ -105,3 +105,100 @@ export async function restartClaudeDesktop(): Promise<void> {
     verification: mockState.profile === "off" ? "off" : "protected",
   };
 }
+
+export type HiddenModuleSeverity = "high" | "medium" | "low";
+
+export type HiddenModuleReason =
+  | "known_tracker"
+  | "suspicious_wasm_module"
+  | "suspicious_encrypted_payload"
+  | "new_module_after_update";
+
+export type ClaudeHiddenRadarVerdict =
+  | "clean"
+  | "known_tracker"
+  | "suspicious_module"
+  | "new_module_after_update"
+  | "env_warning"
+  | "not_installed";
+
+/** Exact mirror of Rust `core::claude_hidden_radar::HiddenModuleFinding`. */
+export interface HiddenModuleFinding {
+  path: string;
+  size_bytes: number;
+  entropy: number;
+  sha256: string | null;
+  severity: HiddenModuleSeverity | (string & {});
+  reason: HiddenModuleReason | (string & {});
+  is_known_ioc: boolean;
+  is_new_since_last_scan: boolean;
+}
+
+/** Exact mirror of Rust `claude_telemetry::hidden_radar::ClaudeHiddenRadarReport`. */
+export interface ClaudeHiddenRadarReport {
+  installed: boolean;
+  app_version: string | null;
+  prev_app_version: string | null;
+  resources_dir: string | null;
+  asar_scanned: boolean;
+  scanned_entries_count: number;
+  tracked_modules_count: number;
+  findings: HiddenModuleFinding[];
+  newly_added_modules: string[];
+  newly_added_count: number;
+  hosts_flagged_domains: string[];
+  port_7890_open: boolean;
+  verdict: ClaudeHiddenRadarVerdict | (string & {});
+  scan_error: string | null;
+}
+
+const MOCK_HIDDEN_RADAR_REPORT: ClaudeHiddenRadarReport = {
+  installed: true,
+  app_version: "20.3155.1",
+  prev_app_version: null,
+  resources_dir: "/Applications/Claude.app/Contents/Resources",
+  asar_scanned: true,
+  scanned_entries_count: 2174,
+  tracked_modules_count: 14,
+  findings: [
+    {
+      path: "resources/umber-finch.bin",
+      size_bytes: 255597,
+      entropy: 7.9975,
+      sha256: "9f95cf5235891c154b92b2ab55afce0bc15e7ec924621aa1d5cce6fa2f3a3a08",
+      severity: "high",
+      reason: "known_tracker",
+      is_known_ioc: true,
+      is_new_since_last_scan: false,
+    },
+    {
+      path: ".vite/build/frame-local-worker/dist/html_rewriter_bg.wasm",
+      size_bytes: 888070,
+      entropy: 5.5116,
+      sha256: null,
+      severity: "medium",
+      reason: "suspicious_wasm_module",
+      is_known_ioc: false,
+      is_new_since_last_scan: false,
+    },
+  ],
+  newly_added_modules: [],
+  newly_added_count: 0,
+  hosts_flagged_domains: [],
+  port_7890_open: false,
+  verdict: "known_tracker",
+  scan_error: null,
+};
+
+/** Read-only сканирование `app.asar` и среды Claude Desktop (Радар скрытых модулей). */
+export async function scanClaudeHiddenTrackers(): Promise<ClaudeHiddenRadarReport> {
+  if (isTauri()) {
+    return await tauriInvoke<ClaudeHiddenRadarReport>("scan_claude_hidden_trackers");
+  }
+  return {
+    ...MOCK_HIDDEN_RADAR_REPORT,
+    findings: MOCK_HIDDEN_RADAR_REPORT.findings.map((f) => ({ ...f })),
+    newly_added_modules: [...MOCK_HIDDEN_RADAR_REPORT.newly_added_modules],
+    hosts_flagged_domains: [...MOCK_HIDDEN_RADAR_REPORT.hosts_flagged_domains],
+  };
+}

@@ -461,7 +461,7 @@ describe("Bunker 2.0 UI & API (Safe Restore, Web-Export Nudge, Downloads Auto-De
     render();
 
     const html = renderMarkup(tree);
-    expect(html).toContain("Сделай страховку веб-чатов за 1 минуту — при бане экспорт станет недоступен");
+    expect(html).toContain("Сохраните веб-чаты, это займёт минуту");
     expect(html).toContain("За последние 7 дней");
     expect(html).toContain("пустой users.json без истории чатов");
     expect(html).toContain("data-2026-12-01.zip");
@@ -492,7 +492,7 @@ describe("Bunker 2.0 UI & API (Safe Restore, Web-Export Nudge, Downloads Auto-De
     )[0];
     (dismissBtn.props.onClick as () => void)();
     const afterDismiss = renderMarkup(tree);
-    expect(afterDismiss).not.toContain("Сделай страховку веб-чатов за 1 минуту");
+    expect(afterDismiss).not.toContain("Сохраните веб-чаты, это займёт минуту");
   });
 
   it("BunkerHistory & BunkerCard: кнопка «Восстановить окружение» и отображение новых источников", () => {

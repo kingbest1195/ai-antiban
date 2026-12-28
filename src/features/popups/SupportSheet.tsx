@@ -7,7 +7,7 @@ import {
   useGuardianCloak,
   type GuardianCloak,
 } from "../../shared/lib/guardianCloak";
-import { WatchdogMascot } from "../mascot";
+import { WatchdogMascot, WatchdogPaws } from "../mascot";
 import { openExternal } from "../../utils/opener";
 import { activateSupporterKey, clearSupporterKey, type SupporterState } from "../../utils/api/supporter";
 import { GIFT_72H_BOT_URL, type Goal1Status } from "../supporter/SupporterModal";
@@ -17,6 +17,7 @@ import {
   readGoal1Cache,
 } from "./goal1Progress";
 import "./popups.css";
+import "./trayPopover.css";
 
 const DONATION_TIERS = V4_TARIFFS_COPY.supporterTiers;
 
@@ -151,13 +152,48 @@ export function SupportSheet({
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="Застава всегда бесплатна">
-      <p className="za-lead">
-        Вся защита открыта без подписок — Застава бесплатна и денег за неё не берут. Цель #1 (сертификат Apple) уже собрана, сейчас открыта Цель #2 — подпись Windows (15 000 ₽).
-      </p>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      aria-label="Застава всегда бесплатна"
+      className="za5-sheet-dlg za5-ton is-pap"
+    >
+      <div className="za5-sh-dh za5-sh-dh--pap">
+        <Button
+          variant="quiet"
+          size="sm"
+          iconOnly
+          icon="x"
+          className="za5-sh-cls"
+          aria-label="Закрыть"
+          onClick={onClose}
+        />
+        <h2 className="za5-sh-title">{"Застава\nбесплатна"}</h2>
+        <p className="za5-sh-sub za5-sh-sub--pap">И такой останется. Можно помочь ей расти</p>
+        <div className={cx("za5-sh-dog za5-sh-dog--pap", (!isGuardian || cloak === "gold") && "za5-ton is-gold")}>
+          <WatchdogMascot
+            state="protected"
+            mood="m-happy"
+            variant="v51"
+            guardian
+            decorative
+          />
+        </div>
+      </div>
 
-      <div style={{ marginTop: "14px" }}>
-        <Card>
+      <div className="za5-sh-db-wrap">
+        <div className="za5-sh-paws za5-sh-paws--pap">
+          <WatchdogPaws mood="m-on" />
+        </div>
+
+        <div className="za5-sh-db">
+
+        <p className="za-lead">
+          Вся защита открыта без подписок — Застава бесплатна и денег за неё не берут. Цель #1 (сертификат Apple) уже собрана, сейчас открыта Цель #2 — подпись Windows (15 000 ₽).
+        </p>
+
+        <div>
+          <Card>
           {(displayedGoal1?.goal1_completed ?? true) && (
             <p className="zs-t-caption" style={{ color: "var(--brand-text)", margin: "0 0 6px" }}>
               ✓ Цель #1 (Apple Developer) собрана
@@ -312,6 +348,8 @@ export function SupportSheet({
       <p className="zp-sup-free">
         Застава бесплатна и денег за неё не берут — вся защита от утечек и блокировок работает без ограничений.
       </p>
+        </div>
+      </div>
     </Sheet>
   );
 }

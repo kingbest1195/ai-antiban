@@ -5,7 +5,9 @@ import type { IconName } from "../../ui";
 import type { GuardBridgeStatus } from "../../utils/api";
 import { openExternal } from "../../utils/opener";
 import { WatchdogMascot } from "./WatchdogMascot";
+import { WatchdogPaws } from "./WatchdogV51Svg";
 import { useGuardBridge } from "./useGuardBridge";
+import "../popups/trayPopover.css";
 
 /** Неразрывные пробелы внутри цены, чтобы «₽» не отрывался от суммы при переносе строки. */
 function keepTogether(text: string): string {
@@ -77,43 +79,50 @@ export function TelegramGuardModal({
       open={open}
       onClose={onClose}
       aria-label="Ты ушёл, а я на связи в Telegram"
-      className="za-tg-modal"
+      className="za-tg-modal za5-sheet-dlg za5-ton"
     >
-      <div className="za-tg-modal__head">
-        <WatchdogMascot
-          variant="v4"
-          state={status.connected ? "protected" : "night"}
-          size={52}
-          guardian={guardian}
-          expressive={status.connected ? "happy" : "curious"}
-          decorative
-        />
-        <div className="za-tg-modal__head-text">
-          <div className="za-tg-modal__title-row">
-            <h2 className="za-hero__title">
-              {status.connected ? "На связи в Telegram" : "Ты ушёл, а я на связи"}
-            </h2>
-            <Badge tone={status.connected ? "ok" : "neutral"}>
-              {status.connected ? status.device_label : "Выключено"}
-            </Badge>
-          </div>
-          <p className="za-lead">
-            {status.connected
-              ? `Устройство «${status.device_label}» подключено к ${V4_TARIFFS_COPY.botHandle}. Если что-то пойдёт не так, я сразу напишу.`
-              : "Подключите рацию с ботом — буду присылать тревоги и кнопки спасения прямо в Telegram."}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="za-iconbtn"
+      <div className="za5-sh-dh za5-sh-dh--sm">
+        <Button
+          variant="quiet"
+          size="sm"
+          iconOnly
+          icon="x"
+          className="za5-sh-cls"
           aria-label="Закрыть"
           onClick={onClose}
-        >
-          <Icon name="x" />
-        </button>
+        />
+        <div className="za5-sh-title-row">
+          <h2 className="za5-sh-title za5-sh-title--sm">
+            {status.connected ? "На связи в Telegram" : "Ты ушёл, а я на связи"}
+          </h2>
+          <Badge tone={status.connected ? "ok" : "neutral"}>
+            {status.connected ? status.device_label : "Выключено"}
+          </Badge>
+        </div>
+        <p className="za5-sh-sub">
+          {status.connected
+            ? `Устройство «${status.device_label}» подключено к ${V4_TARIFFS_COPY.botHandle}. Если что-то пойдёт не так, я сразу напишу.`
+            : "Подключите рацию с ботом — буду присылать тревоги и кнопки спасения прямо в Telegram."}
+        </p>
+        <div className="za5-sh-dog za5-sh-dog--sm">
+          <WatchdogMascot
+            variant="v51"
+            state={status.connected ? "protected" : "night"}
+            mood={status.connected ? "m-happy" : "m-talk"}
+            guardian={guardian}
+            decorative
+          />
+        </div>
       </div>
 
-      <div className="za-tg-modal__list">
+      <div className="za5-sh-db-wrap">
+        <div className="za5-sh-paws za5-sh-paws--sm">
+          <WatchdogPaws mood="m-on" />
+        </div>
+
+        <div className="za5-sh-db">
+
+        <div className="za-tg-modal__list">
         <Rows>
           {MODAL_ROWS.map((item) => (
             <Row key={item.title} icon={item.icon} title={item.title} sub={item.sub} />
@@ -192,6 +201,8 @@ export function TelegramGuardModal({
         В приложении бесплатно (выключено по умолчанию) · {V4_TARIFFS_COPY.zastavaPro.title}:{" "}
         {keepTogether(V4_TARIFFS_COPY.zastavaPro.price)} ({keepTogether(V4_TARIFFS_COPY.zastavaPro.priceQuarter)}), тест 3 дня в боте, до 3 ПК — или бесплатно в «Личном домашнем IP (без соседей)».
       </p>
+        </div>
+      </div>
     </Sheet>
   );
 }

@@ -5,10 +5,13 @@
 //! so gateway shutdown and app exit never roll back the user's Claude privacy settings.
 
 pub mod env_apply;
+pub mod hidden_radar;
 pub mod journal;
 pub mod rollback;
 pub mod verify;
 
+#[cfg(test)]
+mod hidden_radar_tests;
 #[cfg(test)]
 mod tests;
 

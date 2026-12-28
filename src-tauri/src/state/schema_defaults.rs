@@ -9,6 +9,7 @@ use super::schema_v33::V33State;
 use super::schema_v42::V42State;
 use super::schema_v43::V43State;
 use super::schema_v50::V50State;
+use super::schema_v51::V51State;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -237,6 +238,7 @@ impl Default for AppStateData {
             v42: V42State::default(),
             v43: V43State::default(),
             v50: V50State::default(),
+            v51: V51State::default(),
         }
     }
 }

@@ -10,6 +10,9 @@ describe("BunkerV4Screen", () => {
     const html = renderToStaticMarkup(createElement(BunkerV4Screen, { initialStatus }));
 
     expect(html).toContain('data-testid="bunker-v4-screen"');
+    expect(html).toContain("za5-hero za5-ton is-nite");
+    expect(html).toContain("za5-stk");
+    expect(html).toContain("za5-sheet");
     expect(html).toContain("Копии ваших чатов и правил");
     expect(html).toContain("Бесплатно, локально");
     expect(html).toContain("Сохранить ZIP");

@@ -1,6 +1,9 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EX_TEXTS, getExplainEntry } from "../../shared/copy/ru/exTexts";
 import type { ExplainContextState, ExplainEntry, ExplainKey } from "../../shared/copy/ru/exTexts";
+import type { FloodTone } from "../shell-v4/types";
+import { WatchdogPaws, WatchdogV51Svg } from "./WatchdogV51Svg";
+import type { GuardianCloak } from "./mascotModel";
 
 export type MascotV42FeatureKey = "protectionCheck" | "setupCode" | "telegramGuard";
 
@@ -34,6 +37,8 @@ export function getFeatureMascotHint(feature: MascotV42FeatureKey): ExplainEntry
 export const EXPLAIN_SHOW_DELAY_MS = 650;
 export const EXPLAIN_HIDE_DELAY_MS = 160;
 export const GUARDIAN_REPLY_DURATION_MS = 4500;
+export const PET_HAPPY_DURATION_MS = 1100;
+export const PET_HINT_DURATION_MS = 5200;
 
 /** Эксклюзивные тёплые и чуть ироничные реплики-пасхалки маскота при клике для «Стража Заставы». */
 export const GUARDIAN_EASTER_REPLIES: readonly ExplainEntry[] = [
@@ -170,11 +175,13 @@ export interface UseMascotExplainResult {
   activeKey: ExplainKey | null;
   entry: ExplainEntry | null;
   isTalking: boolean;
+  petMood: "m-happy" | null;
   showExplain: (key: ExplainKey) => void;
   hideExplain: () => void;
   clearExplain: () => void;
   getExplainProps: (key: ExplainKey) => ExplainTargetProps;
   triggerGuardianReply: () => ExplainEntry | null;
+  triggerPet: () => void;
 }
 
 export const MODAL_OPEN_EVENT = "zastava:modal-open";
@@ -189,9 +196,11 @@ export function useMascotExplain(
 ): UseMascotExplainResult {
   const [activeKey, setActiveKey] = useState<ExplainKey | null>(null);
   const [easterEntry, setEasterEntry] = useState<ExplainEntry | null>(null);
+  const [petMood, setPetMood] = useState<"m-happy" | null>(null);
   const controllerRef = useRef<ExplainController | null>(null);
   const easterClickRef = useRef<number>(0);
   const easterTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+  const petTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const suppressedRef = useRef(Boolean(ctx.suppressed));
   suppressedRef.current = Boolean(ctx.suppressed);
 
@@ -199,6 +208,13 @@ export function useMascotExplain(
     if (easterTimerRef.current !== null) {
       globalThis.clearTimeout(easterTimerRef.current);
       easterTimerRef.current = null;
+    }
+  }, []);
+
+  const clearPetTimer = useCallback(() => {
+    if (petTimerRef.current !== null) {
+      globalThis.clearTimeout(petTimerRef.current);
+      petTimerRef.current = null;
     }
   }, []);
 
@@ -231,8 +247,9 @@ export function useMascotExplain(
       ctrl.destroy();
       controllerRef.current = null;
       clearEasterTimer();
+      clearPetTimer();
     };
-  }, [clearEasterTimer]);
+  }, [clearEasterTimer, clearPetTimer]);
 
   useEffect(() => {
     if (!ctx.guardian) {
@@ -252,9 +269,11 @@ export function useMascotExplain(
 
   const clearExplain = useCallback(() => {
     clearEasterTimer();
+    clearPetTimer();
+    setPetMood(null);
     setEasterEntry(null);
     controllerRef.current?.clear();
-  }, [clearEasterTimer]);
+  }, [clearEasterTimer, clearPetTimer]);
 
   useEffect(() => {
     if (ctx.suppressed) {
@@ -304,13 +323,43 @@ export function useMascotExplain(
     easterClickRef.current += 1;
     controllerRef.current?.clear();
     clearEasterTimer();
+    clearPetTimer();
+    setPetMood(null);
     setEasterEntry(reply);
     easterTimerRef.current = globalThis.setTimeout(() => {
       easterTimerRef.current = null;
       setEasterEntry(null);
     }, GUARDIAN_REPLY_DURATION_MS);
     return reply;
-  }, [ctx.guardian, clearEasterTimer]);
+  }, [ctx.guardian, clearEasterTimer, clearPetTimer]);
+
+  const triggerPet = useCallback(() => {
+    if (suppressedRef.current || isDocumentHidden()) return;
+    controllerRef.current?.clear();
+    clearEasterTimer();
+    clearPetTimer();
+    setEasterEntry(null);
+    setPetMood("m-happy");
+    petTimerRef.current = globalThis.setTimeout(() => {
+      petTimerRef.current = null;
+      setPetMood(null);
+      if (suppressedRef.current || isDocumentHidden()) return;
+      const guardianReply = getGuardianEasterReply(Boolean(ctx.guardian), easterClickRef.current);
+      if (guardianReply) easterClickRef.current += 1;
+      const nextEntry: ExplainEntry = guardianReply ?? {
+        tone: "ok",
+        title: "На посту",
+        text: ctx.protectionOn === false
+          ? "Я сплю, пока защита выключена. Разбудите меня большой кнопкой."
+          : "Всё спокойно. Нажмите ⌘K, если что-то ищете.",
+      };
+      setEasterEntry(nextEntry);
+      easterTimerRef.current = globalThis.setTimeout(() => {
+        easterTimerRef.current = null;
+        setEasterEntry(null);
+      }, PET_HINT_DURATION_MS);
+    }, PET_HAPPY_DURATION_MS);
+  }, [ctx.guardian, ctx.protectionOn, clearEasterTimer, clearPetTimer]);
 
   const getExplainProps = useCallback(
     (key: ExplainKey): ExplainTargetProps => ({
@@ -332,42 +381,78 @@ export function useMascotExplain(
     activeKey: ctx.suppressed ? null : activeKey,
     entry,
     isTalking,
+    petMood: ctx.suppressed ? null : petMood,
     showExplain,
     hideExplain,
     clearExplain,
     getExplainProps,
     triggerGuardianReply,
+    triggerPet,
   };
 }
 
 export interface MascotSayBubbleProps {
   entry: ExplainEntry | null;
   compact?: boolean;
+  nearHero?: boolean;
+  tone?: FloodTone;
+  cloak?: GuardianCloak;
   className?: string;
   topOffset?: number;
 }
 
-/** Облачко подсказки маскота `.za-say` (появляется рядом с сайдбаром при наведении на `[data-explain]`). */
-export function MascotSayBubble({ entry, compact = false, className, topOffset }: MascotSayBubbleProps) {
+function bubbleToneClass(tone?: FloodTone): string {
+  if (tone === "ok") return "is-ok";
+  if (tone === "warn") return "is-wrn";
+  if (tone === "danger") return "is-bad";
+  if (tone === "room") return "is-pap";
+  return "";
+}
+
+/** Облачко подсказки стража DS v5.1 (`.za5-say`, `.is-nh` рядом с героем Обзора или с выглядывающим псом справа снизу). */
+export function MascotSayBubble({
+  entry,
+  compact = false,
+  nearHero = false,
+  tone = "quiet",
+  cloak,
+  className,
+}: MascotSayBubbleProps) {
   if (!entry) return null;
 
-  const classes = ["za-say", compact ? "za-say--compact" : "", className ?? ""]
+  const cloakCls = cloak === "gold" ? "is-gold" : cloak === "obsidian" ? "is-obsidian" : "";
+  const classes = [
+    "za-say",
+    compact ? "za-say--compact" : "",
+    "za5-say",
+    "za5-ton",
+    bubbleToneClass(tone),
+    cloakCls,
+    nearHero ? "is-nh" : "",
+    className ?? "",
+  ]
     .filter(Boolean)
     .join(" ");
 
-  const style = compact && typeof topOffset === "number" && topOffset > 0
-    ? { top: `${topOffset}px` }
-    : undefined;
-
   return createElement(
     "div",
-    { className: classes, style, role: "status", "aria-live": "polite" },
+    { className: classes, role: "status", "aria-live": "polite" },
+    createElement(
+      "div",
+      { className: ["za5-sdg", cloakCls].filter(Boolean).join(" "), "aria-hidden": "true" },
+      createElement(WatchdogV51Svg, { mood: "m-talk", decorative: true }),
+    ),
+    createElement(
+      "div",
+      { className: "za5-sdp", "aria-hidden": "true" },
+      createElement(WatchdogPaws, { mood: "m-on" }),
+    ),
     createElement(
       "p",
-      { className: "za-say__title" },
+      { className: "za-say__title za5-t1" },
       createElement("span", { className: `za-dot za-dot--${entry.tone}`, "aria-hidden": "true" }),
       entry.title,
     ),
-    createElement("p", { className: "za-say__text" }, entry.text),
+    createElement("p", { className: "za-say__text za5-s" }, entry.text),
   );
 }

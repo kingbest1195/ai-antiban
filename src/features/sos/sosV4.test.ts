@@ -21,6 +21,12 @@ describe("SosV4Screen", () => {
     );
 
     expect(html).toContain("za-page");
+    expect(html).toContain("za5-hero za5-ton za5-sos-hero is-wrn");
+    expect(html).toContain("za5-sheet");
+    expect(html).toContain("za5-hdog");
+    expect(html).toContain("za5-hpw");
+    expect(html).toContain("m-ask");
+    expect(html).toContain("m-on");
     expect(html).toContain("za-seg");
     expect(html).toContain("zs-sos__tabs");
     expect(html).toContain("Проверка личности");
@@ -42,6 +48,9 @@ describe("SosV4Screen", () => {
       }),
     );
 
+    expect(html).toContain("za5-hero za5-ton za5-sos-hero is-bad");
+    expect(html).toContain("m-bad");
+    expect(html).toContain("m-on");
     expect(html).toContain("Чистую комнату");
     expect(html).toContain("Мастер смены региона Antigravity (гео-лок)");
     expect(html).toContain("Отправить диагностику / отчёт");

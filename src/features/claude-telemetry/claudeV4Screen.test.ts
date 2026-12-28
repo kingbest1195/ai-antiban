@@ -37,8 +37,11 @@ describe("ClaudeV4Screen & ClaudePrivacyV4Card", () => {
     );
 
     expect(html).toContain('data-testid="claude-v4-screen"');
-    expect(html).toContain("Тишина Claude · без телеметрии");
-    expect(html).toContain("Выключена (защищено)");
+    expect(html).toContain('data-provider="claude"');
+    expect(html).toContain("za5-wv is-quiet");
+    expect(html).toContain("Тишина Claude");
+    expect(html).not.toContain("Тишина Claude · без телеметрии");
+    expect(html).toContain("Включена (защищено)");
     expect(html).toContain("Безопасный (рекомендуем)");
     expect(html).toContain("Максимальный");
     expect(html).not.toContain("(Strict)");
@@ -99,6 +102,6 @@ describe("ClaudeV4Screen & ClaudePrivacyV4Card", () => {
         initialStatus: makeTelemetryStatus({ profile: "off", verification: "off" }),
       }),
     );
-    expect(offHtml).toContain("Включена");
+    expect(offHtml).toContain("Выключена");
   });
 });

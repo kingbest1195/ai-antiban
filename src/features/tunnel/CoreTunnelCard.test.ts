@@ -15,6 +15,7 @@ const tauriMocks = vi.hoisted(() => ({
 const hookRuntime = vi.hoisted(() => {
   type Slot =
     | { kind: "state"; value: unknown }
+    | { kind: "ref"; value: { current: unknown } }
     | { kind: "effect"; deps: unknown[] | undefined; cleanup?: () => void }
     | { kind: "id"; value: string };
   let active = false;
@@ -79,6 +80,14 @@ const hookRuntime = vi.hoisted(() => {
         },
       ];
     },
+    useRef<T>(init: T): { current: T } {
+      const idx = cursor++;
+      if (idx >= slots.length) slots.push({ kind: "ref", value: { current: init } });
+      return (slots[idx] as Extract<Slot, { kind: "ref" }>).value as { current: T };
+    },
+    useCallback<T extends (...args: never[]) => unknown>(fn: T): T {
+      return fn;
+    },
     useEffect(fn: () => void | (() => void), deps?: unknown[]) {
       const idx = cursor++;
       if (idx >= slots.length) {
@@ -108,6 +117,10 @@ vi.mock("react", async () => {
   return {
     ...actual,
     useId: (() => (hookRuntime.isActive() ? hookRuntime.useId() : actual.useId())) as typeof actual.useId,
+    useRef: (<T,>(init: T) =>
+      hookRuntime.isActive() ? hookRuntime.useRef(init) : actual.useRef(init)) as typeof actual.useRef,
+    useCallback: (<T extends (...args: never[]) => unknown>(fn: T, deps?: unknown[]) =>
+      hookRuntime.isActive() ? hookRuntime.useCallback(fn) : actual.useCallback(fn, deps as never)) as typeof actual.useCallback,
     useState: ((init: unknown) =>
       hookRuntime.isActive() ? hookRuntime.useState(init) : actual.useState(init)) as typeof actual.useState,
     useEffect: ((fn: () => void | (() => void), deps?: unknown[]) =>

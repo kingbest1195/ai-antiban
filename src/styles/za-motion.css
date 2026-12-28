@@ -113,8 +113,8 @@
   bottom: 3px;
   left: 3px;
   z-index: 0;
-  border-radius: var(--radius-sm);
-  background: var(--bg-3);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
   transition: transform 0.38s var(--spring), width 0.3s var(--ease-out);
   pointer-events: none;
 }
@@ -131,8 +131,8 @@
 }
 
 .za-win--compact .za-seg:has(> .za-seg__opt:nth-of-type(4)) .za-seg__opt[aria-checked="true"] {
-  background: var(--bg-3) !important;
-  color: var(--ink);
+  background: var(--ink) !important;
+  color: var(--bg-0);
   font-weight: 600;
 }
 
@@ -275,7 +275,7 @@
 /* ---------- ключевые кадры ---------- */
 @keyframes za-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes za-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes za-drop { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes za-drop { from { transform: translateY(-8px) scale(0.98); } to { transform: none; } }
 @keyframes za-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes za-spin { to { transform: rotate(360deg); } }
 @keyframes za-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
@@ -291,7 +291,7 @@
 @keyframes za-subin { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes za-subin2 { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes za-sayin { from { opacity: 0; transform: translateX(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
-@keyframes za-tour-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes za-tour-in { from { transform: translateY(6px) scale(0.98); } to { transform: none; } }
 @keyframes za-talk { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-1px); } }
 @keyframes za-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
 @keyframes za-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }

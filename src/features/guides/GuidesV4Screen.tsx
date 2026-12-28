@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Icon, Row, Rows, Segmented, cx } from "../../ui";
+import { Badge, Button, Card, Row, Rows, Segmented, cx } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
 import { openExternal, openTelegramSupport } from "../../utils/opener";
@@ -9,6 +9,7 @@ import { GuidesV4MethodCard } from "./GuidesV4MethodCard";
 import { GuidesV4OsTab } from "./GuidesV4OsTab";
 import { GuidesV4PayTab } from "./GuidesV4PayTab";
 import {
+  GUIDES_QUICK_CARDS,
   mapGuideSection,
   type GuideMethodTab,
   type GuideTab,
@@ -88,29 +89,78 @@ export function GuidesV4Screen({
 
   return (
     <GuideContext.Provider value={ctx}>
-      <div className="za-page">
-        <div className="za-free">
-          <Icon name="info" />
-          <span>
-            <b>Гайды бесплатны.</b> Застава не берёт денег за советы — вы платите только выбранному сервису, напрямую ему.
-          </span>
-        </div>
+      <div className="za5-guides-root">
+        <section className="za5-hero za5-ton is-nite za5-guides-hero" aria-label="Гайды">
+          <div className="za5-bgm" aria-hidden="true">
+            <svg className="za5-guides-book" viewBox="0 0 230 170">
+              <g fill="none" strokeLinejoin="round">
+                <path
+                  d="M115 50C92 30 52 26 20 32v128c32-6 72-2 95 18 23-20 63-24 95-18V32c-32-6-72-2-95 18z"
+                  fill="var(--bg-3)"
+                />
+                <path d="M115 50v128" stroke="var(--bg-1)" strokeWidth="4" />
+                <g stroke="var(--ink-3)" strokeWidth="5" strokeLinecap="round" strokeDasharray=".1 11">
+                  <path className="za5-flw" d="M42 66c18-2 38 0 54 8M42 92c18-2 38 0 54 8" />
+                </g>
+                <path
+                  className="za5-flw"
+                  d="M134 74c16-8 36-10 54-8M134 100c16-8 36-10 54-8"
+                  stroke="var(--brand)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray=".1 11"
+                />
+              </g>
+            </svg>
+          </div>
+          <div className="za5-hero-in za5-guides-hero__in">
+            <h1 className="za5-d2 za5-guides-hero__title">Гайды</h1>
+            <p className="za5-guides-hero__sub">
+              <b>Гайды бесплатны.</b> Застава не берёт денег за советы — вы платите только выбранному сервису, напрямую ему.
+            </p>
+          </div>
+        </section>
 
-        <div data-tour="guides-nav">
-          <Segmented<GuideTab>
-            aria-label={copy.nav.label}
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "vps", label: "Где арендовать" },
-              { value: "pay", label: "Чем оплатить" },
-              { value: "os", label: "Защита компьютера" },
-              { value: "ready", label: "Готовые решения" },
-            ]}
-          />
-        </div>
+        <div className="za5-sheet za5-guides-sheet">
+          <div data-tour="guides-nav">
+            <Segmented<GuideTab>
+              aria-label={copy.nav.label}
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "vps", label: "Где арендовать" },
+                { value: "pay", label: "Чем оплатить" },
+                { value: "os", label: "Защита компьютера" },
+                { value: "ready", label: "Готовые решения" },
+              ]}
+            />
+          </div>
 
-        <div data-tour="guides-content">
+          <section className="za5-guides-quick" aria-label="Быстрые разборы">
+            {GUIDES_QUICK_CARDS.map((card) => (
+              <article key={card.id} className="za5-guides-card">
+                <div className="za5-guides-card__head">
+                  <h2 className="za5-guides-card__title">{card.title}</h2>
+                  <Badge tone={card.badgeTone}>{card.badge}</Badge>
+                </div>
+                <p className="za5-guides-card__lead">{card.lead}</p>
+                <ul className="za5-guides-card__list">
+                  {card.points.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
+                </ul>
+                {card.ctaLabel && onNavigateToCleanRoom && (
+                  <div className="za5-guides-card__actions">
+                    <Button size="sm" variant="secondary" onClick={() => onNavigateToCleanRoom(3)}>
+                      {card.ctaLabel}
+                    </Button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </section>
+
+          <div data-tour="guides-content" className="za5-guides-content">
           {tab === "vps" && (
           <>
             <p className="za-lead">
@@ -191,6 +241,7 @@ export function GuidesV4Screen({
             </Card>
           </>
         )}
+          </div>
         </div>
       </div>
     </GuideContext.Provider>

@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const hookRuntime = vi.hoisted(() => {
@@ -78,6 +80,9 @@ import {
   GUARDIAN_REPLY_DURATION_MS,
   EXPLAIN_SHOW_DELAY_MS,
   MODAL_OPEN_EVENT,
+  MascotSayBubble,
+  PET_HAPPY_DURATION_MS,
+  PET_HINT_DURATION_MS,
   getActiveAppExplainProps,
   getActiveAppStatusExplainKey,
   useMascotExplain,
@@ -213,5 +218,39 @@ describe("useMascotExplain: пасхалки Стража Заставы", () =>
     expect(getActiveAppExplainProps("bypass_suspected")).toEqual({
       "data-explain": "appStatusBypassSuspected",
     });
+  });
+
+  it("DS v5.1: triggerPet играет m-happy 1.1s → «На посту» / реплика Стража 5.2s, а MascotSayBubble рендерит .za5-say / .is-nh", () => {
+    vi.useFakeTimers();
+    let res!: ReturnType<typeof useMascotExplain>;
+    const render = () => {
+      hookRuntime.beginRender();
+      res = useMascotExplain({ protectionOn: true, guardian: false });
+    };
+    hookRuntime.reset(render);
+    render();
+    hookRuntime.flush();
+
+    res.triggerPet();
+    expect(res.petMood).toBe("m-happy");
+    expect(res.entry).toBeNull();
+
+    vi.advanceTimersByTime(PET_HAPPY_DURATION_MS);
+    expect(res.petMood).toBeNull();
+    expect(res.entry?.title).toBe("На посту");
+    expect(res.isTalking).toBe(true);
+
+    vi.advanceTimersByTime(PET_HINT_DURATION_MS);
+    expect(res.entry).toBeNull();
+    expect(res.isTalking).toBe(false);
+
+    const nhHtml = renderToStaticMarkup(
+      createElement(MascotSayBubble, { entry: EX_TEXTS.stop, nearHero: true, tone: "ok" }),
+    );
+    expect(nhHtml).toContain("za5-say");
+    expect(nhHtml).toContain("is-nh");
+    expect(nhHtml).toContain("is-ok");
+    expect(nhHtml).toContain("za5-sdg");
+    expect(nhHtml).toContain("za5-sdp");
   });
 });

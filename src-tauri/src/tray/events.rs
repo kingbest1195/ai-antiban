@@ -255,7 +255,7 @@ pub fn handle_menu_event(
                         .set_interception_behavior(state::InterceptionBehavior::AutoLockSilent)
                         .await;
                 }
-                update_tray_status(&app_handle, "red", Some("Режим: Тихая авто-пауза"));
+                update_tray_status(&app_handle, "red", Some("Режим: Держать на паузе"));
                 let _ = app_handle.emit("tray://state-changed", ());
             });
         }
@@ -267,7 +267,7 @@ pub fn handle_menu_event(
                         .set_interception_behavior(state::InterceptionBehavior::AutoAllowTrusted)
                         .await;
                 }
-                update_tray_status(&app_handle, "green", Some("Режим: Авто-пропуск (NL/DE/US)"));
+                update_tray_status(&app_handle, "green", Some("Режим: Решать по стране"));
                 let _ = app_handle.emit("tray://state-changed", ());
             });
         }
@@ -434,9 +434,9 @@ pub fn hide_tray_popover_cmd(app: &tauri::AppHandle) {
     });
 }
 
-pub(crate) const POPOVER_MAX_HEIGHT: f64 = 560.0;
+pub(crate) const POPOVER_MAX_HEIGHT: f64 = 580.0;
 
-/// Clamps requested `tray-popover` logical height to `[240.0, 560.0]`.
+/// Clamps requested `tray-popover` logical height to `[240.0, 580.0]`.
 pub fn clamp_tray_popover_height(height: f64) -> f64 {
     if height.is_finite() {
         height.clamp(240.0, POPOVER_MAX_HEIGHT)
@@ -450,7 +450,7 @@ pub(crate) fn should_resize_tray_popover(visible: Result<bool, tauri::Error>) ->
     visible.unwrap_or(false)
 }
 
-/// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=560))`.
+/// Resizes `tray-popover` on the main thread to `(POPOVER_WIDTH, clamp(height, 240..=580))`.
 pub fn resize_tray_popover_on_main(app: &tauri::AppHandle, height: f64) {
     let clamped = clamp_tray_popover_height(height);
     super::with_tray_on_main(app, move |handle| {

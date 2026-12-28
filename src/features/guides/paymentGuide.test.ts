@@ -61,8 +61,9 @@ describe("PaymentGuide inside GuidesScreen", () => {
     expect(html).toContain("+7");
     expect(html).toContain("не Казахстан");
     expect(html).toContain("Не покупайте готовые US Apple ID и аккаунты ИИ на маркетплейсах");
-    expect(html).toMatch(/72\s*(?:ч|час)/);
-    expect(html).not.toMatch(/96\s*(?:ч|час)/);
+    expect(html).toMatch(/72[–-]96\s*(?:ч|час)/);
+    expect(html).toMatch(/(?<!-)72\s*(?:ч|час)/);
+    expect(html).not.toMatch(/(?<!72[–-])96\s*(?:ч|час)/);
     expect(html).not.toContain("равен нулю");
     expect(html).not.toContain("на 100%");
     expect(html).not.toContain("любая виртуальная карта подходит");

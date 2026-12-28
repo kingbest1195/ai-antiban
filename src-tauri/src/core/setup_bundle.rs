@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::setup_bundle_validate::validate_and_normalize_bundle;
-pub use super::setup_bundle_validate::validate_https_public_url;
+pub use super::setup_bundle_validate::{
+    normalize_route_scheme, validate_https_public_url, validate_route_key_security,
+};
 
 /// Domain separation prefix prepended to exact `payload_json` UTF-8 bytes before Ed25519 verification.
 pub const SETUP_BUNDLE_DOMAIN_PREFIX: &[u8] = b"zastava-bundle-v1:";

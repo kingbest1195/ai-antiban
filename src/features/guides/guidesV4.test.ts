@@ -23,9 +23,19 @@ describe("GuidesV4Screen", () => {
     expect(BLACKLISTED_PROVIDERS.length).toBeGreaterThan(0);
 
     const html = renderToStaticMarkup(
-      createElement(GuidesV4Screen, { onPinIp: vi.fn(), currentIp: "185.212.102.40" }),
+      createElement(GuidesV4Screen, { onPinIp: vi.fn(), onNavigateToCleanRoom: vi.fn(), currentIp: "185.212.102.40" }),
     );
     expect(html).toContain("Гайды бесплатны.");
+    expect(html).toContain("za5-hero za5-ton is-nite");
+    expect(html).toContain("za5-sheet");
+    expect(html).toContain("za5-guides-book");
+    expect(html).toContain("za5-d2 za5-guides-hero__title");
+    expect(html.indexOf('data-tour="guides-nav"')).toBeLessThan(html.indexOf("za5-guides-quick"));
+    expect(html).toContain("za5-guides-card");
+    expect(html).toContain("VPN с 1 января: что правда, а что миф");
+    expect(html).toContain("Почему оплата картой РФ / несовпадение IP банит даже чистый аккаунт");
+    expect(html).toContain("72–96 ч");
+    expect(html).toContain("Открыть Чистую комнату");
     expect(html).toContain('<h3 class="zs-card__title">Свой сервер (VPS)</h3><span class="zs-badge zs-badge--ok">Бесплатно</span>');
     expect(html).toContain("HostVDS");
     expect(html).toContain("🇳🇱 Нидерланды");
@@ -48,7 +58,7 @@ describe("GuidesV4Screen", () => {
     expect(catalogHtml).toContain("guides-catalog__head");
     expect(catalogHtml).toContain("guides-catalog__body");
     expect(catalogHtml).toContain("Подарить другу 5 дней");
-    expect(catalogHtml).toContain("2 ГБ чистого резидентского прокси");
+    expect(catalogHtml).toContain("5 дней и 2 ГБ чистого прокси без карты");
     expect(catalogHtml).toContain("Прокси для ИИ — 5 дней бесплатно");
     expect(catalogHtml).toContain("0 ₽ на 5 дней");
     expect(catalogHtml).toContain("Получить 5 дней Прокси для ИИ");

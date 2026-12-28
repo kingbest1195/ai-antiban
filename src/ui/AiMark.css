@@ -1,0 +1,106 @@
+/* Знаки ИИ-сервисов DS v5.1: цветные плитки фолбэков и нейтральная плитка для официальных файлов. */
+
+.z5-ai-tile,
+.z5-ai-official {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.z5-ai--lg {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  --z5-ai-glyph-size: 26px;
+}
+
+.z5-ai--md {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  --z5-ai-glyph-size: 20px;
+}
+
+.z5-ai--sm {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  --z5-ai-glyph-size: 14px;
+}
+
+/* Фолбэк-плитки с авторскими знаками */
+.z5-ai-tile--claude {
+  background: var(--ai-claude);
+  color: var(--on-ai-claude);
+}
+
+.z5-ai-tile--chatgpt {
+  background: var(--ai-chatgpt);
+  color: var(--on-ai-chatgpt);
+}
+
+.z5-ai-tile--gemini {
+  background: var(--ai-gemini);
+  color: var(--on-ai-gemini);
+}
+
+.z5-ai-tile--antigravity {
+  background: var(--ai-antigravity);
+  color: var(--on-ai-antigravity);
+}
+
+.z5-ai-tile--codex {
+  background: var(--ai-codex);
+  color: var(--on-ai-codex);
+}
+
+.z5-ai-tile--cursor {
+  background: var(--ai-cursor);
+  color: var(--on-ai-cursor);
+}
+
+.z5-ai-tile--mono {
+  background: var(--bg-3);
+  color: var(--ink-2);
+}
+
+.z5-ai-tile.is-paused {
+  opacity: 0.55;
+}
+
+.z5-ai-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--z5-ai-glyph-size);
+  height: var(--z5-ai-glyph-size);
+  pointer-events: none;
+}
+
+.z5-ai-glyph > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Официальный логотип: нейтральная плитка, без перекраски, обводки, анимации и приглушения */
+.z5-ai-official {
+  background: var(--bg-2);
+  padding: 0;
+}
+
+.z5-ai-official.is-paused {
+  background: var(--bg-2);
+}
+
+.z5-ai-official-img {
+  display: block;
+  width: var(--z5-ai-glyph-size);
+  height: var(--z5-ai-glyph-size);
+  object-fit: contain;
+  pointer-events: none;
+}

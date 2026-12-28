@@ -9,12 +9,12 @@ export const settings = {
     options: {
       ask_popup: "Спросить",
       auto_lock_silent: "Остановить тихо",
-      auto_allow_trusted: "Пропустить",
+      auto_allow_trusted: "Решать по стране",
     },
     hints: {
       ask_popup: "Покажем небольшое окно в углу экрана и спросим, что делать. Рекомендуется.",
       auto_lock_silent: "Запросы к ИИ молча встанут на паузу, без всплывающих окон.",
-      auto_allow_trusted: "Пропускать запросы самим, если новый адрес находится в безопасной стране (Нидерланды, Германия, США, Финляндия).",
+      auto_allow_trusted: "Не спрашивать, если новый IP в подходящей стране (Нидерланды, Германия, США, Финляндия). Из России ИИ всё равно встанут на паузу.",
     },
     toastTitle: "Режим защиты обновлён",
     toastText: {
@@ -92,7 +92,7 @@ export const settings = {
       title: "Что проксировать в терминале",
       options: {
         ai_only: "Только ИИ-клиенты и IDE",
-        global_terminal: "Глобальный перехват терминала",
+        global_terminal: "Весь терминал",
       },
       hints: {
         ai_only: "Прокси получают Claude, Gemini CLI и редакторы. Обычные программы в терминале идут напрямую. Рекомендуется.",
@@ -104,7 +104,7 @@ export const settings = {
         global_terminal: "Прокси будет действовать во всех новых терминалах.",
       },
       error: "Не удалось сменить режим",
-      confirmTitle: "Включить глобальный перехват терминала?",
+      confirmTitle: "Включить перехват всего терминала?",
       confirmText: "Это затронет все программы в новых терминалах — они пойдут через Заставу. Уже открытые терминалы не изменятся.",
       confirmAction: "Включить перехват",
     },
@@ -147,7 +147,7 @@ export const settings = {
       "Copilot в Word и Excel",
       "DeepSeek, Grok, Perplexity, OpenRouter",
     ],
-    githubOauthTitle: "Проксировать GitHub OAuth (github.com / api.github.com) для VS Code / Copilot",
+    githubOauthTitle: "Вход GitHub для VS Code и Copilot",
     githubOauthSub:
       "По умолчанию выключено, чтобы git clone и обычная работа с GitHub шли напрямую на полной скорости. Включите при входе в VS Code или Copilot через GitHub.",
     githubOauthToastOn: "GitHub OAuth включён в прокси",
@@ -320,7 +320,7 @@ export const settings = {
     network: [
       { what: "Ваш IP и страна", where: "ipwho.is, ipinfo.io, 1.1.1.1, api.ipify.org", note: "уходит только запрос «какой у меня IP»" },
       { what: "Спам-базы", where: "zen.spamhaus.org и аналоги", note: "передаётся только IP выхода" },
-      { what: "Проверка карты", where: "data.handyapi.com", note: "только по вашей кнопке, первые 6–8 цифр карты" },
+      { what: "Проверка карты", where: "data.handyapi.com", note: "только по вашей кнопке, первые 8 цифр карты" },
       { what: "Обновления", where: "api.github.com", note: "только при включённом автообновлении в разделе выше" },
     ],
     selectiveTitle: "Только домены ИИ",

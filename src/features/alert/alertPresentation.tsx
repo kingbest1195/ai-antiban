@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { RiskInterceptPayload } from "../../types";
 import { formatIp, maskIpsInText } from "../../shared/lib/format";
-import { formatCountryWithCode } from "../../shared/lib/country";
+import { countryName, formatCountryWithCode, normalizeCountryCode } from "../../shared/lib/country";
 import { alertDialog as copy, providers as providerCopy } from "../../shared/copy/ru";
 import { COOLDOWN_OVERRIDE_COPY, type CooldownOverrideInfo } from "../../shared/errors";
-import { Button, type DialogAction } from "../../ui";
+import { Button, Flag, type DialogAction } from "../../ui";
 import { formatAffectedServices, isDetecting, isFailed, isHighRiskAlert } from "./alertState";
 import type { AlertState } from "./alertState";
 import { isRedundantAlertReason, sanitizeGateReason } from "./alertReason";
@@ -34,16 +34,32 @@ export interface AlertPresentation {
   detecting: boolean;
   highRisk: boolean;
   previousIp: string | null;
-  previousCountry: string;
+  previousCountry: ReactNode;
   currentIpNode: ReactNode;
   currentCountryCode: string | null;
   countryNode: ReactNode;
   service: string;
   text: ReactNode;
+  headerTitle: string;
+  headerSubtitle: string;
+  toneClass: "is-bad" | "is-wrn" | "is-ok" | "";
+  mascotMood: "m-scan" | "m-bad" | "m-ask";
   rawDetailLines: string;
 }
 
-/** Собирает отображаемые поля диалога и сырые детали для ErrorDetailsSpoiler. */
+function renderCountryWithFlag(code: string | null | undefined, fallback: string): ReactNode {
+  const norm = normalizeCountryCode(code);
+  if (!norm) return fallback;
+  const label = formatCountryWithCode(norm) || countryName(norm) || norm;
+  return (
+    <span className="za5-fln">
+      <Flag code={norm} size={20} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+/** Собирает отображаемые поля диалога DS v5.1 и сырые детали для ErrorDetailsSpoiler. */
 export function buildAlertPresentation(
   state: AlertState,
   payload: RiskInterceptPayload,
@@ -57,7 +73,7 @@ export function buildAlertPresentation(
   const failed = isFailed(state);
   const highRisk = isHighRiskAlert(payload);
   const previousIpRaw = network_change?.old_ip;
-  const previousCountry = formatCountryWithCode(network_change?.old_country) || copy.unknownCountry;
+  const previousCountry = renderCountryWithFlag(network_change?.old_country, copy.unknownCountry);
   const currentIpRaw = network_change?.new_ip || report?.telemetry?.ip;
   const currentIpNode: ReactNode = currentIpRaw
     ? formatIp(currentIpRaw, effectiveHideIpMode)
@@ -68,7 +84,7 @@ export function buildAlertPresentation(
   const currentCountryCode = network_change?.new_country || report?.telemetry?.country_code || null;
   const service = formatAffectedServices(payload, providerCopy);
   const countryNode: ReactNode = currentCountryCode
-    ? formatCountryWithCode(currentCountryCode) || currentCountryCode
+    ? renderCountryWithFlag(currentCountryCode, currentCountryCode)
     : detecting
       ? copy.detectingBadge
       : copy.unknownCountry;
@@ -86,8 +102,11 @@ export function buildAlertPresentation(
   const textBody = incomplete ? `${base} ${copy.textIncomplete}` : base;
   const gateReasonRaw = !failed && !detecting && payload.gate_reason?.trim() ? payload.gate_reason.trim() : null;
   const gateReasonSanitized = gateReasonRaw ? sanitizeGateReason(maskIpsInText(gateReasonRaw, effectiveHideIpMode)) : null;
+  const isRawGateKey = Boolean(gateReasonSanitized && /^[a-z0-9_.:-]+$/i.test(gateReasonSanitized));
   const gateReason =
-    gateReasonSanitized && !isRedundantAlertReason(gateReasonSanitized, textBody) ? gateReasonSanitized : null;
+    gateReasonSanitized && !isRawGateKey && !isRedundantAlertReason(gateReasonSanitized, textBody)
+      ? gateReasonSanitized
+      : null;
   const text: ReactNode =
     demoFeedback ??
     (gateReason ? (
@@ -100,6 +119,19 @@ export function buildAlertPresentation(
     ) : (
       textBody
     ));
+
+  const headerTitle = detecting
+    ? "Проверяем\nновый IP"
+    : failed
+      ? "Проверка не удалась.\nИИ на паузе"
+      : "Связь упала.\nИИ на паузе";
+  const headerSubtitle = detecting
+    ? "Запросы ждут. В обход не уйдут"
+    : isDemo
+      ? "Демонстрация. Сеть не заблокирована"
+      : "Ваш настоящий IP остался скрыт";
+  const toneClass = detecting ? "" : highRisk || failed ? "is-bad" : "is-wrn";
+  const mascotMood = detecting ? "m-scan" : highRisk || failed ? "m-bad" : "m-ask";
 
   const rawDetailLines = [
     `provider: ${payload.provider} (${payload.scope})`,
@@ -121,6 +153,10 @@ export function buildAlertPresentation(
     countryNode,
     service,
     text,
+    headerTitle,
+    headerSubtitle,
+    toneClass,
+    mascotMood,
     rawDetailLines,
   };
 }
@@ -143,22 +179,25 @@ export function AlertInlineConfirm({
 }: AlertConfirmProps) {
   return (
     <>
-      <p className="zs-dialog__confirm-text">{copy.confirmForceText}</p>
-      <label className="zs-dialog__confirm-text mt-2 flex items-start gap-2 cursor-pointer">
+      <b className="za5-cf-title">Запросы пойдут без защиты</b>
+      <p className="zs-dialog__confirm-text">
+        ИИ увидят ваш настоящий IP. Чаще всего блокируют именно так. Действует до смены сети или перезапуска Заставы.
+      </p>
+      <label className="zs-dialog__confirm-text za5-cf-check">
         <input
           type="checkbox"
           checked={persistException}
           disabled={locked}
           onChange={(e) => onTogglePersist(e.target.checked)}
         />
-        <span>{copy.persistExceptionLabel}</span>
+        <span>Запомнить для этого IP. Отменить можно в «Настройках»</span>
       </label>
       <div className="zs-dialog__confirm-actions">
-        <Button size="md" onClick={onCancel} disabled={locked}>
-          {copy.confirmForceCancel}
+        <Button variant="primary" size="md" onClick={onCancel} disabled={locked}>
+          Оставить на паузе
         </Button>
-        <Button variant="danger-solid" size="md" disabled={locked} onClick={onConfirm}>
-          {copy.confirmForceAccept}
+        <Button variant="secondary" size="md" disabled={locked} onClick={onConfirm}>
+          Разрешить
         </Button>
       </div>
     </>

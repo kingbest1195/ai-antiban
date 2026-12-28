@@ -192,6 +192,7 @@ vi.mock("../../ui", () => ({
     return null;
   },
   Button: () => null,
+  Flag: () => null,
   Dialog: (props: Record<string, unknown>) => {
     lastDialogProps.current = props;
     return null;

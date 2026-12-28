@@ -10,11 +10,11 @@ export const overview = {
   sectionProtected: "Под защитой",
   sectionToday: "Сегодня",
   verdict: {
-    ok: "Вы защищены",
+    ok: "Можно работать",
     attention: "Есть замечания",
     paused: "ИИ на паузе",
     stopped: "Доступ к ИИ остановлен",
-    frozen: "Сеть ИИ остановлена",
+    frozen: "ИИ на паузе",
     off: "Защита выключена",
     partial: "Проверено частично",
     checking: "Проверяем подключение…",
@@ -125,14 +125,14 @@ export const overview = {
     },
     statsCards: {
       protected: "Защищено",
-      failures: "Отражено сбоев",
+      failures: "Остановлено",
       direct: "Напрямую",
     },
   },
   actions: {
     crashTest: "Тест обрыва VPN",
-    stopNetwork: "Остановить сеть",
-    resumeNetwork: "Возобновить сеть",
+    stopNetwork: "Остановить ИИ",
+    resumeNetwork: "Возобновить",
     stopTooltipTitle: "Аварийная остановка ИИ",
     stopTooltipText:
       "Мгновенно блокирует запросы к Claude, ChatGPT и Gemini через шлюз Заставы (например, если вы не уверены в VPN). Работает при включённой защите.",
@@ -146,8 +146,8 @@ export const overview = {
       text: "Найден небезопасный адрес или утечка. Подробности — в разделе «Проверки и гайды».",
     },
     frozen: {
-      title: "Сеть ИИ остановлена",
-      text: "Все запросы к Claude, ChatGPT и Gemini заморожены, пока вы не возобновите сеть.",
+      title: "ИИ на паузе",
+      text: "Все запросы к Claude, ChatGPT и Gemini на паузе, пока вы не нажмёте «Возобновить».",
     },
     leak: {
       title: "Возможна утечка адреса",

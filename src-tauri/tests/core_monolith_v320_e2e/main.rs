@@ -1,7 +1,7 @@
 //! End-to-End tests for Core Monolith v3.2.0 fixes:
 //! 1) 5 rapid fingerprint flaps during VPN switch -> 1 Checking, 1 final decision, 0 tray oscillations.
 //! 2) Pause until network change during `detecting` + concurrent CONNECT + audit/tray refresh -> stays " Пауза".
-//! 3) Returning to `pinned_ip` after automatic "СТОП СЕТИ" with failed CONNECT + utun flaps -> all pinned unlock.
+//! 3) Returning to `pinned_ip` after automatic "ИИ на паузе" with failed CONNECT + utun flaps -> all pinned unlock.
 //! 4) Multi-provider isolation (`anthropic` + `gemini`): manual allow/verify of one never blocks/resets the other.
 
 use std::sync::Arc;
@@ -288,10 +288,10 @@ async fn e2e_five_rapid_fingerprint_flaps_single_checking_single_decision_zero_t
         titles,
         vec![
             " Проверяем…".to_string(),
-            " СТОП СЕТИ".to_string(),
+            " ИИ на паузе".to_string(),
             " Пауза".to_string()
         ],
-        "tray must transition Checking -> СТОП СЕТИ -> Пауза with zero oscillations: {titles:?}"
+        "tray must transition Checking -> ИИ на паузе -> Пауза with zero oscillations: {titles:?}"
     );
 }
 
@@ -487,7 +487,7 @@ async fn e2e_return_to_pinned_ip_with_failed_connects_and_utun_flaps_auto_unlock
     let srv = Arc::clone(&server);
     tokio::spawn(async move { srv.run().await });
 
-    // 1. Drop to RU -> automatic "СТОП СЕТИ" blocks all 3 pinned providers.
+    // 1. Drop to RU -> automatic "ИИ на паузе" blocks all 3 pinned providers.
     *exit.lock().unwrap() = Some(("5.5.5.5".to_string(), "RU".to_string(), 9009));
     *fp.lock().unwrap() = "fp-ru".to_string();
     auditor.resolver.invalidate_direct_cache().await;

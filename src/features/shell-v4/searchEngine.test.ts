@@ -270,4 +270,28 @@ describe("F5: Умный офлайн-поиск по намерению (search
       }
     }
   });
+
+  it("v5.1 CommandPalette: карточка Threads (Zero-Leak) всегда доступна, а iPhone — только при iosPairEnabled=true", () => {
+    const onOpenWeekInAi = vi.fn();
+    const offItems = buildCommandPaletteItems({
+      onNavigate: vi.fn(),
+      onOpenWeekInAi,
+      iosPairEnabled: false,
+    });
+    const threadsItem = offItems.find((i) => i.id === "quick:threads-flex-card");
+    expect(threadsItem?.label).toBe("Карточка для Threads (Zero-Leak)");
+    threadsItem?.onSelect();
+    expect(onOpenWeekInAi).toHaveBeenCalledTimes(1);
+    expect(offItems.some((i) => i.id === "quick:pair-iphone")).toBe(false);
+
+    const onNavigate = vi.fn();
+    const onItems = buildCommandPaletteItems({
+      onNavigate,
+      iosPairEnabled: true,
+    });
+    const iosItem = onItems.find((i) => i.id === "quick:pair-iphone");
+    expect(iosItem?.label).toBe("Подключить iPhone");
+    iosItem?.onSelect();
+    expect(onNavigate).toHaveBeenCalledWith("connect");
+  });
 });

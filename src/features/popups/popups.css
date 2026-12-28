@@ -359,3 +359,14 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
+
+.za-week-controls__seg .za-seg {
+  flex: 0 0 auto;
+}
+
+.za-week-controls__seg .za-seg__opt {
+  flex: 1 0 auto;
+  padding: 5px 12px;
+  overflow: visible;
+  text-overflow: clip;
+}

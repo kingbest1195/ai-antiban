@@ -101,3 +101,31 @@
 .guides-sms__text{margin:0}
 .guides-sms__text strong,.guides-sms__text code{color:var(--ink)}
 .guides-sms__list{margin-top:var(--space-1)}
+
+/* DS v5.1: hero + sheet и 2 быстрые карточки в «Гайдах» (только токены, 0 hex/rgb) */
+.za5-guides-root{display:flex;flex-direction:column;min-height:100%}
+.za5-guides-hero{min-height:220px;border-radius:0}
+.za5-guides-book{position:absolute;right:34px;bottom:0;width:230px;height:170px;pointer-events:none}
+.za5-guides-hero__in{position:relative;inset:auto;display:flex;flex-direction:column;justify-content:center;gap:var(--space-2);padding:64px 26px 52px;z-index:3}
+.za5-guides-hero__title{color:var(--ink)}
+.za5-guides-hero__sub{margin:0;max-width:360px;font-size:15px;line-height:21px;color:var(--ink-2)}
+.za5-guides-hero__sub b{color:var(--ink);font-weight:600}
+.za5-guides-sheet{gap:var(--space-4)}
+.za5-guides-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);align-items:stretch}
+.za5-guides-card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-4);border-radius:20px;background:var(--bg-1)}
+.za5-guides-card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-2)}
+.za5-guides-card__head .zs-badge{flex:none;white-space:nowrap}
+.za5-guides-card__title{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--ink)}
+.za5-guides-card__lead{margin:0;font-size:13px;line-height:18px;color:var(--ink-2)}
+.za5-guides-card__list{margin:0;padding-left:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1);font-size:12px;line-height:18px;color:var(--ink-2)}
+.za5-guides-card__actions{margin-top:auto;padding-top:var(--space-2);display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.za5-guides-content{display:flex;flex-direction:column;gap:var(--space-4)}
+.za5-cmp .za5-guides-book{display:none}
+@media (max-width:720px){
+  .za5-guides-hero{min-height:196px}
+  .za5-guides-book{display:none}
+  .za5-guides-hero__in{padding:58px 18px 52px}
+  .za5-guides-hero__title{font-size:32px;line-height:34px}
+  .za5-guides-hero__sub{max-width:none;font-size:13px;line-height:18px}
+  .za5-guides-quick{grid-template-columns:1fr}
+}

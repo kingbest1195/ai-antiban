@@ -10,6 +10,7 @@ pub mod cache;
 pub mod cache_cleaner;
 pub mod catalog_manifest;
 pub mod claude_exporter;
+pub mod client_signals;
 pub mod dnsbl;
 mod evaluate;
 mod evaluate_checks;

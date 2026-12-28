@@ -596,9 +596,9 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
       }),
     );
 
-    expect(htmlWithProtection).toContain("za-hero--danger");
+    expect(htmlWithProtection).toContain('data-hero-state="stopped"');
     expect(htmlWithProtection).toContain("Трафик к ИИ остановлен вручную");
-    expect(htmlWithProtection).toContain("Возобновить трафик к ИИ");
+    expect(htmlWithProtection).toContain("Возобновить");
     expect(htmlWithProtection).not.toContain("Переключить Заставу в «Через ваш VPN»");
     expect(htmlWithProtection).not.toContain("Застава страхует ИИ-приложения поверх вашего VPN");
     expect(htmlWithProtection).not.toContain("hero-selective-split");
@@ -622,9 +622,9 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
       }),
     );
 
-    expect(htmlWithSysproxyOff).toContain("za-hero--danger");
+    expect(htmlWithSysproxyOff).toContain('data-hero-state="stopped"');
     expect(htmlWithSysproxyOff).toContain("Трафик к ИИ остановлен вручную");
-    expect(htmlWithSysproxyOff).toContain("Возобновить трафик к ИИ");
+    expect(htmlWithSysproxyOff).toContain("Возобновить");
     expect(htmlWithSysproxyOff).not.toContain("Защита выключена · трафик идёт через ваш VPN");
     expect(htmlWithSysproxyOff).not.toContain("Включите Заставу, чтобы страховать ИИ-приложения поверх вашего VPN");
   });
@@ -656,36 +656,35 @@ describe("F2: OverviewV4Screen баннер триала (24ч), совмест�
     }
   });
 
-  it("OverviewHeroV4 не вешает data-explain на обёртку Menu ⋯ и сохраняет подписи «Защита» и «Остановить ИИ»", () => {
-    const html = renderToStaticMarkup(
-      createElement(OverviewHeroV4, {
-        protectionOn: true,
-        stopped: false,
-        alert: false,
-        currentIp: "185.1.1.1",
-        trustScore: 95,
-        pinned: true,
-        strictPin: false,
-        hideIpMode: false,
-        onToggleHideIp: vi.fn(),
-        onCopyIp: vi.fn(),
-        onTogglePin: vi.fn(),
-        onToggleStrictPin: vi.fn(),
-        onEnableProtection: vi.fn(),
-        onDisableProtection: vi.fn(),
-        onStopTraffic: vi.fn(),
-        onResumeTraffic: vi.fn(),
-      }),
-    );
-    expect(html).toContain('aria-label="Действия с адресом"');
-    expect(html).not.toContain('<span data-explain="unpin"><div class="zs-menu');
-    expect(html).toContain("<span>Защита</span>");
-    expect(html).toContain("<span>Остановить ИИ</span>");
+  it("OverviewHeroV4 и OverviewRouteDiagram сохраняют подписи «Защита», «Остановить ИИ» и не вешают data-explain на обёртку Menu ⋯", () => {
+    const heroHtml = renderToStaticMarkup(createElement(OverviewHeroV4, {
+      protectionOn: true, stopped: false, alert: false, currentIp: "185.1.1.1", trustScore: 95,
+      pinned: true, strictPin: false, hideIpMode: false, onToggleHideIp: vi.fn(), onCopyIp: vi.fn(),
+      onTogglePin: vi.fn(), onToggleStrictPin: vi.fn(), onEnableProtection: vi.fn(), onDisableProtection: vi.fn(),
+      onStopTraffic: vi.fn(), onResumeTraffic: vi.fn(),
+    }));
+    expect(heroHtml).toContain('aria-label="Защита"');
+    expect(heroHtml).toContain("<span>Остановить ИИ</span>");
+    const screenHtml = renderToStaticMarkup(createElement(OverviewV4Screen, baseProps));
+    expect(screenHtml).toContain('aria-label="Действия с адресом"');
+    expect(screenHtml).not.toContain('<span data-explain="unpin"><div class="zs-menu');
+  });
+
+  it("v5.1: OverviewHeroV4 рендерит все 8 состояний including force («Снова проверять» + «Остановить ИИ»)", () => {
+    const base = { currentIp: "185.1.1.1", trustScore: 95, pinned: true, strictPin: false, hideIpMode: false, onToggleHideIp: vi.fn(), onCopyIp: vi.fn(), onTogglePin: vi.fn(), onToggleStrictPin: vi.fn(), onEnableProtection: vi.fn(), onDisableProtection: vi.fn(), onStopTraffic: vi.fn(), onResumeTraffic: vi.fn() };
+    for (const [heroStateOverride, text, tone] of [["on", "Можно", "is-ok"], ["wait", "Включаем", "za5-hero"], ["ask", "Точно", "is-wrn"], ["drop", "Связь упала", "is-bad"], ["cool", "Пока не входите", "is-wrn"], ["force", "без защиты", "is-wrn"], ["off", "выключена", "za5-hero"], ["stopped", "на паузе", "za5-hero"]] as const) {
+      const html = renderToStaticMarkup(createElement(OverviewHeroV4, { ...base, protectionOn: heroStateOverride !== "off", stopped: heroStateOverride === "stopped", alert: heroStateOverride === "drop", heroStateOverride, cooldownText: heroStateOverride === "cool" ? "03:41:12" : undefined }));
+      expect(html).toContain(`data-hero-state="${heroStateOverride}"`);
+      expect(html).toContain(text);
+      expect(html).toContain(tone);
+      if (heroStateOverride === "force") { expect(html).toContain("Снова проверять"); expect(html).toContain("Остановить ИИ"); }
+      if (heroStateOverride === "cool") expect(html).toContain("03:41:12");
+    }
   });
 
   it("#6: OverviewFeedV4 не растягивается через za-fill и облегает свой контент", () => {
     const html = renderToStaticMarkup(createElement(OverviewV4Screen, baseProps));
-    expect(html).toContain('aria-label="Лента шлюза"');
-    expect(html).not.toMatch(/class="[^"]*za-fill[^"]*"[^>]*aria-label="Лента шлюза"/);
+    expect(html).toContain('aria-label="Лента запросов"');
+    expect(html).not.toMatch(/class="[^"]*za-fill[^"]*"[^>]*aria-label="Лента запросов"/);
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Button, Icon } from "../../ui";
 import type { HeroTone } from "../../ui";
+import { WatchdogMascot } from "../mascot";
 import {
   buildAiRhythmViewModel,
   formatAiHours,
@@ -27,11 +28,11 @@ export interface OverviewAdviceCardProps {
   cardRef?: RefObject<HTMLElement | null>;
 }
 
-/** Карточка «Советы» на экране Обзора DS v4. */
+/** Карточка «Советы» на экране Обзора DS v5.1 (без растяжения `za-fill`). */
 export function OverviewAdviceCard({ items, riskTone = "ok", cardRef }: OverviewAdviceCardProps) {
   const hasAttention = items.length > 0 || riskTone !== "ok";
   return (
-    <section ref={cardRef} className="zs-card za-fill" aria-label="Советы" data-tour="overview-advice">
+    <section ref={cardRef} className="zs-card" aria-label="Советы" data-tour="overview-advice">
       <div className="zs-card__head">
         <h3 className="zs-card__title">Советы</h3>
         <span className="zs-card__aside">
@@ -107,7 +108,7 @@ export function formatOverviewRhythmTeaser(
   return { label, quote: `${archetype.title} — ${archetype.tagline}` };
 }
 
-/** Тизер-карточка «Твоя неделя в ИИ» (подгружает короткую строку ритма и открывает локальный экспорт PNG). */
+/** Тизер-карточка «Ваша неделя в ИИ» (подгружает короткую строку ритма и открывает локальный экспорт PNG). */
 export function OverviewWeekTeaser({
   archetypeLabel,
   quoteText,
@@ -144,30 +145,29 @@ export function OverviewWeekTeaser({
   const topProductName = liveSummary?.top_product ? formatProductName(liveSummary.top_product) : null;
 
   return (
-    <section className="zs-card za-teaser" aria-label="Твоя неделя в ИИ">
-      <div className="za-teaser__row">
-        <span className="zs-row__icon">
-          <Icon name="zap" />
-        </span>
-        <div className="zs-row__body">
-          <p className="zs-row__title">Твоя неделя в ИИ</p>
-          <p className="zs-row__sub">{resolvedLabel}</p>
-        </div>
-      </div>
+    <button
+      type="button"
+      className="za5-pn is-fl za5-ton is-ok za5-week"
+      aria-label="Ваша неделя в ИИ"
+      onClick={onOpenWeek}
+    >
+      <b className="za5-t1 za5-week__title">Ваша неделя в ИИ</b>
+      <span className="za5-week__sub">{resolvedLabel}</span>
       {hasStats && (
-        <div className="za-mini" data-testid="week-teaser-metrics">
+        <span className="za5-week__metrics" data-testid="week-teaser-metrics">
           {hoursBadge && hoursBadge !== "—" && (
-            <span className="za-chipx">~{hoursBadge} в ИИ</span>
+            <span className="za5-week__chip">~{hoursBadge} в ИИ</span>
           )}
-          {leaksBadge && <span className="za-chipx">{leaksBadge}</span>}
-          {topProductName && <span className="za-chipx">Лидер: {topProductName}</span>}
-        </div>
+          {leaksBadge && <span className="za5-week__chip">{leaksBadge}</span>}
+          {topProductName && <span className="za5-week__chip">Лидер: {topProductName}</span>}
+        </span>
       )}
-      <p className="za-quote">{resolvedQuote}</p>
-      <Button variant="secondary" icon="download" onClick={onOpenWeek}>
-        Открыть карточку
-      </Button>
-    </section>
+      <span className="za5-week__quote">{resolvedQuote}</span>
+      <span className="za5-t2 za5-week__cta">Открыть карточку</span>
+      <span className="za5-week__dog" aria-hidden="true">
+        <WatchdogMascot variant="v51" state="protected" mood="m-on" decorative />
+      </span>
+    </button>
   );
 }
 

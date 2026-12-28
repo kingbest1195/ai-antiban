@@ -208,11 +208,11 @@ describe("Popups DS v4", () => {
     const welcomeHtml = renderToStaticMarkup(
       createElement(WelcomeSheet, { open: true, onClose: () => {} }),
     );
-    expect(welcomeHtml).toContain("Привет, я Застава");
+    expect(welcomeHtml).toContain("Если связь рвётся,");
     expect(welcomeHtml).toContain("У меня есть ключ или подписка");
     expect(welcomeHtml).toContain("Я работаю через свой VPN");
-    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
-    expect(welcomeHtml).toContain("Закрыть, разберусь сам");
+    expect(welcomeHtml).toContain("Прокси для ИИ, 5 дней бесплатно");
+    expect(welcomeHtml).toContain("Разберусь сам");
     expect(welcomeHtml).not.toContain("4 990");
 
     const summary: AiRhythmSummary = {
@@ -244,9 +244,9 @@ describe("Popups DS v4", () => {
         initialSummary: summary,
       }),
     );
-    expect(weekHtml).toContain("Твоя неделя в ИИ");
-    expect(weekHtml).toContain("4:5 (Threads / TG)");
-    expect(weekHtml).toContain("16:9 (X / Desktop)");
+    expect(weekHtml).toContain("Ваша неделя в ИИ");
+    expect(weekHtml).toContain("4:5 (Threads)");
+    expect(weekHtml).toContain("16:9");
     expect(weekHtml).toContain("Скрыть страну/VPN");
     expect(weekHtml).toContain("Сохранить PNG (4:5)");
     expect(weekHtml).toContain("Скопировать итоги текстом");
@@ -359,13 +359,13 @@ describe("Popups DS v4", () => {
     expect(pendingHtml).not.toContain("Синхронизировать");
   });
 
-  it("computeTrayPopoverWindowHeight зажимает высоту в [240, 560] с учётом отступа (+12px)", () => {
+  it("computeTrayPopoverWindowHeight зажимает высоту в [240, 580] с учётом отступа (+12px)", () => {
     expect(computeTrayPopoverWindowHeight(150)).toBe(240);
     expect(computeTrayPopoverWindowHeight(320)).toBe(332);
     expect(computeTrayPopoverWindowHeight(320.2)).toBe(333);
-    expect(computeTrayPopoverWindowHeight(555)).toBe(560);
-    expect(computeTrayPopoverWindowHeight(0)).toBe(496);
-    expect(computeTrayPopoverWindowHeight(Number.NaN)).toBe(496);
+    expect(computeTrayPopoverWindowHeight(575)).toBe(580);
+    expect(computeTrayPopoverWindowHeight(0)).toBe(580);
+    expect(computeTrayPopoverWindowHeight(Number.NaN)).toBe(580);
   });
 
   it("shouldHandleTrayOpen отсекает повторные открытия в пределах 350мс", () => {
@@ -473,18 +473,18 @@ describe("Popups DS v4", () => {
       }),
     );
     expect(trayGuardianHtml).toContain('data-mascot-guardian="true"');
-    expect(trayGuardianHtml).toContain("za-mascot--gold");
-    expect(trayGuardianHtml).toContain('fill="var(--mascot-gold-shade)"');
+    expect(trayGuardianHtml).toContain("is-gold");
+    expect(trayGuardianHtml).toContain('data-mascot-mood="m-on"');
 
-    // При выключенной защите в трее плащ Стража перекрывается состоянием сна
+    // При выключенной защите в трее маскот переходит в сонное настроение m-off
     const trayOffHtml = renderToStaticMarkup(
       createElement(TrayPopoverWindow, {
         initialState: { ...BASE_TRAY_STATE, protection_active: false },
         isGuardian: true,
       }),
     );
-    expect(trayOffHtml).toContain("za-mascot--off");
-    expect(trayOffHtml).toContain('fill="var(--mascot-sleep-cloak)"');
+    expect(trayOffHtml).toContain('data-mascot-mood="m-off"');
+    expect(trayOffHtml).toContain("m-off");
 
     const weekSummary: AiRhythmSummary = {
       window_days: 7,
@@ -511,7 +511,7 @@ describe("Popups DS v4", () => {
       }),
     );
     expect(weekGuardianHtml).toContain('data-mascot-guardian="true"');
-    expect(weekGuardianHtml).toContain("za-mascot--gold");
+    expect(weekGuardianHtml).toContain("is-gold");
     expect(weekGuardianHtml).toContain("Страж Заставы");
   });
 

@@ -442,7 +442,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
         createElement("div", null, "Контент"),
       ),
     );
-    const mainIdx = layoutHtml.indexOf('class="za-main"');
+    const mainIdx = layoutHtml.indexOf('class="za-main za5-stage"');
     const tourIdx = layoutHtml.indexOf('data-testid="v4-tour-overlay"');
     expect(mainIdx).toBeGreaterThan(-1);
     expect(tourIdx).toBeGreaterThan(mainIdx);
@@ -450,9 +450,12 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     expect(tourCssRaw).toContain("z-index: 35");
   });
 
-  it("в компактном режиме 420×580 использует ширину min(340px, calc(100vw - 68px)) и dock-fallback без перекрытий", () => {
+  it("в компактном режиме 420×580 зажимается в пределах viewport (left: 10px; right: 10px; width: auto) и dock-fallback без перекрытий", () => {
     expect(isShellCompact(420)).toBe(true);
-    expect(tourCssRaw).toContain("min(340px, calc(100vw - 68px))");
+    expect(tourCssRaw).toContain("left: 10px;");
+    expect(tourCssRaw).toContain("right: 10px;");
+    expect(tourCssRaw).toContain("width: auto;");
+    expect(tourCssRaw).toContain("max-width: none;");
     expect(tourCssRaw).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
     expect(tourCssRaw).not.toMatch(/\brgba?\s*\(/i);
 
@@ -505,9 +508,9 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     );
     expect(welcomeHtml).toContain("У меня есть ключ или подписка");
     expect(welcomeHtml).toContain("Я работаю через свой VPN");
-    expect(welcomeHtml).toContain("Получить VPN Заставы · 5 дней бесплатно");
-    expect(welcomeHtml).toContain("Пройти короткий тур по Заставе");
-    expect(welcomeHtml).toContain("Закрыть, разберусь сам");
+    expect(welcomeHtml).toContain("Прокси для ИИ, 5 дней бесплатно");
+    expect(welcomeHtml).toContain("Короткий тур");
+    expect(welcomeHtml).toContain("Разберусь сам");
     expect(welcomeHtml).not.toContain("4 990");
 
     let welcomeTree!: ReactElement;
@@ -518,7 +521,7 @@ describe("R3: Интерактивный тур и онбординг DS v4", ()
     welcomeTree = WelcomeSheet({ open: true, onClose, onSelectSection, onStartTour }) as ReactElement;
     const tourBtn = collectElements(
       welcomeTree,
-      (el) => JSON.stringify(el.props.children ?? "").includes("Пройти короткий тур по Заставе"),
+      (el) => JSON.stringify(el.props.children ?? "").includes("Короткий тур"),
     ).find((el) => typeof el.props.onClick === "function");
     expect(tourBtn).toBeTruthy();
     await (tourBtn!.props.onClick as () => Promise<void>)();

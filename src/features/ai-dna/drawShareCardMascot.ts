@@ -3,7 +3,7 @@ import type { GuardianCloak } from "../mascot/mascotModel";
 import type { ShareCardFormat, ShareCardPalette } from "./renderShareCard";
 
 export function getShareCardDims(format: ShareCardFormat = "4:5"): { width: number; height: number } {
-  return format === "16:9" ? { width: 1200, height: 675 } : { width: 1080, height: 1350 };
+  return format === "16:9" ? { width: 1600, height: 900 } : { width: 1080, height: 1350 };
 }
 
 export function drawFooter(
@@ -78,10 +78,10 @@ export function drawVpnBetrayalsCard(
     ctx.font = `600 26px ${p.fontSans}`;
     ctx.fillText(b.trustBadge, pad, 982);
   } else {
-    drawHairline(ctx, pad, 420, pad + innerW, 420, p.line);
+    drawHairline(ctx, pad, 490, pad + innerW, 490, p.line);
     ctx.fillStyle = p.brandText;
-    ctx.font = `600 22px ${p.fontSans}`;
-    ctx.fillText(b.trustBadge, pad, 474);
+    ctx.font = `600 26px ${p.fontSans}`;
+    ctx.fillText(b.trustBadge, pad, 558);
   }
 
   drawFooter(ctx, p, b.calmFooter, pad, height - (format === "16:9" ? 84 : 118), innerW, format === "16:9" ? 18 : 21);

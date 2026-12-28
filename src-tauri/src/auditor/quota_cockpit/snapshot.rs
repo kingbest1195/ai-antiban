@@ -172,6 +172,19 @@ pub async fn collect_quota_cockpit_snapshot_with_env(
         .await;
     }
 
+    let tracker_outcome = super::reset_radar_tracker::process_quota_readings_in(
+        state,
+        state.storage_dir().as_deref(),
+        &env.home_dir,
+        &env.codex_home,
+        &codex,
+        &claude,
+        &ag,
+        network_blocked,
+        now_secs,
+    )
+    .await;
+
     let tray_summary = build_tray_summary(&codex, &claude, &ag);
     Ok(QuotaCockpitSnapshot {
         collected_at: now_secs,
@@ -184,5 +197,7 @@ pub async fn collect_quota_cockpit_snapshot_with_env(
         deepseek,
         openrouter,
         tray_summary,
+        reset_radar_events: tracker_outcome.fired_events,
+        plan_roi: tracker_outcome.plan_roi,
     })
 }

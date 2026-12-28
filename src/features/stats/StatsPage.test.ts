@@ -112,7 +112,7 @@ describe("StatsPage (§2.4 Экран статистики + Лента собы
 
     const allHtml = renderToStaticMarkup(tree!);
     expect(allHtml).toContain("Защищено");
-    expect(allHtml).toContain("Отражено сбоев");
+    expect(allHtml).toContain("Остановлено");
     expect(allHtml).toContain("Напрямую");
     expect(allHtml).toContain("Лента событий шлюза");
     expect(allHtml).toContain("42");

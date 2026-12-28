@@ -88,6 +88,71 @@
 
   --font-sans: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* v5.1 — верх окна: --flood-* фон, --on-* текст (уже есть), --flood-*-2 вторая кнопка на нём */
+  --flood-ok: var(--brand);
+  --flood-ok-2: #0c9c6c;
+  --flood-warn: var(--warn);
+  --flood-warn-2: #d98a06;
+  --flood-danger: var(--danger);
+  --flood-danger-2: #d9304e;
+  --flood-room: var(--ink);
+  --flood-room-2: #d5dbe5;
+  --flood-quiet: var(--bg-2);
+  --flood-quiet-2: var(--bg-3);
+  --ink-on-room: #39414f;
+
+  /* v5.1 — плащ стража на цветном верхе, чтобы не сливался с фоном */
+  --cloak-on-ok: #0f2f25;
+  --cloak-on-ok-shade: #0a231b;
+  --cloak-on-warn: #3a2a0c;
+  --cloak-on-warn-shade: #2c200a;
+  --cloak-on-danger: #30131b;
+  --cloak-on-danger-shade: #230c13;
+  --cloak-quiet: #252b3a;
+  --cloak-quiet-shade: #1b2130;
+
+  /* v5.1 — скругления карточек и листов */
+  --radius-card: 20px;
+  --radius-sheet: 28px;
+
+  /* v5.1 — крупный текст */
+  --text-hero: 700 46px/47px var(--font-sans);
+  --text-verdict: 700 36px/38px var(--font-sans);
+  --text-sheet: 700 24px/29px var(--font-sans);
+  --text-block: 600 17px/23px var(--font-sans);
+
+  /* v5.1 — плитки сервисов: фон и знак */
+  --ai-claude: #c9b8ff;
+  --on-ai-claude: #22133f;
+  --ai-chatgpt: #9cc4ff;
+  --on-ai-chatgpt: #0a1f3d;
+  --ai-gemini: #ffb0d4;
+  --on-ai-gemini: #3d0d28;
+  --ai-antigravity: #ffc9a6;
+  --on-ai-antigravity: #3b1a07;
+  --ai-code: #d5dbe5;
+  --on-ai-code: #11141b;
+  --ai-codex: var(--ai-code);
+  --on-ai-codex: var(--on-ai-code);
+  --ai-cursor: var(--ai-code);
+  --on-ai-cursor: var(--on-ai-code);
+
+  /* v5.1 — маскот, бейджи тонов, оверлеи и теги выбора */
+  --mascot-ear-inner: #f2c9a5;
+  --mascot-mouth-bg: #3a1418;
+  --mascot-tongue: #f0808c;
+  --mascot-glint: #ffffff;
+  --ton-ok-badge-bg: #15493a;
+  --ton-warn-badge-bg: #46330f;
+  --ton-info-badge-bg: #174763;
+  --pick-on-tag-bg: #cfeee0;
+  --pick-on-tag-ink: #06402c;
+  --scrim-deep: rgba(5, 6, 9, 0.72);
+  --surface-tint-hover: rgba(255, 255, 255, 0.08);
+  --surface-ring-soft: rgba(255, 255, 255, 0.14);
+  --surface-ring-hi: rgba(255, 255, 255, 0.16);
+  --power-hover-ring: rgba(255, 255, 255, 0.12);
 }
 
 .zs-t-title { font-family: var(--font-sans); font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; }

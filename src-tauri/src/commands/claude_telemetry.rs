@@ -10,6 +10,7 @@ use crate::auditor::network::current_timestamp;
 use crate::claude_telemetry::{
     ClaudeTelemetryStatus, apply_claude_telemetry, inspect_claude_telemetry_status,
 };
+use crate::claude_telemetry::hidden_radar::ClaudeHiddenRadarReport;
 use crate::state::{ClaudeTelemetryProfile, ClaudeTelemetryState};
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -124,4 +125,17 @@ pub async fn restart_claude_desktop_cmd(
     proxy_manager: tauri::State<'_, crate::proxy::ProxyManager>,
 ) -> Result<(), String> {
     super::restart_ai_app::restart_ai_app("Claude".to_string(), proxy_manager).await
+}
+
+/// Runs the universal read-only Claude Hidden Module Radar asynchronously.
+#[tauri::command]
+pub async fn scan_claude_hidden_trackers(
+    app: tauri::AppHandle,
+) -> Result<ClaudeHiddenRadarReport, String> {
+    let data_dir = resolve_data_dir(&app)?;
+    tokio::task::spawn_blocking(move || {
+        crate::claude_telemetry::hidden_radar::scan_claude_hidden_trackers(&data_dir)
+    })
+    .await
+    .map_err(|e| cmd_task_err("Claude hidden tracker radar", e))
 }

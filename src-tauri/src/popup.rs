@@ -13,9 +13,9 @@ fn should_show_for_generation(expected_gen: u64, current_gen: u64) -> bool {
     expected_gen == current_gen
 }
 
-/// Must match the alert-popup dimensions in tauri.conf.json (500x520).
+/// Must match the alert-popup dimensions in tauri.conf.json (500x620).
 const POPUP_WIDTH: f64 = 500.0;
-const POPUP_HEIGHT: f64 = 520.0;
+const POPUP_HEIGHT: f64 = 620.0;
 const POPUP_MARGIN: f64 = 24.0;
 
 /// Logical `(origin_x, origin_y, width, height)` of the primary monitor work area (falling back

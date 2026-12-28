@@ -375,9 +375,10 @@ describe("Оплата подписки — Progressive Disclosure, UX и инв
     const html = renderToStaticMarkup(
       createElement(AlertWindow, { initialPayload: payload, hideIpMode: false }),
     );
-    expect(html).toContain("Оплата приостановлена для вашей безопасности");
+    expect(html).toContain("Проверьте\nдо оплаты");
     expect(html).toContain("Отменить и проверить");
-    expect(html).toContain("Продолжить на свой риск (15 мин)");
+    expect(html).toContain("Продолжить на свой риск");
+    expect(html).toContain("15 минут");
     expect(html).toContain("checkout.stripe.com");
     expect(html).toContain("35 / 100");
     expect(html).toContain("zs-btn--primary");

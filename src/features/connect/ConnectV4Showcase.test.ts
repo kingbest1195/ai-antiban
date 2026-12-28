@@ -53,11 +53,13 @@ describe("ConnectV4Showcase", () => {
       }),
     );
     expect(html).toContain("Если нужен готовый чистый сервер");
-    expect(html).toContain("Резидентские IP · 0% спам-рейтинг · 10–12 стран");
-    expect(html).toContain("Домашние IP — чистые для антифрода ИИ");
-    expect(html).toContain("10–12 стран: США, Европа и Азия");
-    expect(html).toContain("Сайты .ru и банки напрямую — экономит трафик");
+    expect(html).toContain("Домашние IP, нет в спам-базах · 12 стран");
+    expect(html).toContain("Домашние IP, соседей мало или нет");
+    expect(html).toContain("12 стран: США, Европа и Азия");
+    expect(html).toContain("Сайты .ru и банки напрямую, экономит трафик");
     expect(html).toContain("После выбора в боте придёт ключ");
+    expect(html).not.toContain("🇺🇸");
+    expect(html).not.toContain("0% спам-рейтинг");
     expect(html).not.toContain("Что произойдёт после выбора — без сюрпризов");
     expect(html).not.toContain("NL, DE, SE, PL, GB, FR, US, CA, JP");
     expect(html).not.toContain("ВПН Заставы");
@@ -73,10 +75,12 @@ describe("ConnectV4Showcase", () => {
       onOpenGuide: vi.fn(),
     };
     const html = renderToStaticMarkup(createElement(ConnectV4Showcase, props));
-    expect(html).toContain("Попробовать Прокси для ИИ бесплатно (5 дней)");
-    expect(html).toContain("2 ГБ на чистом адресе");
+    expect(html).toContain("Прокси для ИИ, 5 дней бесплатно");
+    expect(html).toContain("2 ГБ на чистом IP, 12 стран на выбор");
     expect(html).toContain("Получить 5 дней");
     expect(html).toContain("Подарить другу 5 дней");
+    expect(html).toContain("5 дней и 2 ГБ чистого прокси без карты");
+    expect(html).not.toContain("без риска бана");
     expect(html).toContain("Старт 5 ГБ");
     expect(html).toContain("590 ₽/мес");
     expect(html).toContain("Оптимум 15 ГБ");

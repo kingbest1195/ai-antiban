@@ -192,6 +192,7 @@ vi.mock("../../ui", () => ({
     return null;
   },
   Button: () => null,
+  Flag: () => null,
   Dialog: (props: Record<string, unknown>) => {
     lastDialogProps.current = props;
     return null;
@@ -487,7 +488,7 @@ describe("AlertWindow actions and confirmForce focus guard", () => {
       onSelect: () => Promise<void>;
     }>;
     expect(cdActions[0].label).toBe("Подождать (безопасно)");
-    expect(cdActions[1].label).toBe("Всё равно разрешить на свой риск");
+    expect(cdActions[1].label).toBe("Снять паузу");
     expect(cdActions[1].variant).toBe("danger");
     await cdActions[1].onSelect();
 

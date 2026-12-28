@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
-import type { EnrichedPayload, GuardPauseStatus, GuardRecoveredPayload, InterceptionAction, InterceptorResolvedPayload, RiskInterceptPayload } from "../../types";
+import type {
+  EnrichedPayload,
+  GuardPauseStatus,
+  GuardRecoveredPayload,
+  InterceptionAction,
+  InterceptorResolvedPayload,
+  RiskInterceptPayload,
+} from "../../types";
 import {
   MOCK_ALERT_DETECTED_EVENT,
   MOCK_ALERT_ENRICHED_EVENT,
@@ -16,10 +23,10 @@ import { alertReducer, allowErrorText, canAllow, classifyAllowError, initialAler
 import type { AlertEvent, AlertState } from "./alertState";
 import { alertDialog as copy } from "../../shared/copy/ru";
 import { ErrorDetailsSpoiler, type CooldownOverrideInfo, parseCooldownOverrideError } from "../../shared/errors";
-import { WatchdogMascot } from "../mascot";
+import { WatchdogMascot, WatchdogPaws } from "../mascot";
+import { AlertV51Header } from "./AlertV51Header";
 import { AlertInlineConfirm, buildAlertCooldownActions, buildAlertPresentation } from "./alertPresentation";
-import { CheckoutAlertView } from "./CheckoutAlertView";
-import type { CheckoutResolutionAction } from "./CheckoutAlertView";
+import { CheckoutAlertView, type CheckoutResolutionAction } from "./CheckoutAlertView";
 import { RecoveryToastView } from "./RecoveryToastView";
 import { usePreloaderTimeout } from "./usePreloaderTimeout";
 import "./alert.css";
@@ -34,41 +41,86 @@ export interface AlertWindowProps {
   onResolved?: (action?: AlertResolutionAction) => void;
 }
 
+function getQaDemoAlertPayload(): RiskInterceptPayload | undefined {
+  if (isTauri() || typeof window === "undefined") return undefined;
+  if (new URLSearchParams(window.location.search).get("demo") !== "1") return undefined;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ok = (code: string, message: string) => ({ status: "ok" as const, code, message, guide_ref: null });
+  return {
+    id: "sim-qa-demo",
+    provider: "anthropic",
+    host: "api.anthropic.com:443",
+    ttl_seconds: 60,
+    scope: "provider",
+    gate_reason: "vpn_dropped",
+    is_simulation: true,
+    detected_at_ms: Date.now(),
+    phase: "ready",
+    network_change: {
+      old_ip: "185.212.102.40",
+      old_country: "NL",
+      new_ip: "91.198.174.192",
+      new_country: "RU",
+    },
+    report: {
+      provider: "anthropic",
+      overall_status: "red",
+      trust_score: 18,
+      telemetry: {
+        ip: "91.198.174.192",
+        country_code: "RU",
+        asn: 12345,
+        org: "Demo ISP",
+        timezone: "Europe/Moscow",
+        resolved_at: nowSec,
+      },
+      geo_result: { status: "critical", code: "GEO_HIGH_RISK_RU", message: "Локация RU не поддерживается.", guide_ref: "01-personal-vpn-15min" },
+      pinning_result: { status: "warning", code: "PINNED_IP_NOT_CONFIGURED", message: "Адрес изменился.", guide_ref: "01-personal-vpn-15min" },
+      travel_result: ok("TRAVEL_NORMAL", "Конфликтов перемещения нет."),
+      dnsbl_result: ok("DNSBL_CLEAN", "В спам-базах не числится."),
+      dnsbl_clean_count: "4/4 Чисто",
+      asn_result: ok("ASN_CLEAN", "Чистая автономная система."),
+      ipv6_result: ok("IPV6_SAFE", "Утечек IPv6 нет."),
+      timezone_result: ok("TIMEZONE_OK", "Часовой пояс согласован."),
+      checks: [],
+    },
+  };
+}
+
 /**
- * Диалог обрыва VPN (окно Tauri alert-popup и оверлей в браузере).
- * Клавиши совпадают с кнопками: 1 или Esc — держать на паузе до смены сети, 2 — разрешить принудительно.
+ * Диалог обрыва VPN (окно Tauri alert-popup 500×620 DS v5.1 и оверлей в браузере).
+ * Клавиши 1 или Esc — всегда оставить ИИ на паузе до смены сети; 2 — разрешить принудительно.
  */
 export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onResolved }: AlertWindowProps) {
+  const effectiveInitialPayload = initialPayload ?? getQaDemoAlertPayload();
   const [state, dispatch] = useReducer(
     alertReducer,
-    initialPayload,
+    effectiveInitialPayload,
     (initial): AlertState =>
       initial ? alertReducer(initialAlertState, { type: "detected", payload: initial }) : initialAlertState,
   );
-  const [resolving, setResolving] = useState<boolean>(false);
+  const [resolving, setResolving] = useState(false);
   const [demoFeedback, setDemoFeedback] = useState<string | null>(null);
   const [allowError, setAllowError] = useState<string | null>(null);
-  const [confirmForce, setConfirmForce] = useState<boolean>(false);
-  const [persistException, setPersistException] = useState<boolean>(false);
+  const [confirmForce, setConfirmForce] = useState(false);
+  const [persistException, setPersistException] = useState(false);
   const [cooldownPrompt, setCooldownPrompt] = useState<CooldownOverrideInfo | null>(null);
   const [stateHideIpMode, setStateHideIpMode] = useState<boolean | null>(null);
   const [recoveryToast, setRecoveryToast] = useState<GuardRecoveredPayload | null>(null);
+
   const recoveryToastRef = useRef<GuardRecoveredPayload | null>(recoveryToast);
   recoveryToastRef.current = recoveryToast;
-  const guardPausedRef = useRef<boolean>(false);
-  const interactionLockRef = useRef<boolean>(false);
+  const guardPausedRef = useRef(false);
+  const interactionLockRef = useRef(false);
   interactionLockRef.current = confirmForce || resolving || Boolean(cooldownPrompt);
-  const popupHiddenRef = useRef<boolean>(false);
-  const hadVisibleContentRef = useRef<boolean>(false);
+  const popupHiddenRef = useRef(false);
+  const hadVisibleContentRef = useRef(false);
 
   const { payload } = state;
   const currentAlertIdRef = useRef<string | null>(payload?.id ?? null);
   currentAlertIdRef.current = payload?.id ?? null;
 
-  const markPopupHidden = useCallback(() => {
-    popupHiddenRef.current = true;
-  }, []);
-
+  const markPopupHidden = useCallback(() => { popupHiddenRef.current = true; }, []);
   const {
     preloaderExiting,
     preloaderTimedOutHidden,
@@ -84,10 +136,8 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       if (event.type === "detected") {
         currentAlertIdRef.current = event.payload.id;
         popupHiddenRef.current = false;
-      } else if (event.type === "enriched") {
-        if (prevId !== null && prevId === event.payload.id) {
-          popupHiddenRef.current = false;
-        }
+      } else if (event.type === "enriched" && prevId !== null && prevId === event.payload.id) {
+        popupHiddenRef.current = false;
       } else if (event.type === "cleared") {
         currentAlertIdRef.current = null;
         dispatch(event);
@@ -99,76 +149,50 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     },
     [syncPreloaderOnEvent],
   );
-  // Пока fetchAppState() не вернул настройку, маскируем IP по умолчанию, чтобы не было вспышки сырого IP.
+
+  // До получения настройки маскируем IP по умолчанию, чтобы избежать вспышки сырого IP.
   const effectiveHideIpMode = propHideIpMode ?? stateHideIpMode ?? true;
 
   useEffect(() => {
     if (propHideIpMode !== undefined) return;
     let cancelled = false;
-    getHideIpMode()
-      .then((hide) => {
-        if (!cancelled) setStateHideIpMode(Boolean(hide));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    getHideIpMode().then((hide) => { if (!cancelled) setStateHideIpMode(Boolean(hide)); }).catch(() => {});
+    return () => { cancelled = true; };
   }, [propHideIpMode]);
 
   useEffect(() => {
-    let unlistenFns: Array<() => void> = [];
+    const unlistenFns: Array<() => void> = [];
     let cancelled = false;
     const track = (p: Promise<() => void>) =>
-      p.then((unlisten) => {
-        if (cancelled) unlisten();
-        else unlistenFns.push(unlisten);
-      });
+      p.then((u) => { if (cancelled) u(); else unlistenFns.push(u); });
 
     const applyRiskDetected = (snapshot: RiskInterceptPayload) => {
-      if (!snapshot.is_simulation) {
-        guardPausedRef.current = false;
-      }
-      if (guardPausedRef.current && !snapshot.is_simulation) {
-        return;
-      }
+      if (!snapshot.is_simulation) guardPausedRef.current = false;
+      if (guardPausedRef.current && !snapshot.is_simulation) return;
       dispatchAlert({ type: "detected", payload: snapshot });
     };
-
     const syncPendingAlert = () => {
       takePendingAlert()
-        .then((snapshot) => {
-          if (cancelled || !snapshot) return;
-          applyRiskDetected(snapshot);
-        })
+        .then((snap) => { if (!cancelled && snap) applyRiskDetected(snap); })
         .catch((err) => console.error("Failed to take pending alert:", err));
     };
-
     const syncPauseAndPendingAlert = () => {
       if (interactionLockRef.current) return;
-      if (!isTauri()) {
-        syncPendingAlert();
-        return;
-      }
+      if (!isTauri()) { syncPendingAlert(); return; }
       getGuardPauseStatus()
         .then((status) => {
           if (cancelled || interactionLockRef.current) return;
           guardPausedRef.current = Boolean(status?.paused);
-          if (guardPausedRef.current) {
-            dispatchAlert({ type: "cleared" });
-            return;
-          }
+          if (guardPausedRef.current) { dispatchAlert({ type: "cleared" }); return; }
           syncPendingAlert();
         })
-        .catch(() => {
-          if (!interactionLockRef.current) syncPendingAlert();
-        });
+        .catch(() => { if (!interactionLockRef.current) syncPendingAlert(); });
     };
 
     if (isTauri()) {
       track(listen<GuardPauseStatusPayload>("guard://pause-status-changed", (event) => {
-        const paused = Boolean(event.payload?.paused);
-        guardPausedRef.current = paused;
-        if (paused) dispatchAlert({ type: "cleared" });
+        guardPausedRef.current = Boolean(event.payload?.paused);
+        if (guardPausedRef.current) dispatchAlert({ type: "cleared" });
         if (event.payload?.has_active_risk_alert) syncPauseAndPendingAlert();
       }));
       getGuardPauseStatus()
@@ -197,9 +221,9 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         if (resolvedId === null || resolvedId === activeId) dispatchAlert({ type: "cleared" });
       }));
       track(listen<EnrichedPayload>("interceptor://enriched", (event) => {
-        const matchesCurrentAlert = currentAlertIdRef.current !== null && currentAlertIdRef.current === event.payload.id;
-        if (guardPausedRef.current && !matchesCurrentAlert) return;
-        if (matchesCurrentAlert) guardPausedRef.current = false;
+        const matchesCurrent = currentAlertIdRef.current !== null && currentAlertIdRef.current === event.payload.id;
+        if (guardPausedRef.current && !matchesCurrent) return;
+        if (matchesCurrent) guardPausedRef.current = false;
         dispatchAlert({ type: "enriched", payload: event.payload });
       }));
       track(listen("popup://shown", () => {
@@ -214,27 +238,19 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       }));
     }
 
-    // Холодный старт окна и пробуждение скрытого WebView при показе: берём актуальный снимок у бэкенда.
     syncPendingAlert();
     const hasDoc = typeof document !== "undefined";
-    const onWakeSync = () => {
-      if (hasDoc && document.visibilityState === "visible") syncPauseAndPendingAlert();
-    };
+    const onWakeSync = () => { if (hasDoc && document.visibilityState === "visible") syncPauseAndPendingAlert(); };
+    const onMockDetected = (e: Event) => dispatchAlert({ type: "detected", payload: (e as CustomEvent<RiskInterceptPayload>).detail });
+    const onMockEnriched = (e: Event) => dispatchAlert({ type: "enriched", payload: (e as CustomEvent<EnrichedPayload>).detail });
     window.addEventListener("focus", syncPauseAndPendingAlert);
     if (hasDoc) document.addEventListener("visibilitychange", onWakeSync);
-
-    // Мок в браузере (без Tauri): те же события, что шлёт бэкенд.
-    const onMockDetected = (e: Event) =>
-      dispatchAlert({ type: "detected", payload: (e as CustomEvent<RiskInterceptPayload>).detail });
-    const onMockEnriched = (e: Event) =>
-      dispatchAlert({ type: "enriched", payload: (e as CustomEvent<EnrichedPayload>).detail });
     window.addEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
     window.addEventListener(MOCK_ALERT_ENRICHED_EVENT, onMockEnriched);
 
     return () => {
       cancelled = true;
       unlistenFns.forEach((u) => u());
-      unlistenFns = [];
       window.removeEventListener("focus", syncPauseAndPendingAlert);
       if (hasDoc) document.removeEventListener("visibilitychange", onWakeSync);
       window.removeEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
@@ -243,34 +259,24 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
   }, [dispatchAlert, wakePreloaderIfHidden]);
 
   const dismissRecoveryToast = useCallback(() => {
-    if (isTauri()) {
-      popupHiddenRef.current = true;
-      void Promise.resolve(hideAlertPopup()).catch(() => {});
-    }
+    if (isTauri()) { popupHiddenRef.current = true; void Promise.resolve(hideAlertPopup()).catch(() => {}); }
     recoveryToastRef.current = null;
     setRecoveryToast(null);
     onResolved?.();
   }, [onResolved]);
 
   const hasVisibleContent = Boolean(recoveryToast || (payload && !preloaderTimedOutHidden));
-
   useEffect(() => {
     if (!isTauri()) return;
-    if (hasVisibleContent) {
-      hadVisibleContentRef.current = true;
-      popupHiddenRef.current = false;
-      return;
-    }
+    if (hasVisibleContent) { hadVisibleContentRef.current = true; popupHiddenRef.current = false; return; }
     const wasVisible = hadVisibleContentRef.current;
     hadVisibleContentRef.current = false;
-    if (preloaderTimedOutHidden) {
-      popupHiddenRef.current = true;
-      return;
-    }
+    if (preloaderTimedOutHidden) { popupHiddenRef.current = true; return; }
     if (!wasVisible || popupHiddenRef.current) return;
     popupHiddenRef.current = true;
     void Promise.resolve(hideAlertPopup()).catch(() => {});
   }, [hasVisibleContent, preloaderTimedOutHidden]);
+
   useEffect(() => {
     setAllowError(null);
     setDemoFeedback(null);
@@ -293,7 +299,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       if (isDemo) {
         if (immediate) {
           try { await resolveInterception(payload.id, action, payload.provider, "simulation"); } catch (_) {}
-          if (onResolved) onResolved(action);
+          onResolved?.(action);
           setResolving(false);
           return;
         }
@@ -301,7 +307,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         setTimeout(async () => {
           try { await resolveInterception(payload.id, action, payload.provider, "simulation"); }
           catch (err) { console.error("Failed to resolve demo interception:", err); }
-          finally { if (onResolved) onResolved(action); setResolving(false); }
+          finally { onResolved?.(action); setResolving(false); }
         }, 900);
         return;
       }
@@ -330,11 +336,9 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
           setCooldownPrompt(null);
           setAllowError(allowErrorText(classifyAllowError(err)));
         } else {
-          if (action === "BlockUntilNetworkChange") {
-            if (payload.id) await resolveInterception("", action, payload.provider, payload.scope, false).catch(() => false);
-            guardPausedRef.current = true;
-            dispatchAlert({ type: "cleared" });
-          }
+          if (payload.id) await resolveInterception("", action, payload.provider, payload.scope, false).catch(() => false);
+          guardPausedRef.current = true;
+          dispatchAlert({ type: "cleared" });
           onResolved?.(action);
         }
       } finally {
@@ -344,63 +348,42 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     [resolving, isDemo, payload, allowEnabled, persistException, onResolved, dispatchAlert],
   );
 
-  // Таймер дошёл до нуля: блокируем до смены сети.
   const handleTimeout = useCallback(() => {
     if (!payload) return;
     if (isDemo) {
       resolveInterception(payload.id, "BlockUntilNetworkChange", payload.provider, "simulation").catch(() => {});
-      if (onResolved) onResolved("BlockUntilNetworkChange");
+      onResolved?.("BlockUntilNetworkChange");
     } else {
-      handleAction("BlockUntilNetworkChange");
+      void handleAction("BlockUntilNetworkChange");
     }
   }, [isDemo, payload, onResolved, handleAction]);
 
   const handleClose = () => {
-    handleAction("BlockUntilNetworkChange", true);
-    if (onResolved) onResolved("BlockUntilNetworkChange");
+    void handleAction("BlockUntilNetworkChange", true);
+    onResolved?.("BlockUntilNetworkChange");
   };
 
-  // Esc — то же, что закрытие окна. Клавиши 1, 2 обрабатывает сам Dialog.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (resolving || !payload || preloaderTimedOutHidden || e.key !== "Escape") return;
       e.preventDefault();
       if (cooldownPrompt) { setCooldownPrompt(null); return; }
-      handleAction("BlockUntilNetworkChange", true);
+      void handleAction("BlockUntilNetworkChange", true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [resolving, payload, preloaderTimedOutHidden, cooldownPrompt, handleAction]);
 
-  // До первого события нечего показывать: ни демо-данных, ни пустого диалога.
   if (!payload && recoveryToast) {
     return <RecoveryToastView payload={recoveryToast} hideIpMode={effectiveHideIpMode} onDismiss={dismissRecoveryToast} />;
   }
   if (!payload || preloaderTimedOutHidden) return null;
 
   if (payload.scope === "checkout" || payload.checkout_risk) {
-    return (
-      <CheckoutAlertView
-        payload={payload}
-        hideIpMode={effectiveHideIpMode}
-        onResolved={(action) => onResolved?.(action)}
-      />
-    );
+    return <CheckoutAlertView payload={payload} hideIpMode={effectiveHideIpMode} onResolved={(a) => onResolved?.(a)} />;
   }
 
-  const {
-    detecting,
-    highRisk,
-    previousIp,
-    previousCountry,
-    currentIpNode,
-    currentCountryCode,
-    countryNode,
-    service,
-    text,
-    rawDetailLines,
-  } = buildAlertPresentation(state, payload, effectiveHideIpMode, isDemo, demoFeedback, allowError);
-
+  const p = buildAlertPresentation(state, payload, effectiveHideIpMode, isDemo, demoFeedback, allowError);
   const locked = resolving || Boolean(demoFeedback);
   const inlineConfirm = confirmForce ? (
     <AlertInlineConfirm
@@ -408,73 +391,72 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
       locked={locked}
       onTogglePersist={setPersistException}
       onCancel={() => setConfirmForce(false)}
-      onConfirm={() => {
-        setConfirmForce(false);
-        void handleAction("AllowSession");
-      }}
+      onConfirm={() => { setConfirmForce(false); void handleAction("AllowSession"); }}
     />
   ) : undefined;
-  const dialogMountKey = state.dialogMountKey + reopenSeq;
-
   const cooldownView = cooldownPrompt
-    ? buildAlertCooldownActions(
-        cooldownPrompt,
-        resolving,
-        () => setCooldownPrompt(null),
-        () => void handleAction("AllowSession", false, true),
-      )
+    ? buildAlertCooldownActions(cooldownPrompt, resolving, () => setCooldownPrompt(null), () => void handleAction("AllowSession", false, true))
     : null;
 
   return (
-    <Dialog
-      key={dialogMountKey}
-      className={preloaderExiting ? "za-pop zs-dialog--exiting" : "za-pop"}
-      onAnimationEnd={handleDialogAnimationEnd}
-      mascot={<WatchdogMascot state={detecting ? "scanning" : "alert"} reactions={detecting ? ["scan"] : highRisk ? ["alert"] : ["warn"]} size={40} variant="v4" decorative />}
-      title={cooldownView ? cooldownView.title : copy.title}
-      text={cooldownView ? cooldownView.text : text}
-      banner={
-        allowError ? (
-          <Banner tone="danger" role="alert" title={copy.allowRefused}>
-            {allowError}
-          </Banner>
-        ) : undefined
-      }
-      service={service}
-      ip={currentIpNode}
-      country={countryNode}
-      countryTone={detecting && !currentCountryCode ? "neutral" : highRisk ? "danger" : "warn"}
-      previous={previousIp ? { ip: previousIp, country: previousCountry, label: copy.was } : null}
-      currentLabel={copy.became}
-      unknownCountryLabel={copy.unknownCountry}
-      demo={isDemo}
-      seconds={ttl}
-      hotkeys={!confirmForce && !cooldownPrompt}
-      onTimeout={handleTimeout}
-      onClose={cooldownPrompt ? () => setCooldownPrompt(null) : handleClose}
-      closeLabel={copy.closeLabel}
-      inlineConfirm={cooldownPrompt ? undefined : inlineConfirm}
-      details={rawDetailLines ? <ErrorDetailsSpoiler rawDetail={rawDetailLines} hideIpMode={effectiveHideIpMode} title={copy.title} /> : undefined}
-      footerNote={<><span>Esc — закрыть, запросы останутся на паузе</span><span>{service}</span></>}
-      secondaryDisabledNote={detecting ? copy.secondaryDisabledNote : undefined}
-      actions={
-        cooldownView
-          ? cooldownView.actions
-          : [
-              { label: copy.block, disabled: locked, onSelect: () => handleAction("BlockUntilNetworkChange") },
-              {
-                label: copy.allow,
-                variant: highRisk ? "danger" : "secondary",
-                disabled: locked || !allowEnabled,
-                onSelect: () => { if (highRisk) setConfirmForce(true); else void handleAction("AllowSession"); },
-              },
-            ]
-      }
-    />
+    <section
+      className={`za5-alert-dlg za5-ton ${cooldownView ? "is-wrn" : p.toneClass}${preloaderExiting ? " zs-dialog--exiting" : ""}`}
+      aria-label="Запросы к ИИ на паузе"
+    >
+      <AlertV51Header
+        title={cooldownView ? cooldownView.title : p.headerTitle}
+        subtitle={cooldownView ? cooldownView.text : p.headerSubtitle}
+        mood={cooldownView ? "m-ask" : p.mascotMood}
+      />
+      <div className="za5-db">
+        <div className="za5-dpw">
+          <WatchdogPaws mood="m-on" />
+        </div>
+        <Dialog
+          key={state.dialogMountKey + reopenSeq}
+          className={preloaderExiting ? "za-pop zs-dialog--exiting" : "za-pop"}
+          onAnimationEnd={handleDialogAnimationEnd}
+          mascot={<WatchdogMascot state={p.detecting ? "scanning" : "alert"} mood={p.mascotMood} size={40} variant="v51" decorative />}
+          title={cooldownView ? cooldownView.title : copy.title}
+          text={cooldownView ? cooldownView.text : p.text}
+          banner={allowError ? <Banner tone="danger" role="alert" title={copy.allowRefused}>{allowError}</Banner> : undefined}
+          service={p.service}
+          ip={p.currentIpNode}
+          country={p.countryNode}
+          countryTone={p.detecting && !p.currentCountryCode ? "neutral" : p.highRisk ? "danger" : "warn"}
+          previous={p.previousIp ? { ip: p.previousIp, country: p.previousCountry, label: copy.was } : null}
+          currentLabel={copy.became}
+          unknownCountryLabel={copy.unknownCountry}
+          demo={isDemo}
+          seconds={ttl}
+          hotkeys={!confirmForce && !cooldownPrompt}
+          onTimeout={handleTimeout}
+          onClose={cooldownPrompt ? () => setCooldownPrompt(null) : handleClose}
+          closeLabel={copy.closeLabel}
+          inlineConfirm={cooldownPrompt ? undefined : inlineConfirm}
+          details={p.rawDetailLines ? <ErrorDetailsSpoiler rawDetail={p.rawDetailLines} hideIpMode={effectiveHideIpMode} title={copy.title} /> : undefined}
+          footerNote={<span>Esc: оставить на паузе</span>}
+          secondaryDisabledNote={p.detecting ? copy.secondaryDisabledNote : undefined}
+          actions={
+            cooldownView
+              ? cooldownView.actions
+              : [
+                  { label: copy.block, disabled: locked, onSelect: () => handleAction("BlockUntilNetworkChange") },
+                  {
+                    label: copy.allow,
+                    variant: p.highRisk ? "danger" : "secondary",
+                    disabled: locked || !allowEnabled,
+                    onSelect: () => { if (p.highRisk) setConfirmForce(true); else void handleAction("AllowSession"); },
+                  },
+                ]
+          }
+        />
+      </div>
+    </section>
   );
 }
 
-/** Страница окна alert-popup: Dialog на прозрачном фоне с полем под тень. */
+/** Страница окна alert-popup: DS v5.1 Dialog на прозрачном фоне с полем под тень. */
 export function AlertWindowPage() {
   return (
     <div className="zs-root zs-alert-win">

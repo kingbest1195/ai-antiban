@@ -189,7 +189,7 @@ describe("aiDnaModel: анти-токсичные архетипы, 3 честн
     const first = buildAiRhythmViewModel(makeSummary({ is_first_session: true, active_days: 1, window_days: 7 }), false);
     expect(first.isFirstSession).toBe(true);
     expect(first.sessionBadge).toBe("Первая сессия");
-    expect(first.title).toBe("Твоя неделя в ИИ");
+    expect(first.title).toBe("Ваша неделя в ИИ");
 
     const monthly = buildAiRhythmViewModel(makeSummary({ is_first_session: false, active_days: 18, window_days: 30 }), false);
     expect(monthly.windowDays).toBe(30);
@@ -285,7 +285,7 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
         initialHideVpn: false,
       }),
     );
-    expect(htmlOne).toContain("Твоя неделя в ИИ");
+    expect(htmlOne).toContain("Ваша неделя в ИИ");
     expect(htmlOne).toContain("Пик ритма");
     expect(htmlOne).toContain("Самая длинная сессия");
     expect(htmlOne).toContain("Дней без сбоев");
@@ -307,7 +307,7 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     expect(htmlThree).not.toMatch(JARGON_RE);
   });
 
-  it("отрисовывает PNG-карточки 4:5 (1080x1350) и 16:9 (1200x675) без сырых hex/rgb в палитре и CSS", () => {
+  it("отрисовывает PNG-карточки 4:5 (1080x1350) и 16:9 (1600x900) без сырых hex/rgb в палитре и CSS", () => {
     expect(aiDnaCss).not.toMatch(HEX_RE);
     expect(aiDnaCss).not.toMatch(RGB_RE);
 
@@ -335,6 +335,8 @@ describe("AiRhythmModal UI, Canvas 4:5 и API", () => {
     );
     expect(c169.width).toBe(SHARE_CARD_16_9_WIDTH);
     expect(c169.height).toBe(SHARE_CARD_16_9_HEIGHT);
+    expect(c169.width).toBe(1600);
+    expect(c169.height).toBe(900);
     expect(calls169.some((c) => c === "text:Ночная смена")).toBe(true);
     expect(calls169.some((c) => c === "text:zastava.site")).toBe(true);
 

@@ -523,7 +523,7 @@ describe("SupportSheet F4 + F6", () => {
     expect(nonGuardianHtml).not.toContain("Классический изумрудный");
     expect(nonGuardianHtml).not.toContain("Ночной обсидиан");
     expect(nonGuardianHtml).toContain("Подарить другу 5 дней");
-    expect(nonGuardianHtml).toContain("2 ГБ чистого резидентского прокси");
+    expect(nonGuardianHtml).toContain("5 дней и 2 ГБ чистого прокси без карты");
 
     hookRuntime.reset(() => {});
     hookRuntime.beginRender();

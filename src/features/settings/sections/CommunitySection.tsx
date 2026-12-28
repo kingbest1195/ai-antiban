@@ -8,7 +8,7 @@ export interface CommunitySectionProps {
   onOpenSupporter?: () => void;
 }
 
-/** Секция настроек: «Твоя неделя в ИИ / AI-ритм», «Поддержать проект ❤️», «Страж Заставы» и ссылки на zastava.site. */
+/** Секция настроек: «Ваша неделя в ИИ / AI-ритм», «Поддержать проект», «Страж Заставы» и ссылки на zastava.site. */
 export function CommunitySection({
   isGuardian = false,
   onOpenAiRhythm,
@@ -20,7 +20,7 @@ export function CommunitySection({
         {onOpenAiRhythm && (
           <Row
             icon="pulse"
-            title="Твоя неделя в ИИ / AI-ритм"
+            title="Ваша неделя в ИИ / AI-ритм"
             sub="Локальная карточка ваших моделей и сработавшей защиты"
             trail={
               <Button size="sm" variant="secondary" onClick={onOpenAiRhythm}>
@@ -33,8 +33,8 @@ export function CommunitySection({
           <Row
             icon="shield"
             tone={isGuardian ? "warn" : "neutral"}
-            title="Поддержать проект ❤️"
-            sub="✓ Цель #1 (Apple) собрана · Цель #2: подпись Windows · базовый щит бесплатен навсегда"
+            title="Поддержать проект"
+            sub="Цель 1 (Apple) собрана · Цель 2: подпись Windows · базовый щит бесплатен навсегда"
             trail={
               <div className="zs-settings__badges">
                 {isGuardian && <Badge tone="warn">Страж Заставы</Badge>}

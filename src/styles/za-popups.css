@@ -7,7 +7,7 @@
 .zp-desk :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .zp-win { position: absolute; border-radius: 16px; background: var(--bg-1); box-shadow: var(--shadow-pop), 0 0 0 1px var(--pop-border); animation: zp-in 0.35s var(--spring); }
-@keyframes zp-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes zp-in { from { transform: translateY(-8px) scale(0.98); } to { transform: none; } }
 
 .zp-pad { padding: 18px; }
 .zp-head { position: relative; display: flex; align-items: flex-start; gap: 12px; }
@@ -156,6 +156,57 @@
 .zp-task__clock b { font-weight: 500; }
 .zp-task__clock span { color: var(--ink-2); }
 .zp-wintip { position: absolute; right: 58px; bottom: 52px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--tray-tip-bg); border: 1px solid var(--tray-tip-border); box-shadow: var(--shadow-pop); font-size: 12px; line-height: 17px; color: var(--ink); z-index: 2; }
+
+/* ======================= DS v5.1 шапки модалок и шторок (глобально!) ======================= */
+.za-scrim > .za-sheet.za5-sheet-dlg,
+.za-sheet.za-welcome.za5-sheet-dlg,
+.za-sheet.za-tg-modal.za5-sheet-dlg,
+.za-sheet.za5-sheet-dlg,
+.zp-win.za5-sheet-dlg,
+.zs-modal.za5-sheet-dlg { padding: 0; border-radius: var(--radius-sheet); overflow: hidden; background: var(--bg-1); gap: 0; border: 0; scrollbar-gutter: auto; display: flex; flex-direction: column; }
+.zs-modal.za5-sheet-dlg > .zs-modal__head { display: none; }
+.zs-modal.za5-sheet-dlg > .zs-modal__body { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.zs-modal.za5-sheet-dlg > .zs-modal__foot { padding: 12px 22px 18px; border-top: 0; background: var(--bg-1); }
+.za5-sh-dh { position: relative; flex: 0 0 auto; flex-shrink: 0; width: 100%; padding: 24px 26px 46px; background: var(--f); color: var(--ft); overflow: hidden; }
+.za5-sh-dh--ok { min-height: 204px; }
+.za5-sh-dh--sm { min-height: 150px; }
+.za5-sh-dh--pap { min-height: 176px; }
+.za5-sh-dh--week { min-height: 244px; padding: 22px 26px 46px; }
+.za5-sh-cls.zs-btn,
+.za5-sh-cls { position: absolute; right: 14px; top: 14px; z-index: 5; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: var(--radius-pill); background: var(--fk); color: var(--ft); }
+.za5-sh-eyebrow { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.za5-sh-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 168px); }
+.za5-sh-title { margin: 0; max-width: 280px; font-family: var(--font-sans); font-weight: 700; font-size: 32px; line-height: 34px; letter-spacing: -0.036em; white-space: pre-line; }
+.za5-sh-title--sm { font-size: 24px; line-height: 28px; }
+.za5-sh-title--week { max-width: 340px; font-size: 38px; line-height: 40px; }
+.za5-sh-sub { margin: 8px 0 0; max-width: 256px; font-size: 14px; line-height: 19px; opacity: 0.92; }
+.za5-sh-sub--pap { color: var(--ink-on-room); opacity: 1; max-width: 236px; }
+.za5-sh-week-stats { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 12px; max-width: calc(100% - 180px); }
+.za5-sh-week-stat { display: flex; flex-direction: column; gap: 1px; }
+.za5-sh-week-stat b { font-family: var(--font-mono); font-size: 22px; line-height: 26px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.za5-sh-week-stat span { font-size: 12px; line-height: 16px; }
+.za5-sh-week-bars { display: flex; align-items: flex-end; gap: 3px; height: 34px; width: min(320px, calc(100% - 190px)); margin-top: 12px; }
+.za5-sh-week-bars i { flex: 1; border-radius: 3px; background: var(--flood-ok-2); min-height: 4px; }
+.za5-sh-week-bars i.is-peak { background: var(--on-brand); }
+.za5-sh-dog { position: absolute; right: 18px; bottom: 20px; width: 164px; height: 144px; pointer-events: none; }
+.za5-sh-dog--sm { right: 54px; bottom: 20px; width: 120px; height: 105px; }
+.za5-sh-dog--pap { right: 24px; bottom: 20px; width: 140px; height: 122px; }
+.za5-sh-dog--week { right: 22px; bottom: 18px; width: 186px; height: 162px; }
+.za5-sh-dog > * { display: block; width: 100%; height: 100%; }
+.za5-sh-db-wrap { position: relative; flex: 1 1 auto; min-height: 0; margin-top: -24px; border-radius: 24px 24px 0 0; background: var(--bg-1); display: flex; flex-direction: column; overflow: visible; }
+.za5-sh-db { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 12px; margin-top: 0; }
+.za5-sh-paws { position: absolute; right: 18px; top: -6px; z-index: 3; width: 164px; height: 27px; pointer-events: none; }
+.za5-sh-paws--sm { right: 54px; top: -5px; width: 120px; height: 20px; }
+.za5-sh-paws--pap { right: 24px; top: -5px; width: 140px; height: 23px; }
+.za5-sh-paws--week { right: 22px; top: -7px; width: 186px; height: 31px; }
+.za5-sh-list { background: var(--bg-2); border-radius: var(--radius-card); padding: 2px 14px; }
+.za5-sh-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.za5-sh-row:last-child { border-bottom: 0; }
+.za5-sh-ic { width: 34px; height: 34px; border-radius: 10px; background: var(--bg-3); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.za5-sh-ic--ok { background: var(--brand); color: var(--on-brand); }
+.za5-sh-row-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.za5-sh-row-b b { font-size: 13.5px; line-height: 18px; font-weight: 600; color: var(--ink); }
+.za5-sh-row-b span { font-size: 12.5px; line-height: 17px; color: var(--ink-2); }
 
 @media (prefers-reduced-motion: reduce) {
   .zp-shimmer,

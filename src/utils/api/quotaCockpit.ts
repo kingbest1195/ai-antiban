@@ -1,8 +1,23 @@
 import type { BidirectionalTeleportResult } from "../../types/bunker";
 import { isTauri, tauriInvoke } from "./client";
 import { getProStatus } from "./pro";
+import type {
+  PlanRoiSummary,
+  PlanRoiVerdict,
+  QuotaApiKeyStatusView,
+  QuotaApiProvider,
+  QuotaDisplayMode,
+  ResetRadarEvent,
+} from "./quotaCockpitTypes";
 
-export type QuotaDisplayMode = "used" | "remaining";
+export type {
+  PlanRoiSummary,
+  PlanRoiVerdict,
+  QuotaApiKeyStatusView,
+  QuotaApiProvider,
+  QuotaDisplayMode,
+  ResetRadarEvent,
+};
 export const QUOTA_MODE_STORAGE_KEY = "zastava:quota-display-mode";
 export const QUOTA_MODE_EVENT = "zastava:quota-mode-changed";
 
@@ -146,15 +161,8 @@ export interface QuotaCockpitSnapshot {
   deepseek: ApiBalanceStatus;
   openrouter: ApiBalanceStatus;
   traySummary: string | null;
-}
-
-export type QuotaApiProvider = "deepseek" | "openrouter";
-
-export interface QuotaApiKeyStatusView {
-  provider: string;
-  configured: boolean;
-  keyHint: string | null;
-  updatedAt: number | null;
+  resetRadarEvents?: ResetRadarEvent[];
+  planRoi?: PlanRoiSummary[];
 }
 
 export interface ReserveRunwayResult {

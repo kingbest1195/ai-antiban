@@ -17,8 +17,10 @@ pub mod schema_v4;
 pub mod schema_v42;
 pub mod schema_v43;
 pub mod schema_v50;
+pub mod schema_v51;
 mod settings;
 mod stats;
+mod v51;
 
 #[cfg(all(test, unix))]
 use std::path::Path;
@@ -60,6 +62,7 @@ pub use schema_v50::{
     V50State, parse_network_port_pattern, sanitize_rule_remark, validate_custom_rule,
     validate_geo_source_config,
 };
+pub use schema_v51::{ResetRadarPendingEntry, V51State};
 pub use stats::{
     GatewayStatsSnapshot, GatewayStatsTracker, MAX_RECENT_EVENTS, RecentGatewayEvent, TunnelGuard,
 };

@@ -18,8 +18,28 @@ const ALLOWED_PROVIDER_KEYS: &[&str] = &[
     "antigravity",
 ];
 const ALLOWED_SCHEMES: &[&str] = &[
-    "zastava", "socks5", "socks5h", "https", "vless", "trojan", "ss",
+    "zastava", "socks5", "socks5h", "https", "vless", "trojan", "ss", "hy2", "tuic", "wg", "awg",
+    "vmess",
 ];
+
+/// Normalizes a route URI scheme to its canonical lowercase form (`None` if unsupported).
+pub fn normalize_route_scheme(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "zastava" => Some("zastava"),
+        "socks5" => Some("socks5"),
+        "socks5h" => Some("socks5h"),
+        "https" => Some("https"),
+        "vless" => Some("vless"),
+        "trojan" => Some("trojan"),
+        "ss" => Some("ss"),
+        "hy2" | "hysteria2" => Some("hy2"),
+        "tuic" => Some("tuic"),
+        "wg" | "wireguard" => Some("wg"),
+        "awg" => Some("awg"),
+        "vmess" => Some("vmess"),
+        _ => None,
+    }
+}
 
 fn has_control(s: &str) -> bool {
     s.chars().any(|c| c.is_control())
@@ -131,7 +151,8 @@ fn decode_base64_flex(input: &str) -> Option<Vec<u8>> {
     None
 }
 
-fn validate_raw_key_security(raw_key: &str) -> Result<String, SetupBundleError> {
+/// Validates a route key URI against the unified scheme and public-host SSRF policy.
+pub fn validate_route_key_security(raw_key: &str) -> Result<String, SetupBundleError> {
     let clean = raw_key.trim();
     if clean.is_empty()
         || clean.len() > 8192
@@ -147,13 +168,12 @@ fn validate_raw_key_security(raw_key: &str) -> Result<String, SetupBundleError> 
             "ключ маршрута должен содержать схему",
         ));
     };
-    let scheme_lower = scheme.to_ascii_lowercase();
-    if !ALLOWED_SCHEMES.contains(&scheme_lower.as_str()) {
-        return Err(SetupBundleError::SecurityViolation(
+    let canonical_scheme = normalize_route_scheme(scheme)
+        .filter(|s| ALLOWED_SCHEMES.contains(s))
+        .ok_or(SetupBundleError::SecurityViolation(
             "неподдерживаемая схема ключа",
-        ));
-    }
-    if scheme_lower == "zastava" {
+        ))?;
+    if canonical_scheme == "zastava" {
         let bytes = decode_base64_flex(rest).ok_or(SetupBundleError::SecurityViolation(
             "некорректное содержимое zastava://",
         ))?;
@@ -203,6 +223,21 @@ fn validate_raw_key_security(raw_key: &str) -> Result<String, SetupBundleError> 
                 .ok_or(SetupBundleError::SecurityViolation("нет хоста"))?;
             validate_public_host(host)?;
         }
+    } else if canonical_scheme == "vmess" {
+        let payload_b64 = rest.split('#').next().unwrap_or(rest).trim();
+        let bytes = decode_base64_flex(payload_b64).ok_or(SetupBundleError::SecurityViolation(
+            "некорректное содержимое vmess://",
+        ))?;
+        let val: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|_| SetupBundleError::SecurityViolation("некорректный JSON vmess://"))?;
+        let add = val
+            .get("add")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or(SetupBundleError::SecurityViolation(
+                "в vmess:// отсутствует адрес узла (add)",
+            ))?;
+        validate_public_host(add)?;
     } else {
         let parsed = url::Url::parse(clean)
             .map_err(|_| SetupBundleError::SecurityViolation("некорректный URL ключа маршрута"))?;
@@ -252,7 +287,7 @@ pub(crate) fn validate_and_normalize_bundle(
             return Err(SetupBundleError::InvalidField("duplicate route name"));
         }
         route.name = name;
-        route.raw_key = validate_raw_key_security(&route.raw_key)?;
+        route.raw_key = validate_route_key_security(&route.raw_key)?;
         route.sub_url = match route.sub_url.take() {
             Some(s) if !s.trim().is_empty() => Some(validate_https_public_url(&s)?),
             _ => None,

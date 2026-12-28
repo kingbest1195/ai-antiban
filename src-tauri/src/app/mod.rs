@@ -111,6 +111,7 @@ pub fn run() {
                     .await;
             });
             app.manage(guard_bridge);
+            app.manage(Arc::new(crate::pair::lan_server::PairLanManager::default()));
 
             let guard_for_shutdown = guard_for_watcher.clone();
             crate::core::shutdown::register_tunnel_abort_hook(move || {
@@ -190,6 +191,13 @@ pub fn run() {
             power::spawn_power_event_monitor(guard_for_watcher.clone(), ai_dna.clone());
             spawn_ai_dna_flusher(ai_dna);
             auditor::catalog_manifest::spawn_catalog_manifest_sync(data_dir.clone());
+            let signals_app = app.handle().clone();
+            auditor::client_signals::spawn_client_signals_sync(data_dir.clone(), move |signals| {
+                let _ = signals_app.emit(
+                    crate::commands::client_signals::CLIENT_SIGNALS_UPDATED_EVENT,
+                    &signals,
+                );
+            });
 
             let autostart_state = app_state.clone();
             tauri::async_runtime::spawn(async move {

@@ -39,7 +39,7 @@ export function resolveVpnBetrayalsFilename(hideVpn: boolean): string {
   return hideVpn ? "zastava-saved-sessions.png" : "zastava-vpn-betrayals.png";
 }
 
-/** Модалка «Твоя неделя в ИИ / AI-ритм» и боевой карточки «Предательства моего VPN». */
+/** Модалка «Ваша неделя в ИИ / AI-ритм» и боевой карточки «Предательства моего VPN». */
 export function AiRhythmModal({
   open,
   onClose,

@@ -1,8 +1,10 @@
 import { countActionableHygieneIssues } from "../features/checks/agentHygieneModel";
 import { buildChecks, buildPendingChecks, progressOf } from "../features/checks/checksModel";
 import { uncoveredAiApps } from "../features/coverage/coverageModel";
+import { buildManualOverrideSummary } from "../features/overview/activeAppsModel";
 import { PALETTE_INTENT_META_MAP } from "../features/shell-v4/searchIntents";
 import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "../features/shell-v4";
+import type { FloodTone, MascotMoodV51, OverviewHeroState } from "../features/shell-v4/types";
 import { isTunnelSystemDegraded } from "../features/tunnel/tunnelHelpers";
 import { formatCountryWithCode } from "../shared/lib/country";
 import type { AgentHygieneReport } from "../utils/api/agentHygiene";
@@ -187,8 +189,29 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
         ? ("warn" as const)
         : undefined;
   const connectDotLive = tunnelActive && !tunnelDegraded;
+  const forceOverrideActive = sysproxyActive && Boolean(buildManualOverrideSummary(state));
+  const cooldownUntil = state?.ip_change_cooldown_until;
+  const cooldownActive =
+    typeof cooldownUntil === "number" && Number.isFinite(cooldownUntil) && cooldownUntil > Math.floor(Date.now() / 1000);
+  const heroSnapshot: { heroState: OverviewHeroState; floodTone: FloodTone; mascotMood: MascotMoodV51 } =
+    killswitchFrozen ? { heroState: "stopped", floodTone: "quiet", mascotMood: "m-off" }
+    : routeUnavailableBanner ? { heroState: "drop", floodTone: "danger", mascotMood: "m-bad" }
+    : !sysproxyActive ? { heroState: "off", floodTone: "quiet", mascotMood: "m-off" }
+    : refreshing && !activeReport ? { heroState: "wait", floodTone: "quiet", mascotMood: "m-scan" }
+    : forceOverrideActive ? { heroState: "force", floodTone: "warn", mascotMood: "m-bad" }
+    : cooldownActive ? { heroState: "cool", floodTone: "warn", mascotMood: "m-cool" }
+    : { heroState: "on", floodTone: "ok", mascotMood: "m-on" };
+
+  const compactIso =
+    compactLocationLabel && /^[A-Za-z]{2}$/.test(compactLocationLabel.trim())
+      ? compactLocationLabel.trim().toUpperCase()
+      : undefined;
 
   return {
+    ...heroSnapshot,
+    forceOverrideActive,
+    cooldownActive,
+    countryCode: compactIso ?? (hasCountry ? currentCountry : undefined),
     protectionOn: sysproxyActive,
     vpnDropped: Boolean(routeUnavailableBanner),
     aiPaused: Boolean(killswitchFrozen),
@@ -296,7 +319,7 @@ export function buildShellQuickActions(input: QuickActionsInput): ShellV4QuickAc
     },
     {
       id: "quick:week-ai",
-      label: "Твоя неделя в ИИ",
+      label: "Ваша неделя в ИИ",
       where: "Статистика",
       keywords: "неделя ритм статистика png",
       onSelect: input.onOpenWeekInAi,

@@ -82,6 +82,13 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     );
     expect(html).toContain("12 из 12");
     expect(html).toContain("12 пройдены");
+    expect(html).toContain("za5-hero za5-ton is-nite");
+    expect(html).toContain("za5-cks");
+    expect(html).toContain("za5-ck");
+    expect(html).toContain("za5-sheet");
+    expect(html).toContain("za-flag");
+    expect(html).toContain("zs-checks-v4__svc-seg");
+    expect(html).toContain('role="radiogroup"');
   });
 
   it("PreFlightHeroCard оставляет чистый спокойный «Готово к работе» без кнопки «Поделиться» и дубля пилюль сервисов", () => {

@@ -26,6 +26,10 @@ pub struct CodexQuotaStatus {
     pub secondary_reset_in_secs: Option<u64>,
     pub secondary_window_minutes: Option<u64>,
     pub window_expired: bool,
+    #[serde(default)]
+    pub primary_window_expired: bool,
+    #[serde(default)]
+    pub secondary_window_expired: bool,
     pub credits_balance: Option<f64>,
     pub credits_has_credits: Option<bool>,
     pub credits_unlimited: Option<bool>,
@@ -136,7 +140,7 @@ fn parse_rate_limits_line(line: &str, now_secs: u64, file_path: &Path) -> Option
     let val: serde_json::Value = serde_json::from_str(trimmed).ok()?;
     let rl = extract_rate_limits_obj(&val)?;
     let (primary, primary_expired) = parse_window(rl.get("primary"), now_secs);
-    let (secondary, _secondary_expired) = parse_window(rl.get("secondary"), now_secs);
+    let (secondary, secondary_expired) = parse_window(rl.get("secondary"), now_secs);
     if primary.used_percent.is_none() && secondary.used_percent.is_none() {
         return None;
     }
@@ -173,6 +177,8 @@ fn parse_rate_limits_line(line: &str, now_secs: u64, file_path: &Path) -> Option
         secondary_reset_in_secs: secondary.reset_in_secs,
         secondary_window_minutes: secondary.window_minutes,
         window_expired,
+        primary_window_expired: primary_expired,
+        secondary_window_expired: secondary_expired,
         credits_balance,
         credits_has_credits,
         credits_unlimited,

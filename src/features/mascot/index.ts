@@ -1,4 +1,7 @@
 export { WatchdogMascot, MASCOT_REACTIONS, resolveMascotReactions } from "./WatchdogMascot";
+export { WatchdogPaws, WatchdogV51Svg } from "./WatchdogV51Svg";
+export type { WatchdogPawsProps, WatchdogV51SvgProps } from "./WatchdogV51Svg";
+export type { MascotMoodV51 } from "../shell-v4/types";
 export {
   GUARDIAN_CLOAK_CHANGED_EVENT,
   GUARDIAN_CLOAK_STORAGE_KEY,

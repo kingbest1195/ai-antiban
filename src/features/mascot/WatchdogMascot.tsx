@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { MascotMoodV51 } from "../shell-v4/types";
+import { WatchdogV51Svg } from "./WatchdogV51Svg";
 import { useMascotPause } from "./useMascotPause";
 import {
   DEFAULT_MASCOT_LABELS,
@@ -45,8 +47,10 @@ export interface WatchdogMascotProps {
   cloak?: GuardianCloak;
   /** Выразительное настроение персонажа (для подсказок и диалогов). */
   expressive?: MascotExpressiveMood;
-  /** Вариант рендера: `v4` использует компактный силуэт `mascot.svg` без ореола; по умолчанию `v3` для совместимости. */
-  variant?: "v3" | "v4";
+  /** Вариант рендера: `v51` использует Стража v5.1, `v4` компактный силуэт `mascot.svg`; по умолчанию `v3`. */
+  variant?: "v3" | "v4" | "v51";
+  /** Настроение Стража v5.1 (`m-on`…`m-talk`). Используется при `variant="v51"`. */
+  mood?: MascotMoodV51;
   /** Дополнительные реакции DS v4 (`warn`, `scan`, `off`, `alert`, `happy`, `perk`, `look`, `talk`, `gold`). */
   reactions?: readonly MascotReaction[];
   /** Текст бейджа проверок на маскоте (например, `12/13` или `—`). */
@@ -63,13 +67,14 @@ export interface WatchdogMascotProps {
  */
 export function WatchdogMascot({
   state,
-  size = 64,
+  size,
   paused = false,
   decorative = false,
   guardian = false,
   cloak,
   expressive,
   variant = "v3",
+  mood,
   reactions,
   badgeText,
   badgeTone,
@@ -126,11 +131,65 @@ export function WatchdogMascot({
   const ariaLabel = decorative ? undefined : (label ?? DEFAULT_MASCOT_LABELS[state]);
   const earsUp = state === "alert" ? -3 : 0;
   const isV4 = variant === "v4";
+  const resolvedSize = size ?? 64;
+
+  if (variant === "v51") {
+    const resolvedMood: MascotMoodV51 =
+      mood ??
+      (expressive === "happy"
+        ? "m-happy"
+        : expressive === "talking"
+          ? "m-talk"
+          : expressive === "curious"
+            ? "m-ask"
+            : state === "scanning"
+              ? "m-scan"
+              : state === "alert"
+                ? "m-bad"
+                : state === "sleep"
+                  ? "m-off"
+                  : state === "warmup"
+                    ? "m-cool"
+                    : "m-on");
+    const v51CloakClass =
+      guardian && resolvedCloak === "gold"
+        ? "is-gold"
+        : guardian && resolvedCloak === "obsidian"
+          ? "is-obsidian"
+          : "";
+    const v51RootClass = [
+      "za-v51-mascot",
+      v51CloakClass,
+      guardian ? "zs-mascot--guardian" : "",
+      autoPaused ? "zs-mascot--paused" : "",
+      className ?? "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return (
+      <span
+        className={v51RootClass}
+        style={size !== undefined ? { width: size, height: size } : undefined}
+        data-mascot-state={state}
+        data-mascot-mood={resolvedMood}
+        data-mascot-guardian={guardian ? "true" : undefined}
+        data-mascot-cloak={guardian ? resolvedCloak : undefined}
+        data-mascot-paused={autoPaused ? "true" : "false"}
+        role={decorative ? undefined : "img"}
+        aria-label={ariaLabel}
+        aria-hidden={decorative ? true : undefined}
+      >
+        <WatchdogV51Svg mood={resolvedMood} decorative />
+        {badgeText !== undefined && <span className={badgeClassName(badgeTone)}>{badgeText}</span>}
+      </span>
+    );
+  }
 
   return (
     <span
       className={rootClass}
-      style={{ width: size, height: size }}
+      style={{ width: resolvedSize, height: resolvedSize }}
       data-mascot-state={state}
       data-mascot-guardian={guardian ? "true" : undefined}
       data-mascot-cloak={guardian ? resolvedCloak : undefined}

@@ -12,6 +12,8 @@ const tauriMocks = vi.hoisted(() => ({
 const hookRuntime = vi.hoisted(() => {
   type Slot =
     | { kind: "state"; value: unknown }
+    | { kind: "ref"; value: { current: unknown } }
+    | { kind: "callback"; fn: unknown; deps: unknown[] | undefined }
     | { kind: "effect"; deps: unknown[] | undefined; cleanup?: () => void }
     | { kind: "id"; value: string };
   let active = false;
@@ -51,6 +53,24 @@ const hookRuntime = vi.hoisted(() => {
       cursor = 0;
       pendingEffects = [];
       currentRender = null;
+    },
+    useRef<T>(init: T): { current: T } {
+      const idx = cursor++;
+      if (idx >= slots.length) slots.push({ kind: "ref", value: { current: init } });
+      return (slots[idx] as Extract<Slot, { kind: "ref" }>).value as { current: T };
+    },
+    useCallback<T extends (...args: never[]) => unknown>(fn: T, deps?: unknown[]): T {
+      const idx = cursor++;
+      if (idx >= slots.length) {
+        slots.push({ kind: "callback", fn, deps });
+        return fn;
+      }
+      const slot = slots[idx] as Extract<Slot, { kind: "callback" }>;
+      if (!deps || depsChanged(slot.deps, deps)) {
+        slot.fn = fn;
+        slot.deps = deps;
+      }
+      return slot.fn as T;
     },
     useId(): string {
       const idx = cursor++;
@@ -105,6 +125,10 @@ vi.mock("react", async () => {
   return {
     ...actual,
     useId: (() => (hookRuntime.isActive() ? hookRuntime.useId() : actual.useId())) as typeof actual.useId,
+    useRef: (<T,>(init: T) =>
+      hookRuntime.isActive() ? hookRuntime.useRef(init) : actual.useRef(init)) as typeof actual.useRef,
+    useCallback: (<T extends (...args: never[]) => unknown>(fn: T, deps?: unknown[]) =>
+      hookRuntime.isActive() ? hookRuntime.useCallback(fn, deps) : actual.useCallback(fn, deps as never)) as typeof actual.useCallback,
     useState: ((init: unknown) =>
       hookRuntime.isActive() ? hookRuntime.useState(init) : actual.useState(init)) as typeof actual.useState,
     useEffect: ((fn: () => void | (() => void), deps?: unknown[]) =>
@@ -357,14 +381,65 @@ describe("TunnelServersList & UnifiedServerLibrary UX", () => {
 
     const renderLib = () => {
       const subCards = findElements(libTree, (el) => el.type === SubscriptionGroupCard).map((el) =>
-        hookRuntime.pauseForRender(() =>
-          SubscriptionGroupCard(el.props as unknown as Parameters<typeof SubscriptionGroupCard>[0]),
-        ),
+        hookRuntime.pauseForRender(() => {
+          const props = el.props as unknown as Parameters<typeof SubscriptionGroupCard>[0];
+          const html = renderToStaticMarkup(createElement(SubscriptionGroupCard, props));
+          expect(html).toContain("Проверить");
+          return el;
+        }),
       );
       return [libTree, ...subCards];
     };
 
-    const rows = findElements(renderLib(), (el) => el.props["data-testid"] === "tunnel-server-row");
+    const getSubCardProps = () =>
+      findElements(libTree, (el) => el.type === SubscriptionGroupCard)[0]
+        .props as unknown as Parameters<typeof SubscriptionGroupCard>[0];
+
+    const renderSubCardTree = () => {
+      let cardTree: ReactElement | null = null;
+      hookRuntime.pauseForRender(() => {
+        const prev = renderToStaticMarkup(createElement(SubscriptionGroupCard, getSubCardProps()));
+        expect(prev.length).toBeGreaterThan(0);
+      });
+      const subProps = getSubCardProps();
+      // Отрисовываем SubscriptionGroupCard с реальным armedDelete из UnifiedServerLibrary.
+      const subState = new Map<string, unknown>();
+      let subCursor = 0;
+      const runWithSub = (fn: () => ReactElement) => {
+        const origUseState = hookRuntime.useState;
+        const origUseRef = hookRuntime.useRef;
+        const origUseCallback = hookRuntime.useCallback;
+        const origUseEffect = hookRuntime.useEffect;
+        const origIsActive = hookRuntime.isActive;
+        subCursor = 0;
+        hookRuntime.isActive = () => true;
+        hookRuntime.useState = (<T,>(init: T | (() => T)) => {
+          const k = `s:${subCursor++}`;
+          if (!subState.has(k)) subState.set(k, typeof init === "function" ? (init as () => T)() : init);
+          return [subState.get(k) as T, (n: T | ((p: T) => T)) => subState.set(k, typeof n === "function" ? (n as (p: T) => T)(subState.get(k) as T) : n)];
+        }) as typeof hookRuntime.useState;
+        hookRuntime.useRef = (<T,>(init: T) => {
+          const k = `r:${subCursor++}`;
+          if (!subState.has(k)) subState.set(k, { current: init });
+          return subState.get(k) as { current: T };
+        }) as typeof hookRuntime.useRef;
+        hookRuntime.useCallback = ((fn2: (...args: never[]) => unknown) => fn2) as typeof hookRuntime.useCallback;
+        hookRuntime.useEffect = (() => {}) as typeof hookRuntime.useEffect;
+        try {
+          return fn();
+        } finally {
+          hookRuntime.useState = origUseState;
+          hookRuntime.useRef = origUseRef;
+          hookRuntime.useCallback = origUseCallback;
+          hookRuntime.useEffect = origUseEffect;
+          hookRuntime.isActive = origIsActive;
+        }
+      };
+      cardTree = runWithSub(() => SubscriptionGroupCard(subProps));
+      return cardTree;
+    };
+
+    const rows = findElements(renderSubCardTree(), (el) => el.props["data-testid"] === "tunnel-server-row");
     expect(rows.length).toBeGreaterThanOrEqual(2);
     (rows[1].props.onClick as () => void)();
     await flushAsync();
@@ -374,20 +449,29 @@ describe("TunnelServersList & UnifiedServerLibrary UX", () => {
       allowRepin: false,
     });
 
-    const pingBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-ping-sub_1")[0];
+    const pingBtn = findElements(renderSubCardTree(), (el) => el.props["data-testid"] === "subscription-ping-sub_1")[0];
     (pingBtn.props.onClick as () => void)();
     await flushAsync();
     expect(tauriMocks.call).toHaveBeenCalledWith("ping_tunnel_profile", { profileId: "sub_1" });
 
-    const refreshBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-refresh-sub_1")[0];
+    const refreshBtn = findElements(renderSubCardTree(), (el) => el.props["data-testid"] === "subscription-refresh-sub_1")[0];
     (refreshBtn.props.onClick as () => void)();
     await flushAsync();
     expect(tauriMocks.call).toHaveBeenCalledWith("refresh_tunnel_profile", { profileId: "sub_1" });
 
-    const deleteBtn = findElements(renderLib(), (el) => el.props["data-testid"] === "subscription-delete-sub_1")[0];
-    (deleteBtn.props.onClick as () => void)();
+    // 2-клик удаление: 1-й клик «вооружает» («Удалить?»), НЕ вызывая IPC; 2-й клик удаляет.
+    const deleteBtn1 = findElements(renderSubCardTree(), (el) => el.props.testId === "subscription-delete-sub_1")[0];
+    expect(deleteBtn1.props.armed).toBe(false);
+    (deleteBtn1.props.onClick as () => void)();
+    await flushAsync();
+    expect(tauriMocks.call).not.toHaveBeenCalledWith("delete_tunnel_profile", expect.anything());
+
+    const deleteBtn2 = findElements(renderSubCardTree(), (el) => el.props.testId === "subscription-delete-sub_1")[0];
+    expect(deleteBtn2.props.armed).toBe(true);
+    (deleteBtn2.props.onClick as () => void)();
     await flushAsync();
     expect(tauriMocks.call).toHaveBeenCalledWith("delete_tunnel_profile", { profileId: "sub_1" });
+    void renderLib;
   });
 
   it("браузерные моки поддерживают pingTunnelNodes, refreshTunnelSubscription, setProviderTunnelNode и selectTunnelNode в stopped", async () => {

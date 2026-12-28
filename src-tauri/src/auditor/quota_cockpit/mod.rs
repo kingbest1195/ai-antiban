@@ -9,6 +9,9 @@ pub mod claude_agg;
 pub mod claude_pricing;
 pub mod codex;
 pub mod orca_cache;
+pub mod reset_radar_tracker;
+#[cfg(test)]
+mod reset_radar_tracker_tests;
 pub mod secret_store;
 pub mod snapshot;
 
@@ -54,6 +57,10 @@ pub struct QuotaCockpitSnapshot {
     pub deepseek: ApiBalanceStatus,
     pub openrouter: ApiBalanceStatus,
     pub tray_summary: Option<String>,
+    #[serde(default)]
+    pub reset_radar_events: Vec<crate::core::reset_radar::ResetRadarEvent>,
+    #[serde(default)]
+    pub plan_roi: Vec<crate::core::plan_roi::PlanRoiSummary>,
 }
 
 /// Resolves the Codex home directory (`$CODEX_HOME` or `~/.codex`).

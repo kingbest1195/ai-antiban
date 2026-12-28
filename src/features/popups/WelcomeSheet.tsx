@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Icon, Sheet } from "../../ui";
-import { WatchdogMascot } from "../mascot";
+import { WatchdogMascot, WatchdogPaws } from "../mascot";
 import { completeOnboardingV3 } from "../../utils/api/state";
 import type { V4SectionKey } from "../../shared/copy/ru/v4ShellCopy";
 import { requestConnectKeyFocus } from "../supporter/useV33DeepLinks";
@@ -21,47 +21,35 @@ const WELCOME_SCENARIOS: WelcomeScenario[] = [
     section: "connect",
     icon: "key",
     title: "У меня есть ключ или подписка",
-    text: "Вставьте ссылку из VPN-бота, VLESS или прокси — отдельный Happ больше не нужен",
+    text: "VLESS, ссылка из бота или прокси. Отдельный Happ не нужен",
   },
   {
     id: "own-vpn",
     section: "overview",
     icon: "shield",
     title: "Я работаю через свой VPN",
-    text: "Happ, Amnezia или Outline — Застава подстрахует от обрывов и смены IP",
+    text: "Happ, Amnezia или Outline. Застава подстрахует",
   },
   {
     id: "get-zastava-vpn",
     section: "connect",
     icon: "zap",
-    title: "Получить VPN Заставы · 5 дней бесплатно",
-    text: "Готовый чистый сервер для ИИ без настройки",
+    title: "Прокси для ИИ, 5 дней бесплатно",
+    text: "5 дней и 2 ГБ чистого прокси без карты",
   },
 ];
-
-const TRAY_COLOR_LEGEND = [
-  { tone: "ok", color: "Зелёный", label: "защита активна" },
-  { tone: "warn", color: "Жёлтый", label: "нужна проверка" },
-  { tone: "danger", color: "Красный", label: "VPN отключился / ИИ остановлен" },
-  { tone: "off", color: "Серый", label: "защита выключена" },
-] as const;
 
 export interface WelcomeSheetProps {
   open: boolean;
   onClose: () => void;
-  /** Переход к выбранному разделу после сохранения `onboarding_v3_done`. */
   onSelectSection?: (section: V4SectionKey) => void;
-  /** Колбэк после сохранения `onboarding_v3_done`. */
   onCompleted?: () => void;
-  /** Включает режим работы поверх своего VPN при выборе второго пути. */
   onUseOwnVpn?: () => Promise<void> | void;
-  /** Закрывает окно и запускает короткий интерактивный тур по интерфейсу v4 с «Обзора». */
   onStartTour?: () => void;
-  /** Вызывается при выборе «Закрыть, разберусь сам», чтобы не показывать тур поверх «Обзора» сразу. */
   onExploreSelf?: () => void;
 }
 
-/** Приветственный экран «Добро пожаловать» с 3 понятными путями, памяткой по трею и кнопкой тура v4. */
+/** Приветственный диалог DS v5.1 (`42-Welcome.png`). */
 export function WelcomeSheet({
   open,
   onClose,
@@ -84,9 +72,7 @@ export function WelcomeSheet({
     setSaving(true);
     try {
       await completeOnboardingV3();
-      if (options.useOwnVpn) {
-        await onUseOwnVpn?.();
-      }
+      if (options.useOwnVpn) await onUseOwnVpn?.();
       onCompleted?.();
       if (options.startTour) {
         onSelectSection?.("overview");
@@ -108,21 +94,37 @@ export function WelcomeSheet({
   return (
     <Sheet
       open={open}
+      center
       onClose={() => void finish({ exploreSelf: true })}
       aria-label="Добро пожаловать"
-      className="za-welcome"
+      className="za-welcome za5-sheet-dlg za5-ton is-ok"
     >
-      <div className="za-welcome__head">
-        <WatchdogMascot state="protected" size={56} variant="v4" decorative />
-        <div>
-          <h2 className="za-hero__title">Привет, я Застава</h2>
-          <p className="za-lead">
-            Защищаю ваши ИИ-аккаунты поверх любого VPN и не даю запросам уйти без прикрытия. Как вы хотите подключиться?
-          </p>
+      <div className="za5-sh-dh za5-sh-dh--ok">
+        <Button
+          variant="quiet"
+          size="sm"
+          iconOnly
+          icon="x"
+          className="za5-sh-cls"
+          aria-label="Закрыть"
+          onClick={() => void finish({ exploreSelf: true })}
+        />
+        <h2 className="za5-sh-title">{"Если связь рвётся,\nваш IP скрыт"}</h2>
+        <p className="za5-sh-sub">Застава ведёт ИИ через один сервер. Обрыв? Запросы подождут</p>
+        <div className="za5-sh-dog">
+          <WatchdogMascot variant="v51" state="protected" mood="m-on" decorative />
         </div>
       </div>
 
-      <div className="za-welcome__scroll">
+      <div className="za5-sh-db-wrap">
+        <div className="za5-sh-paws">
+          <WatchdogPaws mood="m-on" />
+        </div>
+
+        <div className="za5-sh-db">
+
+        <b className="zs-t-heading">Как подключимся?</b>
+
         <div className="za-welcome__scenarios">
           {WELCOME_SCENARIOS.map((scn) => (
             <button
@@ -150,37 +152,15 @@ export function WelcomeSheet({
           ))}
         </div>
 
-        <div className="za-welcome__tray" aria-label="4 цвета значка в трее">
-          <p className="za-welcome__tray-title">4 цвета значка в трее</p>
-          <ul className="za-welcome__tray-grid">
-            {TRAY_COLOR_LEGEND.map((item) => (
-              <li key={item.tone} className="za-welcome__tray-item">
-                <span className={`za-welcome__dot za-welcome__dot--${item.tone}`} aria-hidden="true" />
-                <span>
-                  <b>{item.color}</b> — {item.label}
-                </span>
-              </li>
-            ))}
-          </ul>
+        <div className="za-welcome__actions">
+          <Button variant="quiet" size="sm" disabled={saving} onClick={() => void finish({ exploreSelf: true })}>
+            Разберусь сам
+          </Button>
+          <Button variant="secondary" disabled={saving} onClick={() => void finish({ startTour: true })}>
+            Короткий тур
+          </Button>
         </div>
-      </div>
-
-      <div className="za-welcome__actions">
-        <Button
-          variant="secondary"
-          disabled={saving}
-          onClick={() => void finish({ startTour: true })}
-        >
-          Пройти короткий тур по Заставе
-        </Button>
-        <Button
-          variant="quiet"
-          size="sm"
-          disabled={saving}
-          onClick={() => void finish({ exploreSelf: true })}
-        >
-          Закрыть, разберусь сам
-        </Button>
+        </div>
       </div>
     </Sheet>
   );

@@ -263,15 +263,18 @@ describe("AccountsRiskV4Screen (§11.5 #21 & DS v4)", () => {
     expect(html).toContain("Codex / Cursor");
     expect(html).toContain("Защищён");
     expect(html).toContain("Риск проверки личности и блокировки ИИ-аккаунтов");
-    expect(html).toContain("za-ring");
-    expect(html).toContain("za-ring--warn");
-    expect(html).toContain("stroke-dasharray:");
+    expect(html).toContain("za5-arc");
+    expect(html).toContain("za5-arcn");
+    expect(html).toContain("var(--warn)");
+    expect(html).not.toContain("za-ring");
+    expect(html).toContain("stroke-dasharray");
     expect(html).toContain("38");
     expect(html).toContain("Средний");
     expect(html).toContain("Часовой пояс не совпадает с IP (+35)");
     expect(html).toContain("Синхронизировать пояс системы");
-    expect(html).toContain("za-check");
-    expect(html).toContain("za-check--on");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
     expect(html).toContain("Следы на компьютере");
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("ChatGPT Desktop");
@@ -280,7 +283,7 @@ describe("AccountsRiskV4Screen (§11.5 #21 & DS v4)", () => {
     expect(html).toContain("Браузерные аккаунты ведите в «Чистой комнате»");
     expect(html).toContain('data-explain="clean"');
     expect(html).toContain("Безопасный выход (смена IP / VPN)");
-    expect(html).toContain("НЕ загружайте документы РФ");
+    expect(html).toContain("не загружайте документы РФ, чтобы не потерять аккаунт");
   });
 
   it("renders High-Risk emergency banner with Bunker backup & Clean Room CTA", () => {
@@ -296,11 +299,25 @@ describe("AccountsRiskV4Screen (§11.5 #21 & DS v4)", () => {
       }),
     );
 
-    expect(html).toContain("za-ring--danger");
+    expect(html).toContain("za5-arc");
+    expect(html).toContain("var(--danger)");
+    expect(html).not.toContain("za-ring");
     expect(html).toContain("82");
     expect(html).toContain("Высокий");
     expect(html).toContain("Экстренный бэкап в Бункер");
     expect(html).toContain("Перейти в Чистую комнату");
+  });
+
+  it("omits foreground arc circle when score is 0", () => {
+    const html = renderToStaticMarkup(
+      createElement(AccountsRiskV4Screen, {
+        initialReport: makeReport({ score: 0, level: "low" }),
+        initialHealthData: makeHealthInput(),
+      }),
+    );
+    const arcMatch = html.match(/<svg class="za5-arc"[\s\S]*?<\/svg>/);
+    expect(arcMatch).toBeTruthy();
+    expect((arcMatch![0].match(/<circle /g) ?? []).length).toBe(1);
   });
 
   it("buildAccountsHealthMatrix accurately computes protected, attention, and unconfigured statuses across all 4 ecosystems", () => {

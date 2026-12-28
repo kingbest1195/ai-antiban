@@ -226,7 +226,7 @@ export function buildAiRhythmViewModel(summary: AiRhythmSummary, hideVpn: boolea
         hint: activeDays > 0 ? `${activeDays} из ${windowDays} активных дн.` : "Ровная связь",
       };
 
-  const title = windowDays === 30 ? "Твой месяц в ИИ" : "Твоя неделя в ИИ";
+  const title = windowDays === 30 ? "Твой месяц в ИИ" : "Ваша неделя в ИИ";
   const subtitle = isFirstSession
     ? "Первый заход — уже собираем твой ритм в нейронках"
     : `Ритм работы и баланс инструментов ${windowLabel}`;

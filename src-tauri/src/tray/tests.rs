@@ -46,7 +46,7 @@ fn blocked_overrides_green_report() {
     assert_eq!(v.icon, Some(TrayColor::Red));
     assert_eq!(v.title.as_deref(), Some(STOP_TITLE));
     assert_eq!(v.killswitch, Some((KS_UNFREEZE_TEXT, TrayColor::Green)));
-    assert!(v.header.unwrap().0.ends_with("СТОП СЕТИ"));
+    assert!(v.header.unwrap().0.ends_with("ИИ на паузе"));
 }
 
 #[test]
@@ -69,11 +69,11 @@ fn tooltip_and_stats_text() {
     let v = report_view(S::Green, false, false);
     assert_eq!(
         v.tooltip.as_deref(),
-        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Отражено сбоев: 2")
+        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Остановлено: 2")
     );
     assert_eq!(
         v.stats_text.as_deref(),
-        Some("Защищено запросов: 5 · Отражено сбоев: 2")
+        Some("Защищено запросов: 5 · Остановлено: 2")
     );
 }
 
@@ -263,7 +263,7 @@ fn guard_status_drives_instant_tray_transitions_without_waiting_for_audit() {
             .contains("Пауза до следующей смены сети")
     );
 
-    // 3. Manual kill-switch -> Red "СТОП СЕТИ" + unfreeze action.
+    // 3. Manual kill-switch -> Red "ИИ на паузе" + unfreeze action.
     let manual = GuardPauseStatus {
         paused: true,
         mode: PauseMode::Manual,
@@ -279,7 +279,7 @@ fn guard_status_drives_instant_tray_transitions_without_waiting_for_audit() {
     assert_eq!(v_manual.title.as_deref(), Some(STOP_TITLE));
     assert_eq!(
         v_manual.header,
-        Some((format!("Застава v{ver} — СТОП СЕТИ"), TrayColor::Red))
+        Some((format!("Застава v{ver} — ИИ на паузе"), TrayColor::Red))
     );
     assert_eq!(
         v_manual.killswitch,
@@ -335,7 +335,7 @@ fn guard_status_drives_instant_tray_transitions_without_waiting_for_audit() {
     assert_eq!(p_view.icon, Some(TrayColor::Gray));
     assert_eq!(p_view.title.as_deref(), Some(PAUSED_TITLE));
 
-    // Pending wins over blocked_in_state and !sysproxy_active (never flashes СТОП СЕТИ over Checking).
+    // Pending wins over blocked_in_state and !sysproxy_active (never flashes ИИ на паузе over Checking).
     let pending_and_blocked = GuardPauseStatus {
         paused: false,
         mode: PauseMode::None,
@@ -376,7 +376,7 @@ fn guard_status_drives_instant_tray_transitions_without_waiting_for_audit() {
     assert_eq!(ks_view.icon, Some(TrayColor::Red));
     assert_eq!(ks_view.title.as_deref(), Some(STOP_TITLE));
 
-    // Active ready/failed risk alert (even with pending_providers or open sibling providers) -> Red "СТОП СЕТИ".
+    // Active ready/failed risk alert (even with pending_providers or open sibling providers) -> Red "ИИ на паузе".
     let risk_alert_active = GuardPauseStatus {
         paused: false,
         mode: PauseMode::None,
@@ -547,7 +547,7 @@ fn tray_time_suppressed_when_not_synced_and_shown_when_synced() {
     assert_eq!(base.effective_macos_title(), None);
     assert_eq!(
         base.effective_tooltip().as_deref(),
-        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Отражено сбоев: 2")
+        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Остановлено: 2")
     );
 
     // Passing Some(...) with tz_synced = false must still suppress all time fields.
@@ -580,7 +580,7 @@ fn tray_time_suppressed_when_not_synced_and_shown_when_synced() {
     assert_eq!(restored.effective_macos_title(), None);
     assert_eq!(
         restored.effective_tooltip().as_deref(),
-        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Отражено сбоев: 2")
+        Some("Застава · IP: 1.2.3.4 (NL) · Защищено запросов: 5 · Остановлено: 2")
     );
 }
 

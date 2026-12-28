@@ -74,7 +74,7 @@ describe("shell-v4 каркас", () => {
     expect(html).not.toContain("Ты ушёл, а я на связи");
     expect(html).toContain("Не настроен");
     expect(html).toContain("11:07");
-    expect(html).toContain("12/13");
+    expect(html).not.toContain("za-mascot__badge");
 
     // Порядок: Обзор -> Подключение -> Программы -> Claude -> Antigravity -> Чистая комната -> Аккаунты -> Бункер -> Проверки -> Настройки -> футер (Гайды -> Помощь)
     const connectPos = html.indexOf('data-section="connect"');
@@ -82,7 +82,7 @@ describe("shell-v4 каркас", () => {
     const claudePos = html.indexOf('data-section="claude"');
     const bunkerPos = html.indexOf('data-section="bunker"');
     const settingsPos = html.indexOf('data-section="settings"');
-    const footPos = html.indexOf('class="za-side__foot"');
+    const footPos = html.indexOf("za-side__foot");
     const guidesPos = html.indexOf('data-section="guides"');
     const sosPos = html.indexOf('data-section="sos"');
     expect(connectPos).toBeLessThan(appsPos);
@@ -115,7 +115,7 @@ describe("shell-v4 каркас", () => {
       }),
     );
     expect(fullHtml).not.toContain("za-nav__ind");
-    expect(fullHtml).toContain('class="za-nav__item za-nav__item--active" type="button" aria-current="page"');
+    expect(fullHtml).toContain('class="za-nav__item za5-nv za-nav__item--active is-on" type="button" aria-current="page"');
 
     const compactHtml = renderToStaticMarkup(
       createElement(Sidebar, {
@@ -164,17 +164,17 @@ describe("shell-v4 каркас", () => {
   it("рендерит Topbar и CommandPalette (12 разделов + быстрые действия)", () => {
     const topHtml = renderToStaticMarkup(
       createElement(Topbar, {
-        section: "overview",
+        section: "connect",
         status: BASE_STATUS,
         onRefresh: vi.fn(),
       }),
     );
-    expect(topHtml).toContain("Обзор");
+    expect(topHtml).toContain("Подключение");
     expect(topHtml).not.toContain("Найти действие");
     expect(topHtml).not.toContain("⌘K");
     expect(topHtml).toContain("Нидерланды · 18 мс");
     expect(topHtml).toContain("za-top__refresh");
-    expect(topHtml).toContain("Обновить");
+    expect(topHtml).toContain('aria-label="Обновить"');
 
     const layoutCss = readFileSync(new URL("../../styles/za-layout.css", import.meta.url), "utf8");
     expect(layoutCss).toContain(".za-top__refresh");
@@ -217,7 +217,7 @@ describe("shell-v4 каркас", () => {
       createElement(
         ShellV4Layout,
         {
-          section: "overview",
+          section: "connect",
           onSelectSection: vi.fn(),
           status: BASE_STATUS,
           compact: true,
@@ -276,7 +276,7 @@ describe("shell-v4 каркас", () => {
     const mascot = resolveSidebarMascot(status, null, false);
     expect(mascot.badgeText).toBe("12/12");
     expect(mascot.badgeTone).toBe("ok");
-    expect(mascot.says).toBe("Всё под защитой");
+    expect(mascot.says).toBe("Можно работать");
 
     const navMeta = resolveNavMeta("checks", status, false);
     expect(navMeta.showCount).toBe(false);
@@ -442,12 +442,11 @@ describe("shell-v4 каркас", () => {
       }),
     );
 
-    const brandHtml = html.slice(html.indexOf('class="za-brand"'), html.indexOf('class="za-brand__text"'));
-    expect(brandHtml).toContain('<button class="za-mascot-btn"');
+    const brandHtml = html.slice(html.indexOf("za-brand"), html.indexOf("za-brand__text"));
+    expect(brandHtml).toContain('<button class="za-mascot-btn');
     expect(brandHtml).not.toContain('<button class="za-mascot"');
     expect(brandHtml).toContain('data-mascot-guardian="true"');
-    expect(brandHtml).toContain("za-mascot--gold");
-    expect(brandHtml).toContain('fill="var(--mascot-gold-shade)"');
+    expect(brandHtml).toContain("is-gold");
   });
 
   it("buildShellV4Status и Topbar: единый маршрут (все 4 через один выход) рендерит одну пилюлю без иконок провайдеров", () => {
@@ -493,7 +492,7 @@ describe("shell-v4 каркас", () => {
     expect(directStatus.routeGroups).toBeUndefined();
 
     const directHtml = renderToStaticMarkup(
-      createElement(Topbar, { section: "overview", status: directStatus, onRefresh: vi.fn() }),
+      createElement(Topbar, { section: "connect", status: directStatus, onRefresh: vi.fn() }),
     );
     expect(directHtml).toContain("Великобритания (GB) · 875 мс");
     expect(directHtml).not.toContain("za-top__routes");
@@ -536,7 +535,7 @@ describe("shell-v4 каркас", () => {
     });
     expect(sameRouteStatus.routeGroups).toBeUndefined();
     const sameRouteHtml = renderToStaticMarkup(
-      createElement(Topbar, { section: "overview", status: sameRouteStatus }),
+      createElement(Topbar, { section: "connect", status: sameRouteStatus }),
     );
     expect(sameRouteHtml).toContain("Швеция (SE) · 375 мс");
     expect(sameRouteHtml).not.toContain("za-top__routes");
@@ -624,7 +623,7 @@ describe("shell-v4 каркас", () => {
     });
 
     const html = renderToStaticMarkup(
-      createElement(Topbar, { section: "overview", status, onRefresh: vi.fn() }),
+      createElement(Topbar, { section: "connect", status, onRefresh: vi.fn() }),
     );
     expect(html).toContain("za-top__routes");
     expect(html.match(/za-top__route-pill/g)?.length).toBe(2);
@@ -642,7 +641,7 @@ describe("shell-v4 каркас", () => {
 
     // Compact 420×580 режим сохраняет все группы без сырых hex
     const compactHtml = renderToStaticMarkup(
-      createElement(Topbar, { section: "overview", status, isCompact: true, onRefresh: vi.fn() }),
+      createElement(Topbar, { section: "connect", status, isCompact: true, onRefresh: vi.fn() }),
     );
     expect(compactHtml).toContain("za-top__routes");
     expect(compactHtml).toContain("GB");
@@ -678,7 +677,7 @@ describe("shell-v4 каркас", () => {
       expect(mascot.badgeText).toBe(expected);
       expect(mascot.badgeText).not.toBe("12/12");
       const html = renderToStaticMarkup(createElement(Sidebar, { section: "overview", onSelectSection: vi.fn(), onOpenPalette: vi.fn(), status: st }));
-      expect(html).toContain(`za-mascot__badge--danger">${expected}</span>`);
+      expect(html).not.toContain("za-mascot__badge");
       expect(html).not.toContain(">12/12<");
     }
     const netFail = resolveSidebarMascot({ ...BASE_STATUS, checksPassed: 11, checksTotal: 12, hygieneCriticalCount: 1 }, null, false);

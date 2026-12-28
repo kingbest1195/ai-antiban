@@ -16,13 +16,14 @@ import {
   SmartScreenGuide,
   SplitRoutingAnim,
   WatchdogMascot,
+  WatchdogPaws,
   createExplainController,
   getGuardianEasterReply,
   shouldPauseMascot,
   useMascotPause,
 } from "./index";
 import { EX_TEXTS } from "../../shared/copy/ru/exTexts";
-import type { MascotExpressiveMood, MascotState } from "./index";
+import type { MascotExpressiveMood, MascotMoodV51, MascotState } from "./index";
 
 const mascotCssRaw = readFileSync(new URL("./mascot.css", import.meta.url), "utf8");
 const zaMascotCssRaw = readFileSync(new URL("../../styles/za-mascot.css", import.meta.url), "utf8");
@@ -393,5 +394,53 @@ describe("F6: Страж Заставы — тени плаща, облики (g
 
     vi.useFakeTimers();
     expect(GUARDIAN_REPLY_DURATION_MS).toBeGreaterThan(1000);
+  });
+});
+
+describe("WatchdogMascot v5.1 и WatchdogPaws", () => {
+  const moods: MascotMoodV51[] = ["m-on", "m-scan", "m-ask", "m-bad", "m-cool", "m-off", "m-happy", "m-talk"];
+
+  it.each(moods)("рендерит variant='v51' для настроения %s без сырых hex/rgb", (mood) => {
+    const html = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v51", state: "protected", mood, badgeText: "12/13" }),
+    );
+    expect(html).toContain("za-v51-mascot");
+    expect(html).toContain(`data-mascot-mood="${mood}"`);
+    expect(html).toContain(`class="dg ${mood}"`);
+    expect(html).toContain('viewBox="0 0 240 210"');
+    expect(html).toContain("12/13");
+    expect(html).toContain('role="img"');
+    expect(html).toContain("aria-label=");
+    expect(html).not.toContain("za-mascot ");
+    expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+    expect(html).not.toMatch(/\brgba?\s*\(/i);
+  });
+
+  it("поддерживает плащи Стража (gold/obsidian) и паузу в variant='v51'", () => {
+    const goldHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v51", state: "protected", guardian: true, cloak: "gold", paused: true }),
+    );
+    expect(goldHtml).toContain("is-gold");
+    expect(goldHtml).toContain("zs-mascot--paused");
+    expect(goldHtml).toContain('data-mascot-paused="true"');
+
+    const obsidianHtml = renderToStaticMarkup(
+      createElement(WatchdogMascot, { variant: "v51", state: "protected", guardian: true, cloak: "obsidian" }),
+    );
+    expect(obsidianHtml).toContain("is-obsidian");
+  });
+
+  it.each(moods)("рендерит WatchdogPaws для настроения %s без сырых цветов и с поддержкой paused", (mood) => {
+    const html = renderToStaticMarkup(createElement(WatchdogPaws, { mood }));
+    expect(html).toContain(`class="paws pw ${mood}"`);
+    expect(html).toContain('viewBox="0 0 240 40"');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('data-mascot-paused="false"');
+    expect(html).not.toMatch(/#(?:[0-9a-fA-F]{3,8})\b/);
+    expect(html).not.toMatch(/\brgba?\s*\(/i);
+
+    const pausedHtml = renderToStaticMarkup(createElement(WatchdogPaws, { mood, paused: true }));
+    expect(pausedHtml).toContain("zs-mascot--paused");
+    expect(pausedHtml).toContain('data-mascot-paused="true"');
   });
 });

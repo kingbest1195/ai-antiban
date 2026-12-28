@@ -5690,11 +5690,12 @@ dependencies = [
 
 [[package]]
 name = "zastava"
-version = "5.0.1"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "flate2",
  "hickory-resolver",
  "iana-time-zone",
  "libc",
@@ -5721,6 +5722,7 @@ dependencies = [
  "webpki-roots",
  "windows",
  "zastava",
+ "zeroize",
  "zip 2.6.1",
 ]
 

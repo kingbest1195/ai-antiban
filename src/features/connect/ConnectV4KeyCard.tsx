@@ -101,7 +101,7 @@ export function ConnectV4KeyCard({
   };
 
   return (
-    <section className="zs-card">
+    <section className="zs-card zc-panel">
       <div className="zs-row" style={{ padding: 0, border: 0 }}>
         <span className="zs-row__icon">
           <Icon name="key" />

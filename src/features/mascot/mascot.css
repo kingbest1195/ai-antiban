@@ -182,7 +182,7 @@
 }
 
 /* Модалка рации маскота для Telegram (только дизайн-токены) */
-.za-sheet.za-tg-modal{width:min(540px,calc(100% - 32px));display:flex;flex-direction:column;gap:var(--space-4)}
+.za-sheet.za-tg-modal{width:min(540px,calc(100% - 32px));display:flex;flex-direction:column}
 .za-tg-modal__head{display:flex;align-items:flex-start;gap:var(--space-3)}
 .za-tg-modal__head-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .za-tg-modal__title-row{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}

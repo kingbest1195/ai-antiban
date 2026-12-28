@@ -224,6 +224,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::claude_telemetry::set_claude_telemetry_profile,
         commands::claude_telemetry::toggle_claude_telemetry,
         commands::claude_telemetry::restart_claude_desktop_cmd,
+        commands::claude_telemetry::scan_claude_hidden_trackers,
         commands::tray_window::toggle_tray_popover,
         commands::tray_window::hide_tray_popover,
         commands::tray_window::resize_tray_popover_cmd,
@@ -256,6 +257,15 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         commands::tunnel_routing::import_local_geo_asset,
         commands::tunnel_routing::get_routing_rules,
         commands::tunnel_routing::save_routing_rules,
-        commands::tunnel_routing::import_routing_rules
+        commands::tunnel_routing::import_routing_rules,
+        commands::client_signals::get_client_signals,
+        commands::client_signals::refresh_client_signals,
+        commands::client_signals::dismiss_ios_launch_notice,
+        commands::pair::prepare_pair_qr,
+        commands::pair::start_pair_lan_session,
+        commands::pair::get_pair_lan_status,
+        commands::pair::stop_pair_lan_session,
+        commands::pair::export_pair_backup_file,
+        commands::pair::preview_pair_backup_file
     ]
 }
