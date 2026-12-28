@@ -241,7 +241,7 @@ fn aead_open(
         .open_in_place(
             Nonce::assume_unique_for_key(*nonce_bytes),
             Aad::from(aad),
-            &mut *buf,
+            &mut buf,
         )
         .map_err(|_| PairBundleError::CryptoError("AEAD decrypt/auth failed"))?
         .len();

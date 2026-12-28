@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::claude_hidden_radar::{
     AsarFileEntry, ClaudeInventorySnapshot, HiddenModuleFinding, MAX_ASAR_HEADER_BYTES,
-    classify_claude_module, diff_inventory, extract_plist_short_version, is_tracked_inventory_path,
-    parse_asar_header_sizes, parse_asar_index, scan_hosts_for_ai_entries, sha256_hex,
+    classify_claude_module, diff_inventory, is_tracked_inventory_path, parse_asar_header_sizes,
+    parse_asar_index, scan_hosts_for_ai_entries, sha256_hex,
 };
 
 pub const INVENTORY_SNAPSHOT_FILE: &str = "claude_inventory_v1.json";
@@ -76,7 +76,9 @@ fn locate_claude_resources() -> Option<(PathBuf, Option<String>)> {
                 let version = dir
                     .parent()
                     .and_then(|p| fs::read_to_string(p.join("Info.plist")).ok())
-                    .and_then(|xml| extract_plist_short_version(&xml));
+                    .and_then(|xml| {
+                        crate::core::claude_hidden_radar::extract_plist_short_version(&xml)
+                    });
                 return Some((dir, version));
             }
         }

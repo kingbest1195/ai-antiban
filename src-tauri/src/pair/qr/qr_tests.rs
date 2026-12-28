@@ -248,7 +248,7 @@ fn version1_and_version7_structure_and_roundtrip() {
     assert_finder_at(&qr1, 0, 0);
     assert_finder_at(&qr1, qr1.size - 7, 0);
     assert_finder_at(&qr1, 0, qr1.size - 7);
-    assert!(qr1.get(8, 4 * 1 + 9));
+    assert!(qr1.get(8, 13)); // dark module at (8, 4 * version + 9)
     for i in 8..(qr1.size - 8) {
         assert_eq!(qr1.get(i, 6), i % 2 == 0);
         assert_eq!(qr1.get(6, i), i % 2 == 0);

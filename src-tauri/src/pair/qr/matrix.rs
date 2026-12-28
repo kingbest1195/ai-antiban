@@ -91,7 +91,7 @@ pub(crate) fn build_template(version: u8) -> (usize, Vec<bool>, Vec<bool>) {
     let last = align.len().saturating_sub(1);
     for (i, &ay) in align.iter().enumerate() {
         for (j, &ax) in align.iter().enumerate() {
-            if (i == 0 && j == 0) || (i == 0 && j == last) || (i == last && j == 0) {
+            if [(0, 0), (0, last), (last, 0)].contains(&(i, j)) {
                 continue;
             }
             draw_alignment(&mut modules, &mut is_func, size, ax, ay);

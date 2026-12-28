@@ -269,7 +269,7 @@ fn build_padded_data_codewords(data: &[u8], spec: BlockSpec) -> Result<Vec<u8>, 
     }
 
     let mut codewords = Vec::with_capacity(spec.data_codewords);
-    for chunk in bits.chunks_exact(8) {
+    for chunk in bits.as_chunks::<8>().0 {
         let mut byte = 0u8;
         for &bit in chunk {
             byte = (byte << 1) | bit;
