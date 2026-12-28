@@ -14,17 +14,33 @@ export type ReleaseNoteBlock =
 const DOWNLOAD_HEADING_RE = /^(?:Скачать|Загрузка|Ссылки|Assets|Downloads)(?=$|[\s:.,—–-])/i;
 const DOWNLOAD_ARTIFACT_RE = /(?:\.dmg|\.exe|\.msi|\.zip|\.tar\.gz|\.sig|latest\.json|brew install|scoop install|winget install)/i;
 
+/** Удаляет HTML-комментарии, изображения и обёртки `<p>`/`<div>` (строгий CSP без внешних запросов). */
+function stripReleaseNotesHtmlAndImages(notes: string): string {
+  return notes
+    .replace(/\r\n?/g, "\n")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<picture\b[^>]*>[\s\S]*?<\/picture>/gi, "")
+    .replace(/\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)/g, "")
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/<(?:img|source)\b[^>]*\/?>/gi, "")
+    .replace(/<\/?(?:p|div)\b[^>]*>/gi, "\n")
+    .replace(/\n[ \t]+(?=\n)/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function isMarkdownTableLine(trimmed: string): boolean {
   return trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length >= 2;
 }
 
 /** Разбирает GitHub Release Notes в структурированные Markdown-блоки, отсекая секцию «Скачать» и таблицы релизных файлов. */
 export function parseReleaseNotesBlocks(notes: string): ReleaseNoteBlock[] {
-  if (!notes || !notes.trim()) {
+  const cleaned = notes ? stripReleaseNotesHtmlAndImages(notes) : "";
+  if (!cleaned) {
     return [];
   }
 
-  const rawLines = notes.split(/\r?\n/);
+  const rawLines = cleaned.split("\n");
   const blocks: ReleaseNoteBlock[] = [];
 
   let inDownloadSection = false;
@@ -172,11 +188,12 @@ export function parseReleaseNotesBlocks(notes: string): ReleaseNoteBlock[] {
 }
 
 export function parseReleaseNotes(notes: string): ParsedChangelogSection[] {
-  if (!notes || !notes.trim()) {
+  const cleaned = notes ? stripReleaseNotesHtmlAndImages(notes) : "";
+  if (!cleaned) {
     return [{ items: ["Улучшения стабильности и безопасности сетевого шлюза."] }];
   }
 
-  const lines = notes.split("\n");
+  const lines = cleaned.split("\n");
   const sections: ParsedChangelogSection[] = [];
   let currentTitle: string | undefined = undefined;
   let currentItems: string[] = [];
@@ -186,6 +203,7 @@ export function parseReleaseNotes(notes: string): ParsedChangelogSection[] {
     if (!line) continue;
 
     if (
+      isMarkdownTableLine(line) ||
       line.includes(".dmg") ||
       line.includes(".exe") ||
       line.includes(".tar.gz") ||
@@ -229,7 +247,7 @@ export function parseReleaseNotes(notes: string): ParsedChangelogSection[] {
   }
 
   if (sections.length === 0 || sections.every((s) => s.items.length === 0)) {
-    return [{ items: [notes.slice(0, 300).trim()] }];
+    return [{ items: [cleaned.slice(0, 300).trim()] }];
   }
 
   return sections;

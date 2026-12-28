@@ -17,7 +17,7 @@
     <a href="CHANGELOG.md"><b>История изменений</b></a>
   </p>
 
-  <img src="docs/screenshots/v5/01-overview.png" alt="Главный экран Заставы v5.1.0" width="85%" />
+  <img src="docs/screenshots/v51/01-overview.png" alt="Главный экран Заставы v5.1.0" width="85%" />
 </div>
 
 ---
@@ -60,15 +60,15 @@
 * **Маршрутизация как в v2box / Happ:** 3 готовых пресета (`RU/банки напрямую`, `соцсети и видео через сервер`, `блокировка рекламы и трекеров`), 9 типов правил (домен, точный домен, ключевое слово, regex, IP/подсеть, порт UDP/TCP, `GeoSite`, `GeoIP`, программа), импорт `v2box://routes` и Happ / Xray / V2RayN JSON в 1 клик, а также 6 источников Geo-баз (`MetaCubeX`, `runetfreedom`, `Loyalsoldier`, `v2fly`, `Iran` или свой URL / локальные `.dat`).
 
 <p align="center">
-  <img src="docs/screenshots/v5/02-connect-full.png" alt="Единый экран Подключение с мульти-подписками, пингом и маршрутами" width="60%" />
-  <img src="docs/screenshots/v5/03-tray-popover.png" alt="Живое окно системного трея с квотами" width="32%" />
+  <img src="docs/screenshots/v51/02-connect-full.png" alt="Единый экран Подключение с мульти-подписками, пингом и маршрутами" width="60%" />
+  <img src="docs/screenshots/v51/03-tray-popover.png" alt="Живое окно системного трея с квотами" width="32%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/v5/10-overview-compact.png" alt="Компактный режим обзора Заставы" width="48%" />
-  <img src="docs/screenshots/v5/11-connect-compact.png" alt="Компактный режим экрана Подключение" width="48%" />
+  <img src="docs/screenshots/v51/10-overview-compact.png" alt="Компактный режим обзора Заставы" width="48%" />
+  <img src="docs/screenshots/v51/11-connect-compact.png" alt="Компактный режим экрана Подключение" width="48%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/v4/03-intercept-popup.png" alt="Окно перехвата при обрыве или смене локации VPN" width="52%" />
+  <img src="docs/screenshots/v51/03-intercept-popup.png" alt="Окно перехвата при обрыве или смене локации VPN" width="52%" />
 </p>
 
 ### 2. Усиленный антибан: Strict IP Pinning, 4-часовая пауза и стабильность сети
@@ -82,8 +82,8 @@
 Переключение профилей **Claude** изолирует десктопное приложение, `Claude CLI` и системное хранилище ключей (**Keychain** на macOS / **Windows Credential Manager** на Windows). «Тишина Claude» в 1 клик отключает отчёты и опросы без поломки Remote Control и кеша промптов. На главном экране и в **живом окне трея** видны шкалы квот (`Claude`, `Codex`, `Antigravity`) и быстрые кнопки подключения, а экран **«Здоровье всех ИИ-аккаунтов»** объединяет риски для `Claude`, `ChatGPT / OpenAI`, `Gemini / Antigravity` и `Codex / Cursor`.
 
 <p align="center">
-  <img src="docs/screenshots/v5/05-claude-profiles.png" alt="Профили и изоляция Claude Desktop" width="48%" />
-  <img src="docs/screenshots/v4/04-programs.png" alt="Защита браузеров, приложений и редакторов кода" width="48%" />
+  <img src="docs/screenshots/v51/05-claude-profiles.png" alt="Тишина Claude и read-only радар скрытых модулей Claude Desktop" width="48%" />
+  <img src="docs/screenshots/v51/04-programs.png" alt="Защита браузеров, приложений и редакторов кода" width="48%" />
 </p>
 
 ### 4. Пульт квот и Реаниматор Antigravity в 1 клик
@@ -91,11 +91,11 @@
 На главном экране и в окне трея работает **Пульт квот и комнат** для `Codex`, `Claude` и `Antigravity` (плюс опциональная проверка балансов `DeepSeek` и `OpenRouter` по личному API-ключу): расход по окнам (`Использовано` / `Осталось`) и таймер сброса считаются локально без чтения переписок и без сетевых запросов при обрыве (Fail-Closed). **Реаниматор Antigravity** проверяет причины ошибок входа и бережно обновляет сессию без потери настроек, расширений, проектов и `GEMINI.md`, а рядом работает двусторонний перенос правил (`CLAUDE.md` ↔ `AGENTS.md` ↔ `.gemini/GEMINI.md`) с вырезанием секретов.
 
 <p align="center">
-  <img src="docs/screenshots/v5/04-overview-quotas.png" alt="Пульт квот и активных программ на главном экране" width="48%" />
-  <img src="docs/screenshots/v5/06-antigravity-shield.png" alt="Щит Antigravity: 5 проверок перед входом" width="48%" />
+  <img src="docs/screenshots/v51/04-overview-quotas.png" alt="Пульт квот и активных программ на главном экране" width="48%" />
+  <img src="docs/screenshots/v51/06-antigravity-shield.png" alt="Щит Antigravity: 5 проверок перед входом" width="48%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/v4/07-antigravity-teleport.png" alt="Перенос инструкций между ИИ-редакторами в 1 клик" width="52%" />
+  <img src="docs/screenshots/v51/07-antigravity-teleport.png" alt="Перенос инструкций между ИИ-редакторами в 1 клик" width="52%" />
 </p>
 
 ### 5. Чистая комната («Постоянная работа» + `/zastava-preflight`), Проверки, Гайды и Бункер
@@ -105,16 +105,17 @@
 * **Бункер, Гайды и «Твоя неделя в ИИ»:** локальные автобэкапы и ZIP-архивы в «Бункере», обновлённые **Гайды** с прямыми ссылками (бесплатная грузинская eSIM **Cellfie `+995`**, карта **TBC Bank**, актуальные тарифы) и интерактивная карточка **«Твоя неделя в ИИ»**.
 
 <p align="center">
-  <img src="docs/screenshots/v4/09-clean-room.png" alt="Чистая комната и отдельный браузер" width="48%" />
-  <img src="docs/screenshots/v4/11-bunker.png" alt="Локальный Бункер: бэкапы, ZIP и переезд в другой ИИ" width="48%" />
+  <img src="docs/screenshots/v51/09-clean-room.png" alt="Чистая комната и отдельный браузер" width="48%" />
+  <img src="docs/screenshots/v51/11-bunker.png" alt="Локальный Бункер: бэкапы, ZIP и переезд в другой ИИ" width="48%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/v5/07-accounts-risk.png" alt="Оценка риска и здоровье всех ИИ-аккаунтов" width="52%" />
+  <img src="docs/screenshots/v51/07-accounts-risk.png" alt="Оценка риска и здоровье всех ИИ-аккаунтов" width="48%" />
+  <img src="docs/screenshots/v51/14-week-flex.png" alt="Ваша неделя в ИИ и Zero-Leak карточка" width="48%" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/v4/12-preflight-checks.png" alt="Быстрая проверка перед запуском работы с ИИ" width="48%" />
-  <img src="docs/screenshots/v4/13-guides.png" alt="Бесплатные пошаговые гайды по VPS, оплате и защите ОС" width="48%" />
+  <img src="docs/screenshots/v51/12-preflight-checks.png" alt="Быстрая проверка перед запуском работы с ИИ" width="48%" />
+  <img src="docs/screenshots/v51/13-guides.png" alt="Бесплатные пошаговые гайды по VPS, оплате и защите ОС" width="48%" />
 </p>
 
 ---

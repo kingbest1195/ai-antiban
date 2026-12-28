@@ -1211,9 +1211,21 @@ jobs:
             const macEntry = { url: base + process.env.MAC_ASSET, signature: process.env.MAC_SIG.trim() };
             const exeEntry = { url: base + process.env.EXE_ASSET, signature: process.env.EXE_SIG.trim() };
             const msiEntry = { url: base + process.env.MSI_ASSET, signature: process.env.MSI_SIG.trim() };
+            const sanitizeNotes = (raw) =>
+              String(raw || "")
+                .replace(/\r\n?/g, "\n")
+                .replace(/<!--[\s\S]*?-->/g, "")
+                .replace(/<picture\b[^>]*>[\s\S]*?<\/picture>/gi, "")
+                .replace(/<div\b[^>]*>[\s\S]*?<\/div>/gi, (m) => (/<img\b/i.test(m) ? "" : m))
+                .replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi, (m) => (/<img\b/i.test(m) ? "" : m))
+                .replace(/<(?:img|source)\b[^>]*\/?>/gi, "")
+                .replace(/\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)/g, "")
+                .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+                .replace(/\n{3,}/g, "\n\n")
+                .trim();
             const latest = {
               version: conf.version,
-              notes: process.env.RELEASE_NOTES.trim(),
+              notes: sanitizeNotes(process.env.RELEASE_NOTES),
               pub_date: new Date().toISOString(),
               platforms: {
                 "darwin-aarch64": macEntry,
