@@ -169,7 +169,10 @@ pub fn compute_plan_roi(
     }
 
     let observed_days = u32::try_from(days.len()).unwrap_or(u32::MAX);
-    let completed: Vec<&WindowStats> = windows.values().filter(|w| w.is_completed(now_utc)).collect();
+    let completed: Vec<&WindowStats> = windows
+        .values()
+        .filter(|w| w.is_completed(now_utc))
+        .collect();
     let completed_windows = u32::try_from(completed.len()).unwrap_or(u32::MAX);
 
     let (ceiling_hits, avg_peak, avg_unused, idle_share) = if completed.is_empty() {
@@ -199,9 +202,7 @@ pub fn compute_plan_roi(
             PlanRoiVerdict::CollectingData,
             format!("Копим данные: {observed_days}/5 дней"),
         )
-    } else if ceiling_hits >= 3
-        || (ceiling_hits as f64 / completed.len() as f64) >= 0.35
-    {
+    } else if ceiling_hits >= 3 || (ceiling_hits as f64 / completed.len() as f64) >= 0.35 {
         (
             PlanRoiVerdict::HittingCeiling,
             "Часто упираетесь в 5ч-потолок".to_string(),

@@ -79,7 +79,13 @@ async fn reset_radar_filters_glitch_60_to_0_to_58_zero_events() {
     )
     .await;
     assert!(r2.fired_events.is_empty());
-    assert!(state.reset_radar_snapshot().await.0.contains_key("codex:5h"));
+    assert!(
+        state
+            .reset_radar_snapshot()
+            .await
+            .0
+            .contains_key("codex:5h")
+    );
 
     // Rebound to 58% clears pending and emits 0 events.
     let r3 = process_quota_readings_in(
@@ -281,7 +287,13 @@ async fn reset_radar_source_hash_switch_drops_pending_and_prevents_false_reset()
         t0 + 60,
     )
     .await;
-    assert!(state.reset_radar_snapshot().await.0.contains_key("codex:5h"));
+    assert!(
+        state
+            .reset_radar_snapshot()
+            .await
+            .0
+            .contains_key("codex:5h")
+    );
 
     // Account switch (different codex_home -> different source_hash) drops pending with 0 events.
     let switched = process_quota_readings_in(

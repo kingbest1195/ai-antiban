@@ -74,33 +74,51 @@ pub enum PairBundleError {
 pub struct PairBundleRoute {
     pub name: String,
     pub raw_key: String,
-    #[serde(default)] pub sub_url: Option<String>,
-    #[serde(default)] pub is_default: bool,
+    #[serde(default)]
+    pub sub_url: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
     pub scheme: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PairBundleNetwork {
-    #[serde(default = "default_true")] pub hide_ip_mode: bool,
-    #[serde(default = "default_true")] pub split_tunnel_mode: bool,
-    #[serde(default)] pub proxy_github_oauth: bool,
-    #[serde(default)] pub proxy_x_oauth: bool,
-    #[serde(default)] pub proxy_perplexity: bool,
-    #[serde(default = "default_true")] pub sync_ai_tz_enabled: bool,
-    #[serde(default = "default_true")] pub ru_direct: bool,
-    #[serde(default)] pub social_proxy: bool,
-    #[serde(default)] pub ads_reject: bool,
-    #[serde(default)] pub custom_ai_domains: Vec<String>,
+    #[serde(default = "default_true")]
+    pub hide_ip_mode: bool,
+    #[serde(default = "default_true")]
+    pub split_tunnel_mode: bool,
+    #[serde(default)]
+    pub proxy_github_oauth: bool,
+    #[serde(default)]
+    pub proxy_x_oauth: bool,
+    #[serde(default)]
+    pub proxy_perplexity: bool,
+    #[serde(default = "default_true")]
+    pub sync_ai_tz_enabled: bool,
+    #[serde(default = "default_true")]
+    pub ru_direct: bool,
+    #[serde(default)]
+    pub social_proxy: bool,
+    #[serde(default)]
+    pub ads_reject: bool,
+    #[serde(default)]
+    pub custom_ai_domains: Vec<String>,
 }
 
 impl Default for PairBundleNetwork {
     fn default() -> Self {
         Self {
-            hide_ip_mode: true, split_tunnel_mode: true,
-            proxy_github_oauth: false, proxy_x_oauth: false, proxy_perplexity: false,
-            sync_ai_tz_enabled: true, ru_direct: true,
-            social_proxy: false, ads_reject: false, custom_ai_domains: Vec::new(),
+            hide_ip_mode: true,
+            split_tunnel_mode: true,
+            proxy_github_oauth: false,
+            proxy_x_oauth: false,
+            proxy_perplexity: false,
+            sync_ai_tz_enabled: true,
+            ru_direct: true,
+            social_proxy: false,
+            ads_reject: false,
+            custom_ai_domains: Vec::new(),
         }
     }
 }
@@ -108,14 +126,21 @@ impl Default for PairBundleNetwork {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PairBundleShields {
-    #[serde(default)] pub strict_pinning_enabled: bool,
-    #[serde(default = "default_true")] pub fail_closed: bool,
-    #[serde(default)] pub pinned_ips: Vec<String>,
+    #[serde(default)]
+    pub strict_pinning_enabled: bool,
+    #[serde(default = "default_true")]
+    pub fail_closed: bool,
+    #[serde(default)]
+    pub pinned_ips: Vec<String>,
 }
 
 impl Default for PairBundleShields {
     fn default() -> Self {
-        Self { strict_pinning_enabled: false, fail_closed: true, pinned_ips: Vec::new() }
+        Self {
+            strict_pinning_enabled: false,
+            fail_closed: true,
+            pinned_ips: Vec::new(),
+        }
     }
 }
 
@@ -145,7 +170,10 @@ impl std::fmt::Debug for PairBundleApiKeys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PairBundleApiKeys")
             .field("deepseek", &self.deepseek.as_ref().map(|_| "<redacted>"))
-            .field("openrouter", &self.openrouter.as_ref().map(|_| "<redacted>"))
+            .field(
+                "openrouter",
+                &self.openrouter.as_ref().map(|_| "<redacted>"),
+            )
             .finish()
     }
 }
@@ -155,13 +183,20 @@ impl std::fmt::Debug for PairBundleApiKeys {
 pub struct PairBundleV2 {
     pub schema_version: u32,
     pub created_at_utc: String,
-    #[serde(default)] pub routes: Vec<PairBundleRoute>,
-    #[serde(default)] pub provider_routes: BTreeMap<String, String>,
-    #[serde(default)] pub network: PairBundleNetwork,
-    #[serde(default)] pub shields: PairBundleShields,
-    #[serde(default)] pub clean_room: Vec<PairBundleCleanRoomProfile>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub api_keys: Option<PairBundleApiKeys>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub guard_pairing_code: Option<String>,
+    #[serde(default)]
+    pub routes: Vec<PairBundleRoute>,
+    #[serde(default)]
+    pub provider_routes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub network: PairBundleNetwork,
+    #[serde(default)]
+    pub shields: PairBundleShields,
+    #[serde(default)]
+    pub clean_room: Vec<PairBundleCleanRoomProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_keys: Option<PairBundleApiKeys>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_pairing_code: Option<String>,
 }
 
 /// Parameters encoded in `zastava://pair?v=2&...` (never contains the 6-digit PIN).
@@ -175,8 +210,12 @@ pub struct PairUriParams {
     pub exp_unix: u64,
 }
 
-fn default_true() -> bool { true }
-fn has_control(s: &str) -> bool { s.chars().any(char::is_control) }
+fn default_true() -> bool {
+    true
+}
+fn has_control(s: &str) -> bool {
+    s.chars().any(char::is_control)
+}
 
 fn validate_label(raw: &str, field: &'static str, max_chars: usize) -> Result<(), PairBundleError> {
     let t = raw.trim();
@@ -202,14 +241,20 @@ impl PairBundleV2 {
                 return Err(PairBundleError::InvalidField("duplicate route name"));
             }
             let validated_key = validate_route_key_security(&route.raw_key)?;
-            let raw_scheme = validated_key.split_once("://").map(|(s, _)| s)
+            let raw_scheme = validated_key
+                .split_once("://")
+                .map(|(s, _)| s)
                 .ok_or(PairBundleError::InvalidField("routes[].raw_key scheme"))?;
             let canonical = normalize_route_scheme(raw_scheme)
                 .ok_or(PairBundleError::InvalidField("routes[].scheme"))?;
             if route.scheme != canonical {
-                return Err(PairBundleError::InvalidField("routes[].scheme must be canonical"));
+                return Err(PairBundleError::InvalidField(
+                    "routes[].scheme must be canonical",
+                ));
             }
-            if let Some(ref sub) = route.sub_url && !sub.trim().is_empty() {
+            if let Some(ref sub) = route.sub_url
+                && !sub.trim().is_empty()
+            {
                 validate_https_public_url(sub)?;
             }
             defaults += usize::from(route.is_default);
@@ -228,7 +273,8 @@ impl PairBundleV2 {
             }
         }
         for ip in &self.shields.pinned_ips {
-            ip.trim().parse::<IpAddr>()
+            ip.trim()
+                .parse::<IpAddr>()
                 .map_err(|_| PairBundleError::InvalidField("shields.pinned_ips"))?;
         }
         for p in &self.clean_room {
@@ -255,10 +301,14 @@ impl PairBundleV2 {
 /// Validates, JSON-serializes, and compresses a `PairBundleV2` using RFC 1950 `zlib`.
 pub fn encode_pair_bundle_zlib(bundle: &PairBundleV2) -> Result<Vec<u8>, PairBundleError> {
     bundle.validate()?;
-    let json = Zeroizing::new(serde_json::to_vec(bundle).map_err(|e| PairBundleError::Serialization(e.to_string()))?);
+    let json = Zeroizing::new(
+        serde_json::to_vec(bundle).map_err(|e| PairBundleError::Serialization(e.to_string()))?,
+    );
     let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
-    enc.write_all(&json).map_err(|e| PairBundleError::Compression(e.to_string()))?;
-    enc.finish().map_err(|e| PairBundleError::Compression(e.to_string()))
+    enc.write_all(&json)
+        .map_err(|e| PairBundleError::Compression(e.to_string()))?;
+    enc.finish()
+        .map_err(|e| PairBundleError::Compression(e.to_string()))
 }
 
 /// Decompresses an RFC 1950 `zlib` payload with a strict zip-bomb limit, parses, and validates `PairBundleV2`.
@@ -267,13 +317,15 @@ pub fn decode_pair_bundle_zlib(compressed: &[u8]) -> Result<PairBundleV2, PairBu
         return Err(PairBundleError::Compression("empty zlib payload".into()));
     }
     let mut raw = Zeroizing::new(Vec::new());
-    ZlibDecoder::new(compressed).take((PAIR_MAX_DECOMPRESSED_BYTES + 1) as u64)
-        .read_to_end(&mut raw).map_err(|e| PairBundleError::Compression(e.to_string()))?;
+    ZlibDecoder::new(compressed)
+        .take((PAIR_MAX_DECOMPRESSED_BYTES + 1) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|e| PairBundleError::Compression(e.to_string()))?;
     if raw.len() > PAIR_MAX_DECOMPRESSED_BYTES {
         return Err(PairBundleError::PayloadTooLarge);
     }
-    let bundle: PairBundleV2 = serde_json::from_slice(&raw)
-        .map_err(|e| PairBundleError::Serialization(e.to_string()))?;
+    let bundle: PairBundleV2 =
+        serde_json::from_slice(&raw).map_err(|e| PairBundleError::Serialization(e.to_string()))?;
     bundle.validate()?;
     Ok(bundle)
 }
@@ -282,15 +334,30 @@ pub fn decode_pair_bundle_zlib(compressed: &[u8]) -> Result<PairBundleV2, PairBu
 pub fn format_pair_uri(params: &PairUriParams) -> String {
     format!(
         "zastava://pair?v={}&ip={}&port={}&pk={}&nonce={}&exp={}",
-        params.version, params.ip, params.port,
-        URL_SAFE_NO_PAD.encode(params.pk), URL_SAFE_NO_PAD.encode(params.nonce), params.exp_unix
+        params.version,
+        params.ip,
+        params.port,
+        URL_SAFE_NO_PAD.encode(params.pk),
+        URL_SAFE_NO_PAD.encode(params.nonce),
+        params.exp_unix
     )
 }
 
-pub(crate) fn decode_b64u_fixed<const N: usize>(raw: &str, field: &'static str) -> Result<[u8; N], PairBundleError> {
-    let bytes = URL_SAFE_NO_PAD.decode(raw).map_err(|_| PairBundleError::InvalidBase64(field))?;
+pub(crate) fn decode_b64u_fixed<const N: usize>(
+    raw: &str,
+    field: &'static str,
+) -> Result<[u8; N], PairBundleError> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(raw)
+        .map_err(|_| PairBundleError::InvalidBase64(field))?;
     let actual = bytes.len();
-    bytes.try_into().map_err(|_| PairBundleError::InvalidLength { field, expected: N, actual })
+    bytes
+        .try_into()
+        .map_err(|_| PairBundleError::InvalidLength {
+            field,
+            expected: N,
+            actual,
+        })
 }
 
 /// Parses and strictly validates a `zastava://pair?v=2&...` URI, rejecting any `pin=` parameter.
@@ -299,9 +366,12 @@ pub fn parse_pair_uri(raw: &str) -> Result<PairUriParams, PairBundleError> {
     if clean.is_empty() || has_control(clean) || clean.chars().any(char::is_whitespace) {
         return Err(PairBundleError::InvalidUri("empty or contains whitespace"));
     }
-    let parsed = url::Url::parse(clean).map_err(|_| PairBundleError::InvalidUri("malformed URL"))?;
+    let parsed =
+        url::Url::parse(clean).map_err(|_| PairBundleError::InvalidUri("malformed URL"))?;
     if !parsed.scheme().eq_ignore_ascii_case("zastava")
-        || !parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("pair"))
+        || !parsed
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("pair"))
         || !matches!(parsed.path(), "" | "/")
         || parsed.fragment().is_some()
     {
@@ -310,27 +380,50 @@ pub fn parse_pair_uri(raw: &str) -> Result<PairUriParams, PairBundleError> {
     let (mut version, mut ip, mut port, mut pk, mut nonce, mut exp_unix) =
         (None, None, None, None, None, None);
     for (k, v) in parsed.query_pairs() {
-        if k.eq_ignore_ascii_case("pin") { return Err(PairBundleError::PinNotAllowedInUri); }
+        if k.eq_ignore_ascii_case("pin") {
+            return Err(PairBundleError::PinNotAllowedInUri);
+        }
         match k.as_ref() {
             "v" if version.is_none() => {
-                let pv = v.parse::<u32>().map_err(|_| PairBundleError::InvalidUri("invalid v"))?;
-                if pv != PAIR_BUNDLE_VERSION { return Err(PairBundleError::InvalidVersion(pv)); }
+                let pv = v
+                    .parse::<u32>()
+                    .map_err(|_| PairBundleError::InvalidUri("invalid v"))?;
+                if pv != PAIR_BUNDLE_VERSION {
+                    return Err(PairBundleError::InvalidVersion(pv));
+                }
                 version = Some(pv);
             }
-            "ip" if ip.is_none() => ip = Some(v.parse::<IpAddr>().map_err(|_| PairBundleError::InvalidUri("invalid ip"))?),
+            "ip" if ip.is_none() => {
+                ip = Some(
+                    v.parse::<IpAddr>()
+                        .map_err(|_| PairBundleError::InvalidUri("invalid ip"))?,
+                )
+            }
             "port" if port.is_none() => {
-                let p = v.parse::<u16>().map_err(|_| PairBundleError::InvalidUri("invalid port"))?;
-                if p == 0 { return Err(PairBundleError::InvalidUri("port must be > 0")); }
+                let p = v
+                    .parse::<u16>()
+                    .map_err(|_| PairBundleError::InvalidUri("invalid port"))?;
+                if p == 0 {
+                    return Err(PairBundleError::InvalidUri("port must be > 0"));
+                }
                 port = Some(p);
             }
             "pk" if pk.is_none() => pk = Some(decode_b64u_fixed::<32>(&v, "pk")?),
             "nonce" if nonce.is_none() => nonce = Some(decode_b64u_fixed::<16>(&v, "nonce")?),
             "exp" if exp_unix.is_none() => {
-                let e = v.parse::<u64>().map_err(|_| PairBundleError::InvalidUri("invalid exp"))?;
-                if e == 0 { return Err(PairBundleError::InvalidUri("exp must be > 0")); }
+                let e = v
+                    .parse::<u64>()
+                    .map_err(|_| PairBundleError::InvalidUri("invalid exp"))?;
+                if e == 0 {
+                    return Err(PairBundleError::InvalidUri("exp must be > 0"));
+                }
                 exp_unix = Some(e);
             }
-            _ => return Err(PairBundleError::InvalidUri("unexpected or duplicate query parameter")),
+            _ => {
+                return Err(PairBundleError::InvalidUri(
+                    "unexpected or duplicate query parameter",
+                ));
+            }
         }
     }
     Ok(PairUriParams {

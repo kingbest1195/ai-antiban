@@ -120,7 +120,14 @@ pub(crate) fn build_template(version: u8) -> (usize, Vec<bool>, Vec<bool>) {
     (size, modules, is_func)
 }
 
-fn set_func(modules: &mut [bool], is_func: &mut [bool], size: usize, x: usize, y: usize, dark: bool) {
+fn set_func(
+    modules: &mut [bool],
+    is_func: &mut [bool],
+    size: usize,
+    x: usize,
+    y: usize,
+    dark: bool,
+) {
     let idx = y * size + x;
     modules[idx] = dark;
     is_func[idx] = true;

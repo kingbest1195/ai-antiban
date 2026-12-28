@@ -115,7 +115,10 @@ fn radar_detects_known_umber_finch_ioc_in_asar() {
 fn radar_detects_unknown_high_entropy_binary_module() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let payload = high_entropy_bytes(65_536, 0xdead_beef_1234_5678);
-    assert!(shannon_entropy(&payload) > 7.9, "synthetic payload must have entropy > 7.9");
+    assert!(
+        shannon_entropy(&payload) > 7.9,
+        "synthetic payload must have entropy > 7.9"
+    );
     write_asar(
         tmp.path(),
         &[
@@ -188,7 +191,10 @@ fn radar_reports_clean_for_benign_asar() {
     write_asar(
         tmp.path(),
         &[
-            ("icudtl.dat", high_entropy_bytes(40_000, 0xaaaa_bbbb_cccc_dddd)),
+            (
+                "icudtl.dat",
+                high_entropy_bytes(40_000, 0xaaaa_bbbb_cccc_dddd),
+            ),
             ("index.js", b"console.log('clean');".to_vec()),
             ("en.json", br#"{"hello":"world"}"#.to_vec()),
         ],
@@ -246,17 +252,19 @@ fn parse_asar_index_rejects_truncated_and_invalid_headers() {
 fn classifier_matches_renamed_ioc_by_sha256_and_flags_silent_new_module() {
     use crate::core::claude_hidden_radar::classify_claude_module;
 
-    let f = classify_claude_module("resources/renamed.bin", 128, b"low", Some(UMBER_FINCH_SHA256))
-        .expect("renamed IOC must match by SHA-256");
+    let f = classify_claude_module(
+        "resources/renamed.bin",
+        128,
+        b"low",
+        Some(UMBER_FINCH_SHA256),
+    )
+    .expect("renamed IOC must match by SHA-256");
     assert!(f.is_known_ioc);
     assert_eq!(f.severity, "high");
     assert_eq!(f.reason, "known_tracker");
 
     let tmp = tempfile::tempdir().expect("tempdir");
-    write_asar(
-        tmp.path(),
-        &[("resources/silent-new.bin", vec![0u8; 1024])],
-    );
+    write_asar(tmp.path(), &[("resources/silent-new.bin", vec![0u8; 1024])]);
     let prev = ClaudeInventorySnapshot {
         app_version: Some("20.3155.1".to_string()),
         modules: BTreeMap::new(),
@@ -296,7 +304,10 @@ fn live_macos_claude_app_read_only_smoke_if_installed() {
     }
     let tmp = tempfile::tempdir().expect("tempdir");
     let report = super::hidden_radar::scan_claude_hidden_trackers(tmp.path());
-    println!("LIVE_RADAR_REPORT={}", serde_json::to_string_pretty(&report).unwrap());
+    println!(
+        "LIVE_RADAR_REPORT={}",
+        serde_json::to_string_pretty(&report).unwrap()
+    );
     assert!(report.installed);
     assert!(report.asar_scanned);
     assert!(report.scanned_entries_count > 0);

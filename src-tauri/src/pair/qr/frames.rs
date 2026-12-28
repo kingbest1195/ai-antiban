@@ -24,7 +24,9 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
 }
 
 fn is_lower_hex8(s: &str) -> bool {
-    s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 8
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Splits `zlib_bytes` into ordered `ZSTV2:<index>/<total>:<crc32_hex>:<b64u_chunk>` frames.

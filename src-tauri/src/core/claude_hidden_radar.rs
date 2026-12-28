@@ -21,14 +21,21 @@ pub const HIGH_ENTROPY_THRESHOLD: f64 = 7.80;
 /// Minimum byte size for high-entropy binary payload detection.
 pub const HIGH_ENTROPY_MIN_SIZE: u64 = 32_768;
 /// Extensions tracked across Claude Desktop updates for differential module monitoring.
-pub const INVENTORY_EXTENSIONS: &[&str] = &[".bin", ".wasm", ".node", ".dll", ".dylib", ".enc", ".so"];
+pub const INVENTORY_EXTENSIONS: &[&str] =
+    &[".bin", ".wasm", ".node", ".dll", ".dylib", ".enc", ".so"];
 const PAYLOAD_EXTENSIONS: &[&str] = &[".bin", ".enc", ".dat", ".blob"];
 const SAFE_ASSET_EXTENSIONS: &[&str] = &[
     ".pak", ".ttf", ".woff2", ".otf", ".png", ".jpg", ".svg", ".ico", ".icns", ".mp3", ".wav",
     ".ogg", ".webm", ".mp4", ".json", ".js", ".css", ".html", ".txt", ".md",
 ];
 const FLAGGED_HOSTS_DOMAINS: &[&str] = &[
-    "claude.ai", "claude.com", "anthropic.com", "sentry.io", "datadoghq", "statsig", "stripe.com",
+    "claude.ai",
+    "claude.com",
+    "anthropic.com",
+    "sentry.io",
+    "datadoghq",
+    "statsig",
+    "stripe.com",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,15 +100,21 @@ pub fn parse_asar_header_sizes(prefix: &[u8]) -> Result<(usize, u64), String> {
     if prefix.len() < 16 {
         return Err("ASAR header shorter than 16-byte Pickle prefix".to_string());
     }
-    let u32_le = |i: usize| u32::from_le_bytes([prefix[i], prefix[i + 1], prefix[i + 2], prefix[i + 3]]);
+    let u32_le =
+        |i: usize| u32::from_le_bytes([prefix[i], prefix[i + 1], prefix[i + 2], prefix[i + 3]]);
     let (size_pickle_payload, header_pickle_size, header_payload_size, json_len) =
         (u32_le(0), u32_le(4), u32_le(8), u32_le(12));
     if size_pickle_payload != 4 {
-        return Err(format!("Unexpected ASAR size pickle payload: {size_pickle_payload}"));
+        return Err(format!(
+            "Unexpected ASAR size pickle payload: {size_pickle_payload}"
+        ));
     }
-    let json_len_usize = usize::try_from(json_len).map_err(|_| "ASAR JSON length overflow".to_string())?;
+    let json_len_usize =
+        usize::try_from(json_len).map_err(|_| "ASAR JSON length overflow".to_string())?;
     if json_len_usize == 0 || json_len_usize > MAX_ASAR_HEADER_BYTES {
-        return Err(format!("ASAR JSON header size {json_len_usize} out of bounds"));
+        return Err(format!(
+            "ASAR JSON header size {json_len_usize} out of bounds"
+        ));
     }
     let min_pickle = header_payload_size
         .checked_add(4)
@@ -118,9 +131,14 @@ pub fn parse_asar_header_sizes(prefix: &[u8]) -> Result<(usize, u64), String> {
 /// Parses an Electron ASAR Pickle header (`>= 16 + json_len` bytes) into `(data_base_offset, entries)`.
 pub fn parse_asar_index(header_bytes: &[u8]) -> Result<(u64, Vec<AsarFileEntry>), String> {
     let (json_len, base) = parse_asar_header_sizes(header_bytes)?;
-    let end = 16usize.checked_add(json_len).ok_or_else(|| "ASAR slice overflow".to_string())?;
+    let end = 16usize
+        .checked_add(json_len)
+        .ok_or_else(|| "ASAR slice overflow".to_string())?;
     if header_bytes.len() < end {
-        return Err(format!("Truncated ASAR header: expected {end} bytes, got {}", header_bytes.len()));
+        return Err(format!(
+            "Truncated ASAR header: expected {end} bytes, got {}",
+            header_bytes.len()
+        ));
     }
     let root: Value = serde_json::from_slice(&header_bytes[16..end])
         .map_err(|e| format!("Invalid ASAR JSON header: {e}"))?;
@@ -144,7 +162,11 @@ fn walk_asar_dir(
         return Err("ASAR directory nesting exceeded maximum depth".to_string());
     }
     for (name, node) in dir {
-        let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+        let rel = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
         if let Some(children) = node.get("files").and_then(Value::as_object) {
             walk_asar_dir(children, &rel, depth + 1, base, out)?;
             continue;
@@ -153,13 +175,20 @@ fn walk_asar_dir(
             return Err("ASAR entry count exceeded maximum limit".to_string());
         }
         let size = node.get("size").and_then(Value::as_u64).unwrap_or(0);
-        let unpacked = node.get("unpacked").and_then(Value::as_bool).unwrap_or(false);
+        let unpacked = node
+            .get("unpacked")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let offset = if unpacked {
             0
         } else {
             match node.get("offset") {
-                Some(Value::String(s)) => s.parse::<u64>().map_err(|_| format!("Invalid offset for '{rel}'"))?,
-                Some(Value::Number(n)) => n.as_u64().ok_or_else(|| format!("Invalid offset for '{rel}'"))?,
+                Some(Value::String(s)) => s
+                    .parse::<u64>()
+                    .map_err(|_| format!("Invalid offset for '{rel}'"))?,
+                Some(Value::Number(n)) => n
+                    .as_u64()
+                    .ok_or_else(|| format!("Invalid offset for '{rel}'"))?,
                 None => 0,
                 _ => return Err(format!("Invalid offset field for '{rel}'")),
             }
@@ -169,7 +198,12 @@ fn walk_asar_dir(
                 .and_then(|start| start.checked_add(size))
                 .ok_or_else(|| format!("ASAR offset overflow for '{rel}'"))?;
         }
-        out.push(AsarFileEntry { relative_path: rel, size, offset, unpacked });
+        out.push(AsarFileEntry {
+            relative_path: rel,
+            size,
+            offset,
+            unpacked,
+        });
     }
     Ok(())
 }
@@ -227,8 +261,15 @@ pub fn classify_claude_module(
 }
 
 /// Returns sorted module paths added in `curr` that were absent from `prev`.
-pub fn diff_inventory(prev: &ClaudeInventorySnapshot, curr: &ClaudeInventorySnapshot) -> Vec<String> {
-    curr.modules.keys().filter(|p| !prev.modules.contains_key(*p)).cloned().collect()
+pub fn diff_inventory(
+    prev: &ClaudeInventorySnapshot,
+    curr: &ClaudeInventorySnapshot,
+) -> Vec<String> {
+    curr.modules
+        .keys()
+        .filter(|p| !prev.modules.contains_key(*p))
+        .cloned()
+        .collect()
 }
 
 /// Returns sorted unique flagged AI/telemetry domains from active `hosts` lines.
@@ -241,7 +282,10 @@ pub fn scan_hosts_for_ai_entries(hosts_content: &str) -> Vec<String> {
         }
         for host in active.split_whitespace().skip(1) {
             let lower = host.to_ascii_lowercase();
-            if FLAGGED_HOSTS_DOMAINS.iter().any(|needle| lower.contains(needle)) {
+            if FLAGGED_HOSTS_DOMAINS
+                .iter()
+                .any(|needle| lower.contains(needle))
+            {
                 flagged.insert(lower);
             }
         }
@@ -251,7 +295,14 @@ pub fn scan_hosts_for_ai_entries(hosts_content: &str) -> Vec<String> {
 
 /// Extracts `CFBundleShortVersionString` from a macOS `Info.plist` XML document.
 pub fn extract_plist_short_version(plist_xml: &str) -> Option<String> {
-    let after_key = plist_xml.split_once("<key>CFBundleShortVersionString</key>")?.1;
-    let value = after_key.split_once("<string>")?.1.split_once("</string>")?.0.trim();
+    let after_key = plist_xml
+        .split_once("<key>CFBundleShortVersionString</key>")?
+        .1;
+    let value = after_key
+        .split_once("<string>")?
+        .1
+        .split_once("</string>")?
+        .0
+        .trim();
     (!value.is_empty()).then(|| value.to_string())
 }

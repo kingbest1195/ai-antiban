@@ -7,10 +7,10 @@ use tauri::{Emitter, Manager};
 use super::AppContext;
 use super::error_fmt::{cmd_err, cmd_task_err};
 use crate::auditor::network::current_timestamp;
+use crate::claude_telemetry::hidden_radar::ClaudeHiddenRadarReport;
 use crate::claude_telemetry::{
     ClaudeTelemetryStatus, apply_claude_telemetry, inspect_claude_telemetry_status,
 };
-use crate::claude_telemetry::hidden_radar::ClaudeHiddenRadarReport;
 use crate::state::{ClaudeTelemetryProfile, ClaudeTelemetryState};
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {

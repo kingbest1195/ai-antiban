@@ -115,8 +115,8 @@ fn unknown_future_fields_and_unknown_window_succeed() {
     env["future_envelope_hint"] = serde_json::Value::String("v2".to_string());
     let envelope_with_extra = serde_json::to_string(&env).unwrap();
 
-    let parsed =
-        verify_client_signals_envelope_with_key(&envelope_with_extra, &pubkey).expect("forward compat");
+    let parsed = verify_client_signals_envelope_with_key(&envelope_with_extra, &pubkey)
+        .expect("forward compat");
     assert_eq!(parsed.reset_waves.len(), 1);
     assert_eq!(parsed.reset_waves[0].window, "weekly_beta");
 }

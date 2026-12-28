@@ -52,7 +52,12 @@ fn sample_bundle() -> PairBundleV2 {
     }
 }
 
-async fn send_raw_http(port: u16, method: &str, path: &str, body: &str) -> Result<(u16, String), String> {
+async fn send_raw_http(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: &str,
+) -> Result<(u16, String), String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port))
         .await
         .map_err(|e| format!("connect failed: {e}"))?;
@@ -85,13 +90,33 @@ async fn send_raw_http(port: u16, method: &str, path: &str, body: &str) -> Resul
 fn subnet_check_allows_same_lan_and_blocks_foreign_ip() {
     let srv = Ipv4Addr::new(192, 168, 1, 10);
     let mask = Ipv4Addr::new(255, 255, 255, 0);
-    assert!(is_peer_in_same_lan_subnet(srv, mask, IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42))));
-    assert!(!is_peer_in_same_lan_subnet(srv, mask, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))));
-    assert!(!is_peer_in_same_lan_subnet(srv, mask, IpAddr::V4(Ipv4Addr::new(192, 168, 2, 10))));
+    assert!(is_peer_in_same_lan_subnet(
+        srv,
+        mask,
+        IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42))
+    ));
+    assert!(!is_peer_in_same_lan_subnet(
+        srv,
+        mask,
+        IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))
+    ));
+    assert!(!is_peer_in_same_lan_subnet(
+        srv,
+        mask,
+        IpAddr::V4(Ipv4Addr::new(192, 168, 2, 10))
+    ));
     let mapped = Ipv4Addr::new(192, 168, 1, 99).to_ipv6_mapped();
     assert!(is_peer_in_same_lan_subnet(srv, mask, IpAddr::V6(mapped)));
-    assert!(!is_peer_in_same_lan_subnet(srv, mask, IpAddr::V6("fe80::1".parse::<Ipv6Addr>().unwrap())));
-    assert!(!is_peer_in_same_lan_subnet(srv, Ipv4Addr::UNSPECIFIED, IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4))));
+    assert!(!is_peer_in_same_lan_subnet(
+        srv,
+        mask,
+        IpAddr::V6("fe80::1".parse::<Ipv6Addr>().unwrap())
+    ));
+    assert!(!is_peer_in_same_lan_subnet(
+        srv,
+        Ipv4Addr::UNSPECIFIED,
+        IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4))
+    ));
 }
 
 #[tokio::test]
@@ -109,7 +134,10 @@ async fn lan_e2e_exchange_succeeds_and_replay_fails() {
         .expect("start LAN session");
     let params = parse_pair_uri(&info.uri).expect("parse pairing URI");
     assert_eq!(params.port, info.port);
-    assert!(!info.uri.contains(&info.pin), "PIN must never appear in URI");
+    assert!(
+        !info.uri.contains(&info.pin),
+        "PIN must never appear in URI"
+    );
 
     let client_kp = generate_ephemeral_x25519().unwrap();
     let client_nonce = generate_pair_nonce().unwrap();
@@ -164,7 +192,11 @@ async fn three_wrong_pins_exhaust_and_close_session() {
         .await
         .unwrap();
     let params = parse_pair_uri(&info.uri).unwrap();
-    let wrong_pin = if info.pin == "000000" { "111111" } else { "000000" };
+    let wrong_pin = if info.pin == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
     let client_kp = generate_ephemeral_x25519().unwrap();
     let client_nonce = generate_pair_nonce().unwrap();
     let req = build_pair_exchange_request(
@@ -177,15 +209,21 @@ async fn three_wrong_pins_exhaust_and_close_session() {
     .unwrap();
     let body = serde_json::to_string(&req).unwrap();
 
-    let (s1, _) = send_raw_http(info.port, "POST", "/pair/v2", &body).await.unwrap();
+    let (s1, _) = send_raw_http(info.port, "POST", "/pair/v2", &body)
+        .await
+        .unwrap();
     assert_eq!(s1, 403);
     assert_eq!(mgr.status().attempts_left, 2);
 
-    let (s2, _) = send_raw_http(info.port, "POST", "/pair/v2", &body).await.unwrap();
+    let (s2, _) = send_raw_http(info.port, "POST", "/pair/v2", &body)
+        .await
+        .unwrap();
     assert_eq!(s2, 403);
     assert_eq!(mgr.status().attempts_left, 1);
 
-    let (s3, _) = send_raw_http(info.port, "POST", "/pair/v2", &body).await.unwrap();
+    let (s3, _) = send_raw_http(info.port, "POST", "/pair/v2", &body)
+        .await
+        .unwrap();
     assert_eq!(s3, 410);
 
     let dto = mgr.status();
@@ -238,7 +276,11 @@ async fn stop_cancels_session_and_closes_listener() {
     assert!(!stopped.active);
     assert_eq!(stopped.status, PairLanSessionStatus::Cancelled);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(send_raw_http(info.port, "POST", "/pair/v2", "{}").await.is_err());
+    assert!(
+        send_raw_http(info.port, "POST", "/pair/v2", "{}")
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -253,10 +295,28 @@ async fn rejects_wrong_method_path_and_oversized_payload() {
         )
         .await
         .unwrap();
-    assert_eq!(send_raw_http(info.port, "GET", "/pair/v2", "").await.unwrap().0, 405);
-    assert_eq!(send_raw_http(info.port, "POST", "/other", "{}").await.unwrap().0, 404);
+    assert_eq!(
+        send_raw_http(info.port, "GET", "/pair/v2", "")
+            .await
+            .unwrap()
+            .0,
+        405
+    );
+    assert_eq!(
+        send_raw_http(info.port, "POST", "/other", "{}")
+            .await
+            .unwrap()
+            .0,
+        404
+    );
     let huge = "a".repeat(PAIR_LAN_MAX_REQ_BYTES + 16);
-    assert_eq!(send_raw_http(info.port, "POST", "/pair/v2", &huge).await.unwrap().0, 413);
+    assert_eq!(
+        send_raw_http(info.port, "POST", "/pair/v2", &huge)
+            .await
+            .unwrap()
+            .0,
+        413
+    );
     assert!(mgr.status().active);
     mgr.stop();
 }

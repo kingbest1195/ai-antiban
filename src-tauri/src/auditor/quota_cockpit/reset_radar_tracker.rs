@@ -84,15 +84,14 @@ fn quarantine_corrupt_history(path: &Path, reason: &str) {
     }
     crate::diagnostics::record(
         "quota_history",
-        &format!("Quarantined corrupt {QUOTA_HISTORY_FILE_NAME} to {QUOTA_HISTORY_CORRUPT_FILE_NAME}: {reason}"),
+        &format!(
+            "Quarantined corrupt {QUOTA_HISTORY_FILE_NAME} to {QUOTA_HISTORY_CORRUPT_FILE_NAME}: {reason}"
+        ),
     );
 }
 
 /// Atomically persists quota history with `0600` permissions on Unix.
-pub fn save_history_in(
-    app_data_dir: &Path,
-    samples: &[QuotaHistorySample],
-) -> Result<(), String> {
+pub fn save_history_in(app_data_dir: &Path, samples: &[QuotaHistorySample]) -> Result<(), String> {
     let payload = QuotaHistoryFile {
         version: QUOTA_HISTORY_SCHEMA_VERSION,
         samples: samples.to_vec(),
@@ -177,14 +176,34 @@ fn collect_observations(
         if let Some(u) = codex.primary_used_percent
             && (codex.primary_resets_at.is_some() || pri_exp)
         {
-            push_obs(&mut out, "codex", "5h", &codex_hash, u, codex.primary_resets_at.unwrap_or(0), pri_exp, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "codex",
+                "5h",
+                &codex_hash,
+                u,
+                codex.primary_resets_at.unwrap_or(0),
+                pri_exp,
+                now_secs,
+                network_paused,
+            );
         }
         let sec_exp = codex.secondary_window_expired
             && codex.secondary_resets_at.is_none_or(|r| r <= now_secs);
         if let Some(u) = codex.secondary_used_percent
             && (codex.secondary_resets_at.is_some() || sec_exp)
         {
-            push_obs(&mut out, "codex", "7d", &codex_hash, u, codex.secondary_resets_at.unwrap_or(0), sec_exp, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "codex",
+                "7d",
+                &codex_hash,
+                u,
+                codex.secondary_resets_at.unwrap_or(0),
+                sec_exp,
+                now_secs,
+                network_paused,
+            );
         }
     }
 
@@ -195,10 +214,30 @@ fn collect_observations(
     ]);
     if claude.installed_or_seen {
         if let (Some(u), Some(r)) = (claude.orca_5h_used_pct, claude.orca_5h_resets_at) {
-            push_obs(&mut out, "claude", "5h", &claude_hash, u, r, r <= now_secs, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "claude",
+                "5h",
+                &claude_hash,
+                u,
+                r,
+                r <= now_secs,
+                now_secs,
+                network_paused,
+            );
         }
         if let (Some(u), Some(r)) = (claude.orca_7d_used_pct, claude.orca_7d_resets_at) {
-            push_obs(&mut out, "claude", "7d", &claude_hash, u, r, r <= now_secs, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "claude",
+                "7d",
+                &claude_hash,
+                u,
+                r,
+                r <= now_secs,
+                now_secs,
+                network_paused,
+            );
         }
     }
 
@@ -211,22 +250,39 @@ fn collect_observations(
         if let Some(ref w) = ag.orca_gemini_5h
             && let Some(r) = w.resets_at
         {
-            push_obs(&mut out, "antigravity", "5h", &ag_hash, w.used_pct, r, r <= now_secs, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "antigravity",
+                "5h",
+                &ag_hash,
+                w.used_pct,
+                r,
+                r <= now_secs,
+                now_secs,
+                network_paused,
+            );
         }
         if let Some(ref w) = ag.orca_gemini_7d
             && let Some(r) = w.resets_at
         {
-            push_obs(&mut out, "antigravity", "7d", &ag_hash, w.used_pct, r, r <= now_secs, now_secs, network_paused);
+            push_obs(
+                &mut out,
+                "antigravity",
+                "7d",
+                &ag_hash,
+                w.used_pct,
+                r,
+                r <= now_secs,
+                now_secs,
+                network_paused,
+            );
         }
     }
 
     out
 }
 
-fn find_prev_used_pct(
-    samples: &[QuotaHistorySample],
-    obs: &ResetRadarObservation,
-) -> Option<f64> {
+fn find_prev_used_pct(samples: &[QuotaHistorySample], obs: &ResetRadarObservation) -> Option<f64> {
     samples
         .iter()
         .rev()
@@ -254,8 +310,15 @@ pub async fn process_quota_readings_in(
     now_secs: u64,
 ) -> TrackerOutcome {
     let _guard = tracker_lock().lock().await;
-    let observations =
-        collect_observations(home_dir, codex_home, codex, claude, ag, network_paused, now_secs);
+    let observations = collect_observations(
+        home_dir,
+        codex_home,
+        codex,
+        claude,
+        ag,
+        network_paused,
+        now_secs,
+    );
 
     let mut samples = app_data_dir.map(load_history_in).unwrap_or_default();
     let (pending_entries, mut fired_keys) = state.reset_radar_snapshot().await;
@@ -314,7 +377,9 @@ pub async fn process_quota_readings_in(
         crate::diagnostics::record("reset_radar", &format!("Failed to persist state: {err}"));
     }
 
-    if history_dirty && let Some(dir) = app_data_dir && let Err(err) = save_history_in(dir, &samples)
+    if history_dirty
+        && let Some(dir) = app_data_dir
+        && let Err(err) = save_history_in(dir, &samples)
     {
         crate::diagnostics::record("quota_history", &format!("Failed to save history: {err}"));
     }

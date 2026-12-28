@@ -157,7 +157,11 @@ fn decode_and_verify(qr: &QrMatrix, expected_ec: QrErrorLevel) -> Vec<u8> {
             for &byte in data_blk.iter().chain(ec_blk.iter()) {
                 val = super::rs_ec::gf_mul(val, root) ^ byte;
             }
-            assert_eq!(val, 0, "RS syndrome non-zero at root {j} in v{}", qr.version);
+            assert_eq!(
+                val, 0,
+                "RS syndrome non-zero at root {j} in v{}",
+                qr.version
+            );
             root = super::rs_ec::gf_mul(root, 0x02);
         }
         stream.extend_from_slice(data_blk);
@@ -279,7 +283,9 @@ fn version1_and_version7_structure_and_roundtrip() {
 
 #[test]
 fn static_1536_byte_payload_roundtrip_and_v40_bounds() {
-    let payload: Vec<u8> = (0..1536usize).map(|i| ((i * 37 + 13) & 0xFF) as u8).collect();
+    let payload: Vec<u8> = (0..1536usize)
+        .map(|i| ((i * 37 + 13) & 0xFF) as u8)
+        .collect();
     let qr = encode_qr_matrix(&payload, QrErrorLevel::Low).expect("1536B fits in Low");
     assert_eq!(qr.version, 29);
     assert_eq!(qr.size, 133);
@@ -323,7 +329,9 @@ fn svg_renderer_produces_valid_compact_markup() {
 #[test]
 fn zstv2_frames_roundtrip_shuffle_and_error_checks() {
     // 1500 bytes -> 2000 base64url chars -> 4 frames at default 500 chars.
-    let payload: Vec<u8> = (0..1500usize).map(|i| ((i * 53 + 7) & 0xFF) as u8).collect();
+    let payload: Vec<u8> = (0..1500usize)
+        .map(|i| ((i * 53 + 7) & 0xFF) as u8)
+        .collect();
     let frames = encode_zstv2_frames(&payload, DEFAULT_ZSTV2_CHUNK_CHARS).expect("encode frames");
     assert_eq!(frames.len(), 4);
     assert!(frames[0].starts_with(&format!("{ZSTV2_PREFIX}1/4:")));
@@ -332,7 +340,11 @@ fn zstv2_frames_roundtrip_shuffle_and_error_checks() {
     // Verify CRC-32 header is 8 lowercase hex characters and consistent across frames.
     let crc_hex = frames[0].split(':').nth(2).expect("crc field");
     assert_eq!(crc_hex.len(), 8);
-    assert!(crc_hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    assert!(
+        crc_hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    );
     for f in &frames {
         assert_eq!(f.split(':').nth(2), Some(crc_hex));
         // Each ZSTV2 frame must itself encode cleanly in a Medium QR code.
@@ -348,7 +360,10 @@ fn zstv2_frames_roundtrip_shuffle_and_error_checks() {
         frames[0].clone(),
         frames[1].clone(),
     ];
-    assert_eq!(decode_zstv2_frames(&shuffled).expect("shuffled decode"), payload);
+    assert_eq!(
+        decode_zstv2_frames(&shuffled).expect("shuffled decode"),
+        payload
+    );
 
     // Incomplete set -> error.
     let incomplete = vec![frames[0].clone(), frames[1].clone(), frames[3].clone()];
@@ -385,5 +400,8 @@ fn zstv2_crc32_matches_ieee_vector() {
         "unexpected CRC frame: {}",
         frames[0]
     );
-    assert_eq!(decode_zstv2_frames(&frames).expect("decode vector"), b"123456789");
+    assert_eq!(
+        decode_zstv2_frames(&frames).expect("decode vector"),
+        b"123456789"
+    );
 }

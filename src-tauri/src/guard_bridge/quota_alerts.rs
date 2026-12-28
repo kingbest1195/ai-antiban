@@ -297,18 +297,19 @@ pub async fn check_periodic_quota_alerts_in(
     }
 
     let mut codex_changed = false;
-    let codex_snap = (codex.installed_or_seen && codex.primary_remaining_pct.is_some()).then(|| {
-        ProviderQuotaSnapshot {
-            provider: "codex".to_string(),
-            fetched_at: now_secs,
-            remaining_pct: codex.primary_remaining_pct,
-            balance_usd: codex.credits_balance,
-            reset_at: codex.primary_resets_at,
-            plan_label: codex.plan_type.clone(),
-            status: "ok".to_string(),
-            ..Default::default()
-        }
-    });
+    let codex_snap =
+        (codex.installed_or_seen && codex.primary_remaining_pct.is_some()).then(|| {
+            ProviderQuotaSnapshot {
+                provider: "codex".to_string(),
+                fetched_at: now_secs,
+                remaining_pct: codex.primary_remaining_pct,
+                balance_usd: codex.credits_balance,
+                reset_at: codex.primary_resets_at,
+                plan_label: codex.plan_type.clone(),
+                status: "ok".to_string(),
+                ..Default::default()
+            }
+        });
     if claude_changed || codex_snap.is_some() {
         let mut w = state.write().await;
         if claude_changed {

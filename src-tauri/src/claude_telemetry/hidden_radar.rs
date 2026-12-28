@@ -59,7 +59,9 @@ fn read_hosts_file() -> String {
 
 #[cfg(target_os = "windows")]
 fn parse_version_key(ver: &str) -> Vec<u64> {
-    ver.split(['.', '-', '_']).filter_map(|p| p.parse::<u64>().ok()).collect()
+    ver.split(['.', '-', '_'])
+        .filter_map(|p| p.parse::<u64>().ok())
+        .collect()
 }
 
 fn locate_claude_resources() -> Option<(PathBuf, Option<String>)> {
@@ -82,13 +84,19 @@ fn locate_claude_resources() -> Option<(PathBuf, Option<String>)> {
     }
     #[cfg(target_os = "windows")]
     {
-        let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?.join("AnthropicClaude");
+        let root = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)?
+            .join("AnthropicClaude");
         let mut best: Option<(Vec<u64>, PathBuf, String)> = None;
         for entry in fs::read_dir(root).ok()?.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(ver) = name.strip_prefix("app-") else { continue };
+            let Some(ver) = name.strip_prefix("app-") else {
+                continue;
+            };
             let res_dir = entry.path().join("resources");
-            if !res_dir.is_dir() { continue; }
+            if !res_dir.is_dir() {
+                continue;
+            }
             let key = parse_version_key(ver);
             if best.as_ref().is_none_or(|(bk, _, _)| key > *bk) {
                 best = Some((key, res_dir, ver.to_string()));
@@ -105,7 +113,9 @@ fn locate_claude_resources() -> Option<(PathBuf, Option<String>)> {
 fn should_inspect_content(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
     l.contains("umber-finch")
-        || [".bin", ".wasm", ".enc", ".dat", ".blob"].iter().any(|e| l.ends_with(e))
+        || [".bin", ".wasm", ".enc", ".dat", ".blob"]
+            .iter()
+            .any(|e| l.ends_with(e))
 }
 
 fn should_compute_full_sha256(path: &str, size: u64) -> bool {
@@ -128,7 +138,9 @@ fn read_asar_bytes(file: &mut File, abs_offset: u64, size: u64, cap: usize) -> O
 }
 
 fn read_file_sample_and_hash(path: &Path, size: u64, hash_full: bool) -> (Vec<u8>, Option<String>) {
-    let Ok(mut f) = File::open(path) else { return (Vec::new(), None) };
+    let Ok(mut f) = File::open(path) else {
+        return (Vec::new(), None);
+    };
     let mut sample = vec![0u8; usize::try_from(size.min(SAMPLE_BYTES_CAP as u64)).unwrap_or(0)];
     let n = f.read(&mut sample).unwrap_or(0);
     sample.truncate(n);
@@ -143,7 +155,11 @@ fn read_file_sample_and_hash(path: &Path, size: u64, hash_full: bool) -> (Vec<u8
         return (sample, None);
     }
     let mut full = Vec::with_capacity(usize::try_from(size.min(FULL_HASH_BYTES_CAP)).unwrap_or(0));
-    let sha = f.take(FULL_HASH_BYTES_CAP).read_to_end(&mut full).ok().map(|_| sha256_hex(&full));
+    let sha = f
+        .take(FULL_HASH_BYTES_CAP)
+        .read_to_end(&mut full)
+        .ok()
+        .map(|_| sha256_hex(&full));
     (sample, sha)
 }
 
@@ -158,14 +174,16 @@ fn inspect_asar(
     }
     let mut file = File::open(&asar_path).map_err(|e| format!("Failed to open app.asar: {e}"))?;
     let mut prefix = [0u8; 16];
-    file.read_exact(&mut prefix).map_err(|e| format!("Failed to read ASAR prefix: {e}"))?;
+    file.read_exact(&mut prefix)
+        .map_err(|e| format!("Failed to read ASAR prefix: {e}"))?;
     let (json_len, _) = parse_asar_header_sizes(&prefix)?;
     if json_len > MAX_ASAR_HEADER_BYTES {
         return Err("ASAR header exceeds 8 MiB safety cap".to_string());
     }
     let mut header = vec![0u8; 16 + json_len];
     header[..16].copy_from_slice(&prefix);
-    file.read_exact(&mut header[16..]).map_err(|e| format!("Failed to read ASAR header: {e}"))?;
+    file.read_exact(&mut header[16..])
+        .map_err(|e| format!("Failed to read ASAR header: {e}"))?;
     let (base, entries) = parse_asar_index(&header)?;
     let unpacked_root = resources_dir.join("app.asar.unpacked");
     for entry in &entries {
@@ -190,10 +208,18 @@ fn process_asar_entry(
     }
     let hash_full = should_compute_full_sha256(&entry.relative_path, entry.size);
     let (sample, sha) = if entry.unpacked {
-        read_file_sample_and_hash(&unpacked_root.join(&entry.relative_path), entry.size, hash_full)
+        read_file_sample_and_hash(
+            &unpacked_root.join(&entry.relative_path),
+            entry.size,
+            hash_full,
+        )
     } else {
-        let Some(abs) = base.checked_add(entry.offset) else { return };
-        let Some(sample) = read_asar_bytes(file, abs, entry.size, SAMPLE_BYTES_CAP) else { return };
+        let Some(abs) = base.checked_add(entry.offset) else {
+            return;
+        };
+        let Some(sample) = read_asar_bytes(file, abs, entry.size, SAMPLE_BYTES_CAP) else {
+            return;
+        };
         let sha = if hash_full {
             if entry.size <= SAMPLE_BYTES_CAP as u64 {
                 Some(sha256_hex(&sample))
@@ -206,7 +232,9 @@ fn process_asar_entry(
         };
         (sample, sha)
     };
-    if let Some(f) = classify_claude_module(&entry.relative_path, entry.size, &sample, sha.as_deref()) {
+    if let Some(f) =
+        classify_claude_module(&entry.relative_path, entry.size, &sample, sha.as_deref())
+    {
         findings.push(f);
     }
 }
@@ -216,7 +244,9 @@ fn inspect_loose_resources(
     modules: &mut BTreeMap<String, u64>,
     findings: &mut Vec<HiddenModuleFinding>,
 ) {
-    let Ok(rd) = fs::read_dir(resources_dir) else { return };
+    let Ok(rd) = fs::read_dir(resources_dir) else {
+        return;
+    };
     for entry in rd.flatten() {
         let path = entry.path();
         if !path.is_file() {
@@ -269,7 +299,10 @@ fn build_report(
         };
     inspect_loose_resources(resources_dir, &mut modules, &mut findings);
 
-    let curr = ClaudeInventorySnapshot { app_version: version.clone(), modules };
+    let curr = ClaudeInventorySnapshot {
+        app_version: version.clone(),
+        modules,
+    };
     let newly_added_modules = prev.map(|p| diff_inventory(p, &curr)).unwrap_or_default();
     let new_set: BTreeSet<&str> = newly_added_modules.iter().map(String::as_str).collect();
     let mut flagged_paths = BTreeSet::new();
@@ -347,9 +380,16 @@ pub fn scan_claude_hidden_trackers(data_dir: &Path) -> ClaudeHiddenRadarReport {
         };
     };
     let snap_path = data_dir.join(INVENTORY_SNAPSHOT_FILE);
-    let prev = fs::read(&snap_path).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    let (report, curr) =
-        build_report(&resources_dir, version, prev.as_ref(), &hosts_text, port_7890_open);
+    let prev = fs::read(&snap_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let (report, curr) = build_report(
+        &resources_dir,
+        version,
+        prev.as_ref(),
+        &hosts_text,
+        port_7890_open,
+    );
     if report.asar_scanned {
         let _ = save_snapshot_atomic(&snap_path, &curr);
     }

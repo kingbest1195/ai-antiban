@@ -84,7 +84,9 @@ pub struct ClientSignalsV1 {
 /// Errors produced when validating or anti-downgrade checking `ClientSignalsV1`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ClientSignalsError {
-    #[error("Unsupported client signals schema_version: {0} (expected >= {CLIENT_SIGNALS_SCHEMA_VERSION})")]
+    #[error(
+        "Unsupported client signals schema_version: {0} (expected >= {CLIENT_SIGNALS_SCHEMA_VERSION})"
+    )]
     UnsupportedSchemaVersion(u32),
     #[error("Invalid generated_at_utc timestamp: {0}")]
     InvalidTimestamp(String),

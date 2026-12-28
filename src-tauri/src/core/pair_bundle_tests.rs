@@ -99,7 +99,8 @@ fn normalizes_all_12_canonical_schemes_and_aliases() {
 fn validates_all_supported_route_schemes_and_blocks_private_hosts() {
     let valid_zastava = format!(
         "zastava://{}",
-        URL_SAFE_NO_PAD.encode(r#"{"v":2,"entry":[{"proto":"https","host":"93.184.216.34","port":443}]}"#)
+        URL_SAFE_NO_PAD
+            .encode(r#"{"v":2,"entry":[{"proto":"https","host":"93.184.216.34","port":443}]}"#)
     );
     let valid_keys = [
         valid_zastava.as_str(),
@@ -117,7 +118,10 @@ fn validates_all_supported_route_schemes_and_blocks_private_hosts() {
         "awg://privkey@93.184.216.34:51820?jc=4",
     ];
     for key in valid_keys {
-        assert!(validate_route_key_security(key).is_ok(), "expected ok: {key}");
+        assert!(
+            validate_route_key_security(key).is_ok(),
+            "expected ok: {key}"
+        );
     }
     let ok_vmess = vmess_key("93.184.216.34");
     assert!(validate_route_key_security(&ok_vmess).is_ok());
@@ -162,7 +166,10 @@ fn zlib_rfc1950_roundtrip_and_zip_bomb_protection() {
         enc.write_all(&chunk).unwrap();
     }
     let bomb = enc.finish().unwrap();
-    assert!(bomb.len() < 16 * 1024, "test fixture should compress tightly");
+    assert!(
+        bomb.len() < 16 * 1024,
+        "test fixture should compress tightly"
+    );
     assert_eq!(
         decode_pair_bundle_zlib(&bomb),
         Err(PairBundleError::PayloadTooLarge)
@@ -208,8 +215,14 @@ fn pair_uri_format_parse_roundtrip_and_rejects_pin() {
     assert!(uri.starts_with("zastava://pair?v=2&"));
     assert!(!uri.contains("pin="));
     let query = uri.split_once('?').unwrap().1;
-    let pk_val = query.split('&').find_map(|kv| kv.strip_prefix("pk=")).unwrap();
-    let nonce_val = query.split('&').find_map(|kv| kv.strip_prefix("nonce=")).unwrap();
+    let pk_val = query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("pk="))
+        .unwrap();
+    let nonce_val = query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("nonce="))
+        .unwrap();
     for b64u in [pk_val, nonce_val] {
         assert!(!b64u.contains('='));
         assert!(!b64u.contains('+'));
@@ -219,7 +232,10 @@ fn pair_uri_format_parse_roundtrip_and_rejects_pin() {
 
     // Explicitly reject any URI containing pin=
     let with_pin = format!("{uri}&pin=123456");
-    assert_eq!(parse_pair_uri(&with_pin), Err(PairBundleError::PinNotAllowedInUri));
+    assert_eq!(
+        parse_pair_uri(&with_pin),
+        Err(PairBundleError::PinNotAllowedInUri)
+    );
     let with_upper_pin = format!("{uri}&PIN=123456");
     assert_eq!(
         parse_pair_uri(&with_upper_pin),
@@ -255,14 +271,9 @@ fn lan_pair_v2_e2e_crypto_roundtrip_and_tamper_checks() {
     let server = generate_ephemeral_x25519().unwrap();
     let client = generate_ephemeral_x25519().unwrap();
     let server_pk = server.public_key;
-    let req = build_pair_exchange_request(
-        &client.public_key,
-        &server_pk,
-        &pin,
-        &nonce,
-        &client_nonce,
-    )
-    .unwrap();
+    let req =
+        build_pair_exchange_request(&client.public_key, &server_pk, &pin, &nonce, &client_nonce)
+            .unwrap();
     let resp = seal_pair_exchange_response(
         server.private_key,
         &server_pk,
@@ -286,7 +297,11 @@ fn lan_pair_v2_e2e_crypto_roundtrip_and_tamper_checks() {
     assert_eq!(opened, bundle);
 
     // 2. Wrong PIN rejected by constant-time HMAC check
-    let wrong_pin = if &*pin == "000000" { "111111" } else { "000000" };
+    let wrong_pin = if &*pin == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
     let server2 = generate_ephemeral_x25519().unwrap();
     let client2 = generate_ephemeral_x25519().unwrap();
     let req_bad_pin = build_pair_exchange_request(

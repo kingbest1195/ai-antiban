@@ -189,8 +189,7 @@ pub fn evaluate_reset_radar_step(
         };
     }
 
-    let prev_high =
-        prev_used_pct.is_some_and(|p| p.is_finite() && p >= RESET_RADAR_PREV_MIN_PCT);
+    let prev_high = prev_used_pct.is_some_and(|p| p.is_finite() && p >= RESET_RADAR_PREV_MIN_PCT);
     if prev_high && used_pct <= RESET_RADAR_CURR_MAX_PCT && is_early {
         let key = dedup_key(
             &obs.provider,

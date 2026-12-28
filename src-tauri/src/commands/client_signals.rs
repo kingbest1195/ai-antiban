@@ -27,10 +27,7 @@ pub struct ClientSignalsResponse {
     pub active_reset_waves: Vec<ResetWaveNotice>,
 }
 
-async fn build_response(
-    state: &AppContext,
-    mut signals: ClientSignalsV1,
-) -> ClientSignalsResponse {
+async fn build_response(state: &AppContext, mut signals: ClientSignalsV1) -> ClientSignalsResponse {
     let ios_pair_forced = is_ios_pair_forced();
     apply_dev_overrides(&mut signals);
     let active_reset_waves = signals.active_reset_waves(Utc::now());
@@ -86,9 +83,7 @@ pub async fn refresh_client_signals(
 
 /// Persists `v51.ios_launch_notice_dismissed = true`.
 #[tauri::command]
-pub async fn dismiss_ios_launch_notice(
-    state: tauri::State<'_, AppContext>,
-) -> Result<(), String> {
+pub async fn dismiss_ios_launch_notice(state: tauri::State<'_, AppContext>) -> Result<(), String> {
     state
         .set_ios_launch_notice_dismissed(true)
         .await
