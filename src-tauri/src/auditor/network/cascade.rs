@@ -322,6 +322,7 @@ impl NetworkResolver {
         let mut tls_mitm_hosts: Vec<String> = Vec::new();
         let mut geo_other_errors = 0usize;
         let mut no_meta_fallback: Option<NetworkTelemetry> = None;
+        let mut best_meta_without_tz: Option<NetworkTelemetry> = None;
         let mut set: tokio::task::JoinSet<(&'static str, Result<NetworkTelemetry, GeoQueryError>)> =
             tokio::task::JoinSet::new();
 
@@ -365,17 +366,43 @@ impl NetworkResolver {
                 joined = set.join_next(), if !set.is_empty() => {
                     match joined {
                         Some(Ok((_name, Ok(mut t)))) if t.has_provider_metadata() => {
-                            if t.timezone.is_none()
-                                && let Some(tz) = no_meta_fallback.as_ref().and_then(|f| f.timezone.clone())
+                            if let Some(mut best) = best_meta_without_tz.take() {
+                                if let Some(tz) = t.timezone.take() {
+                                    best.timezone = Some(tz);
+                                    return Ok(CascadeSuccess {
+                                        telemetry: best,
+                                        meta_blocked_by_tls_mitm: false,
+                                    });
+                                }
+                                best_meta_without_tz = Some(best);
+                            } else if t.timezone.is_some() {
+                                return Ok(CascadeSuccess {
+                                    telemetry: t,
+                                    meta_blocked_by_tls_mitm: false,
+                                });
+                            } else if let Some(tz) = no_meta_fallback
+                                .as_ref()
+                                .and_then(|f| f.timezone.clone())
                             {
                                 t.timezone = Some(tz);
+                                return Ok(CascadeSuccess {
+                                    telemetry: t,
+                                    meta_blocked_by_tls_mitm: false,
+                                });
+                            } else {
+                                best_meta_without_tz = Some(t);
                             }
-                            return Ok(CascadeSuccess {
-                                telemetry: t,
-                                meta_blocked_by_tls_mitm: false,
-                            });
                         }
                         Some(Ok((_name, Ok(t)))) => {
+                            if let Some(tz) = t.timezone.as_ref()
+                                && let Some(mut best) = best_meta_without_tz.take()
+                            {
+                                best.timezone = Some(tz.clone());
+                                return Ok(CascadeSuccess {
+                                    telemetry: best,
+                                    meta_blocked_by_tls_mitm: false,
+                                });
+                            }
                             if no_meta_fallback.is_none() {
                                 no_meta_fallback = Some(t);
                             }
@@ -406,6 +433,13 @@ impl NetworkResolver {
                     next_idx += 1;
                 }
             }
+        }
+
+        if let Some(t) = best_meta_without_tz {
+            return Ok(CascadeSuccess {
+                telemetry: t,
+                meta_blocked_by_tls_mitm: false,
+            });
         }
 
         if let Some(t) = no_meta_fallback {

@@ -1,6 +1,5 @@
 //! Route (key) management commands. Responses never contain passwords or raw keys.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -201,41 +200,6 @@ pub async fn set_route_enabled(
     let data = state.get_data().await;
     sync_route_change_runtime(&data, Some(&app)).await;
     Ok(snapshot(&state).await)
-}
-
-fn detect_external_vpn_alongside_tun() -> bool {
-    if !crate::sysproxy::os_effects_enabled() {
-        return false;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
-            &crate::sysproxy::platform::RealPlatform,
-        );
-        let non_zastava_utun =
-            crate::sysproxy::platform::detect_non_zastava_utun_default_route(None);
-        crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
-            &names,
-            temp_dns,
-            non_zastava_utun.as_deref(),
-        )
-        .is_some()
-    }
-    #[cfg(target_os = "windows")]
-    {
-        crate::win_native::network::get_adapters_addresses()
-            .ok()
-            .is_some_and(|adapters| {
-                crate::proxy::server::vpn_conflict::detect_windows_vpn_conflict_for_tunnel(
-                    &adapters, true,
-                )
-                .is_some()
-            })
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        false
-    }
 }
 
 pub async fn bind_provider_route_core(
@@ -500,166 +464,10 @@ pub async fn test_route(
     }
 }
 
-async fn evaluate_route_exit_reputation(
-    auditor: &auditor::Auditor,
-    route: &routing::Route,
-    tel: &auditor::NetworkTelemetry,
-) -> auditor::CheckResult {
-    let asns = auditor.rules.dangerous_asns.read().await.clone();
-    let tor_probe: Arc<dyn auditor::seams::IpProbe> =
-        match auditor.resolver.client_for_route(route).await {
-            Some(c) => Arc::new(auditor::seams::ClientIpProbe(c)),
-            None => auditor.env_probe_for_routes(),
-        };
-    let tor = auditor::lookup_tor(&auditor.resolver.check_cache().tor, &*tor_probe, &tel.ip).await;
-    auditor::evaluate_ip_reputation(
-        &auditor::ExitIdentity {
-            ip: &tel.ip,
-            country_code: &tel.country_code,
-            asn: tel.asn,
-            isp: tel.isp.as_deref(),
-            org: tel.org.as_deref(),
-        },
-        &asns,
-        tor,
-        false,
-    )
-}
+#[path = "routes_helpers.rs"]
+mod helpers;
+use helpers::{detect_external_vpn_alongside_tun, evaluate_route_exit_reputation};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tunnel::backend::TunnelStatusCallback;
-    use crate::tunnel::{
-        TunnelActiveBackend, TunnelBackend, TunnelCapabilities, TunnelConfig, TunnelError,
-        TunnelFuture, TunnelLifecycleState, TunnelStatus,
-    };
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct MockTunBackend {
-        stopped: AtomicUsize,
-        fail_stop: std::sync::atomic::AtomicBool,
-    }
-
-    impl TunnelBackend for MockTunBackend {
-        fn capabilities(&self) -> TunnelCapabilities {
-            TunnelCapabilities {
-                supports_tun: true,
-                supports_mixed_port: true,
-                signing_gate_reason: None,
-            }
-        }
-        fn start<'a>(&'a self, _: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn reload<'a>(&'a self, _: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn reset_connections<'a>(
-            &'a self,
-            _: &'a [String],
-        ) -> TunnelFuture<'a, Result<usize, TunnelError>> {
-            Box::pin(async { Ok(0) })
-        }
-        fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
-            self.stopped.fetch_add(1, Ordering::SeqCst);
-            let fail = self.fail_stop.load(Ordering::SeqCst);
-            Box::pin(async move {
-                if fail {
-                    Err(TunnelError::ClashApiError("stop failed".to_string()))
-                } else {
-                    Ok(())
-                }
-            })
-        }
-        fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
-            let st = TunnelStatus {
-                state: TunnelLifecycleState::Running,
-                active_backend: TunnelActiveBackend::TunGated,
-                tun_elevated: true,
-                mixed_port: Some(49421),
-                ..TunnelStatus::default()
-            };
-            Box::pin(async move { Ok(st) })
-        }
-        fn select_node<'a>(
-            &'a self,
-            _: &'a str,
-            _: &'a str,
-        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn set_status_callback(&self, _: TunnelStatusCallback) {}
-    }
-
-    #[tokio::test]
-    async fn bind_direct_route_allows_with_external_tun_and_stops_conflicting_tun_mode() {
-        let state = crate::state::AppState::new_in_memory();
-        let guard = proxy::NetworkGuard::new();
-        let backend = Arc::new(MockTunBackend {
-            stopped: AtomicUsize::new(0),
-            fail_stop: std::sync::atomic::AtomicBool::new(false),
-        });
-        let runtime = crate::commands::tunnel::TunnelRuntime::with_backend(backend.clone());
-
-        // Without external VPN/TUN -> fail-closed rejection, backend NOT stopped.
-        let err = bind_provider_route_core_with_vpn_probe(
-            "anthropic",
-            Some(routing::DIRECT_ROUTE_ID),
-            &state,
-            &guard,
-            &runtime,
-            || false,
-        )
-        .await
-        .unwrap_err();
-        assert!(err.contains("домашнего IP"));
-        assert_eq!(backend.stopped.load(Ordering::SeqCst), 0);
-
-        // If stop() fails while switching to DIRECT_ROUTE_ID, route state must NOT be mutated.
-        backend.fail_stop.store(true, Ordering::SeqCst);
-        let stop_err = bind_provider_route_core_with_vpn_probe(
-            "anthropic",
-            Some(routing::DIRECT_ROUTE_ID),
-            &state,
-            &guard,
-            &runtime,
-            || true,
-        )
-        .await
-        .unwrap_err();
-        assert!(stop_err.contains("stop failed"));
-        assert_eq!(backend.stopped.load(Ordering::SeqCst), 1);
-        assert!(
-            !state
-                .get_data()
-                .await
-                .provider_routes
-                .contains_key("anthropic")
-        );
-
-        // With external VPN/TUN (e.g. Happ) -> allowed and stops conflicting tun_mode backend.
-        backend.fail_stop.store(false, Ordering::SeqCst);
-        bind_provider_route_core_with_vpn_probe(
-            "anthropic",
-            Some(routing::DIRECT_ROUTE_ID),
-            &state,
-            &guard,
-            &runtime,
-            || true,
-        )
-        .await
-        .unwrap();
-        assert_eq!(backend.stopped.load(Ordering::SeqCst), 2);
-        assert_eq!(
-            state
-                .get_data()
-                .await
-                .provider_routes
-                .get("anthropic")
-                .map(String::as_str),
-            Some(routing::DIRECT_ROUTE_ID)
-        );
-        assert!(!state.get_data().await.v50.tunnel_active_primary);
-    }
-}
+#[path = "routes_tests.rs"]
+mod tests;

@@ -49,7 +49,7 @@ export const CMD_3XUI_IPV6: GuideCommand = {
 
 export const CMD_TZ_MAC: GuideCommand = {
   id: "cmd-settimezone-mac",
-  command: "sudo systemsetup -settimezone Europe/Amsterdam",
+  command: "sudo systemsetup -settimezone <ВАШ_ЧАСОВОЙ_ПОЯС>",
   label: "Команда смены TZ в macOS",
 };
 

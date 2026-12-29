@@ -50,7 +50,15 @@ function TimezoneCard() {
 
   // Вызовы api те же, что в прежнем GuideViewer: syncAiAgentsTimezone и openOsDatetimeSettings.
   const syncTz = async () => {
-    const tz = currentTimezone || "Europe/London";
+    const tz = currentTimezone;
+    if (!tz) {
+      onToast?.(
+        copy.toast.tzError,
+        "Не удалось определить часовой пояс IP — обновите проверку",
+        "error",
+      );
+      return;
+    }
     setSyncing(true);
     try {
       // Явное нажатие кнопки: сначала включаем подмену, иначе зона только сохранится.
@@ -84,7 +92,7 @@ function TimezoneCard() {
           {synced ? t.synced : syncing ? t.syncing : t.syncButton}
         </Button>
         <p className="guides-note">
-          <Rich text={t.wayAText(currentTimezone || "Europe/London")} />
+          <Rich text={t.wayAText(currentTimezone || "<ВАШ_ЧАСОВОЙ_ПОЯС>")} />
         </p>
       </section>
 

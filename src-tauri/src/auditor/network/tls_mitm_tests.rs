@@ -165,3 +165,59 @@ async fn full_mitm_skips_redundant_dualstack_cascade_retry() {
     assert_eq!(h0.load(Ordering::SeqCst), 1);
     assert_eq!(h3.load(Ordering::SeqCst), 1);
 }
+
+async fn spawn_delayed_json_server(
+    body: &'static str,
+    delay: std::time::Duration,
+) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://127.0.0.1:{port}/"), hits)
+}
+
+#[tokio::test]
+async fn cascade_backfills_tz_when_freeipapi_returns_meta_without_tz_first() {
+    let resolver = NetworkResolver::new();
+    // 0: ipwho.is — arrives slightly later with US timezone
+    let (u0, _h0) = spawn_delayed_json_server(
+        r#"{"ip":"198.51.100.77","country_code":"US","connection":{"asn":396356,"org":"Latitude.sh"},"timezone":{"id":"America/New_York"}}"#,
+        std::time::Duration::from_millis(1100),
+    )
+    .await;
+    // 1: ipinfo.io — slow/error (empty 200 won't have meta/tz)
+    let (u1, _h1) = spawn_delayed_json_server(r#"{}"#, std::time::Duration::from_millis(50)).await;
+    // 2: freeipapi.com — fast, returns org Latitude.sh + multi-TZ list (pick_freeipapi_timezone -> None)
+    let (u2, _h2) = spawn_delayed_json_server(
+        r#"{"ipAddress":"198.51.100.77","countryCode":"US","asn":"396356","asnOrganization":"Latitude.sh","timeZones":["America/Adak","America/New_York"]}"#,
+        std::time::Duration::from_millis(10),
+    )
+    .await;
+    let (cf_url, _cf_h) = spawn_trace_server("fl=1\nip=198.51.100.77\nloc=US\n").await;
+
+    let tel = resolver
+        .resolve_direct_with_urls_for_test(false, [&u0, &u1, &u2, &cf_url])
+        .await
+        .expect("cascade should succeed");
+    assert_eq!(tel.country_code, "US");
+    assert_eq!(tel.org.as_deref(), Some("Latitude.sh"));
+    assert_eq!(tel.timezone.as_deref(), Some("America/New_York"));
+}

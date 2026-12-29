@@ -187,5 +187,8 @@ describe("GuidesV4Screen", () => {
     expect(osHtml).not.toContain("DoH");
     expect(osHtml).not.toContain("Link-Local");
     expect(osHtml).not.toContain("часы macOS");
+    expect(osHtml).toContain("&lt;ВАШ_ЧАСОВОЙ_ПОЯС&gt;");
+    expect(osHtml).not.toContain("Europe/London");
+    expect(osHtml).not.toContain("Europe/Amsterdam");
   });
 });

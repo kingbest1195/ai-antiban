@@ -61,7 +61,7 @@ export function GuidesV4OsTab({
           <div className="zs-guides-v4__step-body">
             <p className="zs-row__title zs-guides-v4__step-title">{t.steps.timezone.title}</p>
             <p className="za-lead">
-              <Rich text={t.steps.timezone.text(currentTimezone || "Europe/London")} />
+              <Rich text={t.steps.timezone.text(currentTimezone || "<ВАШ_ЧАСОВОЙ_ПОЯС>")} />
             </p>
             <p className="guides-note">{t.steps.timezone.note}</p>
             <div className="zs-guides-v4__actions zs-guides-v4__actions--row">

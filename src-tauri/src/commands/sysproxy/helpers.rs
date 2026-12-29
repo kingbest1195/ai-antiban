@@ -67,9 +67,49 @@ pub(super) async fn detect_safe_provider_timezone(
     Ok(None)
 }
 
-/// The zone to put into the AI tools' environment, for `enabled == true`: the stored one, or - when
-/// none is stored - the zone of the first healthy provider's exit IP (kept in the state), unless
-/// the exit country is blocked. `None` when the switch is off or no zone is known.
+async fn cached_live_exit_tz_state(
+    data: &state::AppStateData,
+    auditor: &auditor::Auditor,
+) -> (Option<String>, bool) {
+    let mut saw_live_exit = false;
+    for pid in [
+        auditor::ProviderId::Anthropic,
+        auditor::ProviderId::Openai,
+        auditor::ProviderId::Gemini,
+        auditor::ProviderId::Antigravity,
+    ] {
+        if data.is_provider_disabled(pid.as_str()) {
+            continue;
+        }
+        let tel = match crate::routing::select_route(data, pid.as_str()) {
+            crate::routing::RouteSelection::Route(r) => {
+                auditor.resolver.last_known_telemetry_for_route(&r).await
+            }
+            crate::routing::RouteSelection::Direct => {
+                auditor.resolver.last_known_direct_telemetry().await
+            }
+            _ => None,
+        };
+        if let Some(t) = tel.as_ref() {
+            saw_live_exit = true;
+            if let Some(clean) = extract_safe_telemetry_tz(t) {
+                return (Some(clean), true);
+            }
+        }
+    }
+    if let Some(t) = auditor.resolver.last_known_direct_telemetry().await {
+        saw_live_exit = true;
+        if let Some(clean) = extract_safe_telemetry_tz(&t) {
+            return (Some(clean), true);
+        }
+    }
+    (None, saw_live_exit)
+}
+
+/// The zone to put into the AI tools' environment, for `enabled == true`: prefers the zone of
+/// the first healthy provider's live exit IP (persisted in state), falling back to the stored
+/// zone only when no live exit telemetry is present. Returns `None` when disabled, when the
+/// live exit is in a blocked country, or when no zone is known.
 pub(super) async fn sync_tz_for(
     enabled: bool,
     state: &state::AppState,
@@ -78,17 +118,22 @@ pub(super) async fn sync_tz_for(
     if !enabled {
         return None;
     }
-    if let Some(tz) = state.get_data().await.synced_ai_timezone.as_deref()
-        && let Some(clean) = sysproxy::sanitize_timezone(tz)
-    {
-        return Some(clean);
+    match detect_safe_provider_timezone(state, auditor).await {
+        Ok(Some(detected)) => {
+            let _ = state.set_synced_ai_timezone(Some(detected.clone())).await;
+            return Some(detected);
+        }
+        Err(_) => return None,
+        Ok(None) => {}
     }
-    let detected = detect_safe_provider_timezone(state, auditor)
-        .await
-        .ok()
-        .flatten()?;
-    let _ = state.set_synced_ai_timezone(Some(detected.clone())).await;
-    Some(detected)
+    let data = state.get_data().await;
+    let (_, saw_live_exit) = cached_live_exit_tz_state(&data, auditor).await;
+    if saw_live_exit {
+        return None;
+    }
+    data.synced_ai_timezone
+        .as_deref()
+        .and_then(sysproxy::sanitize_timezone)
 }
 
 pub(super) async fn enable_sysproxy_with(
@@ -196,7 +241,10 @@ pub(super) async fn resolve_os_tz_target(
         Ok(None) => {}
     }
 
-    if let Some(stored) = state.get_data().await.synced_ai_timezone
+    let data = state.get_data().await;
+    let (_, saw_live_exit) = cached_live_exit_tz_state(&data, auditor).await;
+    if !saw_live_exit
+        && let Some(stored) = data.synced_ai_timezone
         && let Ok(clean) = os_tz::validate_iana_tz(&stored)
         && !auditor::os_env::is_russian_or_belarusian_timezone(&clean)
     {
@@ -307,39 +355,19 @@ pub(super) async fn resolve_os_tz_target_cached(
         return Some(tz);
     }
     let data = state.get_data().await;
-    if let Some(tz) = data
-        .synced_ai_timezone
+    let (live_tz, saw_live_exit) = cached_live_exit_tz_state(&data, auditor).await;
+    if live_tz.is_some() {
+        return live_tz;
+    }
+    if saw_live_exit {
+        return None;
+    }
+    data.synced_ai_timezone
         .as_deref()
         .and_then(|s| os_tz::validate_iana_tz(s).ok())
-    {
-        return Some(tz);
-    }
-    for pid in [
-        auditor::ProviderId::Anthropic,
-        auditor::ProviderId::Openai,
-        auditor::ProviderId::Gemini,
-        auditor::ProviderId::Antigravity,
-    ] {
-        if data.is_provider_disabled(pid.as_str()) {
-            continue;
-        }
-        let tel = match crate::routing::select_route(&data, pid.as_str()) {
-            crate::routing::RouteSelection::Route(r) => {
-                auditor.resolver.last_known_telemetry_for_route(&r).await
-            }
-            crate::routing::RouteSelection::Direct => {
-                auditor.resolver.last_known_direct_telemetry().await
-            }
-            _ => None,
-        };
-        if let Some(clean) = tel.as_ref().and_then(extract_safe_telemetry_tz) {
-            return Some(clean);
-        }
-    }
-    auditor
-        .resolver
-        .last_known_direct_telemetry()
-        .await
-        .as_ref()
-        .and_then(extract_safe_telemetry_tz)
+        .filter(|clean| !auditor::os_env::is_russian_or_belarusian_timezone(clean))
 }
+
+#[cfg(test)]
+#[path = "helpers_tests.rs"]
+mod helpers_tests;

@@ -614,3 +614,43 @@ async fn preflight_claude_autostart_warns_only_for_claude_and_rolls_back() {
     let mac_s5 = mac_report.steps.iter().find(|s| s.step == 5).unwrap();
     assert!(!mac_s5.summary.contains("автозапуск"), "{mac_s5:?}");
 }
+
+#[tokio::test]
+async fn preflight_autofix_does_not_default_unknown_country_to_amsterdam() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    let state = AppState::load_or_default(data.join("state.json"));
+    let env = FakePreflightEnv::new(&home, &data, None);
+    let auditor = clean_us_auditor().await;
+    let mut steps = vec![crate::core::preflight::PreflightStepResult {
+        step: 3,
+        id: "timezone".to_string(),
+        title: "Часовой пояс".to_string(),
+        status: PreflightStepStatus::Warning,
+        summary: "Не совпадает".to_string(),
+        auto_fixed: false,
+        action_hint: None,
+    }];
+    let ctx = super::autofix::PreflightCtx {
+        target: PreflightTargetAi::Claude,
+        sync_os_tz: true,
+        pac_url: None,
+        exit_tz: None,
+        exit_country: Some("DE"),
+        now_unix: 1_700_000_000,
+    };
+
+    let applied =
+        super::autofix::apply_preflight_autofixes(&env, &ctx, &data, &state, &auditor, &mut steps)
+            .await;
+    assert_eq!(
+        env.tz_platform.current_iana_timezone().unwrap(),
+        "Europe/Moscow"
+    );
+    assert_eq!(steps[0].status, PreflightStepStatus::Warning);
+    assert!(!steps[0].auto_fixed);
+    let _ = applied;
+}

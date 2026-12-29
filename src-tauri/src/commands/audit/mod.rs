@@ -451,3 +451,6 @@ mod recovery_tests;
 #[cfg(test)]
 #[path = "../audit_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "../audit_tests_extra.rs"]
+mod tests_extra;

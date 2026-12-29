@@ -159,10 +159,10 @@ pub async fn apply_preflight_autofixes(
             .map(str::trim)
             .filter(|z| !z.is_empty() && !is_russian_or_belarusian_timezone(z))
             .map(str::to_string)
-            .or_else(|| (ctx.exit_country == Some("US")).then(|| "America/New_York".to_string()))
-            .or_else(|| {
-                (ctx.exit_country.is_some_and(|c| c != "RU" && c != "BY"))
-                    .then(|| "Europe/Amsterdam".to_string())
+            .or_else(|| match ctx.exit_country {
+                Some("US") => Some("America/New_York".to_string()),
+                Some("NL") => Some("Europe/Amsterdam".to_string()),
+                _ => None,
             });
         if let Some(tz) = target_tz
             && os_tz::validate_iana_tz(&tz).is_ok()

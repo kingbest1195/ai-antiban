@@ -444,67 +444,22 @@ impl NetworkGuard {
             } else {
                 false
             };
-            if existing_alert_emitted && let Some(ref alert_id) = existing_id {
-                if has_newly_report {
-                    self.enrich_ready_alert_locked(
-                        env,
-                        inner,
-                        old_baseline,
-                        new_ip,
-                        alert_id,
-                        &summary,
-                        &already_blocked,
-                        &newly_affected,
-                        cooldown_reason.as_deref(),
-                        t0,
-                    )
-                    .await;
-                    if pause_cleared {
-                        self.emit_pause_status();
-                    }
-                } else {
-                    self.enrich_failed_alert_locked(
-                        env,
-                        inner,
-                        old_baseline,
-                        new_ip,
-                        alert_id,
-                        &already_blocked,
-                        &newly_affected,
-                        &summary.healthy_providers,
-                        t0,
-                    )
-                    .await;
-                }
-            } else if has_newly_report {
-                self.emit_ready_network_alert_locked(
-                    env,
-                    inner,
-                    old_baseline,
-                    new_ip,
-                    &summary,
-                    &already_blocked,
-                    &newly_affected,
-                    existing_id,
-                    None,
-                    cooldown_reason.as_deref(),
-                    t0,
-                )
-                .await;
-            } else {
-                self.emit_failed_network_alert_locked(
-                    env,
-                    inner,
-                    old_baseline,
-                    new_ip,
-                    &already_blocked,
-                    &newly_affected,
-                    &summary.healthy_providers,
-                    existing_id,
-                    t0,
-                )
-                .await;
-            }
+            self.dispatch_network_alert_locked(
+                env,
+                inner,
+                old_baseline,
+                new_ip,
+                existing_alert_emitted,
+                existing_id,
+                has_newly_report,
+                pause_cleared,
+                &summary,
+                &already_blocked,
+                &newly_affected,
+                cooldown_reason.as_deref(),
+                t0,
+            )
+            .await;
         }
     }
 }

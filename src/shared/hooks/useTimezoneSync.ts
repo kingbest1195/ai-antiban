@@ -195,7 +195,15 @@ export function useTimezoneSync({ activeReport, runFullAudit, showToast, startup
 
   const handleSyncTz = useCallback(
     async (tzOverride?: string) => {
-      const tz = tzOverride || activeReport?.telemetry?.timezone || "Europe/Amsterdam";
+      const tz = tzOverride || activeReport?.telemetry?.timezone;
+      if (!tz) {
+        showToast(
+          t.timezone.error,
+          "Не удалось определить часовой пояс IP — обновите проверку",
+          "error",
+        );
+        return;
+      }
       setSyncingTz(true);
       try {
         // Явное нажатие кнопки: сначала включаем подмену, иначе зона только сохранится.

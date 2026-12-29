@@ -130,6 +130,8 @@ mod profile_library_tests;
 mod routing_import_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bypass;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fakes;
