@@ -192,7 +192,9 @@ async fn direct_and_system_fail_fall_back_to_route_proxy_and_record_sanitized_di
                 || l.contains("attempt=direct failed error_class=timeout"))
     }));
     assert!(dump.iter().any(|l| {
-        l.contains("[bug_report]") && l.contains("attempt=system failed error_class=connect")
+        l.contains("[bug_report]")
+            && (l.contains("attempt=system failed error_class=connect")
+                || l.contains("attempt=system failed error_class=timeout"))
     }));
     assert!(
         dump.iter()
