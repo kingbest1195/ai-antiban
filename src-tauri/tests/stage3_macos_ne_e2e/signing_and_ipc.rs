@@ -31,7 +31,7 @@ async fn e2e_5_tampered_mihomo_blocks_apple_ne_tunnel_and_engages_fail_closed() 
         .with_gate_probe(signed_gate())
         .with_controller(ne_ctrl.clone());
 
-    let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
     let err = backend.start(&cfg).await.unwrap_err();
     assert!(matches!(err, TunnelError::IntegrityFailed(_)));
     assert!(
@@ -226,7 +226,7 @@ async fn e2e_8_zastava_ne_host_controller_bundle_id_reload_watchdog_and_fallback
         .with_expected_sha256(sha.clone())
         .with_gate_probe(signed_gate())
         .with_readiness_timeout(Duration::from_secs(2));
-    let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
     let _clash = super::unix_e2e::spawn_mock_mihomo_listeners(&cfg);
     missing_backend.start(&cfg).await.unwrap();
     let fb = missing_backend.status().await.unwrap();

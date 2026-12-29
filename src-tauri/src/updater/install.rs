@@ -86,10 +86,64 @@ pub fn validate_windows_rollback_compatibility(
     Ok(())
 }
 
+pub(super) const DOWNLOAD_MAX_ATTEMPTS: usize = 3;
+pub(super) const DOWNLOAD_RETRY_BACKOFFS: [Duration; 2] =
+    [Duration::from_millis(500), Duration::from_millis(1500)];
+
+/// Returns the backoff duration to sleep before retrying after a failed download attempt.
+/// Retries ONLY transient [`UpdateFailure::Network`] errors, up to [`DOWNLOAD_MAX_ATTEMPTS`].
+pub(super) fn next_download_retry_delay(
+    failure: &UpdateFailure,
+    failed_attempt_idx: usize,
+) -> Option<Duration> {
+    if !matches!(failure, UpdateFailure::Network) {
+        return None;
+    }
+    if failed_attempt_idx + 1 >= DOWNLOAD_MAX_ATTEMPTS {
+        return None;
+    }
+    Some(
+        DOWNLOAD_RETRY_BACKOFFS
+            .get(failed_attempt_idx)
+            .copied()
+            .unwrap_or(Duration::from_millis(1500)),
+    )
+}
+
+/// Runs a download closure with bounded retries on [`UpdateFailure::Network`] only.
+/// Non-network failures (`Signature`, `NoRelease`, `Install`, `InstallRestored`) return immediately.
+#[cfg(test)]
+pub(super) async fn download_with_retries<T, F, Fut, S, SFut>(
+    mut attempt_fn: F,
+    mut sleep_fn: S,
+) -> Result<T, UpdateFailure>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = Result<T, UpdateFailure>>,
+    S: FnMut(Duration) -> SFut,
+    SFut: std::future::Future<Output = ()>,
+{
+    let mut attempt = 0usize;
+    loop {
+        match attempt_fn(attempt).await {
+            Ok(value) => return Ok(value),
+            Err(failure) => {
+                let Some(delay) = next_download_retry_delay(&failure, attempt) else {
+                    return Err(failure);
+                };
+                attempt += 1;
+                sleep_fn(delay).await;
+            }
+        }
+    }
+}
+
 /// Download, verify, then install. Order is the safety contract of this module:
 ///
 /// 1. `update.download` fetches the package and verifies the minisign signature (the plugin
 ///    calls its own "download finished" callback BEFORE verifying, so it is not used here).
+///    Transient [`UpdateFailure::Network`] errors are retried up to [`DOWNLOAD_MAX_ATTEMPTS`]
+///    times with short backoff (`500ms` -> `1500ms`); signature and other errors fail immediately.
 /// 2. Only if that succeeded `protection_off` runs (system proxy is switched off).
 /// 3. Only then `install` runs.
 /// 4. If `install` fails, `protection_restore` runs once, so the still-running app is not left
@@ -99,7 +153,7 @@ pub fn validate_windows_rollback_compatibility(
 /// `protection_restore`, and installs nothing.
 pub async fn download_verify_install<C, D, I, R>(
     update: &Update,
-    on_chunk: C,
+    mut on_chunk: C,
     protection_off: D,
     install: I,
     protection_restore: R,
@@ -110,10 +164,20 @@ where
     I: FnOnce(&Update, &[u8]) -> tauri_plugin_updater::Result<()>,
     R: FnOnce() -> RestoreOutcome,
 {
-    let bytes = update
-        .download(on_chunk, || {})
-        .await
-        .map_err(|e| map_error(&e))?;
+    let mut attempt = 0usize;
+    let bytes = loop {
+        match update.download(&mut on_chunk, || {}).await {
+            Ok(bytes) => break bytes,
+            Err(e) => {
+                let failure = map_error(&e);
+                let Some(delay) = next_download_retry_delay(&failure, attempt) else {
+                    return Err(failure);
+                };
+                attempt += 1;
+                tokio::time::sleep(delay).await;
+            }
+        }
+    };
     protection_off();
     match install(update, &bytes) {
         Ok(()) => Ok(()),
@@ -459,4 +523,132 @@ async fn run_install_pipeline(
         message: result_message,
         will_restart: true,
     })
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[tokio::test]
+    async fn download_with_retries_succeeds_immediately_without_sleeping() {
+        let attempts = Rc::new(RefCell::new(Vec::new()));
+        let sleeps = Rc::new(RefCell::new(Vec::new()));
+        let a_ref = attempts.clone();
+        let s_ref = sleeps.clone();
+
+        let res = download_with_retries(
+            |idx| {
+                a_ref.borrow_mut().push(idx);
+                async { Ok(b"pkg".to_vec()) }
+            },
+            |d| {
+                s_ref.borrow_mut().push(d);
+                async {}
+            },
+        )
+        .await;
+
+        assert_eq!(res.unwrap(), b"pkg");
+        assert_eq!(*attempts.borrow(), vec![0]);
+        assert!(sleeps.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn download_with_retries_retries_network_errors_with_500ms_and_1500ms_backoff() {
+        let attempts = Rc::new(RefCell::new(Vec::new()));
+        let sleeps = Rc::new(RefCell::new(Vec::new()));
+        let a_ref = attempts.clone();
+        let s_ref = sleeps.clone();
+
+        let res = download_with_retries(
+            |idx| {
+                a_ref.borrow_mut().push(idx);
+                async move {
+                    if idx < 2 {
+                        Err(UpdateFailure::Network)
+                    } else {
+                        Ok(b"ok-on-3rd".to_vec())
+                    }
+                }
+            },
+            |d| {
+                s_ref.borrow_mut().push(d);
+                async {}
+            },
+        )
+        .await;
+
+        assert_eq!(res.unwrap(), b"ok-on-3rd");
+        assert_eq!(*attempts.borrow(), vec![0, 1, 2]);
+        assert_eq!(
+            *sleeps.borrow(),
+            vec![Duration::from_millis(500), Duration::from_millis(1500)]
+        );
+    }
+
+    #[tokio::test]
+    async fn download_with_retries_stops_after_three_network_failures() {
+        let attempts = Rc::new(RefCell::new(Vec::new()));
+        let sleeps = Rc::new(RefCell::new(Vec::new()));
+        let a_ref = attempts.clone();
+        let s_ref = sleeps.clone();
+
+        let res: Result<Vec<u8>, UpdateFailure> = download_with_retries(
+            |idx| {
+                a_ref.borrow_mut().push(idx);
+                async { Err(UpdateFailure::Network) }
+            },
+            |d| {
+                s_ref.borrow_mut().push(d);
+                async {}
+            },
+        )
+        .await;
+
+        assert_eq!(res, Err(UpdateFailure::Network));
+        assert_eq!(*attempts.borrow(), vec![0, 1, 2]);
+        assert_eq!(
+            *sleeps.borrow(),
+            vec![Duration::from_millis(500), Duration::from_millis(1500)]
+        );
+    }
+
+    #[tokio::test]
+    async fn download_with_retries_never_retries_non_network_failures() {
+        let non_network_cases = vec![
+            UpdateFailure::Signature,
+            UpdateFailure::NoRelease,
+            UpdateFailure::Install("unpack failed".to_string()),
+            UpdateFailure::InstallRestored("unpack failed".to_string()),
+        ];
+        for expected in non_network_cases {
+            let attempts = Rc::new(RefCell::new(0usize));
+            let sleeps = Rc::new(RefCell::new(Vec::new()));
+            let a_ref = attempts.clone();
+            let s_ref = sleeps.clone();
+            let err_clone = expected.clone();
+
+            let res: Result<Vec<u8>, UpdateFailure> = download_with_retries(
+                |_idx| {
+                    *a_ref.borrow_mut() += 1;
+                    let e = err_clone.clone();
+                    async move { Err(e) }
+                },
+                |d| {
+                    s_ref.borrow_mut().push(d);
+                    async {}
+                },
+            )
+            .await;
+
+            assert_eq!(res, Err(expected.clone()));
+            assert_eq!(*attempts.borrow(), 1, "must not retry {expected:?}");
+            assert!(
+                sleeps.borrow().is_empty(),
+                "must not sleep for {expected:?}"
+            );
+        }
+    }
 }

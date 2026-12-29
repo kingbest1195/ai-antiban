@@ -1,4 +1,4 @@
-import { Check, Eye, EyeOff, KeyRound, Laptop, Lock, ShieldCheck } from "lucide-react";
+import { Check, Eye, EyeOff, KeyRound, Laptop, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
@@ -8,9 +8,10 @@ import { AiMark, Flag, Menu, Tip, cx } from "../../ui";
 import type { AiMarkId } from "../../ui";
 import { getActiveAppExplainProps } from "../mascot";
 import type { ExplainTargetProps } from "../mascot";
-import type { OverviewHeroState } from "../shell-v4/types";
+import type { FloodTone, OverviewHeroState } from "../shell-v4/types";
 import { TunnelChannelPill } from "../tunnel";
 import { buildActiveAppsStripModel } from "./activeAppsModel";
+import type { UnifiedVerdictKind } from "./overviewHeroModel";
 import type { OverviewHeroSelectiveRoute } from "./OverviewHeroV4";
 import type { buildOverviewIpMenuItems } from "./overviewIpMenu";
 
@@ -26,6 +27,8 @@ const detectIsMac = () => typeof navigator === "undefined" || /Mac|iPhone|iPad|i
 
 export interface OverviewRouteDiagramProps {
   heroState: OverviewHeroState;
+  verdictKind?: UnifiedVerdictKind;
+  verdictTone?: FloodTone;
   currentIp: string;
   countryCode?: string | null;
   countryName?: string | null;
@@ -53,45 +56,67 @@ export interface OverviewRouteDiagramProps {
  * нижняя ветка f3 (1.6s) -> обычные сайты («напрямую»).
  */
 export function OverviewRouteDiagram({
-  heroState, currentIp, countryCode, countryName, pinned, strictPin, hideIpMode,
+  heroState, verdictKind, verdictTone, currentIp, countryCode, countryName, pinned, strictPin, hideIpMode,
   checksPassed, checksTotal, coverageSnapshot, tunnelStatus = null, selectiveRoute = null,
   dnsExemptNote = null, compact = false, menuItems, onToggleHideIp, onOpenApps, onOpenChecks, getExplainProps,
 }: OverviewRouteDiagramProps) {
-  const isDirectBypass = heroState === "force" || heroState === "off";
-  const isWaiting = heroState === "drop" || heroState === "wait" || heroState === "stopped";
-  const isMutedGate = heroState === "wait" || isDirectBypass || heroState === "stopped";
+  const effectiveKind: UnifiedVerdictKind | "ask" = verdictKind ?? heroState;
+  const isDirectBypass = effectiveKind === "force" || effectiveKind === "off";
+  const isDangerGate = effectiveKind === "drop" || effectiveKind === "sanctioned" || effectiveKind === "blocked" || verdictTone === "danger";
+  const isWarnGate = !isDangerGate && (effectiveKind === "paused" || effectiveKind === "partial" || effectiveKind === "cool" || verdictTone === "warn");
+  const isPausedOrBlocked = isDangerGate || effectiveKind === "paused";
+  const isWaiting = effectiveKind === "drop" || effectiveKind === "wait" || effectiveKind === "stopped" || isDangerGate || effectiveKind === "paused";
+  const isMutedGate = effectiveKind === "wait" || isDirectBypass || effectiveKind === "stopped";
   const shortCountry = stripCode(countryName) || (countryCode ? stripCode(formatCountryWithCode(countryCode)) : "");
   const gateLabel =
-    heroState === "drop" ? "Упал" : heroState === "wait" ? "Включаем" : heroState === "force" ? "Мимо"
-      : heroState === "off" ? "Выключен" : heroState === "stopped" ? "На паузе" : shortCountry || "Сервер";
+    effectiveKind === "drop" ? "Упал"
+      : effectiveKind === "sanctioned" ? (shortCountry || "Запрещено")
+        : effectiveKind === "blocked" ? "Опасен"
+          : effectiveKind === "paused" ? "На паузе"
+            : effectiveKind === "wait" ? "Включаем"
+              : effectiveKind === "force" ? "Мимо"
+                : effectiveKind === "off" ? "Выключен"
+                  : effectiveKind === "stopped" ? "На паузе"
+                    : effectiveKind === "partial" ? (shortCountry || "Частично")
+                      : shortCountry || "Сервер";
   const ipCaption =
-    heroState === "drop" ? "Ваш IP для ИИ, когда связь вернётся" : heroState === "wait" || heroState === "stopped"
-      ? "Ваш IP для ИИ" : isDirectBypass ? "ИИ видят ваш настоящий IP" : "ИИ видят этот IP";
+    effectiveKind === "drop" ? "Ваш IP для ИИ, когда связь вернётся"
+      : effectiveKind === "sanctioned" ? "Запрещённый адрес · смените сервер"
+        : effectiveKind === "blocked" ? "Опасный адрес · смените сервер"
+          : effectiveKind === "wait" || effectiveKind === "stopped" || effectiveKind === "paused" ? "Ваш IP для ИИ"
+            : isDirectBypass ? "ИИ видят ваш настоящий IP" : "ИИ видят этот IP";
   const pinText = !pinned ? "IP не закреплён" : strictPin ? "IP закреплён, строго" : "IP закреплён";
   const hasChecks = typeof checksTotal === "number" && checksTotal > 0;
   const passed = checksPassed ?? 0;
   const directBadge = selectiveRoute?.secondaryExitLabel === "Ваш VPN" ? "ваш VPN" : "напрямую";
   const directText = directBadge === "ваш VPN" ? "Банки, Госуслуги и остальные сайты" : "Банки, Госуслуги и обычные сайты";
-  const appsModel = buildActiveAppsStripModel({ coverageSnapshot, protectionOn: heroState !== "off", compact });
+  const appsModel = buildActiveAppsStripModel({ coverageSnapshot, protectionOn: effectiveKind !== "off", compact });
 
   return (
-    <section className="za5-pn" aria-label="Схема маршрута" data-testid="overview-route-diagram">
+    <section
+      className="za5-pn"
+      aria-label="Схема маршрута"
+      data-testid="overview-route-diagram"
+      data-route-tone={isDangerGate ? "danger" : isWarnGate ? "warn" : isMutedGate ? "muted" : "ok"}
+    >
       <div className="za5-pth">
         <div className="za5-nd za5-me">
           <span><Laptop size={21} strokeWidth={1.9} aria-hidden="true" /></span>
           <span>{detectIsMac() ? "Этот Mac" : "Этот ПК"}</span>
         </div>
-        <svg className={cx("za5-l za5-f1", isWaiting && "is-st", isDirectBypass && "is-bd")} aria-hidden="true">
+        <svg className={cx("za5-l za5-f1", isWaiting && "is-st", (isDirectBypass || isDangerGate) && "is-bd", isWarnGate && "is-wrn")} aria-hidden="true">
           <path d="M0 51C20 51 14 23 36 23H900" />
         </svg>
-        <div className={cx("za5-nd is-gt", heroState === "drop" && "is-bad", isMutedGate && "is-zz")}>
+        <div className={cx("za5-nd is-gt", isDangerGate && "is-bad", isWarnGate && "is-wrn", isMutedGate && "is-zz")}>
           <span>
-            <ShieldCheck size={21} strokeWidth={1.9} aria-hidden="true" />
-            {Boolean(countryCode) && !isMutedGate && <i className="za5-gfl"><Flag code={countryCode} size={22} /></i>}
+            {isDangerGate || isWarnGate
+              ? <ShieldAlert size={21} strokeWidth={1.9} aria-hidden="true" />
+              : <ShieldCheck size={21} strokeWidth={1.9} aria-hidden="true" />}
+            {Boolean(countryCode) && !isMutedGate && !isDangerGate && <i className="za5-gfl"><Flag code={countryCode} size={22} /></i>}
           </span>
           <span>{gateLabel}</span>
         </div>
-        <svg className={cx("za5-l za5-f2", isWaiting && "is-no", isDirectBypass && "is-bd")} aria-hidden="true">
+        <svg className={cx("za5-l za5-f2", isWaiting && "is-no", (isDirectBypass || isDangerGate) && "is-bd", isWarnGate && !isPausedOrBlocked && "is-wrn")} aria-hidden="true">
           <path d="M0 23H900" />
         </svg>
         <div className={cx("za5-ais", isWaiting && "is-dm")}>

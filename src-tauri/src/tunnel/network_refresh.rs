@@ -388,11 +388,55 @@ pub async fn resolve_proxy_node_ips(cfg: &TunnelConfig) -> BTreeSet<IpAddr> {
     out
 }
 
+fn resolve_route_snapshot(
+    prev: Option<&RouteSnapshot>,
+    cfg_primary_interface: Option<&str>,
+    next_iface: Option<String>,
+    next_ips: BTreeSet<IpAddr>,
+    is_wake: bool,
+) -> (RouteSnapshot, bool) {
+    match prev {
+        Some((pi, pips)) => {
+            let eff_iface = if !is_wake && next_iface.is_none() && pi.is_some() {
+                pi.clone()
+            } else {
+                next_iface
+            };
+            let eff_ips = if !is_wake && next_ips.is_empty() && !pips.is_empty() {
+                pips.clone()
+            } else {
+                next_ips
+            };
+            let changed =
+                has_route_inputs_changed(pi.as_deref(), pips, eff_iface.as_deref(), &eff_ips);
+            ((eff_iface, eff_ips), changed)
+        }
+        None => {
+            let eff_iface = if !is_wake && next_iface.is_none() && cfg_primary_interface.is_some() {
+                cfg_primary_interface.map(str::to_string)
+            } else {
+                next_iface
+            };
+            let changed = cfg_primary_interface != eff_iface.as_deref();
+            ((eff_iface, next_ips), changed)
+        }
+    }
+}
+
 /// Handles OS wake or debounced `NetworkChanged` without killing an alive elevated helper/NE.
 pub async fn handle_wake_or_network_change(
     backend: &std::sync::Arc<dyn TunnelBackend>,
     cfg: &TunnelConfig,
     reason: &str,
+) -> NetworkRefreshAction {
+    handle_wake_or_network_change_inner(backend, cfg, reason, None).await
+}
+
+async fn handle_wake_or_network_change_inner(
+    backend: &std::sync::Arc<dyn TunnelBackend>,
+    cfg: &TunnelConfig,
+    reason: &str,
+    detected_inputs: Option<(Option<String>, BTreeSet<IpAddr>)>,
 ) -> NetworkRefreshAction {
     let _guard = REFRESH_MUTEX.lock().await;
     let Ok(st) = backend.status().await else {
@@ -423,51 +467,67 @@ pub async fn handle_wake_or_network_change(
                     return NetworkRefreshAction::RestartRequired;
                 }
             }
-            let connections_closed =
-                close_all_clash_connections(cfg.controller_port, &cfg.controller_secret)
-                    .await
-                    .is_ok();
-            let dns_flushed = flush_os_dns_cache().is_ok();
-            let next_iface = detect_primary_physical_interface();
-            let next_ips = if cfg.mode == CoreTunnelMode::FullVpnExceptRu || !cfg.nodes.is_empty() {
-                resolve_proxy_node_ips(cfg).await
-            } else {
-                BTreeSet::new()
+            let (next_iface, next_ips) = match detected_inputs {
+                Some(inputs) => inputs,
+                None => {
+                    let iface = detect_primary_physical_interface();
+                    let ips =
+                        if cfg.mode == CoreTunnelMode::FullVpnExceptRu || !cfg.nodes.is_empty() {
+                            resolve_proxy_node_ips(cfg).await
+                        } else {
+                            BTreeSet::new()
+                        };
+                    (iface, ips)
+                }
             };
             let prev = LAST_ROUTE_SNAPSHOT
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            let changed = match prev {
-                Some((ref pi, ref pips)) => {
-                    has_route_inputs_changed(pi.as_deref(), pips, next_iface.as_deref(), &next_ips)
-                }
-                None => cfg.primary_interface != next_iface,
+            let ((eff_iface, eff_ips), changed) = resolve_route_snapshot(
+                prev.as_ref(),
+                cfg.primary_interface.as_deref(),
+                next_iface,
+                next_ips,
+                is_wake,
+            );
+            let (connections_closed, dns_flushed) = if is_wake || changed {
+                let closed =
+                    close_all_clash_connections(cfg.controller_port, &cfg.controller_secret)
+                        .await
+                        .is_ok();
+                let flushed = flush_os_dns_cache().is_ok();
+                (closed, flushed)
+            } else {
+                (false, false)
             };
             let mut reloaded = false;
             if changed {
                 let mut next_cfg = cfg.clone();
-                next_cfg.primary_interface = next_iface.clone();
+                next_cfg.primary_interface = eff_iface.clone();
                 if backend.reload(&next_cfg).await.is_ok() {
                     reloaded = true;
                     record_last_tunnel_config(&next_cfg);
                 }
             }
-            *LAST_ROUTE_SNAPSHOT
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some((next_iface.clone(), next_ips.clone()));
+            if is_wake || changed || prev.is_none() {
+                *LAST_ROUTE_SNAPSHOT
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    Some((eff_iface.clone(), eff_ips.clone()));
+            }
             crate::diagnostics::record(
                 "tunnel:refresh",
                 &format!(
                     "reason={reason} reloaded={reloaded} iface={} ips={} closed={connections_closed} dns={dns_flushed}",
-                    next_iface.as_deref().unwrap_or("none"),
-                    next_ips.len()
+                    eff_iface.as_deref().unwrap_or("none"),
+                    eff_ips.len()
                 ),
             );
             NetworkRefreshAction::Rebound {
                 reloaded,
-                primary_interface: next_iface,
-                resolved_ip_count: next_ips.len(),
+                primary_interface: eff_iface,
+                resolved_ip_count: eff_ips.len(),
                 connections_closed,
                 dns_flushed,
             }

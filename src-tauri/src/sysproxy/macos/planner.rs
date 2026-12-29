@@ -161,6 +161,9 @@ pub(super) struct Plan {
 
 /// The last set of VPN names that was announced, so the log line is not repeated every pass.
 static LAST_VPN_NOTE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The last set of skipped inactive/virtual services recorded in diagnostics,
+/// so periodic self-heal passes do not evict important events from the ring buffer.
+static LAST_SKIPPED_NOTE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn note_untouched_vpn(names: &[String]) {
     if names.is_empty() {
@@ -170,6 +173,21 @@ fn note_untouched_vpn(names: &[String]) {
     if *last != names {
         eprintln!("Застава: {}", vpn_untouched_line(names));
         *last = names.to_vec();
+    }
+}
+
+fn note_skipped_services(skipped: &[String]) {
+    let mut last = LAST_SKIPPED_NOTE.lock().unwrap_or_else(|e| e.into_inner());
+    if skipped.is_empty() {
+        last.clear();
+        return;
+    }
+    if *last != skipped {
+        crate::diagnostics::record(
+            "sysproxy:macos",
+            &format!("skipped inactive/virtual services: {}", skipped.join(", ")),
+        );
+        *last = skipped.to_vec();
     }
 }
 
@@ -273,15 +291,7 @@ pub(super) fn plan_physical_pac(
         }
         true
     });
-    if !skipped_inactive.is_empty() {
-        crate::diagnostics::record(
-            "sysproxy:macos",
-            &format!(
-                "skipped inactive/virtual services: {}",
-                skipped_inactive.join(", ")
-            ),
-        );
-    }
+    note_skipped_services(&skipped_inactive);
     let mut suspended_services: Vec<String> = Vec::new();
     if let Some((guard, now)) = heal {
         let mut fingerprint: Vec<String> = services
@@ -411,4 +421,49 @@ pub(super) fn plan_physical_pac(
         os_pac_defer_reason: None,
         upstream_proxy: resolved_chained,
     })
+}
+
+#[cfg(test)]
+mod wave2a_tests {
+    use super::*;
+
+    #[test]
+    fn skipped_services_diagnostic_is_deduplicated_across_self_heal_passes() {
+        crate::diagnostics::clear_for_test();
+        LAST_SKIPPED_NOTE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+
+        let first = vec!["Thunderbolt Bridge(bridge0)".to_string()];
+        note_skipped_services(&first);
+        note_skipped_services(&first);
+        note_skipped_services(&first);
+
+        let count_first = crate::diagnostics::dump()
+            .iter()
+            .filter(|l| {
+                l.contains("skipped inactive/virtual services: Thunderbolt Bridge(bridge0)")
+            })
+            .count();
+        assert_eq!(count_first, 1);
+
+        let second = vec!["USB Ethernet(en7)".to_string()];
+        note_skipped_services(&second);
+        note_skipped_services(&second);
+        let count_second = crate::diagnostics::dump()
+            .iter()
+            .filter(|l| l.contains("skipped inactive/virtual services: USB Ethernet(en7)"))
+            .count();
+        assert_eq!(count_second, 1);
+
+        // Clearing when empty allows recording the same skipped service if it later drops again.
+        note_skipped_services(&[]);
+        note_skipped_services(&second);
+        let count_after_reset = crate::diagnostics::dump()
+            .iter()
+            .filter(|l| l.contains("skipped inactive/virtual services: USB Ethernet(en7)"))
+            .count();
+        assert_eq!(count_after_reset, 2);
+    }
 }

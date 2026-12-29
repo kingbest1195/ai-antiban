@@ -522,6 +522,14 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
     assert_eq!(v["sniffer"]["enable"], true);
     assert_eq!(v["sniffer"]["override-destination"], false);
     assert_eq!(v["sniffer"]["sniff"]["HTTP"]["override-destination"], false);
+    let skip_domains: Vec<&str> = v["sniffer"]["skip-domain"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str())
+        .collect();
+    assert!(skip_domains.contains(&"+.push.apple.com"));
+    assert!(!skip_domains.contains(&"+.apple.com"));
     assert_eq!(v["proxies"][1]["type"], "http");
     assert_eq!(v["proxies"][1]["udp"], false);
     assert_eq!(v["dns"]["respect-rules"], true);
@@ -539,7 +547,9 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
         "+.userapi.com",
         "+.yandex.net",
         "+.yastatic.net",
-        "+.apple.com",
+        "push.apple.com",
+        "swcdn.apple.com",
+        "ocsp.apple.com",
         "dns.msftncsi.com",
         "connectivitycheck.gstatic.com",
     ] {
@@ -548,6 +558,7 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
             "missing nameserver-policy key {key}"
         );
     }
+    assert!(!ns_policy.contains_key("+.apple.com"));
     let filter: Vec<&str> = v["dns"]["fake-ip-filter"]
         .as_array()
         .unwrap()
@@ -555,7 +566,11 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
         .filter_map(|x| x.as_str())
         .collect();
     for pat in [
-        "+.apple.com",
+        "localhost",
+        "+.localhost",
+        "swcdn.apple.com",
+        "ocsp.apple.com",
+        "push.apple.com",
         "www.msftconnecttest.com",
         "*.arpa",
         "*.home.arpa",
@@ -565,6 +580,26 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
         "+.stun.*.*.*",
     ] {
         assert!(filter.contains(&pat), "missing fake-ip-filter entry {pat}");
+    }
+    assert!(!filter.contains(&"+.apple.com"));
+    for routed_apple in [
+        "developer.apple.com",
+        "appstoreconnect.apple.com",
+        "appleid.apple.com",
+        "devimages-cdn.apple.com",
+    ] {
+        assert!(
+            !ns_policy.contains_key(routed_apple)
+                && !ns_policy.contains_key(&format!("+.{routed_apple}")),
+            "Apple tunnel domain leaked into nameserver-policy: {routed_apple}"
+        );
+        assert!(
+            !filter.iter().any(|f| {
+                let p = f.trim_start_matches("+.");
+                routed_apple == p || routed_apple.ends_with(&format!(".{p}"))
+            }),
+            "Apple tunnel domain leaked into fake-ip-filter: {routed_apple}"
+        );
     }
     for ai in [
         "openai.com",
@@ -595,14 +630,25 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
         "IP-CIDR,224.0.0.0/4,DIRECT,no-resolve",
         "IP-CIDR,255.255.255.255/32,DIRECT,no-resolve",
-        "IP-CIDR,17.0.0.0/8,DIRECT,no-resolve",
         "IP-CIDR6,ff00::/8,DIRECT,no-resolve",
         "IP-CIDR,185.10.10.50/32,DIRECT,no-resolve",
         "DOMAIN,node.example.com,DIRECT",
         "DST-PORT,123,DIRECT",
-        "DOMAIN-SUFFIX,apple.com,DIRECT",
+        "DOMAIN,push.apple.com,DIRECT",
         "DOMAIN,swcdn.apple.com,DIRECT",
+        "DOMAIN,swdownload.apple.com,DIRECT",
+        "DOMAIN,swquery.apple.com,DIRECT",
+        "DOMAIN,swdist.apple.com,DIRECT",
+        "DOMAIN,mesu.apple.com,DIRECT",
+        "DOMAIN,osxapps.itunes.apple.com,DIRECT",
         "DOMAIN,ocsp.apple.com,DIRECT",
+        "DOMAIN,ocsp2.apple.com,DIRECT",
+        "DOMAIN,valid.apple.com,DIRECT",
+        "DOMAIN,time.apple.com,DIRECT",
+        "DOMAIN,time-ios.apple.com,DIRECT",
+        "DOMAIN,captive.apple.com,DIRECT",
+        "DOMAIN-SUFFIX,mzstatic.com,DIRECT",
+        "DOMAIN-SUFFIX,icloud.com,DIRECT",
         "DOMAIN,www.msftconnecttest.com,DIRECT",
         "DOMAIN,dns.msftncsi.com,DIRECT",
         "DOMAIN,connectivitycheck.gstatic.com,DIRECT",
@@ -614,6 +660,17 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
             .position(|r| *r == expected)
             .unwrap_or_else(|| panic!("missing rule {expected}"));
         assert!(pos < match_pos, "{expected} must precede MATCH");
+    }
+    assert!(!rules.contains(&"IP-CIDR,17.0.0.0/8,DIRECT,no-resolve"));
+    assert!(!rules.contains(&"DOMAIN-SUFFIX,apple.com,DIRECT"));
+    for routed_apple in [
+        "developer.apple.com",
+        "appstoreconnect.apple.com",
+        "appleid.apple.com",
+        "devimages-cdn.apple.com",
+    ] {
+        assert!(!rules.contains(&format!("DOMAIN-SUFFIX,{routed_apple},DIRECT").as_str()));
+        assert!(!rules.contains(&format!("DOMAIN,{routed_apple},DIRECT").as_str()));
     }
     for ai in [
         "api.openai.com",
@@ -656,4 +713,56 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
     for cidr in OS_DIRECT_CIDRS {
         assert!(excludes.contains(cidr), "missing TUN exclude {cidr}");
     }
+    assert!(!excludes.contains(&"17.0.0.0/8"));
+}
+
+#[test]
+fn smart_ai_tunnel_routes_probe_endpoints_via_proxy_before_match_without_dns_hijack() {
+    use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo};
+
+    let node = ParsedProxyNode::new("NL-1", ProxyProtocol::Vless, "185.10.10.1", 443);
+    let compiled = compile_mihomo(
+        &[node],
+        &MihomoCompileOptions {
+            mode: crate::state::CoreTunnelMode::SmartAiTunnel,
+            tun_enabled: true,
+            ..Default::default()
+        },
+    );
+    let rules: Vec<&str> = compiled.value["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let match_idx = rules
+        .iter()
+        .position(|r| *r == "MATCH,DIRECT")
+        .expect("SmartAiTunnel must end with MATCH,DIRECT");
+    let expected_probes = [
+        "DOMAIN,api.ipify.org,ZASTAVA_PROXY",
+        "DOMAIN,ipwho.is,ZASTAVA_PROXY",
+        "DOMAIN,ipinfo.io,ZASTAVA_PROXY",
+        "DOMAIN,freeipapi.com,ZASTAVA_PROXY",
+        "DOMAIN,cloudflare.com,ZASTAVA_PROXY",
+        "DOMAIN,www.cloudflare.com,ZASTAVA_PROXY",
+        "AND,((IP-CIDR,1.1.1.1/32,no-resolve),(DST-PORT,443)),ZASTAVA_PROXY",
+    ];
+    for rule in expected_probes {
+        let idx = rules
+            .iter()
+            .position(|r| *r == rule)
+            .unwrap_or_else(|| panic!("missing probe rule: {rule}"));
+        assert!(
+            idx < match_idx,
+            "probe rule {rule} (idx={idx}) must appear before MATCH,DIRECT (idx={match_idx})"
+        );
+    }
+    assert!(
+        !rules.iter().any(|r| {
+            r.starts_with("IP-CIDR,1.1.1.1/32,ZASTAVA_PROXY")
+                || (r.contains("1.1.1.1") && r.contains("53"))
+        }),
+        "UDP/53 DNS traffic to 1.1.1.1 must not be intercepted by probe rules"
+    );
 }

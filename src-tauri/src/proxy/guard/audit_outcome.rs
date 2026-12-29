@@ -171,6 +171,21 @@ impl NetworkGuard {
 
         if summary.affected_providers.is_empty() {
             let ip = canonical_probe_ip(&new_ip, &summary.tel.ip);
+            let reason = st.effective_ip_change_cooldown_reason(now_u64 as i64);
+            let is_safe_logout = reason.as_deref() == Some("safe_logout");
+            let on_pinned_ip = !enabled_unrouted.is_empty()
+                && enabled_unrouted.iter().all(|pid| {
+                    let pip = summary
+                        .reports
+                        .get(pid)
+                        .map(|r| r.telemetry.ip.as_str())
+                        .unwrap_or(ip.as_str());
+                    crate::auditor::geo_matrix::ProviderId::from_id(pid)
+                        .is_some_and(|p| super::policy::is_ip_pinned_for_state(&st, p, pip))
+                });
+            if !self.is_manual_killswitch() && reason.is_some() && !is_safe_logout && on_pinned_ip {
+                let _ = env.state.clear_ip_change_cooldown().await;
+            }
             inner.observed_ip = Some(ip.clone());
             self.accept_locked(env, inner, &ip, &summary.tel).await;
             return;
@@ -188,6 +203,11 @@ impl NetworkGuard {
 
         let paused_until_change =
             self.pause_mode() == PauseMode::UntilNetworkChange && !self.is_manual_killswitch();
+        let paused_same_ip = paused_until_change
+            && inner
+                .paused_ip
+                .as_deref()
+                .is_some_and(|p| super::policy::ips_equal(p, &new_ip));
         if newly_affected.is_empty() {
             // Under active `PauseMode::UntilNetworkChange`, keep silent pause invariant (never
             // clear pause or show popup when switching to another unpinned IP).
@@ -204,7 +224,7 @@ impl NetworkGuard {
                     .copied()
                     .filter(|p| !clean_reconfirm.contains(p))
                     .collect();
-                let pause_cleared = if !self.is_manual_killswitch() {
+                let pause_cleared = if !self.is_manual_killswitch() && !paused_same_ip {
                     self.clear_until_network_change_locked(inner)
                 } else {
                     false
@@ -259,7 +279,7 @@ impl NetworkGuard {
                 .any(|p| st_after.blocked_providers.contains(*p));
             let mut pause_cleared = false;
             if !summary.healthy_providers.is_empty() && !self.is_manual_killswitch() {
-                if !has_blocked_unrouted {
+                if !has_blocked_unrouted && (!paused_same_ip || all_pinned) {
                     pause_cleared = self.clear_until_network_change_locked(inner);
                 }
                 inner.baseline = Some(Baseline {
@@ -396,6 +416,16 @@ impl NetworkGuard {
             )
             .await;
         } else {
+            if paused_same_ip && !all_pinned {
+                if let Some(p) = inner.invalidate_alert() {
+                    env.hold_queue.remove(&p.id).await;
+                }
+                let st_after = env.state.get_data().await;
+                self.sync_gates_with_state_and_pending(&st_after, None);
+                self.hide_popup(env);
+                self.update_tray(env, &summary.tray).await;
+                return;
+            }
             if matches!(mode, AuditOutcomeMode::BaselineRestore { .. })
                 && (inner.handled_ip.as_deref() == Some(new_ip.as_str())
                     || (inner.pending.is_some() && existing_id.is_none()))
@@ -408,6 +438,7 @@ impl NetworkGuard {
             let pause_cleared = if st.interception_behavior
                 == crate::state::InterceptionBehavior::AskPopup
                 && !self.is_manual_killswitch()
+                && !paused_same_ip
             {
                 self.clear_until_network_change_locked(inner)
             } else {

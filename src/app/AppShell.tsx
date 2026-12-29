@@ -146,6 +146,7 @@ export function AppShell() {
     isGuardian: v33.isGuardian,
     version,
     updateInfo: updater.updateInfo,
+    currentIp: gw.currentIp,
     currentCountry: gw.currentCountry,
     scanLatencyMs: gw.scanLatencyMs,
     claudeSilenceOn: ctrl.claudeSilenceOn,
@@ -156,6 +157,11 @@ export function AppShell() {
     reports: gw.reports,
     tunnelStatus: ctrl.tunnelStatus,
     agentHygieneReport: ctrl.agentHygieneReport,
+    guardPauseStatus: gw.guardPauseStatus,
+    auditError: gw.auditError,
+    staleOnError: gw.staleOnError,
+    startupPending: gw.startupPending,
+    trustScore: gw.trustScore,
   });
 
   const quickActions = useMemo(
@@ -196,6 +202,7 @@ export function AppShell() {
         onOpenBugReport={() => ctrl.setBugReportOpen(true)}
         onOpenSupport={() => v33.setSupporterOpen(true)}
         onOpenGithub={() => void openExternal(GITHUB_REPO_URL)}
+        onTogglePower={() => void toggles.handleToggleSysproxy()}
         onCheckUpdates={() => void updater.handleCheckUpdates(false)}
         onOpenGuide={openGuide}
         onOpenSos={openSos}

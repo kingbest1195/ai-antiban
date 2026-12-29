@@ -87,19 +87,22 @@
   flex: 1;
   min-width: 0;
   height: 50px;
-  padding: 0 0 0 18px;
+  padding: 0 10px 0 16px;
   display: flex;
   flex-direction: column;
   justify-content: center;
+  overflow: hidden;
   background: none;
   border: 0;
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
-.za5-cap-main b { font-weight: 600; font-size: 14px; line-height: 18px; white-space: nowrap; }
-.za5-cap-main > span { font-size: 12px; line-height: 15px; white-space: nowrap; }
+.za5-cap-main b { display: block; max-width: 100%; font-weight: 600; font-size: 14px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.za5-cap-main > span { display: block; max-width: 100%; font-size: 12px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .za5-cap-key {
+  position: relative;
+  z-index: 1;
   width: 40px;
   height: 40px;
   border-radius: 20px;
@@ -188,7 +191,7 @@
 .za5-ft .za5-nv.is-on::before,
 .za5-ft .za5-nv[aria-current="page"]::before { display: none; }
 .za5-nv.is-on { color: var(--ink); font-weight: 600; }
-.za5-nv .za5-h { font-size: 11px; flex: none; color: var(--ink-3); white-space: nowrap; }
+.za5-nv .za5-h { font-size: 12px; flex: none; color: var(--ink-3); white-space: nowrap; }
 .za5-nv .za5-c {
   min-width: 20px;
   height: 20px;
@@ -272,9 +275,28 @@
 .za5-bar.is-scrolled { background: var(--f); }
 .za-win .za5-bar b,
 .za-win .za5-bar .za-top__title { font-weight: 700; font-size: 15px; line-height: 20px; letter-spacing: -0.015em; }
-.za5-bar .za5-sp { flex: 1; }
+.za5-bar .za5-sp { flex: 1 1 0%; min-width: 0; }
+.za5-bar > .zs-badge,
+.za5-bar .za-top__route-pill {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+  line-height: 16px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.za5-bar .za-top__routes {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
 .za5-bar > .za5-bb,
 .za5-bb {
+  flex: none;
+  flex-shrink: 0;
   height: 34px;
   min-height: 34px;
   border-radius: 17px;
@@ -407,10 +429,20 @@
 .za5-cmp .za5-ftr { flex-direction: column; height: auto; padding: 0; }
 .za5-cmp .za5-hero-in { padding: 58px 18px 0; }
 .za5-cmp .za-top.za5-bar,
-.za5-cmp .za5-bar { padding: 0 10px 0 18px; height: 56px; min-height: 56px; gap: 6px; }
+.za5-cmp .za5-bar { padding: 0 10px 0 14px; height: 56px; min-height: 56px; gap: 6px; }
+.za5-cmp .za5-bar > .zs-badge,
+.za5-cmp .za5-bar .za-top__route-pill {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 9px;
+  font-size: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
 .za5-cmp .za5-bb span { display: none; }
 .za5-cmp .za5-bar > .za5-bb,
-.za5-cmp .za5-bb { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; }
+.za5-cmp .za5-bb { flex: none; flex-shrink: 0; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; }
 .za5-cmp .za-say.za5-say,
 .za5-cmp .za-say.za5-say.is-nh { left: 10px; right: 10px; bottom: 10px; top: auto; width: auto; max-width: none; }
 .za5-cmp .za-say.za5-say.is-nh::after { display: none; }
@@ -422,7 +454,7 @@
 .za5-cmp .za5-bsw.is-ask { width: 198px; }
 .za5-cmp .za5-sheet { padding: 16px 12px 24px; gap: 18px; }
 
-@media (max-width: 400px) {
+@media (max-width: 480px) {
   .za5-cmp .za5-hero-in { padding: 54px 12px 0; }
   .za5-cmp .za5-acts { left: 12px; right: 12px; bottom: 40px; flex-wrap: wrap; }
   .za5-cmp .za5-hdog, .za5-cmp .za5-hpw { width: 112px; right: 6px; }

@@ -287,3 +287,343 @@ fn start_push_stop_teardown_and_null_safety() {
     }
     assert!(started.elapsed() < Duration::from_secs(2));
 }
+
+struct ParsedTcpFrame {
+    dst_port: u16,
+    syn: bool,
+    ack: bool,
+    fin: bool,
+    rst: bool,
+    seq: u32,
+    ack_no: u32,
+    payload: Vec<u8>,
+}
+
+fn parse_tcp_frame(family: i32, raw: &[u8]) -> ParsedTcpFrame {
+    use smoltcp::wire::{IpAddress, IpProtocol, IpVersion, Ipv4Packet, Ipv6Packet, TcpPacket};
+
+    let (src_addr, dst_addr, l4) = match IpVersion::of_packet(raw).unwrap() {
+        IpVersion::Ipv4 => {
+            assert_eq!(family, 2);
+            let ip = Ipv4Packet::new_checked(raw).unwrap();
+            assert!(ip.verify_checksum());
+            assert_eq!(ip.next_header(), IpProtocol::Tcp);
+            (
+                IpAddress::Ipv4(ip.src_addr()),
+                IpAddress::Ipv4(ip.dst_addr()),
+                ip.payload().to_vec(),
+            )
+        }
+        IpVersion::Ipv6 => {
+            assert_eq!(family, 30);
+            let ip = Ipv6Packet::new_checked(raw).unwrap();
+            assert_eq!(ip.next_header(), IpProtocol::Tcp);
+            (
+                IpAddress::Ipv6(ip.src_addr()),
+                IpAddress::Ipv6(ip.dst_addr()),
+                ip.payload().to_vec(),
+            )
+        }
+    };
+    let tcp = TcpPacket::new_checked(&l4).unwrap();
+    assert!(tcp.verify_checksum(&src_addr, &dst_addr));
+    ParsedTcpFrame {
+        dst_port: tcp.dst_port(),
+        syn: tcp.syn(),
+        ack: tcp.ack(),
+        fin: tcp.fin(),
+        rst: tcp.rst(),
+        seq: tcp.seq_number().0 as u32,
+        ack_no: tcp.ack_number().0 as u32,
+        payload: tcp.payload().to_vec(),
+    }
+}
+
+fn run_concurrent_syn_burst(
+    num_streams: usize,
+    base_src_port: u16,
+    upstream_delay: Duration,
+    send_retransmitted_syns: bool,
+) {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mixed_port = listener.local_addr().unwrap().port();
+    let stop_accept = Arc::new(AtomicBool::new(false));
+    let accepted_count = Arc::new(AtomicUsize::new(0));
+    let stop_accept_srv = Arc::clone(&stop_accept);
+    let accepted_count_srv = Arc::clone(&accepted_count);
+
+    let dst = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 5, 10)), 443);
+
+    let accept_thread = thread::spawn(move || {
+        let mut workers = Vec::new();
+        while !stop_accept_srv.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    accepted_count_srv.fetch_add(1, Ordering::SeqCst);
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_nodelay(true);
+                    workers.push(thread::spawn(move || {
+                        let mut greeting = [0u8; 3];
+                        stream.read_exact(&mut greeting).unwrap();
+                        assert_eq!(greeting, [0x05, 0x01, 0x00]);
+                        stream.write_all(&[0x05, 0x00]).unwrap();
+
+                        let mut hdr = [0u8; 4];
+                        stream.read_exact(&mut hdr).unwrap();
+                        assert_eq!(&hdr[..4], &[0x05, 0x01, 0x00, 0x01]);
+                        let mut addr_buf = [0u8; 6];
+                        stream.read_exact(&mut addr_buf).unwrap();
+                        let seen = SocketAddr::new(
+                            IpAddr::V4(Ipv4Addr::new(
+                                addr_buf[0],
+                                addr_buf[1],
+                                addr_buf[2],
+                                addr_buf[3],
+                            )),
+                            u16::from_be_bytes([addr_buf[4], addr_buf[5]]),
+                        );
+                        assert_eq!(seen, dst);
+
+                        if !upstream_delay.is_zero() {
+                            thread::sleep(upstream_delay);
+                        }
+
+                        stream
+                            .write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0])
+                            .unwrap();
+
+                        let mut incoming = Vec::new();
+                        stream.read_to_end(&mut incoming).unwrap();
+                        stream.write_all(b"HTTP/1.1 200 OK\r\n").unwrap();
+                        stream.write_all(&incoming).unwrap();
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                    }));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                Err(e) => panic!("accept error: {e}"),
+            }
+        }
+        for w in workers {
+            w.join().unwrap();
+        }
+    });
+
+    struct StreamState {
+        src: SocketAddr,
+        c_seq: u32,
+        s_seq: u32,
+        syn_ack_at: Option<Instant>,
+        received: Vec<u8>,
+        saw_fin: bool,
+        payload: Vec<u8>,
+    }
+
+    let (tx, rx) = mpsc::channel::<OutboundPkt>();
+    let ctx = Box::into_raw(Box::new(tx));
+    let handle =
+        unsafe { zastava_tun_start(mixed_port, 0, 1500, Some(test_write_cb), ctx as *mut c_void) };
+    assert!(!handle.is_null());
+
+    let mut streams: HashMap<u16, StreamState> = HashMap::new();
+    let burst_start = Instant::now();
+
+    for i in 0..num_streams {
+        let port = base_src_port + i as u16;
+        let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 2)), port);
+        let init_seq = 10_000u32 + (i as u32) * 1_000;
+        let syn = build_l3_tcp(src, dst, TcpControl::Syn, init_seq, None, &[]);
+        unsafe { zastava_tun_push_packet(handle, syn.as_ptr(), syn.len(), 2) };
+        streams.insert(
+            port,
+            StreamState {
+                src,
+                c_seq: init_seq + 1,
+                s_seq: 0,
+                syn_ack_at: None,
+                received: Vec::new(),
+                saw_fin: false,
+                payload: format!("stream-{i:02}-payload-unique").into_bytes(),
+            },
+        );
+    }
+
+    if send_retransmitted_syns && !upstream_delay.is_zero() {
+        thread::sleep(Duration::from_millis(50));
+        for i in 0..num_streams.min(2) {
+            let port = base_src_port + i as u16;
+            let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 2)), port);
+            let init_seq = 10_000u32 + (i as u32) * 1_000;
+            let dup_syn = build_l3_tcp(src, dst, TcpControl::Syn, init_seq, None, &[]);
+            unsafe { zastava_tun_push_packet(handle, dup_syn.as_ptr(), dup_syn.len(), 2) };
+        }
+    }
+
+    let deadline = Instant::now() + upstream_delay + Duration::from_secs(5);
+    while Instant::now() < deadline && streams.values().any(|s| !s.saw_fin) {
+        if let Ok((fam, pkt)) = rx.recv_timeout(Duration::from_millis(200)) {
+            let frame = parse_tcp_frame(fam, &pkt);
+            assert!(
+                !frame.rst,
+                "unexpected RST on stream dst_port={}",
+                frame.dst_port
+            );
+            let st = streams
+                .get_mut(&frame.dst_port)
+                .unwrap_or_else(|| panic!("unknown stream dst_port={}", frame.dst_port));
+
+            if frame.syn && frame.ack {
+                assert_eq!(
+                    frame.ack_no, st.c_seq,
+                    "SYN-ACK ack mismatch on port {}",
+                    frame.dst_port
+                );
+                if st.syn_ack_at.is_none() {
+                    let now = Instant::now();
+                    st.syn_ack_at = Some(now);
+                    if !upstream_delay.is_zero() {
+                        let elapsed = now.duration_since(burst_start);
+                        let min_expected = upstream_delay.saturating_sub(Duration::from_millis(80));
+                        assert!(
+                            elapsed >= min_expected,
+                            "premature SYN-ACK on port {} after {:?} (expected >= {:?})",
+                            frame.dst_port,
+                            elapsed,
+                            min_expected
+                        );
+                    }
+                    st.s_seq = frame.seq.wrapping_add(1);
+                    let ack = build_l3_tcp(st.src, dst, TcpControl::None, st.c_seq, Some(st.s_seq), &[]);
+                    unsafe { zastava_tun_push_packet(handle, ack.as_ptr(), ack.len(), 2) };
+
+                    let data_pkt = build_l3_tcp(
+                        st.src,
+                        dst,
+                        TcpControl::Psh,
+                        st.c_seq,
+                        Some(st.s_seq),
+                        &st.payload,
+                    );
+                    unsafe { zastava_tun_push_packet(handle, data_pkt.as_ptr(), data_pkt.len(), 2) };
+                    st.c_seq = st.c_seq.wrapping_add(st.payload.len() as u32);
+
+                    let fin_pkt =
+                        build_l3_tcp(st.src, dst, TcpControl::Fin, st.c_seq, Some(st.s_seq), &[]);
+                    unsafe { zastava_tun_push_packet(handle, fin_pkt.as_ptr(), fin_pkt.len(), 2) };
+                    st.c_seq = st.c_seq.wrapping_add(1);
+                }
+                continue;
+            }
+
+            if !frame.payload.is_empty() && frame.seq == st.s_seq {
+                st.received.extend_from_slice(&frame.payload);
+                st.s_seq = st.s_seq.wrapping_add(frame.payload.len() as u32);
+            }
+            if frame.fin && frame.seq == st.s_seq {
+                st.saw_fin = true;
+                st.s_seq = st.s_seq.wrapping_add(1);
+            }
+            if !frame.payload.is_empty() || frame.fin {
+                let ack = build_l3_tcp(st.src, dst, TcpControl::None, st.c_seq, Some(st.s_seq), &[]);
+                unsafe { zastava_tun_push_packet(handle, ack.as_ptr(), ack.len(), 2) };
+            }
+        }
+    }
+
+    stop_accept.store(true, Ordering::Relaxed);
+    accept_thread.join().unwrap();
+
+    assert_eq!(
+        accepted_count.load(Ordering::SeqCst),
+        num_streams,
+        "expected exact upstream connection count without duplicate connects"
+    );
+
+    for i in 0..num_streams {
+        let port = base_src_port + i as u16;
+        let st = &streams[&port];
+        assert!(st.syn_ack_at.is_some(), "missing SYN-ACK on port {port}");
+        assert!(st.saw_fin, "missing FIN on port {port}");
+        let mut expected = b"HTTP/1.1 200 OK\r\n".to_vec();
+        expected.extend_from_slice(&st.payload);
+        assert_eq!(
+            st.received, expected,
+            "payload mismatch / endpoint collision on port {port}"
+        );
+    }
+
+    unsafe {
+        zastava_tun_stop(handle);
+        drop(Box::from_raw(ctx));
+    }
+}
+
+#[test]
+fn concurrent_syn_burst_same_dst_with_upstream_delay() {
+    // Mirrors the live high-RTT failure mode (~855 ms) with parallel SYNs to one dst:port
+    // plus retransmitted SYNs while upstream SOCKS5 connect is still in flight.
+    run_concurrent_syn_burst(8, 52001, Duration::from_millis(855), true);
+}
+
+#[test]
+fn concurrent_syn_burst_same_dst_zero_delay() {
+    // Stresses tight RX batching where 16 SYNs hit the same dst:port back-to-back.
+    run_concurrent_syn_burst(16, 52101, Duration::ZERO, false);
+}
+
+#[test]
+fn failed_socks5_connect_emits_rst_without_premature_synack() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mixed_port = listener.local_addr().unwrap().port();
+    let delay = Duration::from_millis(250);
+
+    let srv = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut greeting = [0u8; 3];
+        stream.read_exact(&mut greeting).unwrap();
+        stream.write_all(&[0x05, 0x00]).unwrap();
+        let mut req = [0u8; 10];
+        stream.read_exact(&mut req).unwrap();
+        thread::sleep(delay);
+        // SOCKS5 REP=0x05 (connection refused)
+        stream
+            .write_all(&[0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+            .unwrap();
+    });
+
+    let (tx, rx) = mpsc::channel::<OutboundPkt>();
+    let ctx = Box::into_raw(Box::new(tx));
+    let handle =
+        unsafe { zastava_tun_start(mixed_port, 0, 1500, Some(test_write_cb), ctx as *mut c_void) };
+    assert!(!handle.is_null());
+
+    let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 2)), 52201);
+    let dst = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 5, 10)), 443);
+    let start = Instant::now();
+    let syn = build_l3_tcp(src, dst, TcpControl::Syn, 42_000, None, &[]);
+    unsafe { zastava_tun_push_packet(handle, syn.as_ptr(), syn.len(), 2) };
+
+    let (fam, pkt) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let elapsed = start.elapsed();
+    let frame = parse_tcp_frame(fam, &pkt);
+    assert!(!frame.syn, "must not emit premature SYN-ACK on failed connect");
+    assert!(frame.rst, "expected RST on failed upstream connect");
+    assert!(frame.ack, "expected RST+ACK on failed SYN");
+    assert_eq!(frame.ack_no, 42_001);
+    assert!(
+        elapsed >= delay.saturating_sub(Duration::from_millis(60)),
+        "expected RST only after upstream failed, got {elapsed:?}"
+    );
+
+    unsafe {
+        zastava_tun_stop(handle);
+        drop(Box::from_raw(ctx));
+    }
+    srv.join().unwrap();
+}

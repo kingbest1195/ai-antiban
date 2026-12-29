@@ -195,8 +195,76 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
     );
     expect(html).toContain('data-testid="connect-switch-user-vpn-btn"');
     expect(html).toContain("Переключиться на ваш VPN");
+    expect(html).toContain('data-explain="tunnelSwitchUserVpn"');
+    expect(html).toContain('data-explain="tunnelReset"');
+    expect(html).toContain('data-testid="unified-server-library-sub"');
+    expect(html).toContain("Happ / V2Box");
     expect(html).toContain('data-testid="legacy-route-row-r-1"');
     expect(html).toContain("Отдельные серверы и прокси");
+  });
+
+  it("zc-hero__sub адаптируется при активном full_vpn_except_ru без деградации", () => {
+    const emptySnapshot: RoutesSnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] };
+    const fullHtml = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        routesSnapshot: emptySnapshot,
+        initialTunnelStatus: {
+          state: "running",
+          active_backend: "tun_gated",
+          tunnel_mode: "full_vpn_except_ru",
+          transport_mode: "auto",
+          failover_policy: "manual",
+          channel_status: "primary",
+          tun_available: true,
+          tun_elevated: true,
+          signing_gate_reason: null,
+          profile_id: "p1",
+          profile_name: "Основной",
+          node_count: 1,
+          active_node: "NL · Основной",
+          integrity_error: null,
+          fail_closed_active: false,
+        },
+        currentIp: "185.212.102.40",
+        currentCountry: "NL",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(fullHtml).toContain("Весь зарубежный трафик идёт через этот сервер. Банки, Госуслуги и РФ-сайты идут напрямую.");
+    expect(fullHtml).not.toContain("ИИ видят вас здесь. Соединение защищено.");
+
+    const degradedHtml = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        routesSnapshot: emptySnapshot,
+        initialTunnelStatus: {
+          state: "running",
+          active_backend: "mixed_port_sidecar",
+          tunnel_mode: "full_vpn_except_ru",
+          transport_mode: "auto",
+          failover_policy: "manual",
+          channel_status: "primary",
+          tun_available: true,
+          tun_elevated: false,
+          signing_gate_reason: null,
+          profile_id: "p1",
+          profile_name: "Основной",
+          node_count: 1,
+          active_node: "NL · Основной",
+          integrity_error: null,
+          fail_closed_active: false,
+        },
+        currentIp: "185.212.102.40",
+        currentCountry: "NL",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(degradedHtml).toContain("ИИ видят вас здесь. Соединение защищено.");
   });
 
   it("SubscriptionGroupCard: 2-клик «Удалить?» (1-й клик не удаляет, 2-й удаляет), «Проверить» вместо «Пинг» и SVG-флаги", () => {

@@ -9,6 +9,7 @@ private let kTunnelDescription = "Zastava"
 private let kMaxRequestBytes = 64 * 1024
 private let kDefaultHostTimeoutSeconds: TimeInterval = 15.0
 private let kTunnelStartWaitSeconds: TimeInterval = 8.0
+private let kTunnelStartGraceSeconds: TimeInterval = 2.0
 
 private enum HostResponse: Error {
     case started(utunInterface: String)
@@ -319,7 +320,15 @@ private func handleStart(
                     }
 
                     let waitBudget = min(kTunnelStartWaitSeconds, max(timeoutSeconds, 0.5))
-                    waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: Date().addingTimeInterval(waitBudget), completion: completion)
+                    let startTime = Date()
+                    waitForTunnelConnected(
+                        session: session,
+                        sessionToken: sessionToken,
+                        startTime: startTime,
+                        deadline: startTime.addingTimeInterval(waitBudget),
+                        sawConnecting: false,
+                        completion: completion
+                    )
                 }
             }
         }
@@ -329,7 +338,9 @@ private func handleStart(
 private func waitForTunnelConnected(
     session: NETunnelProviderSession,
     sessionToken: String,
+    startTime: Date = Date(),
     deadline: Date,
+    sawConnecting: Bool = false,
     completion: RequestCompletion
 ) {
     let status = session.status
@@ -354,13 +365,39 @@ private func waitForTunnelConnected(
         return
     }
 
-    if status == .disconnected || status == .invalid || Date() >= deadline {
-        completion.finish(.error(code: "tunnel_start_failed", message: "Packet tunnel failed to reach connected state (status=\(status.rawValue))"))
+    let now = Date()
+    let updatedSawConnecting = sawConnecting || status == .connecting || status == .reasserting
+    let graceElapsed = now.timeIntervalSince(startTime) >= kTunnelStartGraceSeconds
+    let fatalDisconnect = status == .disconnected && (updatedSawConnecting || graceElapsed)
+    if fatalDisconnect || status == .invalid || now >= deadline {
+        let baseMessage = "Packet tunnel failed to reach connected state (status=\(status.rawValue))"
+        if #available(macOS 13.0, *) {
+            session.fetchLastDisconnectError { err in
+                if let err {
+                    let nsErr = err as NSError
+                    completion.finish(.error(
+                        code: "tunnel_start_failed",
+                        message: "\(baseMessage): \(nsErr.localizedDescription) [domain=\(nsErr.domain) code=\(nsErr.code)]"
+                    ))
+                } else {
+                    completion.finish(.error(code: "tunnel_start_failed", message: baseMessage))
+                }
+            }
+            return
+        }
+        completion.finish(.error(code: "tunnel_start_failed", message: baseMessage))
         return
     }
 
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-        waitForTunnelConnected(session: session, sessionToken: sessionToken, deadline: deadline, completion: completion)
+        waitForTunnelConnected(
+            session: session,
+            sessionToken: sessionToken,
+            startTime: startTime,
+            deadline: deadline,
+            sawConnecting: updatedSawConnecting,
+            completion: completion
+        )
     }
 }
 

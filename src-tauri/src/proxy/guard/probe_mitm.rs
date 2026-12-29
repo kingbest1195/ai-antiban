@@ -128,6 +128,7 @@ impl Drop for NetworkGuard {
                 .remove(&key);
         }
         super::probe_http::clear_guard_probe_mitm_cooldowns(self);
+        self.clear_manual_tunnel_handover();
     }
 }
 

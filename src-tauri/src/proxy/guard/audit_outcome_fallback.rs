@@ -103,6 +103,14 @@ impl NetworkGuard {
             }
             if any_pinned {
                 inner.arm_transient_pinned_reaudit(&new_ip);
+                if st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
+                    && !self.is_manual_killswitch()
+                    && !already_blocked_vec.is_empty()
+                {
+                    self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
+                    inner.paused_ip = Some(new_ip);
+                    inner.paused_route_fp = inner.last_route_fp.clone();
+                }
             } else {
                 inner.reset_transient_pinned_backoff();
                 inner.handled_ip = Some(new_ip.clone());
@@ -166,6 +174,14 @@ impl NetworkGuard {
                 .all(|p| st_after.blocked_providers.contains(*p));
             if any_pinned {
                 inner.arm_transient_pinned_reaudit(&new_ip);
+                if !self.is_manual_killswitch()
+                    && st.interception_behavior == crate::state::InterceptionBehavior::AskPopup
+                    && (all_blocked || paused_until_change)
+                {
+                    self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
+                    inner.paused_ip = Some(new_ip.clone());
+                    inner.paused_route_fp = inner.last_route_fp.clone();
+                }
             } else {
                 inner.reset_transient_pinned_backoff();
                 if all_blocked && !self.is_manual_killswitch() {

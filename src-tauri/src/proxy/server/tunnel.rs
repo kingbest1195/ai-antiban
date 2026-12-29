@@ -89,7 +89,13 @@ impl ProxyServer {
                 Duration::from_secs(CHAINED_CONNECT_TIMEOUT_SECS),
                 gateway_port,
             )
-            .await;
+            .await
+            .inspect_err(|e| {
+                crate::diagnostics::record(
+                    "proxy:tunnel",
+                    &format!("mixed_port_connect_failed err_kind={:?}", e.kind()),
+                );
+            });
         }
         if crate::tunnel::profile_store::is_tunnel_fail_closed() {
             return Err(std::io::Error::new(
@@ -191,6 +197,17 @@ impl ProxyServer {
         let mut target = match connected {
             Ok(s) => s,
             Err(e) => {
+                let mode = if self.upstream_redirect.is_some() {
+                    "redirect"
+                } else if guard_kill {
+                    "ai_transit"
+                } else {
+                    "transit"
+                };
+                crate::diagnostics::record(
+                    "proxy:tunnel",
+                    &format!("bad_gateway mode={mode} err_kind={:?}", e.kind()),
+                );
                 let err_msg = format!("Failed to connect to target {host}:{port}: {e}");
                 send_bad_gateway(client, &err_msg).await?;
                 return Err(e);
@@ -382,6 +399,19 @@ impl ProxyServer {
         let mut target = match connect_res {
             Ok(s) => s,
             Err(e) => {
+                let mode = if self.upstream_redirect.is_some() {
+                    "redirect"
+                } else {
+                    "ai_transit"
+                };
+                let prov = provider.map(|p| p.as_str()).unwrap_or("none");
+                crate::diagnostics::record(
+                    "proxy:tunnel",
+                    &format!(
+                        "bad_gateway provider={prov} mode={mode} err_kind={:?}",
+                        e.kind()
+                    ),
+                );
                 if provider.is_some() {
                     self.guard.wake_immediate_probe().await;
                 }

@@ -147,7 +147,7 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     assert!(sniffer["sniff"]["QUIC"]["ports"].is_array());
     let skip_domains = str_list(&sniffer["skip-domain"]);
     assert!(skip_domains.contains(&"+.push.apple.com"));
-    assert!(skip_domains.contains(&"+.apple.com"));
+    assert!(!skip_domains.contains(&"+.apple.com"));
 
     // TUN block (both macOS sidecar and Windows WinTun)
     assert_eq!(tun["enable"], expect_tun_enabled);
@@ -159,6 +159,10 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
         for cidr in OS_DIRECT_CIDRS {
             assert!(excl.contains(cidr), "missing TUN exclude CIDR {cidr}");
         }
+        assert!(
+            !excl.contains(&"17.0.0.0/8"),
+            "17.0.0.0/8 must NOT be excluded from TUN (blocks developer.apple.com)"
+        );
     }
 
     // DoH/DoT DNS & expanded policy
@@ -191,9 +195,11 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
         "+.userapi.com",
         "+.yandex.net",
         "+.yastatic.net",
-        "+.apple.com",
+        "push.apple.com",
         "swcdn.apple.com",
         "ocsp.apple.com",
+        "captive.apple.com",
+        "time.apple.com",
         "+.msftconnecttest.com",
         "dns.msftncsi.com",
         "crl.microsoft.com",
@@ -212,9 +218,10 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     // fake-ip-filter entries
     let fake_ip_filter = str_list(&dns["fake-ip-filter"]);
     for required in [
+        "localhost",
+        "+.localhost",
         "*.mshome.net",
         "host.docker.internal",
-        "+.apple.com",
         "swcdn.apple.com",
         "ocsp.apple.com",
         "+.icloud.com",
@@ -247,9 +254,8 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
         );
     }
 
-    // CIDR bypass rules (Apple 17/8 + CGNAT + multicast + broadcast)
+    // CIDR bypass rules (CGNAT + multicast + broadcast; 17.0.0.0/8 intentionally omitted)
     for required_rule in [
-        "IP-CIDR,17.0.0.0/8,DIRECT,no-resolve",
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
         "IP-CIDR,224.0.0.0/4,DIRECT,no-resolve",
         "IP-CIDR,255.255.255.255/32,DIRECT,no-resolve",
@@ -261,17 +267,28 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
             "missing CIDR/NTP rule: {required_rule}"
         );
     }
+    assert!(
+        !rules.contains(&"IP-CIDR,17.0.0.0/8,DIRECT,no-resolve"),
+        "17.0.0.0/8 must NOT be bypassed to DIRECT"
+    );
 
-    // Apple, Microsoft, NCSI, OCSP/CRL, WU/Store/DoSvc, WNS, Captive Portals, NTP
+    // Apple OS/App Store/APNs/OCSP/NTP/Captive (NOT root apple.com), Microsoft, NCSI, OCSP/CRL
     for domain in [
-        "apple.com",
         "swcdn.apple.com",
+        "swdownload.apple.com",
+        "swquery.apple.com",
+        "swdist.apple.com",
+        "mesu.apple.com",
+        "osxapps.itunes.apple.com",
         "ocsp.apple.com",
+        "ocsp2.apple.com",
+        "valid.apple.com",
         "icloud.com",
         "mzstatic.com",
         "push.apple.com",
         "captive.apple.com",
         "time.apple.com",
+        "time-ios.apple.com",
         "msftconnecttest.com",
         "msftncsi.com",
         "dns.msftncsi.com",
@@ -299,6 +316,37 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     // Proxy node IP & domain DIRECT bypass ALWAYS emitted (even when tun_enabled == false)
     assert!(rules.contains(&"DOMAIN,edge.example.net,DIRECT"));
     assert!(rules.contains(&"IP-CIDR,185.10.10.42/32,DIRECT,no-resolve"));
+
+    // Apple developer / Auth / ASC domains MUST stay routed through the tunnel
+    for routed_apple in [
+        "developer.apple.com",
+        "appstoreconnect.apple.com",
+        "appleid.apple.com",
+        "devimages-cdn.apple.com",
+    ] {
+        for pat in &fake_ip_filter {
+            assert!(
+                !pattern_matches_domain(pat, routed_apple),
+                "Apple tunnel domain {routed_apple} matched fake-ip-filter {pat}"
+            );
+        }
+        for pat in &skip_domains {
+            assert!(
+                !pattern_matches_domain(pat, routed_apple),
+                "Apple tunnel domain {routed_apple} matched sniffer.skip-domain {pat}"
+            );
+        }
+        for key in policy.keys() {
+            assert!(
+                !pattern_matches_domain(key, routed_apple),
+                "Apple tunnel domain {routed_apple} matched direct nameserver-policy {key}"
+            );
+        }
+        assert!(
+            !has_direct_rule_for_domain(&rules, routed_apple),
+            "Apple tunnel domain {routed_apple} matched DIRECT rule"
+        );
+    }
 
     // NEGATIVE security test: AI domains MUST NEVER leak into fake-ip-filter,
     // direct nameserver-policy, or DIRECT rules!
@@ -590,12 +638,11 @@ fn exported_lifecycle_recovery_and_ne_route_contracts() {
     assert!(should_prompt_startup_dns_uac(false));
     assert!(!should_prompt_startup_dns_uac(true));
 
-    // macOS NE excluded CIDRs include Apple 17/8, CGNAT, multicast, broadcast, resolved node IP
+    // macOS NE excluded CIDRs include CGNAT, multicast, broadcast, resolved node IP (NOT 17.0.0.0/8)
     let cfg = TunnelConfig::default();
     let resolved: IpAddr = "198.51.100.55".parse().unwrap();
     let excl = build_ne_excluded_cidrs_with_resolved(&cfg, &[resolved]);
     for expected in [
-        "17.0.0.0/8",
         "100.64.0.0/10",
         "224.0.0.0/4",
         "255.255.255.255/32",
@@ -607,6 +654,10 @@ fn exported_lifecycle_recovery_and_ne_route_contracts() {
             "missing NE excluded CIDR {expected}"
         );
     }
+    assert!(
+        !excl.contains(&"17.0.0.0/8".to_string()),
+        "17.0.0.0/8 must NOT be excluded in NE excluded CIDRs"
+    );
 
     // Failover healthcheck contract
     assert!(HEALTHCHECK_URLS.contains(&DEFAULT_HEALTHCHECK_URL));

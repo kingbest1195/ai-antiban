@@ -24,6 +24,7 @@ export function isApplicationsGateReason(reason?: string | null): boolean {
 export interface TunnelModeSelectorProps {
   value: CoreTunnelMode;
   disabled: boolean;
+  isRunning?: boolean;
   tunAvailable?: boolean;
   systemDegraded?: boolean;
   osPlatform?: TunnelOsPlatform;
@@ -36,6 +37,7 @@ export interface TunnelModeSelectorProps {
 export function TunnelModeSelector({
   value,
   disabled,
+  isRunning = false,
   tunAvailable = false,
   systemDegraded = false,
   osPlatform = detectTunnelPlatform(),
@@ -45,6 +47,14 @@ export function TunnelModeSelector({
 }: TunnelModeSelectorProps) {
   const fullModeGated = osPlatform === "macos" && !tunAvailable;
   const applicationsGate = isApplicationsGateReason(signingGateReason);
+  const fullModePreHint =
+    !fullModeGated && value === "full_vpn_except_ru" && !isRunning
+      ? osPlatform === "windows"
+        ? "Перед стартом выключите Happ / Amnezia / V2Box. Windows спросит права администратора (UAC) для WinTun — это штатно."
+        : osPlatform === "macos"
+          ? "Перед стартом выключите Happ / Amnezia / V2Box. macOS один раз попросит разрешить «Сетевое расширение» — это штатно."
+          : null
+      : null;
 
   return (
     <div>
@@ -117,6 +127,16 @@ export function TunnelModeSelector({
           );
         })}
       </div>
+      {fullModePreHint && (
+        <p
+          className="zt-failover-desc"
+          role="note"
+          data-testid="tunnel-mode-full-hint"
+          style={{ marginTop: 8 }}
+        >
+          {fullModePreHint}
+        </p>
+      )}
     </div>
   );
 }

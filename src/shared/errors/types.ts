@@ -26,6 +26,15 @@ export type ErrorCode =
   | "SYSPROXY_PARTIAL_RESTORE"
   | "TUNNEL_APPROVAL_REQUIRED"
   | "TUNNEL_SYSTEM_UNAVAILABLE"
+  | "BUG_REPORT_NETWORK"
+  | "BUG_REPORT_RATE_LIMIT"
+  | "BUG_REPORT_TOO_LARGE"
+  | "BUG_REPORT_VALIDATION"
+  | "UPDATE_NETWORK"
+  | "UPDATE_SIGNATURE"
+  | "UPDATE_NO_RELEASE"
+  | "UPDATE_INSTALL"
+  | "UPDATE_INSTALL_RESTORED"
   | "UNKNOWN_ERROR";
 
 export type ErrorActionKind = "retry" | "open_routes" | "elevate_password" | "none";

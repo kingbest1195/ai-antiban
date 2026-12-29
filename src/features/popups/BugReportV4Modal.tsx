@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button, Field, Icon, Modal, Mono, Spinner } from "../../ui";
 import { WatchdogMascot, WatchdogPaws } from "../mascot";
-import { humanizeErrorText } from "../../shared/errors";
+import { humanizeAppError } from "../../shared/errors";
+import { writeClipboard } from "../../shared/lib/clipboard";
 import type { ShowToast } from "../../shared/hooks";
 import {
   saveDiagnosticBundle,
@@ -30,14 +31,27 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
   const [tgError, setTgError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"send" | "save" | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitRawDetail, setSubmitRawDetail] = useState<string | null>(null);
+  const [copiedDetail, setCopiedDetail] = useState(false);
   const [sentMessage, setSentMessage] = useState<string | null>(null);
   const [savedFile, setSavedFile] = useState<SavedDiagnosticResult | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setDescError(null);
     setTgError(null);
     setSubmitError(null);
+    setSubmitRawDetail(null);
+    setCopiedDetail(false);
   }, [open]);
 
   const validateForSend = (): boolean => {
@@ -68,6 +82,8 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
     if (busy || !validateForSend()) return;
     setBusy("send");
     setSubmitError(null);
+    setSubmitRawDetail(null);
+    setCopiedDetail(false);
     setSentMessage(null);
     try {
       const res = await sendBugReport(
@@ -77,8 +93,9 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
       setSentMessage(res.message);
       onToast?.("Отчёт отправлен", res.message, "success");
     } catch (err) {
-      const msg = humanizeErrorText(err);
-      setSubmitError(msg);
+      const h = humanizeAppError(err);
+      setSubmitError(`${h.title}. ${h.description}`);
+      setSubmitRawDetail(h.rawDetail);
     } finally {
       setBusy(null);
     }
@@ -88,6 +105,8 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
     if (busy) return;
     setBusy("save");
     setSubmitError(null);
+    setSubmitRawDetail(null);
+    setCopiedDetail(false);
     try {
       const res = await saveDiagnosticBundle(
         description.trim() || undefined,
@@ -96,10 +115,27 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
       setSavedFile(res);
       onToast?.("Файл диагностики сохранён", res.filename, "success");
     } catch (err) {
-      const msg = humanizeErrorText(err);
-      setSubmitError(msg);
+      const h = humanizeAppError(err);
+      setSubmitError(`${h.title}. ${h.description}`);
+      setSubmitRawDetail(h.rawDetail);
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleCopyDetail = async () => {
+    const text = submitRawDetail ?? submitError;
+    if (!text) return;
+    const ok = await writeClipboard(text);
+    if (ok) {
+      setCopiedDetail(true);
+      onToast?.("Детали скопированы", "Можно вставить их в сообщение поддержке.", "success");
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedDetail(false), 2400);
+    } else {
+      onToast?.("Не удалось скопировать", "Буфер обмена сейчас занят.", "error");
     }
   };
 
@@ -212,7 +248,24 @@ export function BugReportV4Modal({ open, onClose, onToast }: BugReportV4ModalPro
         </div>
 
         {submitError && (
-          <Banner tone="danger" icon="alert" title="Не удалось выполнить">
+          <Banner
+            tone="danger"
+            icon="alert"
+            title="Не удалось выполнить"
+            action={
+              submitRawDetail ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={copiedDetail ? "check" : "copy"}
+                  onClick={() => void handleCopyDetail()}
+                  data-testid="bug-report-copy-detail-btn"
+                >
+                  {copiedDetail ? "Скопировано" : "Скопировать детали"}
+                </Button>
+              ) : undefined
+            }
+          >
             {submitError}
           </Banner>
         )}

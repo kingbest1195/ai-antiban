@@ -24,6 +24,27 @@ pub(crate) fn finalize_audit_report_for_state(
     is_pinned
 }
 
+pub(crate) async fn maybe_clear_cooldown_on_green_pinned_audit(
+    state: &state::AppState,
+    manual_killswitch: bool,
+    provider_id: auditor::ProviderId,
+    report: &auditor::RiskReport,
+    now_secs: i64,
+) -> bool {
+    if manual_killswitch || report.overall_status != auditor::OverallStatus::Green {
+        return false;
+    }
+    let st = state.get_data().await;
+    if !is_ip_pinned_for_state(&st, provider_id, &report.telemetry.ip) {
+        return false;
+    }
+    let reason = st.effective_ip_change_cooldown_reason(now_secs);
+    if reason.is_none() || reason.as_deref() == Some("safe_logout") {
+        return false;
+    }
+    state.clear_ip_change_cooldown().await.is_ok()
+}
+
 fn resolve_pin_scope_for_state(
     st: &state::AppStateData,
     provider: Option<&str>,

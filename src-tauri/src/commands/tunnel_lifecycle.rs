@@ -151,6 +151,13 @@ pub async fn get_tunnel_status_core(
         None
     };
 
+    crate::diagnostics::bundle::record_tunnel_status_snapshot(
+        backend_status.state.as_str(),
+        effective_backend.as_str(),
+        backend_status.tun_elevated,
+        backend_status.last_error.as_deref(),
+    );
+
     Ok(TunnelStatusDto {
         state: backend_status.state.as_str().to_string(),
         active_backend: effective_backend.as_str().to_string(),
@@ -197,7 +204,7 @@ pub async fn start_tunnel_core_with_repin(
 ) -> Result<TunnelStatusDto, String> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
     runtime.mark_tun_uac_declined(false);
-    start_tunnel_locked(state, guard, runtime, allow_repin).await
+    start_tunnel_locked(state, guard, runtime, allow_repin, true).await
 }
 
 pub(super) async fn start_tunnel_locked(
@@ -205,6 +212,7 @@ pub(super) async fn start_tunnel_locked(
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
     allow_repin: bool,
+    manual_start: bool,
 ) -> Result<TunnelStatusDto, String> {
     hydrate_profile_if_needed(state, runtime).await;
 
@@ -229,7 +237,52 @@ pub(super) async fn start_tunnel_locked(
         check_or_apply_strict_pin(state, target, &merged, allow_repin).await?;
     }
 
-    let cfg = build_tunnel_config(state, guard, runtime).await;
+    let mut cfg = build_tunnel_config(state, guard, runtime).await;
+    let manual_ks = data.manual_killswitch || guard.is_some_and(|g| g.is_manual_killswitch());
+    if manual_start && !manual_ks {
+        // `check_or_apply_strict_pin` above already validated the selected node against strict
+        // pinning. Explicit user click ("Connect") must be allowed to escape an unsafe home IP
+        // even when `ip_change_cooldown_active` or `strict_pinning_blocked` was latched on the
+        // pre-tunnel guard state; `manual_killswitch` stays 100% fail-closed.
+        cfg.fail_closed_guard.ip_change_cooldown_active = false;
+        cfg.fail_closed_guard.strict_pinning_blocked = false;
+        set_tunnel_fail_closed(false);
+
+        if cfg.mode == CoreTunnelMode::SmartAiTunnel && !cfg.nodes.is_empty() {
+            let active_providers: Vec<&str> = crate::state::KNOWN_PROVIDERS
+                .iter()
+                .copied()
+                .filter(|p| {
+                    !cfg.disabled_providers
+                        .iter()
+                        .any(|d| d.eq_ignore_ascii_case(p))
+                })
+                .collect();
+            let all_active_direct = !active_providers.is_empty()
+                && active_providers.iter().all(|p| {
+                    cfg.provider_routes.get(*p).is_some_and(|v| {
+                        v == crate::routing::DIRECT_ROUTE_ID || v.eq_ignore_ascii_case("direct")
+                    })
+                });
+            if all_active_direct {
+                cfg.provider_routes.clear();
+                let mut w = state.write().await;
+                w.provider_routes.retain(|_, v| {
+                    v != crate::routing::DIRECT_ROUTE_ID && !v.eq_ignore_ascii_case("direct")
+                });
+                drop(w);
+                let _ = state.save_async().await;
+                crate::diagnostics::record(
+                    "tunnel:start",
+                    "cleared stale all-DIRECT provider_routes on manual SmartAiTunnel start",
+                );
+            }
+        }
+
+        if let Some(g) = guard {
+            g.prepare_for_manual_tunnel_start(state).await;
+        }
+    }
 
     // Clear suspension before starting while holding `lifecycle_lock` to avoid duplicate spawns.
     runtime
@@ -251,6 +304,9 @@ pub(super) async fn start_tunnel_locked(
                 pac_cfg.tun_enabled = false;
                 pac_cfg.transport = CoreTunnelTransportMode::PacCompat;
                 if let Err(pac_err) = runtime.backend().start(&pac_cfg).await {
+                    if let Some(g) = guard {
+                        g.clear_manual_tunnel_handover();
+                    }
                     crate::diagnostics::record("tunnel:start_error", &pac_err.to_string());
                     return Err(format_tunnel_error_ru(&pac_err));
                 }
@@ -259,9 +315,18 @@ pub(super) async fn start_tunnel_locked(
             }
         }
         Err(e) => {
+            if let Some(g) = guard {
+                g.clear_manual_tunnel_handover();
+            }
             crate::diagnostics::record("tunnel:start_error", &e.to_string());
             return Err(format_tunnel_error_ru(&e));
         }
+    }
+    if manual_start
+        && !manual_ks
+        && let Some(g) = guard
+    {
+        g.wake();
     }
     runtime.desired_running.store(true, Ordering::SeqCst);
     state.write().await.v50.tunnel_active_primary = true;
@@ -306,6 +371,9 @@ pub async fn stop_tunnel_core(
     runtime: &TunnelRuntime,
 ) -> Result<TunnelStatusDto, String> {
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    if let Some(g) = guard {
+        g.clear_manual_tunnel_handover();
+    }
     clear_runtime_stop_flags(runtime);
     runtime
         .backend()
@@ -333,17 +401,18 @@ async fn reload_if_running(
     if st.state == TunnelLifecycleState::Running && transport != CoreTunnelTransportMode::PacCompat
     {
         let cfg = build_tunnel_config(state, guard, runtime).await;
-        runtime
-            .backend()
-            .reload(&cfg)
-            .await
-            .map_err(|e| e.to_string())?;
+        if let Err(err) = runtime.backend().reload(&cfg).await {
+            if matches!(err, TunnelError::ElevationDeclined(_)) {
+                runtime.mark_tun_uac_declined(true);
+            }
+            return Err(err.to_string());
+        }
         if cfg.tun_enabled
-            && !runtime
+            && runtime
                 .backend()
                 .status()
                 .await
-                .is_ok_and(|s| s.tun_elevated)
+                .is_ok_and(|s| !s.tun_elevated && s.last_error.is_none())
         {
             runtime.mark_tun_uac_declined(true);
         }
@@ -491,4 +560,151 @@ pub async fn reset_ai_tunnel_connections_core(runtime: &TunnelRuntime) -> Result
         .reset_connections(&default_ai_reset_hosts())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod wave2a_tests {
+    use super::*;
+    use crate::tunnel::backend::TunnelStatusCallback;
+    use crate::tunnel::{
+        ParsedProxyNode, ProxyProtocol, TunnelCapabilities, TunnelConfig, TunnelFuture,
+        TunnelStatus,
+    };
+    use std::sync::{Arc, Mutex};
+
+    struct StubReloadBackend {
+        next_reload_err: Mutex<Option<TunnelError>>,
+        tun_elevated: Mutex<bool>,
+        last_error: Mutex<Option<String>>,
+    }
+
+    impl crate::tunnel::TunnelBackend for StubReloadBackend {
+        fn capabilities(&self) -> TunnelCapabilities {
+            TunnelCapabilities {
+                supports_tun: true,
+                supports_mixed_port: true,
+                signing_gate_reason: None,
+            }
+        }
+        fn start<'a>(
+            &'a self,
+            _cfg: &'a TunnelConfig,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn reload<'a>(
+            &'a self,
+            _cfg: &'a TunnelConfig,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            let err = self.next_reload_err.lock().unwrap().take();
+            Box::pin(async move {
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok(()),
+                }
+            })
+        }
+        fn reset_connections<'a>(
+            &'a self,
+            _hosts: &'a [String],
+        ) -> TunnelFuture<'a, Result<usize, TunnelError>> {
+            Box::pin(async { Ok(0) })
+        }
+        fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn stop_keeping_fail_closed<'a>(
+            &'a self,
+            _reason: &'a str,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
+            let tun_elevated = *self.tun_elevated.lock().unwrap();
+            let last_error = self.last_error.lock().unwrap().clone();
+            Box::pin(async move {
+                Ok(TunnelStatus {
+                    state: TunnelLifecycleState::Running,
+                    active_backend: if tun_elevated {
+                        TunnelActiveBackend::TunGated
+                    } else {
+                        TunnelActiveBackend::MixedPortSidecar
+                    },
+                    tun_elevated,
+                    last_error,
+                    ..TunnelStatus::default()
+                })
+            })
+        }
+        fn select_node<'a>(
+            &'a self,
+            _group: &'a str,
+            _node: &'a str,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn test_node_delay<'a>(
+            &'a self,
+            _node: &'a str,
+            _timeout_ms: u32,
+        ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+            Box::pin(async { Ok(50) })
+        }
+        fn set_status_callback(&self, _callback: TunnelStatusCallback) {}
+    }
+
+    #[tokio::test]
+    async fn reload_if_running_does_not_poison_tun_uac_declined_without_elevation_declined() {
+        let stub = Arc::new(StubReloadBackend {
+            next_reload_err: Mutex::new(None),
+            tun_elevated: Mutex::new(false),
+            last_error: Mutex::new(Some("NE approval required".to_string())),
+        });
+        let rt = TunnelRuntime::with_backend(stub.clone());
+        let state = AppState::new_in_memory();
+        {
+            let mut w = state.write().await;
+            w.v50.tunnel_mode = CoreTunnelMode::FullVpnExceptRu;
+            w.v50.transport_mode = CoreTunnelTransportMode::Auto;
+            w.v50.tunnel_profile_id = Some("p1".to_string());
+        }
+        *rt.active_profile.write().await = Some(super::super::tunnel::ActiveTunnelProfile {
+            id: "p1".to_string(),
+            name: "test".to_string(),
+            nodes: vec![ParsedProxyNode::new(
+                "NL",
+                ProxyProtocol::Vless,
+                "1.2.3.4",
+                443,
+            )],
+            source_url: None,
+        });
+        rt.mark_hydration_attempted();
+        assert!(!rt.is_tun_uac_declined());
+
+        // Ok reload with !tun_elevated + last_error (macOS NE fallback) must NOT poison tun_uac_declined.
+        reload_if_running(&state, None, &rt).await.unwrap();
+        assert!(
+            !rt.is_tun_uac_declined(),
+            "NE fallback with last_error must not poison tun_uac_declined on Ok reload"
+        );
+
+        // Ok reload with !tun_elevated + last_error=None (WinTun silent UAC decline fallback) MUST mark declined.
+        *stub.last_error.lock().unwrap() = None;
+        reload_if_running(&state, None, &rt).await.unwrap();
+        assert!(rt.is_tun_uac_declined());
+
+        // Reload failing with non-ElevationDeclined error must NOT poison tun_uac_declined.
+        rt.mark_tun_uac_declined(false);
+        *stub.next_reload_err.lock().unwrap() =
+            Some(TunnelError::ClashApiError("boom".to_string()));
+        assert!(reload_if_running(&state, None, &rt).await.is_err());
+        assert!(!rt.is_tun_uac_declined());
+
+        // Reload failing with ElevationDeclined MUST set tun_uac_declined.
+        *stub.next_reload_err.lock().unwrap() =
+            Some(TunnelError::ElevationDeclined("uac".to_string()));
+        assert!(reload_if_running(&state, None, &rt).await.is_err());
+        assert!(rt.is_tun_uac_declined());
+    }
 }

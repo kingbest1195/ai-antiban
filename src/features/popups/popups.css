@@ -370,3 +370,53 @@
   overflow: visible;
   text-overflow: clip;
 }
+
+.zp-quit-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  box-shadow: var(--shadow-sheet, 0 24px 64px rgba(0, 0, 0, 0.35));
+}
+
+.zp-quit-sheet--narrow {
+  max-width: 440px;
+}
+
+.zp-quit-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-2);
+}
+
+.zp-quit-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-3);
+}
+
+.zp-quit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: 2px;
+}
+
+@media (max-width: 520px) {
+  .zp-quit-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .zp-quit-foot .zs-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

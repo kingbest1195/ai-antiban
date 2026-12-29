@@ -281,20 +281,20 @@ mod tests {
 
     #[test]
     fn excluded_cidrs_changed_is_order_and_case_insensitive() {
-        let a = vec!["17.0.0.0/8".into(), "ff00::/8".into()];
-        let b = vec!["FF00::/8".into(), " 17.0.0.0/8 ".into()];
-        let c = vec!["17.0.0.0/8".into(), "1.2.3.4/32".into()];
+        let a = vec!["100.64.0.0/10".into(), "ff00::/8".into()];
+        let b = vec!["FF00::/8".into(), " 100.64.0.0/10 ".into()];
+        let c = vec!["100.64.0.0/10".into(), "1.2.3.4/32".into()];
         assert!(!excluded_cidrs_changed(&a, &b));
         assert!(excluded_cidrs_changed(&a, &c));
     }
 
     #[test]
     fn update_routes_wire_round_trip() {
-        let raw = build_update_routes_request_json("tok-1", &["17.0.0.0/8".into()]).unwrap();
+        let raw = build_update_routes_request_json("tok-1", &["100.64.0.0/10".into()]).unwrap();
         let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(val["type"], "update_routes");
         assert_eq!(val["session_token"], "tok-1");
-        assert_eq!(val["excluded_cidrs"][0], "17.0.0.0/8");
+        assert_eq!(val["excluded_cidrs"][0], "100.64.0.0/10");
         assert_eq!(
             parse_update_routes_response(br#"{"type":"routes_updated","count":1}"#),
             Ok(1)

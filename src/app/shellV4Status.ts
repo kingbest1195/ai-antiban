@@ -2,15 +2,16 @@ import { countActionableHygieneIssues } from "../features/checks/agentHygieneMod
 import { buildChecks, buildPendingChecks, progressOf } from "../features/checks/checksModel";
 import { uncoveredAiApps } from "../features/coverage/coverageModel";
 import { buildManualOverrideSummary } from "../features/overview/activeAppsModel";
+import { resolveIsPinnedIpMatch, resolveUnifiedVerdict } from "../features/overview/overviewHeroModel";
 import { PALETTE_INTENT_META_MAP } from "../features/shell-v4/searchIntents";
 import type { ShellV4QuickAction, ShellV4SectionId, ShellV4Status } from "../features/shell-v4";
-import type { FloodTone, MascotMoodV51, OverviewHeroState } from "../features/shell-v4/types";
 import { isTunnelSystemDegraded } from "../features/tunnel/tunnelHelpers";
 import { formatCountryWithCode } from "../shared/lib/country";
 import type { AgentHygieneReport } from "../utils/api/agentHygiene";
 import type {
   AppStateData,
   CoverageSnapshot,
+  GuardPauseStatus,
   PartialAudit,
   PersonaRiskFixTarget,
   ProviderId,
@@ -85,6 +86,7 @@ export interface BuildShellV4StatusInput {
   isGuardian: boolean;
   version: string;
   updateInfo?: UpdateCheckResult | null;
+  currentIp?: string | null;
   currentCountry: string;
   scanLatencyMs: number | null;
   claudeSilenceOn?: boolean;
@@ -95,6 +97,11 @@ export interface BuildShellV4StatusInput {
   reports?: Partial<Record<ProviderId, RiskReport>>;
   tunnelStatus?: TunnelStatusDto | null;
   agentHygieneReport?: AgentHygieneReport | null;
+  guardPauseStatus?: GuardPauseStatus | null;
+  auditError?: string | null;
+  staleOnError?: Partial<Record<ProviderId, string>>;
+  startupPending?: boolean;
+  trustScore?: number | null;
 }
 
 /** Собирает сводный статус для `Sidebar` (бейдж маскота, индикаторы) и `Topbar`. */
@@ -110,6 +117,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     isGuardian,
     version,
     updateInfo,
+    currentIp = null,
     currentCountry,
     scanLatencyMs,
     claudeSilenceOn,
@@ -120,6 +128,11 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     reports,
     tunnelStatus,
     agentHygieneReport,
+    guardPauseStatus = null,
+    auditError = null,
+    staleOnError,
+    startupPending = false,
+    trustScore = null,
   } = input;
 
   let checksDone: number | undefined;
@@ -189,32 +202,58 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
         ? ("warn" as const)
         : undefined;
   const connectDotLive = tunnelActive && !tunnelDegraded;
-  const forceOverrideActive = sysproxyActive && Boolean(buildManualOverrideSummary(state));
+  const overrideSummary = !killswitchFrozen ? buildManualOverrideSummary(state) : null;
+  const forceOverrideActive = sysproxyActive && Boolean(overrideSummary);
   const cooldownUntil = state?.ip_change_cooldown_until;
   const cooldownActive =
     typeof cooldownUntil === "number" && Number.isFinite(cooldownUntil) && cooldownUntil > Math.floor(Date.now() / 1000);
-  const heroSnapshot: { heroState: OverviewHeroState; floodTone: FloodTone; mascotMood: MascotMoodV51 } =
-    killswitchFrozen ? { heroState: "stopped", floodTone: "quiet", mascotMood: "m-off" }
-    : routeUnavailableBanner ? { heroState: "drop", floodTone: "danger", mascotMood: "m-bad" }
-    : !sysproxyActive ? { heroState: "off", floodTone: "quiet", mascotMood: "m-off" }
-    : refreshing && !activeReport ? { heroState: "wait", floodTone: "quiet", mascotMood: "m-scan" }
-    : forceOverrideActive ? { heroState: "force", floodTone: "warn", mascotMood: "m-bad" }
-    : cooldownActive ? { heroState: "cool", floodTone: "warn", mascotMood: "m-cool" }
-    : { heroState: "on", floodTone: "ok", mascotMood: "m-on" };
-
+  const isPinnedIpMatch = resolveIsPinnedIpMatch(state, activeReport, currentIp);
   const compactIso =
     compactLocationLabel && /^[A-Za-z]{2}$/.test(compactLocationLabel.trim())
       ? compactLocationLabel.trim().toUpperCase()
       : undefined;
+  const resolvedCountryCode =
+    compactIso ?? (hasCountry ? currentCountry : activeReport?.telemetry?.country_code ?? undefined);
+
+  const verdict = resolveUnifiedVerdict({
+    sysproxyActive,
+    killswitchFrozen,
+    routeUnavailableBanner,
+    startupPending,
+    refreshing,
+    activeReport,
+    reports,
+    state,
+    guardPauseStatus,
+    overrideSummary: forceOverrideActive ? overrideSummary : null,
+    countryCode: resolvedCountryCode,
+    trustScore,
+    cooldownActive,
+    isPinnedIpMatch,
+    auditError,
+    staleOnError,
+    incomplete: activeReport?.incomplete,
+    tunnelDegraded,
+    vpnConnected: Boolean(
+      (coverageSnapshot?.vpn_connected?.length ?? 0) > 0 || coverageSnapshot?.third_party_vpn_conflict,
+    ),
+  });
+
+  const heroSnapshot = {
+    heroState: verdict.heroState,
+    floodTone: verdict.tone,
+    mascotMood: verdict.mood,
+  };
 
   return {
     ...heroSnapshot,
     forceOverrideActive,
-    cooldownActive,
-    countryCode: compactIso ?? (hasCountry ? currentCountry : undefined),
+    cooldownActive: verdict.kind === "cool" || (verdict.kind === "paused" && cooldownActive),
+    guardPaused: verdict.kind === "paused",
+    countryCode: verdict.effectiveCountryCode ?? resolvedCountryCode,
     protectionOn: sysproxyActive,
     vpnDropped: Boolean(routeUnavailableBanner),
-    aiPaused: Boolean(killswitchFrozen),
+    aiPaused: Boolean(killswitchFrozen || guardPauseStatus?.manual_killswitch),
     checksRunning: refreshing,
     checksDone,
     checksPassed,

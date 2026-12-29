@@ -268,7 +268,7 @@ async fn rc3_d_third_party_vpn_conflict_gated_strictly_to_full_vpn_running_and_e
         Some("198.19.0.1".parse().unwrap()),
         None,
     ));
-    assert!(!is_third_party_utun_candidate(
+    assert!(is_third_party_utun_candidate(
         "utun7",
         true,
         false,
@@ -277,7 +277,7 @@ async fn rc3_d_third_party_vpn_conflict_gated_strictly_to_full_vpn_running_and_e
         Some("198.18.0.1".parse().unwrap()),
         None,
     ));
-    assert!(!is_third_party_utun_candidate(
+    assert!(is_third_party_utun_candidate(
         "utun7",
         true,
         false,

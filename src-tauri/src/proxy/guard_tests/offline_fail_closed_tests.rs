@@ -449,3 +449,51 @@ async fn test_direct_vpn_compat_hint_wired_with_guard_offline_and_suppresses_vpn
     );
     assert!(crate::commands::tray_window::should_suppress_vpn_conflict_for_test(&data));
 }
+
+#[tokio::test]
+async fn test_ask_popup_any_pinned_home_ip_keeps_pause_and_suppresses_repeat_popups() {
+    let h = harness(
+        slow_audit(Duration::from_millis(10), "5.6.7.8", OverallStatus::Red),
+        "5.6.7.8",
+    )
+    .await;
+    h.state
+        .set_interception_behavior(crate::state::InterceptionBehavior::AskPopup)
+        .await
+        .unwrap();
+    // Pin anthropic to its current IP so `any_pinned == true`, while leaving sibling providers unpinned.
+    h.state
+        .add_trusted_exception("anthropic", "5.6.7.8")
+        .await
+        .unwrap();
+    {
+        let mut inner = h.guard.inner.lock().await;
+        inner.observed_ip = Some("5.6.7.8".to_string());
+        inner.paused_ip = Some("5.6.7.8".to_string());
+        inner.paused_route_fp = Some("en0 ips=0".to_string());
+    }
+    h.guard.set_pause_mode_raw(PauseMode::UntilNetworkChange);
+
+    // Simulate repeated offline ticks / route flips on the same home IP.
+    for fp in ["en0 ips=0", "none ips=1", "en0 ips=0"] {
+        let mut inner = h.guard.inner.lock().await;
+        h.guard
+            .handle_regular_probe_offline_locked(&h.env, &mut inner, fp, false, Instant::now())
+            .await;
+    }
+
+    assert_eq!(
+        h.guard.pause_mode(),
+        PauseMode::UntilNetworkChange,
+        "pause must remain active across route flips on the same IP"
+    );
+    assert_eq!(
+        h.guard.inner.lock().await.paused_ip.as_deref(),
+        Some("5.6.7.8")
+    );
+    assert_eq!(
+        h.io.shows.load(Ordering::SeqCst),
+        0,
+        "must not emit repeat popups across route flips on the same paused IP"
+    );
+}

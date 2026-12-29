@@ -201,6 +201,7 @@ fn route_inputs_changed_detects_iface_and_ddns_ip_rotation() {
 struct StubClashServer {
     port: u16,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    delete_hits: Arc<AtomicUsize>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -212,6 +213,8 @@ impl StubClashServer {
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_c = Arc::clone(&stop);
+        let delete_hits = Arc::new(AtomicUsize::new(0));
+        let delete_hits_c = Arc::clone(&delete_hits);
         let handle = std::thread::spawn(move || {
             while !stop_c.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -220,6 +223,7 @@ impl StubClashServer {
                         let n = stream.read(&mut buf).unwrap_or(0);
                         let req = String::from_utf8_lossy(&buf[..n]);
                         let resp = if req.starts_with("DELETE /connections") {
+                            delete_hits_c.fetch_add(1, Ordering::SeqCst);
                             b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
                         } else {
                             b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\nConnection: close\r\n\r\n{\"version\":\"1.19\"}".as_slice()
@@ -236,10 +240,18 @@ impl StubClashServer {
         Self {
             port,
             stop,
+            delete_hits,
             handle: Some(handle),
         }
     }
+
+    fn delete_hits(&self) -> usize {
+        self.delete_hits.load(Ordering::SeqCst)
+    }
 }
+
+static ROUTE_SNAPSHOT_TEST_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 impl Drop for StubClashServer {
     fn drop(&mut self) {
@@ -385,6 +397,7 @@ async fn status_poll_during_wake_rebind_guard_keeps_fail_closed_armed() {
 
 #[tokio::test]
 async fn handle_wake_rebinds_without_restart_when_alive_and_restarts_when_dead() {
+    let _snap_lock = ROUTE_SNAPSHOT_TEST_LOCK.lock().await;
     let stub = StubClashServer::bind("127.0.0.1:0");
     let cfg = TunnelConfig {
         nodes: vec![ParsedProxyNode::new(
@@ -433,8 +446,16 @@ async fn handle_wake_rebinds_without_restart_when_alive_and_restarts_when_dead()
     *LAST_ROUTE_SNAPSHOT
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = Some(("fake-old-iface".to_string().into(), old_ips));
+    let mut new_ips = BTreeSet::new();
+    new_ips.insert("198.51.100.42".parse().unwrap());
     let before_reloads = backend.reloads.load(Ordering::SeqCst);
-    let outcome2 = handle_wake_or_network_change(&dyn_backend, &cfg, "network_changed").await;
+    let outcome2 = handle_wake_or_network_change_inner(
+        &dyn_backend,
+        &cfg,
+        "network_changed",
+        Some((Some("en1".to_string()), new_ips)),
+    )
+    .await;
     assert!(matches!(
         outcome2,
         NetworkRefreshAction::Rebound { reloaded: true, .. }
@@ -458,6 +479,7 @@ async fn os_sleep_keeps_backend_alive_and_wake_rebinds_without_restart() {
     };
 
     let _lock = tunnel_global_test_lock().lock().await;
+    let _snap_lock = ROUTE_SNAPSHOT_TEST_LOCK.lock().await;
     let _reset = TunnelGlobalsResetGuard;
     struct SleepReset;
     impl Drop for SleepReset {
@@ -542,4 +564,145 @@ async fn os_sleep_keeps_backend_alive_and_wake_rebinds_without_restart() {
         .unwrap();
     assert_eq!(restarted2.state, "running");
     assert_eq!(backend.starts.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn network_changed_without_route_change_does_not_close_connections_or_flush_dns() {
+    let _snap_lock = ROUTE_SNAPSHOT_TEST_LOCK.lock().await;
+    let stub = StubClashServer::bind("127.0.0.1:0");
+    let cfg = TunnelConfig {
+        nodes: vec![ParsedProxyNode::new(
+            "NL-1",
+            ProxyProtocol::Vless,
+            "185.10.10.1",
+            443,
+        )],
+        primary_interface: Some("en0".to_string()),
+        controller_port: stub.port,
+        ..TunnelConfig::default()
+    };
+    let backend = Arc::new(CountingBackend::new());
+    let dyn_backend: Arc<dyn TunnelBackend> = backend.clone();
+    dyn_backend.start(&cfg).await.unwrap();
+
+    let mut ips = BTreeSet::new();
+    ips.insert("198.51.100.10".parse().unwrap());
+    *LAST_ROUTE_SNAPSHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((Some("en0".to_string()), ips.clone()));
+
+    let outcome = handle_wake_or_network_change_inner(
+        &dyn_backend,
+        &cfg,
+        "network_changed",
+        Some((Some("en0".to_string()), ips.clone())),
+    )
+    .await;
+    assert_eq!(
+        outcome,
+        NetworkRefreshAction::Rebound {
+            reloaded: false,
+            primary_interface: Some("en0".to_string()),
+            resolved_ip_count: 1,
+            connections_closed: false,
+            dns_flushed: false,
+        }
+    );
+    assert_eq!(stub.delete_hits(), 0);
+    assert_eq!(backend.reloads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn network_changed_with_transient_none_iface_keeps_snapshot_and_live_connections() {
+    let _snap_lock = ROUTE_SNAPSHOT_TEST_LOCK.lock().await;
+    let stub = StubClashServer::bind("127.0.0.1:0");
+    let cfg = TunnelConfig {
+        nodes: vec![ParsedProxyNode::new(
+            "NL-1",
+            ProxyProtocol::Vless,
+            "185.10.10.1",
+            443,
+        )],
+        primary_interface: Some("en0".to_string()),
+        controller_port: stub.port,
+        ..TunnelConfig::default()
+    };
+    let backend = Arc::new(CountingBackend::new());
+    let dyn_backend: Arc<dyn TunnelBackend> = backend.clone();
+    dyn_backend.start(&cfg).await.unwrap();
+
+    let mut ips = BTreeSet::new();
+    ips.insert("198.51.100.10".parse().unwrap());
+    *LAST_ROUTE_SNAPSHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((Some("en0".to_string()), ips.clone()));
+
+    // Simulate transient SCDynamicStore flap returning iface = None and empty DNS set.
+    let outcome = handle_wake_or_network_change_inner(
+        &dyn_backend,
+        &cfg,
+        "network_changed",
+        Some((None, BTreeSet::new())),
+    )
+    .await;
+    assert_eq!(
+        outcome,
+        NetworkRefreshAction::Rebound {
+            reloaded: false,
+            primary_interface: Some("en0".to_string()),
+            resolved_ip_count: 1,
+            connections_closed: false,
+            dns_flushed: false,
+        }
+    );
+    assert_eq!(stub.delete_hits(), 0);
+    assert_eq!(backend.reloads.load(Ordering::SeqCst), 0);
+    let saved = LAST_ROUTE_SNAPSHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    assert_eq!(saved, Some((Some("en0".to_string()), ips)));
+}
+
+#[tokio::test]
+async fn os_wake_still_closes_stale_pre_sleep_connections() {
+    let _snap_lock = ROUTE_SNAPSHOT_TEST_LOCK.lock().await;
+    let stub = StubClashServer::bind("127.0.0.1:0");
+    let cfg = TunnelConfig {
+        nodes: vec![ParsedProxyNode::new(
+            "NL-1",
+            ProxyProtocol::Vless,
+            "185.10.10.1",
+            443,
+        )],
+        primary_interface: Some("en0".to_string()),
+        controller_port: stub.port,
+        ..TunnelConfig::default()
+    };
+    let backend = Arc::new(CountingBackend::new());
+    let dyn_backend: Arc<dyn TunnelBackend> = backend.clone();
+    dyn_backend.start(&cfg).await.unwrap();
+
+    let mut ips = BTreeSet::new();
+    ips.insert("198.51.100.10".parse().unwrap());
+    *LAST_ROUTE_SNAPSHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((Some("en0".to_string()), ips.clone()));
+
+    let outcome = handle_wake_or_network_change_inner(
+        &dyn_backend,
+        &cfg,
+        "os_wake",
+        Some((Some("en0".to_string()), ips)),
+    )
+    .await;
+    assert!(matches!(
+        outcome,
+        NetworkRefreshAction::Rebound {
+            reloaded: false,
+            connections_closed: true,
+            ..
+        }
+    ));
+    assert_eq!(stub.delete_hits(), 1);
 }

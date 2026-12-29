@@ -82,6 +82,16 @@ const REGIONAL_GOOGLE_AI_REGEX_RULES: &[&str] = &[
     r"DOMAIN-REGEX,(?i)^[a-z0-9-]*cloudcode-pa[a-z0-9.-]*\.googleapis\.com$,ZASTAVA_ANTIGRAVITY",
 ];
 
+const ZASTAVA_PROBE_RULES: &[&str] = &[
+    "DOMAIN,api.ipify.org,ZASTAVA_PROXY",
+    "DOMAIN,ipwho.is,ZASTAVA_PROXY",
+    "DOMAIN,ipinfo.io,ZASTAVA_PROXY",
+    "DOMAIN,freeipapi.com,ZASTAVA_PROXY",
+    "DOMAIN,cloudflare.com,ZASTAVA_PROXY",
+    "DOMAIN,www.cloudflare.com,ZASTAVA_PROXY",
+    "AND,((IP-CIDR,1.1.1.1/32,no-resolve),(DST-PORT,443)),ZASTAVA_PROXY",
+];
+
 /// Collects valid public IP literals from configured `data.routes` entries for TUN bypass.
 pub(crate) fn collect_route_bypass_ips(routes: &[crate::routing::Route]) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -257,6 +267,12 @@ pub(super) fn build_rules(
 
     // 5. Curated offline presets (plus GeoSite/GeoIP enhancement when DBs are installed).
     push_preset_rules(&mut rules, &opts.routing_rules.presets, geo);
+
+    // 5.5. Zastava IP/geo self-check probes -> ZASTAVA_PROXY (before MATCH in both modes).
+    // Note: 1.1.1.1 is matched ONLY on port 443 for /cdn-cgi/trace; UDP/53 DNS stays untouched.
+    for r in ZASTAVA_PROBE_RULES {
+        rules.push((*r).to_string());
+    }
 
     // 6. Final catch-all. QUIC fast-reject ONLY in FullVpnExceptRu, AFTER all DIRECT rules.
     if opts.mode == CoreTunnelMode::FullVpnExceptRu

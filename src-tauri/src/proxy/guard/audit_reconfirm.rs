@@ -154,11 +154,14 @@ impl NetworkGuard {
         let any_blocked_match =
             super::policy::any_blocked_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip);
         let same_paused_ip = prev_paused_ip.is_some_and(|p| ips_equal(p, &ip));
+        if same_paused_ip && (self.is_manual_killswitch() || (!all_match_pin && !any_blocked_match))
+        {
+            inner.observed_ip = Some(ip);
+            inner.needs_reaudit = false;
+            self.force_reaudit.store(false, Ordering::SeqCst);
+            return RegularPauseCheck::KeepPaused;
+        }
         if same_paused_ip && !inner.needs_reaudit && !self.force_reaudit.load(Ordering::SeqCst) {
-            if self.is_manual_killswitch() || (!all_match_pin && !any_blocked_match) {
-                inner.observed_ip = Some(ip);
-                return RegularPauseCheck::KeepPaused;
-            }
             if inner.is_transient_pinned_backoff_active() {
                 inner.observed_ip = Some(ip);
                 return RegularPauseCheck::KeepPaused;

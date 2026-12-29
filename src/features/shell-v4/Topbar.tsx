@@ -1,10 +1,11 @@
 import { Bug, Compass, RefreshCw } from "lucide-react";
 import { Flag, cx } from "../../ui";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
-import { V4_MASCOT_COPY, V4_SECTION_TITLES, V4_SHELL_COPY } from "../../shared/copy/ru/v4ShellCopy";
+import { V4_SECTION_TITLES, V4_SHELL_COPY } from "../../shared/copy/ru/v4ShellCopy";
 import { hasCountryMention } from "../../shared/lib/country";
 import type { ProviderId } from "../../types";
 import type { ExplainTargetProps } from "../mascot";
+import { deriveShellVerdictCopy } from "../overview/overviewHeroModel";
 import type { FloodTone, ShellV4RouteGroup, ShellV4SectionId, ShellV4Status } from "./types";
 
 const PROVIDER_DISPLAY_NAMES: Record<ProviderId, string> = {
@@ -105,24 +106,31 @@ export interface TopbarProps {
 }
 
 function resolveTopBadge(status: ShellV4Status, isCompact: boolean) {
-  if (!status.protectionOn) {
-    return { text: V4_MASCOT_COPY.topBadge.off, cls: "zs-badge--danger", dot: "za-dot--danger", showFlag: false, countryCode: undefined };
-  }
-  if (status.vpnDropped) {
-    return { text: V4_MASCOT_COPY.topBadge.dropped, cls: "zs-badge--danger", dot: "za-dot--danger", showFlag: false, countryCode: undefined };
-  }
-  if (status.aiPaused) {
-    return { text: V4_MASCOT_COPY.topBadge.paused, cls: "zs-badge--danger", dot: "za-dot--danger", showFlag: false, countryCode: undefined };
-  }
-  const loc = isCompact
-    ? (status.compactLocationLabel ?? status.locationLabel)
-    : status.locationLabel;
-  const latency = status.latencyMs !== undefined ? ` · ${status.latencyMs} мс` : "";
-  const text = loc ? `${loc}${latency}` : V4_MASCOT_COPY.topBadge.active;
-  const resolvedCountry = status.compactLocationLabel && /^[A-Z]{2}$/i.test(status.compactLocationLabel.trim())
-    ? status.compactLocationLabel.trim().toUpperCase()
-    : status.countryCode;
-  return { text, cls: "zs-badge--ok", dot: "za-dot--ok za-dot--live", showFlag: Boolean(resolvedCountry), countryCode: resolvedCountry };
+  const copy = deriveShellVerdictCopy(status, isCompact);
+  const cls =
+    copy.topbarTone === "ok"
+      ? "zs-badge--ok"
+      : copy.topbarTone === "warn"
+        ? "zs-badge--warn"
+        : copy.topbarTone === "danger"
+          ? "zs-badge--danger"
+          : "";
+  const dot =
+    copy.topbarTone === "ok"
+      ? "za-dot--ok za-dot--live"
+      : copy.topbarTone === "warn"
+        ? "za-dot--warn"
+        : copy.topbarTone === "danger"
+          ? "za-dot--danger"
+          : "za5-dot is-nn";
+  return {
+    text: copy.topbarText,
+    tone: copy.topbarTone,
+    cls,
+    dot,
+    showFlag: copy.showFlag,
+    countryCode: copy.countryCode,
+  };
 }
 
 /** Плавающая верхняя полоса DS v5.1 (`.za5-bar`): фон `var(--f)` после 30px прокрутки, `Flag` вместо эмодзи. */
@@ -142,6 +150,7 @@ export function Topbar({
     getExplainProps ? getExplainProps(key) : { "data-explain": key };
   const badge = resolveTopBadge(status, isCompact);
   const multiRoutes =
+    badge.tone === "ok" &&
     status.protectionOn &&
     !status.vpnDropped &&
     !status.aiPaused &&

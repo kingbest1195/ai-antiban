@@ -400,7 +400,7 @@ async fn e2e_macos_ne_background_watchdog_detects_drop_without_status_poll() {
             "185.10.10.1",
             443,
         )],
-        mode: CoreTunnelMode::SmartAiTunnel,
+        mode: CoreTunnelMode::FullVpnExceptRu,
         transport: CoreTunnelTransportMode::Auto,
         mixed_port,
         controller_port: ctrl_port,
@@ -428,4 +428,166 @@ async fn e2e_macos_ne_background_watchdog_detects_drop_without_status_poll() {
     backend.stop().await.unwrap();
     stop_srv.store(true, std::sync::atomic::Ordering::SeqCst);
     let _ = srv_thread.join();
+}
+
+#[tokio::test]
+async fn e2e_manual_smart_tunnel_start_breaks_strict_pinning_deadlock_and_self_kill_loop() {
+    let _lock = WAVE1B_GLOBAL_LOCK.lock().await;
+    let _guard = MixedPortResetGuard;
+
+    let state = AppState::new_in_memory();
+    let guard = NetworkGuard::new();
+    let fake = Arc::new(FakeTunnelBackend::new());
+    fake.set_status_callback(Arc::new(|st| {
+        sync_active_mixed_port_from_status(&st);
+    }));
+    let rt = TunnelRuntime::with_backend(Arc::clone(&fake) as Arc<dyn TunnelBackend>);
+
+    // Seed strict pinning + stale all-DIRECT routes from a previous "Через ваш VPN" mode.
+    {
+        let mut w = state.write().await;
+        w.strict_pinning_enabled = true;
+        w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+        for p in zastava_lib::state::KNOWN_PROVIDERS {
+            w.provider_routes
+                .insert(p.to_string(), DIRECT_ROUTE_ID.to_string());
+        }
+    }
+    import_tunnel_profile_core(
+        "vless://11111111-2222-3333-4444-555555555555@185.10.10.1:443?type=tcp&security=reality&pbk=PBK#NL-1".to_string(),
+        &state,
+        &rt,
+    )
+    .await
+    .unwrap();
+
+    // Put NetworkGuard into pre-tunnel pause + blocked provider on the unsafe home IP.
+    guard
+        .pause_until_network_change(&state, Some("RU home IP".to_string()))
+        .await;
+    state.block_provider("anthropic").await.unwrap();
+    let pre = guard.pause_status();
+    assert!(pre.paused, "pre-tunnel pause must be active");
+    assert!(!pre.blocked_providers.is_empty());
+
+    // 1. Manual start must NOT deadlock on strict_pinning_blocked and must clear stale pause/blocks/all-DIRECT.
+    let dto = start_tunnel_core(&state, Some(&guard), &rt)
+        .await
+        .expect("manual SmartAiTunnel start must escape strict_pinning_blocked deadlock");
+    assert_eq!(dto.state, "running");
+    assert!(dto.mixed_port.is_some());
+    assert!(active_mixed_port_addr().is_some());
+    assert!(!is_tunnel_fail_closed());
+
+    let post_guard = guard.pause_status();
+    assert!(
+        !post_guard.paused,
+        "handover must clear UntilNetworkChange pause"
+    );
+    assert!(
+        post_guard.blocked_providers.is_empty(),
+        "handover must clear pre-tunnel blocked_providers"
+    );
+    assert!(guard.is_manual_tunnel_handover_active());
+    assert!(
+        state.get_data().await.provider_routes.is_empty(),
+        "stale all-DIRECT provider_routes must be cleared on manual SmartAiTunnel start"
+    );
+
+    // 2. Post-start guard emit_pause_status() must NOT self-kill the newly started tunnel.
+    guard.emit_pause_status();
+    assert!(
+        active_mixed_port_addr().is_some(),
+        "emit_pause_status during handover must not zero active_mixed_port"
+    );
+    assert!(!is_tunnel_fail_closed());
+    assert_eq!(
+        fake.status().await.unwrap().state,
+        TunnelLifecycleState::Running
+    );
+
+    // 3. Manual Kill-Switch still overrides handover immediately and keeps fail-closed refusal.
+    guard.set_manual_killswitch(true, &state).await;
+    assert!(!guard.is_manual_tunnel_handover_active());
+    assert!(is_tunnel_fail_closed());
+    assert_eq!(active_mixed_port_addr(), None);
+    assert!(!guard.prepare_for_manual_tunnel_start(&state).await);
+    let ks_err = start_tunnel_core(&state, Some(&guard), &rt)
+        .await
+        .expect_err("manual kill-switch must remain fail-closed");
+    assert!(
+        ks_err.contains("Kill-Switch"),
+        "expected localized Russian kill-switch error, got: {ks_err}"
+    );
+
+    // 4. FailClosedSnapshot::block_reason() stays English-compatible while localizer emits Russian.
+    let snap = FailClosedSnapshot {
+        manual_killswitch: false,
+        ip_change_cooldown_active: false,
+        strict_pinning_blocked: true,
+    };
+    assert_eq!(
+        snap.block_reason(),
+        Some("strict IP pinning constraint blocks tunnel activation")
+    );
+    assert_eq!(
+        zastava_lib::tunnel::backend::localize_fail_closed_reason_ru(snap.block_reason().unwrap()),
+        "Строгая привязка IP заблокировала запуск туннеля"
+    );
+
+    guard.set_manual_killswitch(false, &state).await;
+    stop_tunnel_core(&state, Some(&guard), &rt).await.unwrap();
+}
+
+#[tokio::test]
+async fn e2e_manual_tunnel_handover_suspends_immediately_on_completed_negative_audit() {
+    let _lock = WAVE1B_GLOBAL_LOCK.lock().await;
+    let _guard = MixedPortResetGuard;
+
+    let state = AppState::new_in_memory();
+    let guard = Arc::new(NetworkGuard::new());
+
+    // Pre-tunnel paused state on bad IP.
+    guard
+        .pause_until_network_change(&state, Some("RU home IP".to_string()))
+        .await;
+    state.block_provider("anthropic").await.unwrap();
+
+    // Start handover and simulate an active tunnel in flight (`Pending`).
+    assert!(guard.prepare_for_manual_tunnel_start(&state).await);
+    assert!(guard.is_manual_tunnel_handover_active());
+    sync_active_mixed_port_from_status(&TunnelStatus {
+        state: TunnelLifecycleState::Running,
+        active_backend: TunnelActiveBackend::TunGated,
+        mixed_port: Some(49199),
+        active_node: Some("RU-bad".to_string()),
+        ..TunnelStatus::default()
+    });
+    zastava_lib::tunnel::profile_store::set_tunnel_fail_closed(false);
+
+    // 1. While still Pending (in flight), emit_pause_status() must NOT suspend the tunnel.
+    guard.emit_pause_status();
+    assert!(guard.is_manual_tunnel_handover_active());
+    assert!(active_mixed_port_addr().is_some());
+    assert!(!is_tunnel_fail_closed());
+
+    // 2. As soon as the audit finishes with a negative outcome (paused / gate == "blocked"),
+    //    handover MUST clear immediately and suspend the tunnel fail-closed.
+    let status = guard
+        .pause_until_network_change(&state, Some("RU sanctioned exit".to_string()))
+        .await;
+    assert_eq!(status.gate, "blocked");
+    assert!(status.paused);
+    assert!(
+        !guard.is_manual_tunnel_handover_active(),
+        "completed negative outcome must clear handover immediately"
+    );
+    assert!(
+        is_tunnel_fail_closed(),
+        "completed negative outcome must arm TUNNEL_FAIL_CLOSED immediately"
+    );
+    assert!(
+        active_mixed_port_addr().is_none(),
+        "completed negative outcome must clear active_mixed_port immediately"
+    );
 }

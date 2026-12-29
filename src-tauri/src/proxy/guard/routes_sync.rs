@@ -14,7 +14,7 @@ use crate::state::AppState;
 
 #[cfg(test)]
 use super::types::{AuditFn, GuardIo};
-use super::types::{Env, Gate, Inner, NetworkGuard};
+use super::types::{Env, Gate, Inner, NetworkGuard, PauseMode};
 
 impl NetworkGuard {
     pub(super) async fn drain_pending_route_sync_locked(
@@ -61,7 +61,7 @@ impl NetworkGuard {
                         }
                     }
                 }
-            } else {
+            } else if self.pause_mode() != PauseMode::UntilNetworkChange {
                 inner.handled_ip = None;
                 inner.last_probe = None;
                 inner.needs_reaudit = true;
@@ -95,6 +95,23 @@ impl NetworkGuard {
             }
             if self.loop_running.load(Ordering::SeqCst) {
                 self.wake_notify.notify_one();
+            }
+            return;
+        }
+
+        if self.pause_mode() == PauseMode::UntilNetworkChange {
+            if !self.is_manual_killswitch()
+                && let Some(pid) = ProviderId::from_id(canonical)
+                && let Some(tx) = self.provider_gates.get(&pid)
+            {
+                let _g = self.gate_lock.lock().unwrap_or_else(|p| p.into_inner());
+                if !*self.kill_tx.borrow() {
+                    if self.env.get().is_some() {
+                        tx.send_replace(Gate::Blocked);
+                    } else {
+                        tx.send_replace(Gate::Open);
+                    }
+                }
             }
             return;
         }
@@ -183,6 +200,9 @@ impl NetworkGuard {
 
     /// Marks `needs_reaudit` and wakes the guard when a provider's monitoring is re-enabled.
     pub async fn sync_provider_monitoring_enabled(&self, _provider: &str) {
+        if self.pause_mode() == PauseMode::UntilNetworkChange {
+            return;
+        }
         self.force_reaudit.store(true, Ordering::SeqCst);
         if let Ok(mut inner) = self.inner.try_lock() {
             inner.handled_ip = None;

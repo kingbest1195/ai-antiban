@@ -484,4 +484,103 @@ describe("CoreTunnelCard, StrictPinConflict & tunnel API", () => {
     expect((await stopTunnel()).state).toBe("stopped");
     expect((await startTunnel()).state).toBe("running");
   });
+
+  it("Wave 3B: handleModeSelect/handleTransportChange используют humanizeTunnelError, а useTunnelLiveSync сбрасывает actionError при здоровом статусе", async () => {
+    tauriMocks.isTauri = true;
+    let statusReply = makeStatus({
+      state: "stopped",
+      tunnel_mode: "smart_ai_tunnel",
+      profile_id: "p1",
+      profile_name: "NL",
+      active_node: "NL-1",
+      available_nodes: ["NL-1"],
+    });
+    tauriMocks.call.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_tunnel_status") return statusReply;
+      if (cmd === "set_tunnel_mode") throw new Error("timed out waiting for tunnel");
+      if (cmd === "set_tunnel_transport_mode") throw new Error("UAC elevation declined");
+      if (cmd === "start_tunnel") throw new Error("STRICT_PIN_CONFLICT: bad");
+      return statusReply;
+    });
+
+    const onToast = vi.fn();
+    const mounted = mountUnified({ initialStatus: statusReply, onToast });
+    await flushAsync();
+
+    // 1. Mode select error must NOT say "Не удалось распознать профиль"
+    await mounted.getCtrl().handleModeSelect("full_vpn_except_ru");
+    expect(onToast).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.not.stringContaining("Не удалось распознать профиль"),
+      "error",
+    );
+    expect(onToast.mock.calls[onToast.mock.calls.length - 1]?.[1]).toContain("дождаться ответа системного туннеля");
+
+    // 2. Transport change error must NOT say "Не удалось распознать профиль"
+    await mounted.getCtrl().handleTransportChange("pac_compat");
+    expect(onToast).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.not.stringContaining("Не удалось распознать профиль"),
+      "error",
+    );
+    expect(onToast.mock.calls[onToast.mock.calls.length - 1]?.[1]).toContain("UAC");
+
+    // 3. Set actionError, then trigger healthy status refresh via window focus event
+    const focusHandlers: Array<() => void> = [];
+    vi.stubGlobal("window", {
+      addEventListener: (ev: string, fn: () => void) => {
+        if (ev === "focus") focusHandlers.push(fn);
+      },
+      removeEventListener: () => {},
+    });
+    const mounted2 = mountUnified({
+      initialStatus: makeStatus({
+        state: "running",
+        active_backend: "mixed_port_sidecar",
+        tun_elevated: false,
+        tunnel_mode: "full_vpn_except_ru",
+        last_error: "timed out",
+      }),
+      onToast,
+    });
+    await flushAsync();
+    await mounted2.getCtrl().handleRetryTunnel();
+    expect(mounted2.getCtrl().actionError).toBeTruthy();
+
+    statusReply = makeStatus({
+      state: "running",
+      active_backend: "tun_gated",
+      tun_elevated: true,
+      tunnel_mode: "full_vpn_except_ru",
+      last_error: null,
+      profile_id: "p1",
+      profile_name: "NL",
+      active_node: "NL-1",
+      available_nodes: ["NL-1"],
+    });
+    expect(focusHandlers.length).toBeGreaterThan(0);
+    focusHandlers[focusHandlers.length - 1]();
+    await flushAsync();
+    expect(mounted2.getCtrl().actionError).toBeNull();
+  });
+
+  it("L1B: humanizeTunnelError переводит code signature invalid, а DEGRADED_BANNER_COVERED_ERROR_RE матчит эту ошибку", async () => {
+    const { humanizeTunnelError } = await import("./tunnelHelpers");
+    const { DEGRADED_BANNER_COVERED_ERROR_RE } = await import("./CoreTunnelCard");
+    const msg = humanizeTunnelError("OSSystemExtensionError: code signature invalid");
+    expect(msg).toContain("Системное расширение macOS не прошло проверку подписи");
+    expect(msg).toContain("локальный шлюз для ИИ");
+    expect(DEGRADED_BANNER_COVERED_ERROR_RE.test("code signature invalid")).toBe(true);
+    expect(DEGRADED_BANNER_COVERED_ERROR_RE.test("signature invalid")).toBe(true);
+    expect(DEGRADED_BANNER_COVERED_ERROR_RE.test(msg)).toBe(true);
+  });
+
+  it("RC1B: humanizeTunnelError локализует fail-closed ошибки cooldown/guard и strict IP pinning", () => {
+    expect(humanizeTunnelError("ip-change cooldown or network guard block is active")).toBe(
+      "Активна пауза безопасности после смены сети. Повторите подключение или снимите паузу на Обзоре.",
+    );
+    expect(humanizeTunnelError("strict IP pinning constraint blocks tunnel activation")).toBe(
+      "Строгое закрепление IP заблокировало запуск. Выберите закреплённый сервер или подтвердите смену IP.",
+    );
+  });
 });

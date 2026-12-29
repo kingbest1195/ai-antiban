@@ -100,7 +100,7 @@ fn terminate_timed_out_child(
 /// Spawns `program` with `args` and optional `stdin_bytes`, waiting at most `timeout`.
 /// Drains stdout/stderr on helper threads so large output cannot deadlock the pipe; kills and reaps
 /// the child on timeout.
-pub(super) fn run_command_with_timeout(
+pub(crate) fn run_command_with_timeout(
     program: &'static str,
     args: &[&str],
     stdin_bytes: Option<&[u8]>,

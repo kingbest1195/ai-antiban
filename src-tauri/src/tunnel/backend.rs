@@ -142,6 +142,26 @@ impl FailClosedSnapshot {
     }
 }
 
+/// Maps internal [`FailClosedSnapshot::block_reason`] strings to user-facing Russian text
+/// while keeping [`FailClosedSnapshot::block_reason`] stable for internal checks and tests.
+pub fn localize_fail_closed_reason_ru(reason: &str) -> String {
+    match reason.trim() {
+        "manual kill-switch is active" => {
+            "Включён ручной Kill-Switch — все ИИ-запросы остановлены".to_string()
+        }
+        "ip-change cooldown or network guard block is active" => {
+            "Защита сети временно заблокировала запуск туннеля после смены IP".to_string()
+        }
+        "strict IP pinning constraint blocks tunnel activation" => {
+            "Строгая привязка IP заблокировала запуск туннеля".to_string()
+        }
+        "fail-closed guard active" | "tunnel suspended by fail-closed protection" => {
+            "Туннель приостановлен защитой fail-closed".to_string()
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Callback invoked when live tunnel status changes.
 pub type TunnelStatusCallback = Arc<dyn Fn(TunnelStatus) + Send + Sync>;
 

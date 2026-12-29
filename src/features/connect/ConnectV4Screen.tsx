@@ -16,7 +16,7 @@ import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { CoreTunnelHero } from "../tunnel/CoreTunnelCard";
 import { RoutingRulesSection } from "../tunnel/RoutingRulesSection";
-import { collectSupportDetails } from "../tunnel/tunnelHelpers";
+import { collectSupportDetails, isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { useCoreTunnelCard } from "../tunnel/useCoreTunnelCard";
 import { useTunnelLiveSync } from "../tunnel/useTunnelLiveStatus";
 import { ConnectV4KeyCard } from "./ConnectV4KeyCard";
@@ -165,7 +165,17 @@ export function ConnectV4Screen({
   const showIosCard = Boolean(iosSignal?.enabled);
   const heroCountry = currentCountry && currentCountry !== "--" ? currentCountry : undefined;
   const heroTitle = activeStatus?.active_node?.trim() || (heroCountry ? formatCountryWithCode(heroCountry) : "") || (isUsingExternalVpn ? "Через ваш VPN" : "Подключение");
-  const heroSub = isTunnelActive ? "ИИ видят вас здесь. Соединение защищено." : isUsingExternalVpn ? "Застава следит за IP поверх вашего VPN." : "Добавьте ключ, подписку или работайте поверх своего VPN.";
+  const isFullVpnActive =
+    isTunnelActive &&
+    activeStatus?.tunnel_mode === "full_vpn_except_ru" &&
+    !isTunnelSystemDegraded(activeStatus);
+  const heroSub = isFullVpnActive
+    ? "Весь зарубежный трафик идёт через этот сервер. Банки, Госуслуги и РФ-сайты идут напрямую."
+    : isTunnelActive
+      ? "ИИ видят вас здесь. Соединение защищено."
+      : isUsingExternalVpn
+        ? "Застава следит за IP поверх вашего VPN."
+        : "Добавьте ключ, подписку или работайте поверх своего VPN.";
 
   return (
     <div ref={containerRef} className="zc-screen" data-testid="connect-v51-screen">
@@ -259,7 +269,13 @@ export function ConnectV4Screen({
                 />
                 <p className="zc-inline-card__note">Менять не нужно, если всё работает.</p>
                 <div className="zc-inline-card__links">
-                  <Button size="sm" variant="quiet" disabled={tunnelCtrl.resetting} onClick={() => void tunnelCtrl.handleResetConnections()}>
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    disabled={tunnelCtrl.resetting}
+                    onClick={() => void tunnelCtrl.handleResetConnections()}
+                    {...(shellExplain ? shellExplain.getExplainProps("tunnelReset") : { "data-explain": "tunnelReset" as const })}
+                  >
                     {tunnelCtrl.resetting ? "Сбрасываем…" : "Сбросить соединения ИИ"}
                   </Button>
                   <Button size="sm" variant="quiet" aria-expanded={supportOpen} onClick={() => setSupportOpen((v) => !v)}>Детали для поддержки</Button>

@@ -187,7 +187,10 @@ async fn guard_allows_pinned_ip_even_during_active_cooldown() {
         .set_pinned_ip(Some("9.9.9.9".to_string()))
         .await
         .unwrap();
-    h.state.start_ip_change_cooldown(14_400).await.unwrap();
+    h.state
+        .start_ip_change_cooldown_with_reason(14_400, "unexpected_ip_change")
+        .await
+        .unwrap();
     h.change("9.9.9.9").await;
 
     h.io.wait_for("network://changed", 2000)
@@ -195,6 +198,25 @@ async fn guard_allows_pinned_ip_even_during_active_cooldown() {
         .expect("pinned IP allowed during cooldown");
     assert_eq!(h.io.shows.load(Ordering::SeqCst), 0);
     assert_eq!(h.guard.gate(), Gate::Open);
+    assert_eq!(
+        h.state.get_data().await.ip_change_cooldown_until,
+        None,
+        "stale unexpected_ip_change cooldown should auto-clear on green pinned IP"
+    );
+
+    // Explicit safe_logout cooldown must NOT be auto-cleared even on a pinned green IP.
+    h.state
+        .start_ip_change_cooldown_with_reason(14_400, "safe_logout")
+        .await
+        .unwrap();
+    h.change("9.9.9.9").await;
+    h.io.wait_for_count("network://changed", 2, 2000)
+        .await
+        .expect("pinned IP allowed during safe_logout cooldown");
+    assert!(
+        h.state.get_data().await.ip_change_cooldown_until.is_some(),
+        "safe_logout cooldown must stay armed on pinned IP"
+    );
 }
 
 #[tokio::test(start_paused = true)]

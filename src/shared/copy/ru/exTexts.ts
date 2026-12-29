@@ -44,6 +44,9 @@ export type ExplainKey =
   | "tunnelFailover"
   | "tunnelNodeSelect"
   | "tunnelSystem"
+  | "tunnelSwitchUserVpn"
+  | "tunnelOsSettings"
+  | "tunnelVpnSettings"
   | "quotaDisplayMode"
   | "quotaRefresh"
   | "quotaProviderRow"
@@ -215,12 +218,12 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
   tunnelModeSmart: {
     tone: "ok",
     title: "Покрыть только ИИ",
-    text: "Отправляет через подключение только ИИ-сервисы и редакторы. Российские сайты, банки и Госуслуги идут напрямую без тормозов.",
+    text: "Отправляет через подключение только ИИ-сервисы и редакторы. Банки, Госуслуги и РФ-сайты идут напрямую.",
   },
   tunnelModeFull: {
     tone: "warn",
     title: "Покрыть весь интернет",
-    text: "Пускает через выбранный сервер весь зарубежный трафик, а российские сайты и банки оставляет напрямую. На macOS режим доступен в подписанной версии приложения из папки «Программы».",
+    text: "Весь зарубежный трафик идёт через выбранный сервер. Банки, Госуслуги и РФ-сайты идут напрямую.",
   },
   tunnelImport: {
     tone: "ok",
@@ -256,6 +259,21 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
     tone: "warn",
     title: "Системное подключение",
     text: "Системное подключение: работает на уровне всей системы, если доступно; иначе Застава безопасно работает в режиме совместимости.",
+  },
+  tunnelSwitchUserVpn: {
+    tone: "ok",
+    title: "Ваш VPN",
+    text: "Остановит встроенный туннель и вернёт работу поверх вашего VPN (Happ, Amnezia или V2Box).",
+  },
+  tunnelOsSettings: {
+    tone: "ok",
+    title: "Настройки системы",
+    text: "Откроет системные настройки, чтобы разрешить сетевое расширение Заставы.",
+  },
+  tunnelVpnSettings: {
+    tone: "warn",
+    title: "Настройки VPN",
+    text: "Откроет список VPN в системе, чтобы отключить конфликтующий клиент.",
   },
   quotaDisplayMode: {
     tone: "ok",

@@ -66,16 +66,25 @@ impl NetworkGuard {
             && !self.is_paused()
     }
 
-    pub(super) fn emit_pause_status(&self) {
+    pub fn emit_pause_status(&self) {
         let status = self.pause_status();
-        if status.manual_killswitch
-            || status.paused
-            || status.gate == "blocked"
-            || !status.blocked_providers.is_empty()
-        {
+        let handover_active = !status.manual_killswitch && self.is_manual_tunnel_handover_active();
+        let completed_negative_outcome =
+            status.paused || status.gate == "blocked" || !status.blocked_providers.is_empty();
+        if status.manual_killswitch {
+            self.clear_manual_tunnel_handover();
             crate::tunnel::notify_tunnel_fail_closed_suspend();
         } else if self.should_resume_tunnel_from_status(&status) {
+            self.clear_manual_tunnel_handover();
             crate::tunnel::notify_tunnel_fail_closed_resume();
+        } else if handover_active && completed_negative_outcome {
+            self.clear_manual_tunnel_handover();
+            crate::tunnel::notify_tunnel_fail_closed_suspend();
+        } else if !handover_active
+            && status.gate != "pending"
+            && (status.paused || status.gate == "blocked" || !status.blocked_providers.is_empty())
+        {
+            crate::tunnel::notify_tunnel_fail_closed_suspend();
         }
         if let Some(env) = self.env.get() {
             env.io.tray_guard_status(&status);

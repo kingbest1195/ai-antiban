@@ -384,5 +384,75 @@ describe("Wave 2b: Honest degraded status, V2BOX conflict, and 6 live P1 fixes",
     expect(bannersHtml).not.toContain('data-testid="core-tunnel-open-os-settings-btn"');
     expect(bannersHtml).toContain('data-testid="core-tunnel-open-vpn-settings-btn"');
     expect(bannersHtml).toContain("Активен V2BOX Pro");
+    expect(bannersHtml).toContain('data-explain="tunnelSystem"');
+    expect(bannersHtml).toContain('data-explain="tunnelVpnSettings"');
+  });
+
+  it("Wave 3B: русские fallback-тексты системного расширения / локального шлюза не дублируются и показывается 1-строчная подсказка перед стартом full_vpn_except_ru", () => {
+    for (const raw of [
+      "Системное расширение macOS ещё не одобрено или не прошло проверку.",
+      "Защита ИИ продолжает работать через локальный шлюз.",
+    ]) {
+      const html = renderToStaticMarkup(
+        createElement(CoreTunnelCard, {
+          initialStatus: makeDegradedStatus({ last_error: raw }),
+          osPlatform: "macos",
+        }),
+      );
+      expect(html).toContain('data-testid="core-tunnel-degraded-banner"');
+      expect(html).not.toContain('data-testid="core-tunnel-last-error"');
+    }
+
+    const bannersMacHtml = renderToStaticMarkup(
+      createElement(TunnelStatusBanners, {
+        status: makeDegradedStatus({ last_error: "approval_required" }),
+        osPlatform: "macos",
+        retrying: false,
+        onRetryTunnel: vi.fn(),
+      }),
+    );
+    expect(bannersMacHtml).toContain('data-explain="tunnelOsSettings"');
+    expect(bannersMacHtml).toContain('data-explain="tunnelSystem"');
+
+    const macStoppedHtml = renderToStaticMarkup(
+      createElement(CoreTunnelCard, {
+        initialStatus: makeDegradedStatus({
+          state: "stopped",
+          active_backend: "mixed_port_sidecar",
+          tun_elevated: false,
+        }),
+        osPlatform: "macos",
+      }),
+    );
+    expect(macStoppedHtml).toContain('data-testid="tunnel-mode-full-hint"');
+    expect(macStoppedHtml).toContain("Сетевое расширение");
+    expect(macStoppedHtml).toContain("Happ / Amnezia / V2Box");
+
+    const winStoppedHtml = renderToStaticMarkup(
+      createElement(CoreTunnelCard, {
+        initialStatus: makeDegradedStatus({
+          state: "stopped",
+          active_backend: "mixed_port_sidecar",
+          tun_elevated: false,
+        }),
+        osPlatform: "windows",
+      }),
+    );
+    expect(winStoppedHtml).toContain('data-testid="tunnel-mode-full-hint"');
+    expect(winStoppedHtml).toContain("UAC");
+    expect(winStoppedHtml).toContain("WinTun");
+
+    const runningHtml = renderToStaticMarkup(
+      createElement(CoreTunnelCard, {
+        initialStatus: makeDegradedStatus({
+          state: "running",
+          active_backend: "tun_gated",
+          tun_elevated: true,
+        }),
+        osPlatform: "macos",
+      }),
+    );
+    expect(runningHtml).not.toContain('data-testid="tunnel-mode-full-hint"');
+    expect(runningHtml).toContain("Банки, Госуслуги и РФ-сайты идут напрямую.");
   });
 });

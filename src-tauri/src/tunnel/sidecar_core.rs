@@ -85,10 +85,11 @@ impl SidecarCore {
                 .block_reason()
                 .unwrap_or("fail-closed guard active")
                 .to_string();
+            let reason_ru = super::backend::localize_fail_closed_reason_ru(&reason);
             let changed = {
                 let mut g = self.inner.lock().await;
                 g.status.fail_closed_active = true;
-                g.status.last_error = Some(reason.clone());
+                g.status.last_error = Some(reason_ru);
                 g.take_changed()
             };
             self.emit(changed);
@@ -281,7 +282,8 @@ impl SidecarCore {
     }
 
     pub async fn stop_keeping_fail_closed(&self, reason: &str) -> Result<(), TunnelError> {
-        self.stop_with_fail_closed(Some(reason.to_string())).await
+        let reason_ru = super::backend::localize_fail_closed_reason_ru(reason);
+        self.stop_with_fail_closed(Some(reason_ru)).await
     }
 
     async fn stop_with_fail_closed(

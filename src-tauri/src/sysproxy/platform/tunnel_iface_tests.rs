@@ -16,17 +16,21 @@ fn utun_entry(name: &str, ip: IpAddr) -> UtunIfaceAddr {
 
 #[test]
 fn excludes_zastava_ipv6_ula_fd00_198_19_126_and_ipv4_addrs() {
-    for z_ip in [
-        "198.19.0.1",
-        "198.18.0.1",
-        "172.19.0.1",
-        "fd00:198:19::1",
-        "fd00:198:19::2",
-    ] {
+    for z_ip in ["198.19.0.1", "fd00:198:19::1", "fd00:198:19::2"] {
         let addr: IpAddr = z_ip.parse().unwrap();
         assert!(
             !is_third_party_utun_candidate("utun6", true, false, true, addr, Some(addr), None),
             "Zastava addr {z_ip} on utun6 must never match third-party candidate"
+        );
+    }
+
+    // Happ / sing-box / Clash TUN addresses holding the default route MUST be detected
+    // as third-party TUN VPNs (not masked as Zastava's own address).
+    for ext_ip in ["198.18.0.1", "172.19.0.1"] {
+        let addr: IpAddr = ext_ip.parse().unwrap();
+        assert!(
+            is_third_party_utun_candidate("utun7", true, false, true, addr, Some(addr), None),
+            "Third-party TUN addr {ext_ip} holding default route must be detected"
         );
     }
 

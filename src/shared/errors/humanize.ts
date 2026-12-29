@@ -12,6 +12,14 @@ const ALLOW_CODE_MAP: Record<string, ErrorCode> = {
   audit_pending: "ALLOW_AUDIT_PENDING",
 };
 
+const UPDATE_FAILURE_MAP: Record<string, ErrorCode> = {
+  network: "UPDATE_NETWORK",
+  signature: "UPDATE_SIGNATURE",
+  "no-release": "UPDATE_NO_RELEASE",
+  install: "UPDATE_INSTALL",
+  "install-restored": "UPDATE_INSTALL_RESTORED",
+};
+
 interface PatternRule {
   code: ErrorCode;
   patterns: RegExp[];
@@ -147,6 +155,13 @@ function extractRawError(err: unknown): { explicitCode?: ErrorCode; raw: string 
     if (typeof rec.code === "string" && rec.code in ALLOW_CODE_MAP) {
       const msg = typeof rec.message === "string" ? rec.message : rec.code;
       return { explicitCode: ALLOW_CODE_MAP[rec.code], raw: msg };
+    }
+    if (typeof rec.kind === "string" && rec.kind in UPDATE_FAILURE_MAP) {
+      const msg =
+        typeof rec.message === "string" && rec.message.trim().length > 0
+          ? rec.message
+          : rec.kind;
+      return { explicitCode: UPDATE_FAILURE_MAP[rec.kind], raw: msg };
     }
     if (typeof rec.message === "string") {
       return parsePrefixedError(rec.message);

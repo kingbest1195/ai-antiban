@@ -105,7 +105,12 @@ export function useCoreTunnelCard({
     status,
     onRefresh: () => {
       void getTunnelStatus().then((next) => {
-        if (mountedBox.active) { setStatus(next); onStatusChange?.(next); }
+        if (!mountedBox.active) return;
+        setStatus(next);
+        if (next.tun_elevated === true || (next.state === "running" && !next.last_error)) {
+          setActionError(null);
+        }
+        onStatusChange?.(next);
       }).catch(() => {});
     },
   });
@@ -396,7 +401,7 @@ export function useCoreTunnelCard({
     if (busyMode || status.tunnel_mode === mode) return;
     setBusyMode(true);
     try { applyStatus(await setTunnelMode(mode)); }
-    catch (err) { onToast?.(copy.title, humanizeTunnelImportError(err), "error"); }
+    catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
     finally { setBusyMode(false); }
   };
 
@@ -409,7 +414,7 @@ export function useCoreTunnelCard({
       if (transport === "pac_compat" && wasError) {
         onToast?.(copy.quarantine.fallbackDoneTitle, copy.quarantine.fallbackDoneBody, "info");
       }
-    } catch (err) { onToast?.(copy.title, humanizeTunnelImportError(err), "error"); }
+    } catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
     finally { setBusyTransport(false); }
   };
 

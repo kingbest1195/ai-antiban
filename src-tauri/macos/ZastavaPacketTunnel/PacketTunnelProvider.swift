@@ -453,7 +453,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         "100.64.0.0/10",
         "224.0.0.0/4",
         "255.255.255.255/32",
-        "17.0.0.0/8",
     ]
 
     private static let mandatoryExcludedV6Cidrs: [String] = [
@@ -466,7 +465,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private static let fullVpnExceptionList: [String] = [
         "localhost", "127.0.0.1", "::1", "*.local",
         "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
-        "100.64.0.0/10", "224.0.0.0/4", "255.255.255.255/32", "17.0.0.0/8",
+        "100.64.0.0/10", "224.0.0.0/4", "255.255.255.255/32",
         "10.*", "192.168.*", "*.ru", "ru", "*.рф", "рф", "*.xn--p1ai", "xn--p1ai", "*.su", "su",
     ]
 

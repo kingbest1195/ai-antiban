@@ -1,16 +1,21 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smoltcp::iface::{Interface, SocketHandle, SocketSet};
+use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::socket::tcp::{self, RecvError, SendError, SocketBuffer, State};
-use smoltcp::time::Duration as SmolDuration;
+use smoltcp::time::{Duration as SmolDuration, Instant as SmolInstant};
+use smoltcp::wire::{
+    IpAddress, IpEndpoint, IpProtocol, IpVersion, Ipv4Packet, Ipv4Repr, Ipv6Packet, Ipv6Repr,
+    TcpControl, TcpPacket, TcpRepr, TcpSeqNumber,
+};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
@@ -20,6 +25,7 @@ use tokio::time::timeout;
 use crate::device::TunDevice;
 use crate::packet::{to_smol_ip, TcpFourTuple};
 use crate::socks5::socks5_connect;
+use crate::WriteSink;
 
 pub const MAX_TCP_STREAMS: usize = 1024;
 pub const TCP_RING_SIZE_FAST: usize = 262_144;
@@ -53,6 +59,7 @@ pub struct StackShared {
     pub device: TunDevice,
     pub sockets: SocketSet<'static>,
     pub active_tcp: HashMap<TcpFourTuple, SocketHandle>,
+    pub pending_tcp: HashSet<TcpFourTuple>,
     pub stack_notify: Rc<Notify>,
 }
 
@@ -70,7 +77,7 @@ impl StackShared {
     }
 
     pub fn reap_time_wait_if_full(&mut self) {
-        if self.active_tcp.len() < MAX_TCP_STREAMS {
+        if self.active_tcp.len() + self.pending_tcp.len() < MAX_TCP_STREAMS {
             return;
         }
         self.active_tcp.retain(|_, &mut handle| {
@@ -85,44 +92,275 @@ impl StackShared {
     }
 }
 
+pub(crate) fn smol_now(start_instant: Instant) -> SmolInstant {
+    let micros = start_instant.elapsed().as_micros().min(i64::MAX as u128) as i64;
+    SmolInstant::from_micros(micros)
+}
+
+pub enum SynDisposition {
+    /// Consumed by a new pending upstream connect, a duplicate pending SYN, or dropped at limit.
+    Consumed,
+    /// Retransmitted SYN matching an already-active socket; caller should enqueue and poll immediately.
+    ExistingActive(Vec<u8>),
+}
+
+struct PendingGuard {
+    shared: Rc<RefCell<StackShared>>,
+    tuple: TcpFourTuple,
+    armed: bool,
+}
+
+impl PendingGuard {
+    fn new(shared: Rc<RefCell<StackShared>>, tuple: TcpFourTuple) -> Self {
+        Self {
+            shared,
+            tuple,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            self.shared.borrow_mut().pending_tcp.remove(&self.tuple);
+        }
+    }
+}
+
+/// Builds a valid RFC 793 RST+ACK packet replying to an initial TCP SYN when upstream connect fails.
+fn build_tcp_rst_for_syn(syn_pkt: &[u8]) -> Option<Vec<u8>> {
+    let caps = ChecksumCapabilities::default();
+    match IpVersion::of_packet(syn_pkt).ok()? {
+        IpVersion::Ipv4 => {
+            let ip = Ipv4Packet::new_checked(syn_pkt).ok()?;
+            if ip.next_header() != IpProtocol::Tcp {
+                return None;
+            }
+            let tcp = TcpPacket::new_checked(ip.payload()).ok()?;
+            let tcp_repr = TcpRepr {
+                src_port: tcp.dst_port(),
+                dst_port: tcp.src_port(),
+                control: TcpControl::Rst,
+                seq_number: TcpSeqNumber(0),
+                ack_number: Some(TcpSeqNumber(tcp.seq_number().0.wrapping_add(1))),
+                window_len: 0,
+                window_scale: None,
+                max_seg_size: None,
+                sack_permitted: false,
+                sack_ranges: [None; 3],
+                timestamp: None,
+                payload: &[],
+            };
+            let src = ip.dst_addr();
+            let dst = ip.src_addr();
+            let ip_repr = Ipv4Repr {
+                src_addr: src,
+                dst_addr: dst,
+                next_header: IpProtocol::Tcp,
+                payload_len: tcp_repr.buffer_len(),
+                hop_limit: 64,
+            };
+            let mut buf = vec![0u8; ip_repr.buffer_len() + tcp_repr.buffer_len()];
+            let mut out_ip = Ipv4Packet::new_unchecked(&mut buf);
+            ip_repr.emit(&mut out_ip, &caps);
+            let mut out_tcp = TcpPacket::new_unchecked(out_ip.payload_mut());
+            tcp_repr.emit(
+                &mut out_tcp,
+                &IpAddress::Ipv4(src),
+                &IpAddress::Ipv4(dst),
+                &caps,
+            );
+            Some(buf)
+        }
+        IpVersion::Ipv6 => {
+            let ip = Ipv6Packet::new_checked(syn_pkt).ok()?;
+            if ip.next_header() != IpProtocol::Tcp {
+                return None;
+            }
+            let tcp = TcpPacket::new_checked(ip.payload()).ok()?;
+            let tcp_repr = TcpRepr {
+                src_port: tcp.dst_port(),
+                dst_port: tcp.src_port(),
+                control: TcpControl::Rst,
+                seq_number: TcpSeqNumber(0),
+                ack_number: Some(TcpSeqNumber(tcp.seq_number().0.wrapping_add(1))),
+                window_len: 0,
+                window_scale: None,
+                max_seg_size: None,
+                sack_permitted: false,
+                sack_ranges: [None; 3],
+                timestamp: None,
+                payload: &[],
+            };
+            let src = ip.dst_addr();
+            let dst = ip.src_addr();
+            let ip_repr = Ipv6Repr {
+                src_addr: src,
+                dst_addr: dst,
+                next_header: IpProtocol::Tcp,
+                payload_len: tcp_repr.buffer_len(),
+                hop_limit: 64,
+            };
+            let mut buf = vec![0u8; ip_repr.buffer_len() + tcp_repr.buffer_len()];
+            let mut out_ip = Ipv6Packet::new_unchecked(&mut buf);
+            ip_repr.emit(&mut out_ip);
+            let mut out_tcp = TcpPacket::new_unchecked(out_ip.payload_mut());
+            tcp_repr.emit(
+                &mut out_tcp,
+                &IpAddress::Ipv6(src),
+                &IpAddress::Ipv6(dst),
+                &caps,
+            );
+            Some(buf)
+        }
+    }
+}
+
+/// Checks whether a newly-polled smoltcp socket matches the expected 4-tuple and left `Listen`.
+fn socket_matches_tuple(sock: &tcp::Socket, tuple: TcpFourTuple) -> bool {
+    let expected_remote = IpEndpoint::new(to_smol_ip(tuple.src_ip), tuple.src_port);
+    let expected_local = IpEndpoint::new(to_smol_ip(tuple.dst_ip), tuple.dst_port);
+    let state = sock.state();
+    state != State::Listen
+        && state != State::Closed
+        && sock.remote_endpoint() == Some(expected_remote)
+        && sock.local_endpoint() == Some(expected_local)
+}
+
+/// Atomically flushes queued RX packets, opens a single `Listen` socket, enqueues `syn_pkt`,
+/// polls smoltcp immediately, and verifies the bound 4-tuple before admitting the socket.
+fn bind_syn_and_poll(
+    shared: &Rc<RefCell<StackShared>>,
+    tuple: TcpFourTuple,
+    syn_pkt: Vec<u8>,
+    start_instant: Instant,
+    write_sink: &WriteSink,
+) -> Option<SocketHandle> {
+    let (bound_handle, tx_packets) = {
+        let mut st = shared.borrow_mut();
+        st.pending_tcp.remove(&tuple);
+
+        // Drain any previously queued RX packets first so no queued packet (e.g. a retransmitted SYN)
+        // can collide with the new `Listen` socket.
+        let now = smol_now(start_instant);
+        let mut tx_packets = {
+            let StackShared {
+                iface,
+                device,
+                sockets,
+                ..
+            } = &mut *st;
+            let _ = iface.poll(now, device, sockets);
+            device.drain_tx()
+        };
+
+        st.reap_closed_sockets();
+        st.reap_time_wait_if_full();
+        if st.active_tcp.contains_key(&tuple)
+            || st.active_tcp.len() + st.pending_tcp.len() >= MAX_TCP_STREAMS
+        {
+            (None, tx_packets)
+        } else {
+            let ring_size = ring_size_for_stream_count(st.active_tcp.len());
+            let rx = SocketBuffer::new(vec![0u8; ring_size]);
+            let tx = SocketBuffer::new(vec![0u8; ring_size]);
+            let mut sock = tcp::Socket::new(rx, tx);
+            sock.set_nagle_enabled(false);
+            sock.set_timeout(Some(TCP_SMOL_TIMEOUT));
+            if sock
+                .listen((to_smol_ip(tuple.dst_ip), tuple.dst_port))
+                .is_err()
+            {
+                (None, tx_packets)
+            } else {
+                let handle = st.sockets.add(sock);
+                st.device.enqueue_rx(syn_pkt);
+                let now = smol_now(start_instant);
+                let syn_tx = {
+                    let StackShared {
+                        iface,
+                        device,
+                        sockets,
+                        ..
+                    } = &mut *st;
+                    let _ = iface.poll(now, device, sockets);
+                    device.drain_tx()
+                };
+
+                let matches = socket_matches_tuple(st.sockets.get::<tcp::Socket>(handle), tuple);
+                if matches {
+                    st.active_tcp.insert(tuple, handle);
+                    st.stack_notify.notify_one();
+                    tx_packets.extend(syn_tx);
+                    (Some(handle), tx_packets)
+                } else {
+                    st.sockets.get_mut::<tcp::Socket>(handle).abort();
+                    st.sockets.remove(handle);
+                    (None, tx_packets)
+                }
+            }
+        }
+    };
+
+    for pkt in tx_packets {
+        write_sink.send(&pkt);
+    }
+
+    bound_handle
+}
+
+/// Handles an incoming TCP SYN packet without emitting premature SYN-ACK or colliding `Listen`
+/// sockets in the RX batch. Connects upstream first, then atomically listens, enqueues the SYN,
+/// polls smoltcp immediately, and verifies `remote_endpoint()` matches the exact 4-tuple.
 pub fn accept_syn_if_new(
     shared: &Rc<RefCell<StackShared>>,
     tuple: TcpFourTuple,
+    syn_pkt: Vec<u8>,
     mixed_port: u16,
     dns_port: u16,
-) {
-    let handle = {
+    start_instant: Instant,
+    write_sink: WriteSink,
+) -> SynDisposition {
+    {
         let mut st = shared.borrow_mut();
-        if st.active_tcp.contains_key(&tuple) {
-            return;
+        if let Some(&existing) = st.active_tcp.get(&tuple) {
+            if st.sockets.get::<tcp::Socket>(existing).state() != State::Closed {
+                return SynDisposition::ExistingActive(syn_pkt);
+            }
+            st.sockets.remove(existing);
+            st.active_tcp.remove(&tuple);
+        }
+        if st.pending_tcp.contains(&tuple) {
+            // Upstream connect is already in flight for this 4-tuple; ignore retransmitted SYN.
+            return SynDisposition::Consumed;
         }
         st.reap_closed_sockets();
         st.reap_time_wait_if_full();
-        if st.active_tcp.len() >= MAX_TCP_STREAMS {
-            return;
+        if st.active_tcp.len() + st.pending_tcp.len() >= MAX_TCP_STREAMS {
+            return SynDisposition::Consumed;
         }
-
-        let ring_size = ring_size_for_stream_count(st.active_tcp.len());
-        let rx = SocketBuffer::new(vec![0u8; ring_size]);
-        let tx = SocketBuffer::new(vec![0u8; ring_size]);
-        let mut sock = tcp::Socket::new(rx, tx);
-        sock.set_nagle_enabled(false);
-        sock.set_timeout(Some(TCP_SMOL_TIMEOUT));
-        if sock
-            .listen((to_smol_ip(tuple.dst_ip), tuple.dst_port))
-            .is_err()
-        {
-            return;
-        }
-        let handle = st.sockets.add(sock);
-        st.active_tcp.insert(tuple, handle);
-        handle
-    };
+        st.pending_tcp.insert(tuple);
+    }
 
     let shared_clone = Rc::clone(shared);
     spawn_local(async move {
-        run_tcp_relay(shared_clone, tuple, handle, mixed_port, dns_port).await;
+        run_tcp_relay(
+            shared_clone,
+            tuple,
+            syn_pkt,
+            mixed_port,
+            dns_port,
+            start_instant,
+            write_sink,
+        )
+        .await;
     });
+    SynDisposition::Consumed
 }
 
 fn abort_and_notify(shared: &Rc<RefCell<StackShared>>, tuple: TcpFourTuple, handle: SocketHandle) {
@@ -349,15 +587,21 @@ async fn connect_upstream_dns_tcp(dns_port: u16) -> io::Result<TcpStream> {
 async fn run_tcp_relay(
     shared: Rc<RefCell<StackShared>>,
     tuple: TcpFourTuple,
-    handle: SocketHandle,
+    syn_pkt: Vec<u8>,
     mixed_port: u16,
     dns_port: u16,
+    start_instant: Instant,
+    write_sink: WriteSink,
 ) {
+    let mut pending_guard = PendingGuard::new(Rc::clone(&shared), tuple);
+
     let stream = if is_dns_tcp_intercept(&tuple, dns_port) {
         match connect_upstream_dns_tcp(dns_port).await {
             Ok(s) => s,
             Err(_) => {
-                abort_and_notify(&shared, tuple, handle);
+                if let Some(rst) = build_tcp_rst_for_syn(&syn_pkt) {
+                    write_sink.send(&rst);
+                }
                 return;
             }
         }
@@ -366,10 +610,17 @@ async fn run_tcp_relay(
         match socks5_connect(mixed_port, dst).await {
             Ok(s) => s,
             Err(_) => {
-                abort_and_notify(&shared, tuple, handle);
+                if let Some(rst) = build_tcp_rst_for_syn(&syn_pkt) {
+                    write_sink.send(&rst);
+                }
                 return;
             }
         }
+    };
+
+    pending_guard.disarm();
+    let Some(handle) = bind_syn_and_poll(&shared, tuple, syn_pkt, start_instant, &write_sink) else {
+        return;
     };
 
     let (mut rd, mut wr) = stream.into_split();
@@ -584,6 +835,7 @@ mod tests {
             device,
             sockets: SocketSet::new(Vec::new()),
             active_tcp: HashMap::new(),
+            pending_tcp: HashSet::new(),
             stack_notify: Rc::new(Notify::new()),
         }));
         let handle = shared.borrow_mut().sockets.add(sock);
@@ -704,5 +956,123 @@ mod tests {
         )
         .unwrap();
         assert!(bufs.s2c_eof);
+    }
+
+    #[test]
+    fn socket_matches_tuple_rejects_mismatched_endpoint_and_listen() {
+        let now = SmolInstant::from_millis(0);
+        let mut device = TunDevice::new(1400);
+        let mut iface = Interface::new(Config::new(HardwareAddress::Ip), &mut device, now);
+        iface.set_any_ip(true);
+        iface.routes_mut().update(|routes| {
+            let _ = routes.push(smoltcp::iface::Route::new_ipv4_gateway(Ipv4Address::new(
+                198, 18, 0, 1,
+            )));
+        });
+
+        let client_ip = Ipv4Addr::new(198, 18, 0, 2);
+        let server_ip = Ipv4Addr::new(198, 18, 5, 10);
+        let tuple_p1 = TcpFourTuple {
+            src_ip: IpAddr::V4(client_ip),
+            src_port: 51001,
+            dst_ip: IpAddr::V4(server_ip),
+            dst_port: 443,
+        };
+        let tuple_p2 = TcpFourTuple {
+            src_ip: IpAddr::V4(client_ip),
+            src_port: 51002,
+            dst_ip: IpAddr::V4(server_ip),
+            dst_port: 443,
+        };
+
+        let mut sock = tcp::Socket::new(
+            SocketBuffer::new(vec![0u8; TCP_RING_SIZE_COMPACT]),
+            SocketBuffer::new(vec![0u8; TCP_RING_SIZE_COMPACT]),
+        );
+        sock.listen((to_smol_ip(IpAddr::V4(server_ip)), 443))
+            .unwrap();
+        assert!(!socket_matches_tuple(&sock, tuple_p1));
+
+        let mut sockets = SocketSet::new(Vec::new());
+        let handle = sockets.add(sock);
+        let syn_p1 =
+            build_ipv4_tcp_packet(client_ip, 51001, server_ip, 443, TcpControl::Syn, 10, None);
+        device.enqueue_rx(syn_p1);
+        let _ = iface.poll(now, &mut device, &mut sockets);
+        let sock = sockets.get::<tcp::Socket>(handle);
+        assert_eq!(sock.state(), State::SynReceived);
+        assert!(socket_matches_tuple(sock, tuple_p1));
+        assert!(!socket_matches_tuple(sock, tuple_p2));
+    }
+
+    #[test]
+    fn build_tcp_rst_for_syn_emits_valid_rst_ack_for_v4_and_v6() {
+        let src_v4 = Ipv4Addr::new(198, 18, 0, 2);
+        let dst_v4 = Ipv4Addr::new(198, 18, 5, 10);
+        let syn_v4 = build_ipv4_tcp_packet(src_v4, 51234, dst_v4, 443, TcpControl::Syn, 777, None);
+        let rst_v4 = build_tcp_rst_for_syn(&syn_v4).expect("v4 rst");
+        let ip = Ipv4Packet::new_checked(&rst_v4).unwrap();
+        assert!(ip.verify_checksum());
+        assert_eq!(ip.src_addr(), dst_v4);
+        assert_eq!(ip.dst_addr(), src_v4);
+        let tcp = TcpPacket::new_checked(ip.payload()).unwrap();
+        assert!(tcp.verify_checksum(
+            &IpAddress::Ipv4(ip.src_addr()),
+            &IpAddress::Ipv4(ip.dst_addr())
+        ));
+        assert!(tcp.rst());
+        assert!(tcp.ack());
+        assert_eq!(tcp.src_port(), 443);
+        assert_eq!(tcp.dst_port(), 51234);
+        assert_eq!(tcp.ack_number().0 as u32, 778);
+
+        let src_v6 = Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2);
+        let dst_v6 = Ipv6Addr::new(0x2606, 0x4700, 0, 0, 0, 0, 0, 0x1111);
+        let tcp_repr = TcpRepr {
+            src_port: 51235,
+            dst_port: 443,
+            control: TcpControl::Syn,
+            seq_number: TcpSeqNumber(999),
+            ack_number: None,
+            window_len: 65535,
+            window_scale: None,
+            max_seg_size: Some(1360),
+            sack_permitted: false,
+            sack_ranges: [None; 3],
+            timestamp: None,
+            payload: &[],
+        };
+        let ip6_repr = Ipv6Repr {
+            src_addr: src_v6,
+            dst_addr: dst_v6,
+            next_header: IpProtocol::Tcp,
+            payload_len: tcp_repr.buffer_len(),
+            hop_limit: 64,
+        };
+        let caps = ChecksumCapabilities::default();
+        let mut syn_v6 = vec![0u8; ip6_repr.buffer_len() + tcp_repr.buffer_len()];
+        let mut ip6_pkt = Ipv6Packet::new_unchecked(&mut syn_v6);
+        ip6_repr.emit(&mut ip6_pkt);
+        let mut tcp6_pkt = TcpPacket::new_unchecked(ip6_pkt.payload_mut());
+        tcp_repr.emit(
+            &mut tcp6_pkt,
+            &IpAddress::Ipv6(src_v6),
+            &IpAddress::Ipv6(dst_v6),
+            &caps,
+        );
+        let rst_v6 = build_tcp_rst_for_syn(&syn_v6).expect("v6 rst");
+        let ip6 = Ipv6Packet::new_checked(&rst_v6).unwrap();
+        assert_eq!(ip6.src_addr(), dst_v6);
+        assert_eq!(ip6.dst_addr(), src_v6);
+        let tcp6 = TcpPacket::new_checked(ip6.payload()).unwrap();
+        assert!(tcp6.verify_checksum(
+            &IpAddress::Ipv6(ip6.src_addr()),
+            &IpAddress::Ipv6(ip6.dst_addr())
+        ));
+        assert!(tcp6.rst());
+        assert!(tcp6.ack());
+        assert_eq!(tcp6.src_port(), 443);
+        assert_eq!(tcp6.dst_port(), 51235);
+        assert_eq!(tcp6.ack_number().0 as u32, 1000);
     }
 }

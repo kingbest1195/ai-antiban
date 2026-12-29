@@ -90,17 +90,13 @@ pub(super) async fn ping_targets_for_library(
         .status()
         .await
         .map_err(|e| format_tunnel_error_ru(&e))?;
-    if fc.is_blocked()
-        || st.fail_closed_active
-        || matches!(
-            st.state,
-            TunnelLifecycleState::Error | TunnelLifecycleState::Quarantined
-        )
-    {
-        return Err(fc
-            .block_reason()
-            .unwrap_or("Проверка узлов заблокирована политикой fail-closed.")
-            .to_string());
+    if fc.manual_killswitch || matches!(st.state, TunnelLifecycleState::Quarantined) {
+        let reason = if fc.manual_killswitch {
+            "Проверка узлов заблокирована ручным kill-switch."
+        } else {
+            "Проверка узлов заблокирована: туннель в карантине."
+        };
+        return Err(reason.to_string());
     }
 
     let lib = runtime

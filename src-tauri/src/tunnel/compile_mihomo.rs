@@ -179,7 +179,7 @@ pub fn compile_mihomo(
                 "HTTP": { "ports": [80, "8080-8880"], "override-destination": false },
                 "QUIC": { "ports": [443, 8443] }
             },
-            "skip-domain": ["+.push.apple.com", "Mijia Cloud", "+.apple.com"]
+            "skip-domain": ["+.push.apple.com", "Mijia Cloud"]
         }),
     );
     if geo_avail.geosite_available || geo_avail.geoip_available {

@@ -12,7 +12,7 @@ use super::compile_mihomo_presets::RU_DIRECT_DOMAIN_SUFFIXES;
 use super::parser::{ParsedProxyNode, ProxyProtocol, SecurityKind};
 use crate::routing::EntryProto;
 
-/// Unified LAN / RFC1918 / CGNAT / multicast / broadcast / Apple / IPv6 direct CIDRs
+/// Unified LAN / RFC1918 / CGNAT / multicast / broadcast / IPv6 direct CIDRs
 /// used for both `IP-CIDR`/`IP-CIDR6` rules and TUN `route-exclude-address`.
 pub const OS_DIRECT_CIDRS: &[&str] = &[
     "127.0.0.0/8",
@@ -23,7 +23,6 @@ pub const OS_DIRECT_CIDRS: &[&str] = &[
     "100.64.0.0/10",
     "224.0.0.0/4",
     "255.255.255.255/32",
-    "17.0.0.0/8",
     "::1/128",
     "fc00::/7",
     "fe80::/10",
@@ -31,8 +30,9 @@ pub const OS_DIRECT_CIDRS: &[&str] = &[
 ];
 
 /// Apple OS, iCloud, App Store, APNs, OCSP, NTP, and captive-portal domains bypassed to `DIRECT`.
+/// Root `apple.com` is intentionally excluded so `developer.apple.com`, `appstoreconnect.apple.com`,
+/// `appleid.apple.com`, and `devimages-cdn.apple.com` stay routed through the tunnel.
 pub const APPLE_BYPASS_DOMAINS: &[&str] = &[
-    "apple.com",
     "icloud.com",
     "mzstatic.com",
     "itunes.com",
@@ -86,7 +86,6 @@ pub const CAPTIVE_AND_NTP_DOMAINS: &[&str] = &[
 /// host-specific entries exact), local/Docker/mDNS zones, and STUN patterns.
 pub const EXTRA_FAKE_IP_FILTER: &[&str] = &[
     // Apple suffixes + host-specific entries
-    "+.apple.com",
     "+.icloud.com",
     "+.mzstatic.com",
     "+.itunes.com",
@@ -139,6 +138,8 @@ pub const EXTRA_FAKE_IP_FILTER: &[&str] = &[
 ];
 
 pub(super) const BASE_FAKE_IP_FILTER: &[&str] = &[
+    "localhost",
+    "+.localhost",
     "*.lan",
     "*.local",
     "*.ru",
@@ -177,8 +178,7 @@ pub(super) const SMART_DEFAULT_NAMESERVERS: &[&str] = &[
 fn is_suffix_bypass_domain(domain: &str) -> bool {
     matches!(
         domain,
-        "apple.com"
-            | "icloud.com"
+        "icloud.com"
             | "mzstatic.com"
             | "itunes.com"
             | "cdn-apple.com"

@@ -1,6 +1,7 @@
 //! Watchdog, status decoration, and CIDR exclusion helpers for [`super::macos_ne_backend`].
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,15 @@ use super::os_bypass_presets::OS_DIRECT_CIDRS;
 use super::sidecar::MihomoSidecarManager;
 
 const DNS_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
+static THIRD_PARTY_VPN_CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+pub fn third_party_vpn_conflict_cache_epoch() -> u64 {
+    THIRD_PARTY_VPN_CACHE_EPOCH.load(Ordering::Acquire)
+}
+
+pub fn invalidate_third_party_vpn_conflict_cache() {
+    THIRD_PARTY_VPN_CACHE_EPOCH.fetch_add(1, Ordering::AcqRel);
+}
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct NeActiveState {
@@ -236,6 +246,9 @@ pub(super) fn detect_primary_physical_interface() -> Option<String> {
 
 pub(super) fn sanitize_ne_fallback_message(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
+    if lower.contains("code signature") || lower.contains("signature invalid") {
+        return "Системное расширение macOS не прошло проверку подписи — используется локальный шлюз для ИИ. Переустановите приложение из официального релиза или перезагрузите Mac.".to_string();
+    }
     if lower.contains("privacy & security") || lower.contains("system settings") {
         if raw.contains("SIGKILL")
             || raw.contains("zastava-ne-host")
@@ -270,20 +283,33 @@ pub(super) fn sanitize_ne_fallback_message(raw: &str) -> String {
     }
 }
 
-pub(super) fn detect_competing_third_party_vpn() -> Option<String> {
+/// Detects a competing macOS VPN that is actually active (`Connected` in `scutil --nc list` or
+/// owning a non-Zastava `utun*` default route). Never reports phantom `networksetup` services
+/// whose device is empty and absent from `scutil --nc list`.
+pub fn detect_active_competing_macos_vpn(_exclude_utun: Option<&str>) -> Option<String> {
     #[cfg(target_os = "macos")]
     {
+        use crate::sysproxy::platform::Platform;
+
         if !crate::sysproxy::os_effects_enabled() {
             return None;
         }
-        let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
-            &crate::sysproxy::platform::RealPlatform,
-        );
         let non_zastava_utun =
-            crate::sysproxy::platform::detect_non_zastava_utun_default_route(None);
+            crate::sysproxy::platform::detect_non_zastava_utun_default_route(_exclude_utun);
+        let nc_res = crate::sysproxy::platform::RealPlatform.vpn_connections();
+        let connected_names: Vec<String> = match nc_res {
+            Ok(conns) => conns
+                .into_iter()
+                .filter(|c| c.connected)
+                .map(|c| c.name)
+                .collect(),
+            Err(_) => {
+                return non_zastava_utun.map(|u| format!("сторонний VPN ({u})"));
+            }
+        };
         crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
-            &names,
-            temp_dns,
+            &connected_names,
+            false,
             non_zastava_utun.as_deref(),
         )
     }
@@ -293,12 +319,41 @@ pub(super) fn detect_competing_third_party_vpn() -> Option<String> {
     }
 }
 
+pub(super) fn detect_competing_third_party_vpn() -> Option<String> {
+    detect_active_competing_macos_vpn(None)
+}
+
+fn is_real_non_vpn_ne_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("code signature")
+        || lower.contains("signature invalid")
+        || lower.contains("approval")
+        || lower.contains("authorization")
+        || lower.contains("permission")
+        || lower.contains("privacy & security")
+        || lower.contains("503")
+}
+
+pub(super) fn is_code_signature_or_approval_ne_error(code: &str, message: &str) -> bool {
+    code == "sysext_activation_failed" || is_real_non_vpn_ne_error(message)
+}
+
+pub(super) fn format_unstopped_vpn_ondemand_notice(unstopped_vpns: &[String]) -> Option<String> {
+    let name = unstopped_vpns
+        .iter()
+        .map(|s| s.trim())
+        .find(|s| !s.is_empty())?;
+    Some(format!(
+        "Активен {name} с автозапуском (On-Demand) — отключите «Подключаться по требованию» в Настройках macOS → VPN."
+    ))
+}
+
 pub(super) async fn format_ne_error_fallback(
     code: &str,
     message: &str,
     probe: &Arc<dyn Fn() -> Option<String> + Send + Sync>,
 ) -> String {
-    if code == "tunnel_start_failed" {
+    if code == "tunnel_start_failed" && !is_real_non_vpn_ne_error(message) {
         let probe_fn = Arc::clone(probe);
         let active_vpn = tokio::time::timeout(
             Duration::from_millis(800),
@@ -312,6 +367,16 @@ pub(super) async fn format_ne_error_fallback(
         .filter(|s| !s.is_empty());
         if let Some(vpn_name) = active_vpn {
             return format!("THIRD_PARTY_VPN_BLOCKING:{vpn_name}");
+        }
+    }
+    if code == "sysext_activation_failed" {
+        let lower = message.to_ascii_lowercase();
+        let is_approval = lower.contains("approval")
+            || lower.contains("authorization")
+            || lower.contains("permission")
+            || lower.contains("privacy & security");
+        if !is_approval {
+            return "Системное расширение macOS не прошло проверку подписи — используется локальный шлюз для ИИ. Переустановите приложение из официального релиза или перезагрузите Mac.".to_string();
         }
     }
     sanitize_ne_fallback_message(message)
@@ -341,4 +406,85 @@ pub(super) fn spawn_ne_watchdog_task(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sysext_activation_and_code_signature_errors_localize_to_russian() {
+        let expected = "Системное расширение macOS не прошло проверку подписи — используется локальный шлюз для ИИ. Переустановите приложение из официального релиза или перезагрузите Mac.";
+        assert_eq!(
+            sanitize_ne_fallback_message(
+                "The operation couldn't be completed. code signature invalid"
+            ),
+            expected
+        );
+        let probe: Arc<dyn Fn() -> Option<String> + Send + Sync> = Arc::new(|| None);
+        assert_eq!(
+            format_ne_error_fallback(
+                "sysext_activation_failed",
+                "Unknown activation error",
+                &probe
+            )
+            .await,
+            expected
+        );
+        assert_eq!(
+            format_ne_error_fallback("other_code", "Signature invalid in bundle", &probe).await,
+            expected
+        );
+        let approval = format_ne_error_fallback(
+            "sysext_activation_failed",
+            "User approval required in Privacy & Security",
+            &probe,
+        )
+        .await;
+        assert!(approval.contains("Privacy & Security"), "got: {approval}");
+    }
+
+    #[tokio::test]
+    async fn format_ne_error_fallback_never_masks_code_signature_approval_or_503() {
+        let vpn_probe: Arc<dyn Fn() -> Option<String> + Send + Sync> =
+            Arc::new(|| Some("V2BOX Pro".to_string()));
+        for msg in [
+            "The operation couldn't be completed. code signature invalid",
+            "User approval required in System Settings -> Privacy & Security",
+            "Upstream returned HTTP 503 Service Unavailable",
+        ] {
+            let out = format_ne_error_fallback("tunnel_start_failed", msg, &vpn_probe).await;
+            assert!(
+                !out.starts_with("THIRD_PARTY_VPN_BLOCKING:"),
+                "must not mask real error {msg:?} with competing VPN banner, got {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unstopped_vpn_ondemand_notice_and_error_masking_guard() {
+        assert_eq!(format_unstopped_vpn_ondemand_notice(&[]), None);
+        assert_eq!(
+            format_unstopped_vpn_ondemand_notice(&["V2BOX Pro".to_string()]).as_deref(),
+            Some(
+                "Активен V2BOX Pro с автозапуском (On-Demand) — отключите «Подключаться по требованию» в Настройках macOS → VPN."
+            )
+        );
+        assert!(is_code_signature_or_approval_ne_error(
+            "sysext_activation_failed",
+            "Activation failed"
+        ));
+        assert!(is_code_signature_or_approval_ne_error(
+            "tunnel_start_failed",
+            "code signature invalid"
+        ));
+        assert!(is_code_signature_or_approval_ne_error(
+            "tunnel_start_failed",
+            "User approval required"
+        ));
+        assert!(!is_code_signature_or_approval_ne_error(
+            "tunnel_start_failed",
+            "NEPacketTunnelProvider timed out"
+        ));
+    }
 }

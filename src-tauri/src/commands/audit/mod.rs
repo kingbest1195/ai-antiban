@@ -145,6 +145,21 @@ pub async fn audit_connection(
     {
         let _ = app.emit("network://changed", &report);
     }
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    if helpers::maybe_clear_cooldown_on_green_pinned_audit(
+        &state,
+        guard.is_manual_killswitch(),
+        provider_id,
+        &report,
+        now_secs,
+    )
+    .await
+    {
+        let _ = app.emit("network://changed", &report);
+    }
     let st = state.get_data().await;
     heal_routed_health_after_audit(&app, &state, &st, provider_id);
     let is_pinned = finalize_audit_report_for_state(&st, provider_id, &mut report);

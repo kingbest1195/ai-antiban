@@ -346,12 +346,16 @@ pub(super) async fn resolve_interception_with_params(
                 proxy_manager.guard.sync_gates_with_state(state).await;
                 return Ok(ResolveInterceptionOutcome::noop());
             }
-            if !block_targets.is_empty() && !proxy_manager.guard.is_manual_killswitch() {
+            if !proxy_manager.guard.is_manual_killswitch() {
                 if proxy_manager.guard.current_observed_ip().await.is_none()
                     && let Some(alert_ip) = proxy_manager
                         .hold_queue
                         .current_alert()
-                        .and_then(|a| a.report.map(|r| r.telemetry.ip))
+                        .and_then(|a| {
+                            a.report
+                                .map(|r| r.telemetry.ip)
+                                .or_else(|| a.network_change.and_then(|nc| nc.new_ip))
+                        })
                         .filter(|ip| !ip.trim().is_empty())
                 {
                     proxy_manager
@@ -363,7 +367,7 @@ pub(super) async fn resolve_interception_with_params(
                     .guard
                     .mark_paused_until_network_change(pause_reason)
                     .await;
-                if !proxy_manager.guard.is_env_installed() {
+                if !proxy_manager.guard.is_env_installed() || block_targets.is_empty() {
                     proxy_manager.guard.sync_gates_with_state_quiet(state).await;
                 }
                 pause_status = Some(proxy_manager.guard.pause_status());

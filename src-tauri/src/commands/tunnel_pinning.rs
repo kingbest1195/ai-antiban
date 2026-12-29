@@ -240,7 +240,7 @@ pub(in super::super) async fn check_or_apply_strict_pin(
 type VpnConflictCacheKey = (Option<String>, bool);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-type VpnConflictCacheEntry = (std::time::Instant, VpnConflictCacheKey, Option<String>);
+type VpnConflictCacheEntry = (std::time::Instant, u64, VpnConflictCacheKey, Option<String>);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<Option<VpnConflictCacheEntry>> =
@@ -248,6 +248,19 @@ static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<Option<VpnConflictCacheE
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 const THIRD_PARTY_VPN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Clears the cached third-party VPN conflict verdict (e.g. after auto-disconnecting competing
+/// macOS VPNs before starting `FullVpnExceptRu`).
+#[allow(dead_code)]
+pub(in super::super) fn invalidate_third_party_vpn_conflict_cache() {
+    crate::tunnel::macos_ne_backend::invalidate_third_party_vpn_conflict_cache();
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        *THIRD_PARTY_VPN_CONFLICT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
 
 pub(in super::super) async fn detect_full_vpn_third_party_conflict(
     _zastava_utun: Option<String>,
@@ -259,10 +272,13 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
             return None;
         }
         let cache_key = (_zastava_utun.clone(), _tun_elevated);
-        if let Some((cached_at, cached_key, cached_res)) = THIRD_PARTY_VPN_CONFLICT_CACHE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
+        let cache_epoch = crate::tunnel::macos_ne_backend::third_party_vpn_conflict_cache_epoch();
+        if let Some((cached_at, cached_epoch, cached_key, cached_res)) =
+            THIRD_PARTY_VPN_CONFLICT_CACHE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+            && *cached_epoch == cache_epoch
             && cached_key == &cache_key
             && cached_at.elapsed() < THIRD_PARTY_VPN_CACHE_TTL
         {
@@ -273,17 +289,8 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
             tokio::task::spawn_blocking(move || {
                 #[cfg(target_os = "macos")]
                 {
-                    let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
-                        &crate::sysproxy::platform::RealPlatform,
-                    );
-                    let non_zastava_utun =
-                        crate::sysproxy::platform::detect_non_zastava_utun_default_route(
-                            _zastava_utun.as_deref(),
-                        );
-                    crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
-                        &names,
-                        temp_dns,
-                        non_zastava_utun.as_deref(),
+                    crate::tunnel::macos_ne_backend::detect_active_competing_macos_vpn(
+                        _zastava_utun.as_deref(),
                     )
                 }
                 #[cfg(target_os = "windows")]
@@ -300,10 +307,16 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
         .ok()
         .and_then(Result::ok)
         .flatten();
-        *THIRD_PARTY_VPN_CONFLICT_CACHE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), cache_key, res.clone()));
+        if crate::tunnel::macos_ne_backend::third_party_vpn_conflict_cache_epoch() == cache_epoch {
+            *THIRD_PARTY_VPN_CONFLICT_CACHE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some((
+                std::time::Instant::now(),
+                cache_epoch,
+                cache_key,
+                res.clone(),
+            ));
+        }
         res
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -375,7 +388,10 @@ pub(in super::super) async fn detect_macos_sysext_enabled() -> Option<bool> {
 pub(in super::super) fn format_tunnel_error_ru(err: &TunnelError) -> String {
     match err {
         TunnelError::FailClosedActive(reason) => {
-            format!("Защита fail-closed заблокировала запуск туннеля: {reason}")
+            format!(
+                "Защита fail-closed заблокировала запуск туннеля: {}",
+                crate::tunnel::backend::localize_fail_closed_reason_ru(reason)
+            )
         }
         TunnelError::SigningGateBlocked(reason) => {
             format!("Системный TUN-интерфейс недоступен: {reason}")

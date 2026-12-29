@@ -45,8 +45,8 @@ function serializeAllStrings(val: unknown): string {
 }
 
 describe("v4ShellCopy и exTexts", () => {
-  it("содержит 46 ключей exTexts для подсказок маскота (включая F0.6.1, фичи v4.2.0, Wave 3B, Пульт квот, #11 и #12)", () => {
-    expect(EXPLAIN_KEYS).toHaveLength(46);
+  it("содержит 49 ключей exTexts для подсказок маскота (включая F0.6.1, фичи v4.2.0, Wave 3B, Пульт квот, #11 и #12)", () => {
+    expect(EXPLAIN_KEYS).toHaveLength(49);
     expect(EXPLAIN_KEYS).toEqual([
       "protection",
       "cliProtection",
@@ -86,6 +86,9 @@ describe("v4ShellCopy и exTexts", () => {
       "tunnelFailover",
       "tunnelNodeSelect",
       "tunnelSystem",
+      "tunnelSwitchUserVpn",
+      "tunnelOsSettings",
+      "tunnelVpnSettings",
       "quotaDisplayMode",
       "quotaRefresh",
       "quotaProviderRow",

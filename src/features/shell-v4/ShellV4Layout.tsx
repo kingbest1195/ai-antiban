@@ -5,6 +5,7 @@ import type { ShowToast } from "../../shared/hooks";
 import { cx } from "../../ui";
 import { MascotSayBubble, TelegramGuardModal, readStoredGuardianCloak, useGuardBridge, useMascotExplain } from "../mascot";
 import type { UseMascotExplainResult } from "../mascot";
+import { deriveShellVerdictCopy } from "../overview/overviewHeroModel";
 import { BugReportV4Modal } from "../popups/BugReportV4Modal";
 import { CommandPalette } from "./CommandPalette";
 import { Sidebar } from "./Sidebar";
@@ -81,7 +82,7 @@ export function useExplainProps(key: ExplainKey) {
 }
 
 function resolveStageTone(section: ShellV4SectionId, status: ShellV4Status): FloodTone {
-  if (section === "overview") return status.floodTone ?? "quiet";
+  if (section === "overview") return status.floodTone ?? deriveShellVerdictCopy(status).tone;
   if (section === "cleanroom") return "room";
   return "quiet";
 }

@@ -32,8 +32,8 @@ import { type CoreTunnelController, useCoreTunnelCard } from "./useCoreTunnelCar
 import "./coreTunnel.css";
 
 const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
-const DEGRADED_BANNER_COVERED_ERROR_RE =
-  /approval_required|ApprovalRequired|System Extension approval required|needsApproval|THIRD_PARTY_VPN_BLOCKING:|Packet tunnel failed to reach connected state|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|UAC elevation declined|отклонил запрос UAC|ElevationDeclined|elevated (?:tunnel )?helper|system[-_\s]?tunnel|системн\w*\s+туннел/i;
+export const DEGRADED_BANNER_COVERED_ERROR_RE =
+  /approval_required|ApprovalRequired|System Extension approval required|needsApproval|THIRD_PARTY_VPN_BLOCKING:|Packet tunnel failed to reach connected state|проверку подписи|code signature|signature invalid|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|UAC elevation declined|отклонил запрос UAC|ElevationDeclined|elevated (?:tunnel )?helper|system[-_\s]?tunnel|системн[а-яё]*\s+(?:туннел|расширен)|локальн[а-яё]*\s+шлюз/i;
 
 export interface CoreTunnelCardProps {
   controller?: CoreTunnelController;
@@ -411,11 +411,13 @@ export function CoreTunnelHero({
             retrying={c.busyLifecycle}
             onRetryTunnel={() => void c.handleRetryTunnel()}
             onToast={onToast}
+            getExplainProps={getExplainProps}
           />
 
           <TunnelModeSelector
             value={status.tunnel_mode}
             disabled={c.busyMode}
+            isRunning={status.state === "running"}
             tunAvailable={status.tun_available}
             systemDegraded={systemDegraded}
             osPlatform={osPlatform}

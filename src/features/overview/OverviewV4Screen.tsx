@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Eye, Globe } from "lucide-react";
 import "../../styles/za-v51-overview.css";
-import { providers as providerCopy } from "../../shared/copy/ru";
+import { overview as overviewCopy, providers as providerCopy } from "../../shared/copy/ru";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { humanizeErrorText } from "../../shared/errors";
 import { useOsTimezoneSync } from "../../shared/hooks/useTimezoneSync";
@@ -10,7 +10,7 @@ import { formatIp, resolvePinnedIp } from "../../shared/lib/format";
 import type { ProviderId, VpnConflictInfo } from "../../types";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import {
-  clearTrustedExceptions, disableClaudeAutostart, getAutostartStatus,
+  clearIpChangeCooldown, clearTrustedExceptions, disableClaudeAutostart, getAutostartStatus,
   getClaudeAutostartStatus, getThirdPartyVpnConflict, openOsLoginItemsSettings,
   setGuardPauseMode, type ClaudeAutostartStatus,
 } from "../../utils/api";
@@ -30,7 +30,8 @@ import { buildOverviewAdviceItems } from "./overviewAdvice";
 import { OverviewAdviceCard, OverviewStarCard, OverviewWeekTeaser } from "./OverviewCardsV4";
 import { useOverviewColumnBalance } from "./overviewColumnBalance";
 import { OverviewFeedV4 } from "./OverviewFeedV4";
-import { buildOverviewHeroModel } from "./overviewHeroModel";
+import { buildOverviewHeroModel, formatCooldownRemaining, resolveIsPinnedIpMatch, resolveUnifiedVerdict } from "./overviewHeroModel";
+import { remainingCooldownSeconds } from "./CooldownBanner";
 import { OverviewHeroV4 } from "./OverviewHeroV4";
 import { buildOverviewIpMenuItems } from "./overviewIpMenu";
 import { OverviewRouteBanners } from "./OverviewRouteBanners";
@@ -39,6 +40,7 @@ import type { OverviewScreenProps } from "./OverviewScreen";
 import { PlanRoiCard } from "./PlanRoiCard";
 import { QuotaCockpitV4Card } from "./QuotaCockpitV4Card";
 import { ResetRadarBanner } from "./ResetRadarBanner";
+import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { useOverviewModel } from "./useOverviewModel";
 
 export { buildOverviewAdviceItems };
@@ -76,6 +78,8 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const [weekOpen, setWeekOpen] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
   const [resettingForce, setResettingForce] = useState(false);
+  const [clearingCooldown, setClearingCooldown] = useState(false);
+  const [dismissedCooldownUntil, setDismissedCooldownUntil] = useState<number | null>(null);
   const [claudeAutostart, setClaudeAutostart] = useState<ClaudeAutostartStatus | null>(null);
   const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
   const [polledVpnConflict, setPolledVpnConflict] = useState<VpnConflictInfo | null>(null);
@@ -166,17 +170,73 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     } finally { setResettingForce(false); }
   };
 
+  const cooldownUntil = state?.ip_change_cooldown_until;
+  const [cooldownNowSec, setCooldownNowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
+  const cooldownDismissed = dismissedCooldownUntil !== null && dismissedCooldownUntil === cooldownUntil;
+  const cooldownRemainingSec = cooldownDismissed ? 0 : remainingCooldownSeconds(cooldownUntil, cooldownNowSec);
+  const cooldownActive = cooldownRemainingSec > 0;
+  const isPinnedIpMatch = resolveIsPinnedIpMatch(state, activeReport, currentIp);
+
+  const handleCooldownDismiss = async () => {
+    if (clearingCooldown) return;
+    setClearingCooldown(true);
+    try {
+      await clearIpChangeCooldown();
+      setDismissedCooldownUntil(cooldownUntil ?? null);
+      props.onToast?.(overviewCopy.banner.cooldown.clearedTitle, overviewCopy.banner.cooldown.clearedText, "info");
+      await props.onRefreshState?.();
+    } catch (err) {
+      props.onToast?.(overviewCopy.banner.cooldown.clearError, humanizeErrorText(err), "warning");
+    } finally {
+      setClearingCooldown(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!cooldownActive || isPinnedIpMatch) return;
+    setCooldownNowSec(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => {
+      setCooldownNowSec(Math.floor(Date.now() / 1000));
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [cooldownActive, isPinnedIpMatch, cooldownUntil]);
+
+  const verdict = resolveUnifiedVerdict({
+    sysproxyActive,
+    killswitchFrozen,
+    routeUnavailableBanner: props.routeUnavailableBanner,
+    startupPending,
+    refreshing,
+    activeReport,
+    reports,
+    state,
+    guardPauseStatus: props.guardPauseStatus,
+    overrideSummary,
+    countryCode,
+    trustScore,
+    blockedProviders,
+    cooldownActive,
+    isPinnedIpMatch,
+    auditError,
+    modelTone: model.tone,
+    modelHasRealIssues: model.hasRealIssues,
+    modelDnsProbeExempt: model.dnsProbeExempt,
+    incomplete: activeReport?.incomplete,
+    tunnelDegraded: isTunnelSystemDegraded(tunnelStatus),
+    vpnConnected,
+  });
+  const cooldownText = verdict.kind === "cool" ? formatCooldownRemaining(cooldownRemainingSec) : undefined;
+
   const canPinCurrentIp = Boolean(currentIp && currentIp !== "--" && currentIp !== "—");
-  const isPausedHero = Boolean(!killswitchFrozen && (model.isPaused || props.guardPauseStatus?.paused || (blockedProviders.length > 0 && activeReport?.overall_status !== "red" && trustScore >= 70)));
+  const isPausedHero = verdict.kind === "paused" || Boolean(!killswitchFrozen && (model.isPaused || props.guardPauseStatus?.paused));
   const heroPresentation = buildOverviewHeroModel({
     model, isPausedHero, sysproxyActive, state, activeReport, reports, routesSnapshot: props.routesSnapshot,
     coverageSnapshot: props.coverageSnapshot, vpnConnected, currentIp, countryName, hideIpMode, tunnelStatus,
   });
   const thirdPartyVpnConflict = !killswitchFrozen && heroPresentation.isSelectiveRouteActive ? (props.coverageSnapshot?.third_party_vpn_conflict ?? polledVpnConflict) : null;
 
-  const heroState: OverviewHeroState = killswitchFrozen ? "stopped" : props.routeUnavailableBanner ? "drop"
-    : !sysproxyActive ? "off" : startupPending || (refreshing && !activeReport) ? "wait" : overrideSummary ? "force" : "on";
-  const pawMood: MascotMoodV51 = heroState === "drop" || heroState === "force" ? "m-bad" : heroState === "wait" ? "m-scan" : heroState === "off" || heroState === "stopped" ? "m-off" : "m-on";
+  const heroState: OverviewHeroState = verdict.heroState;
+  const pawMood: MascotMoodV51 = verdict.mood;
   const effectiveCounts = activeReport?.checks?.length ? resolveEffectiveCheckCounts(activeReport, activeReport.checks, countChecks(activeReport.checks)) : null;
   const togglePin = () => (pinned ? props.onUnpinIp() : canPinCurrentIp && props.onPinIp(currentIp));
   const ipMenuItems = buildOverviewIpMenuItems({ pinned, strictPin, canPin: canPinCurrentIp, onCopyIp: props.onCopyIp, onTogglePin: togglePin, onToggleStrictPin: props.onToggleStrict });
@@ -196,10 +256,14 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
     <div className="za5-overview-root">
       <OverviewHeroV4
         protectionOn={sysproxyActive} startupPending={startupPending} stopped={killswitchFrozen} alert={Boolean(props.routeUnavailableBanner)}
-        heroStateOverride={heroState} forceOverrideActive={Boolean(overrideSummary)} forceResetting={resettingForce}
+        heroStateOverride={heroState} verdict={verdict} cooldownActive={verdict.kind === "cool"} cooldownText={cooldownText}
+        cooldownDismissing={clearingCooldown} onCooldownDismiss={() => void handleCooldownDismiss()}
+        forceOverrideActive={Boolean(overrideSummary)} forceResetting={resettingForce}
         onResetForceOverride={() => void handleResetForceOverride()} vpnConnected={heroPresentation.vpnConnected}
         currentIp={currentIp} countryCode={countryCode} countryName={countryName} trustScore={trustScore}
-        riskLabel={heroPresentation.riskLabel} riskTone={heroPresentation.riskTone} dnsExemptNote={heroPresentation.dnsExemptNote}
+        riskLabel={verdict.kind === "on" ? heroPresentation.riskLabel : verdict.riskLabel}
+        riskTone={verdict.kind === "on" ? heroPresentation.riskTone : verdict.riskTone}
+        dnsExemptNote={heroPresentation.dnsExemptNote}
         selectiveRoute={heroPresentation.selectiveRoute} tunnelStatus={tunnelStatus} pinned={pinned} strictPin={strictPin}
         hideIpMode={hideIpMode} onToggleHideIp={() => onToggleHideIp?.()} onCopyIp={props.onCopyIp} onTogglePin={togglePin}
         onToggleStrictPin={props.onToggleStrict} onEnableProtection={() => !sysproxyActive && props.onToggleSysproxy()}
@@ -224,7 +288,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
         />
 
         <OverviewRouteDiagram
-          heroState={heroState} currentIp={currentIp} countryCode={countryCode} countryName={countryName} trustScore={trustScore}
+          heroState={heroState} verdictKind={verdict.kind} verdictTone={verdict.tone} currentIp={currentIp} countryCode={countryCode} countryName={countryName} trustScore={trustScore}
           pinned={pinned} strictPin={strictPin} hideIpMode={hideIpMode} checksPassed={effectiveCounts?.effectivePassed}
           checksTotal={effectiveCounts?.effectiveTotal} coverageSnapshot={props.coverageSnapshot} tunnelStatus={tunnelStatus}
           selectiveRoute={heroState === "off" || heroState === "stopped" ? null : heroPresentation.selectiveRoute}
@@ -233,7 +297,7 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
           onOpenChecks={props.onOpenChecks} getExplainProps={getExplainProps}
         />
 
-        {compact && heroState === "on" && (
+        {compact && verdict.kind === "on" && (
           <button type="button" className="za5-b is-d is-bl" onClick={() => !killswitchFrozen && props.onToggleKillswitch()}>Остановить ИИ</button>
         )}
 

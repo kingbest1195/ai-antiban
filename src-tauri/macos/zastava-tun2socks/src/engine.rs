@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use tokio::time::sleep;
 
 use crate::device::TunDevice;
 use crate::packet::{parse_tcp_syn, parse_udp_packet};
-use crate::tcp::{accept_syn_if_new, StackShared};
+use crate::tcp::{accept_syn_if_new, smol_now, StackShared, SynDisposition};
 use crate::udp::UdpManager;
 use crate::WriteSink;
 
@@ -39,19 +39,16 @@ pub async fn run_engine(
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     let start_instant = Instant::now();
-    let smol_now = || {
-        let micros = start_instant.elapsed().as_micros().min(i64::MAX as u128) as i64;
-        SmolInstant::from_micros(micros)
-    };
 
     let mut device = TunDevice::new(mtu);
     let effective_mtu = device.mtu();
-    let iface = build_interface(&mut device, smol_now());
+    let iface = build_interface(&mut device, smol_now(start_instant));
     let shared = Rc::new(RefCell::new(StackShared {
         iface,
         device,
         sockets: SocketSet::new(Vec::new()),
         active_tcp: HashMap::new(),
+        pending_tcp: HashSet::new(),
         stack_notify: Rc::new(Notify::new()),
     }));
 
@@ -64,29 +61,8 @@ pub async fn run_engine(
         }
 
         // Poll smoltcp and drain any emitted L3 packets outside the RefCell borrow.
-        let (tx_packets, poll_delay) = {
-            let mut st = shared.borrow_mut();
-            let now = smol_now();
-            let StackShared {
-                iface,
-                device,
-                sockets,
-                ..
-            } = &mut *st;
-            let _ = iface.poll(now, device, sockets);
-            let tx = device.drain_tx();
-            let delay = iface
-                .poll_delay(now, sockets)
-                .map(|d| Duration::from_micros(d.total_micros()));
-            st.reap_closed_sockets();
-            (tx, delay)
-        };
-
-        for pkt in tx_packets {
-            write_sink.send(&pkt);
-        }
-
-        let delay = poll_delay.unwrap_or(Duration::from_millis(250));
+        let delay = poll_and_send(&shared, start_instant, &write_sink)
+            .unwrap_or(Duration::from_millis(250));
 
         tokio::select! {
             biased;
@@ -99,10 +75,26 @@ pub async fn run_engine(
                 let Some(first_pkt) = maybe_pkt else {
                     break;
                 };
-                process_incoming_packet(&shared, &mut udp_manager, mixed_port, dns_port, first_pkt);
+                process_incoming_packet(
+                    &shared,
+                    &mut udp_manager,
+                    mixed_port,
+                    dns_port,
+                    start_instant,
+                    &write_sink,
+                    first_pkt,
+                );
                 for _ in 0..63 {
                     match packet_rx.try_recv() {
-                        Ok(pkt) => process_incoming_packet(&shared, &mut udp_manager, mixed_port, dns_port, pkt),
+                        Ok(pkt) => process_incoming_packet(
+                            &shared,
+                            &mut udp_manager,
+                            mixed_port,
+                            dns_port,
+                            start_instant,
+                            &write_sink,
+                            pkt,
+                        ),
                         Err(_) => break,
                     }
                 }
@@ -121,6 +113,37 @@ pub async fn run_engine(
             .abort();
     }
     st.active_tcp.clear();
+    st.pending_tcp.clear();
+}
+
+fn poll_and_send(
+    shared: &Rc<RefCell<StackShared>>,
+    start_instant: Instant,
+    write_sink: &WriteSink,
+) -> Option<Duration> {
+    let (tx_packets, poll_delay) = {
+        let mut st = shared.borrow_mut();
+        let now = smol_now(start_instant);
+        let StackShared {
+            iface,
+            device,
+            sockets,
+            ..
+        } = &mut *st;
+        let _ = iface.poll(now, device, sockets);
+        let tx = device.drain_tx();
+        let delay = iface
+            .poll_delay(now, sockets)
+            .map(|d| Duration::from_micros(d.total_micros()));
+        st.reap_closed_sockets();
+        (tx, delay)
+    };
+
+    for pkt in tx_packets {
+        write_sink.send(&pkt);
+    }
+
+    poll_delay
 }
 
 fn process_incoming_packet(
@@ -128,6 +151,8 @@ fn process_incoming_packet(
     udp_manager: &mut UdpManager,
     mixed_port: u16,
     dns_port: u16,
+    start_instant: Instant,
+    write_sink: &WriteSink,
     pkt: Vec<u8>,
 ) {
     if let Some(udp) = parse_udp_packet(&pkt) {
@@ -136,7 +161,23 @@ fn process_incoming_packet(
     }
 
     if let Some(tuple) = parse_tcp_syn(&pkt) {
-        accept_syn_if_new(shared, tuple, mixed_port, dns_port);
+        match accept_syn_if_new(
+            shared,
+            tuple,
+            pkt,
+            mixed_port,
+            dns_port,
+            start_instant,
+            write_sink.clone(),
+        ) {
+            SynDisposition::Consumed => return,
+            SynDisposition::ExistingActive(syn_pkt) => {
+                shared.borrow_mut().device.enqueue_rx(syn_pkt);
+                // Flush immediately so a retransmitted SYN is never batched with other SYNs.
+                let _ = poll_and_send(shared, start_instant, write_sink);
+                return;
+            }
+        }
     }
 
     shared.borrow_mut().device.enqueue_rx(pkt);

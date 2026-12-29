@@ -145,7 +145,7 @@ pub async fn resume_tunnel_if_eligible(
     } else {
         drop(wake_guard.take());
     }
-    let dto = match start_tunnel_locked(state, guard, runtime, false).await {
+    let dto = match start_tunnel_locked(state, guard, runtime, false, false).await {
         Ok(dto) => dto,
         Err(_) => {
             if was_sleeping {

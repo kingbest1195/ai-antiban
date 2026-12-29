@@ -203,6 +203,41 @@ pub async fn set_route_enabled(
     Ok(snapshot(&state).await)
 }
 
+fn detect_external_vpn_alongside_tun() -> bool {
+    if !crate::sysproxy::os_effects_enabled() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let (names, temp_dns) = crate::proxy::coverage::detect_macos_vpn_state(
+            &crate::sysproxy::platform::RealPlatform,
+        );
+        let non_zastava_utun =
+            crate::sysproxy::platform::detect_non_zastava_utun_default_route(None);
+        crate::sysproxy::platform::classify_full_vpn_third_party_conflict(
+            &names,
+            temp_dns,
+            non_zastava_utun.as_deref(),
+        )
+        .is_some()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::win_native::network::get_adapters_addresses()
+            .ok()
+            .is_some_and(|adapters| {
+                crate::proxy::server::vpn_conflict::detect_windows_vpn_conflict_for_tunnel(
+                    &adapters, true,
+                )
+                .is_some()
+            })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
+}
+
 pub async fn bind_provider_route_core(
     provider: &str,
     route_id: Option<&str>,
@@ -210,8 +245,31 @@ pub async fn bind_provider_route_core(
     guard: &proxy::NetworkGuard,
     runtime: &super::tunnel::TunnelRuntime,
 ) -> Result<RoutesSnapshot, String> {
+    bind_provider_route_core_with_vpn_probe(
+        provider,
+        route_id,
+        state,
+        guard,
+        runtime,
+        detect_external_vpn_alongside_tun,
+    )
+    .await
+}
+
+async fn bind_provider_route_core_with_vpn_probe<F>(
+    provider: &str,
+    route_id: Option<&str>,
+    state: &AppContext,
+    guard: &proxy::NetworkGuard,
+    runtime: &super::tunnel::TunnelRuntime,
+    external_tun_probe: F,
+) -> Result<RoutesSnapshot, String>
+where
+    F: FnOnce() -> bool,
+{
     let provider = canonical_provider(provider)?;
     let _lifecycle_guard = runtime.lifecycle_lock.lock().await;
+    let mut stop_conflicting_tun = false;
     if route_id == Some(routing::DIRECT_ROUTE_ID) {
         let st = runtime
             .backend()
@@ -225,16 +283,34 @@ pub async fn bind_provider_route_core(
             let split_sidecar = st.active_backend
                 == crate::tunnel::TunnelActiveBackend::MixedPortSidecar
                 && split_tunnel_mode;
-            let has_external_vpn = crate::sysproxy::get_chained_proxy().is_some()
-                || crate::sysproxy::is_os_pac_deferred()
-                || (!tun_mode && crate::proxy::coverage::is_vpn_connected());
+            let has_explicit_external = crate::sysproxy::get_chained_proxy().is_some()
+                || crate::sysproxy::is_os_pac_deferred();
+            let has_external_vpn = has_explicit_external
+                || if tun_mode {
+                    external_tun_probe()
+                } else {
+                    crate::proxy::coverage::is_vpn_connected()
+                };
             if (tun_mode || split_sidecar) && !has_external_vpn {
                 return Err(
                     "Отключите встроенный туннель или выберите сервер — «Через ваш VPN» без внешнего VPN отправит запросы с домашнего IP"
                         .to_string(),
                 );
             }
+            if tun_mode && has_external_vpn {
+                stop_conflicting_tun = true;
+            }
         }
+    }
+    if stop_conflicting_tun {
+        runtime.backend().stop().await.map_err(|e| e.to_string())?;
+        crate::tunnel::profile_store::set_tunnel_fail_closed(false);
+        state.write().await.v50.tunnel_active_primary = false;
+        let _ = state.save_async().await;
+        crate::diagnostics::record(
+            "routes",
+            "stopped conflicting tun_mode backend after switching provider to DIRECT_ROUTE_ID with external VPN/TUN",
+        );
     }
     {
         let mut w = state.write().await;
@@ -259,14 +335,16 @@ pub async fn bind_provider_route_core(
         routing::RouteSelection::Route(_)
     );
     guard.sync_provider_route_change(provider, is_routed);
-    let clash_target = if route_id == Some(routing::DIRECT_ROUTE_ID) {
-        "DIRECT"
-    } else {
-        "ZASTAVA_PROXY"
-    };
-    runtime
-        .sync_provider_group_if_running(provider, clash_target)
-        .await?;
+    if !stop_conflicting_tun {
+        let clash_target = if route_id == Some(routing::DIRECT_ROUTE_ID) {
+            "DIRECT"
+        } else {
+            "ZASTAVA_PROXY"
+        };
+        runtime
+            .sync_provider_group_if_running(provider, clash_target)
+            .await?;
+    }
     Ok(snapshot(state).await)
 }
 
@@ -446,4 +524,142 @@ async fn evaluate_route_exit_reputation(
         tor,
         false,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tunnel::backend::TunnelStatusCallback;
+    use crate::tunnel::{
+        TunnelActiveBackend, TunnelBackend, TunnelCapabilities, TunnelConfig, TunnelError,
+        TunnelFuture, TunnelLifecycleState, TunnelStatus,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct MockTunBackend {
+        stopped: AtomicUsize,
+        fail_stop: std::sync::atomic::AtomicBool,
+    }
+
+    impl TunnelBackend for MockTunBackend {
+        fn capabilities(&self) -> TunnelCapabilities {
+            TunnelCapabilities {
+                supports_tun: true,
+                supports_mixed_port: true,
+                signing_gate_reason: None,
+            }
+        }
+        fn start<'a>(&'a self, _: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn reload<'a>(&'a self, _: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn reset_connections<'a>(
+            &'a self,
+            _: &'a [String],
+        ) -> TunnelFuture<'a, Result<usize, TunnelError>> {
+            Box::pin(async { Ok(0) })
+        }
+        fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            self.stopped.fetch_add(1, Ordering::SeqCst);
+            let fail = self.fail_stop.load(Ordering::SeqCst);
+            Box::pin(async move {
+                if fail {
+                    Err(TunnelError::ClashApiError("stop failed".to_string()))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+        fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
+            let st = TunnelStatus {
+                state: TunnelLifecycleState::Running,
+                active_backend: TunnelActiveBackend::TunGated,
+                tun_elevated: true,
+                mixed_port: Some(49421),
+                ..TunnelStatus::default()
+            };
+            Box::pin(async move { Ok(st) })
+        }
+        fn select_node<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+        ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn set_status_callback(&self, _: TunnelStatusCallback) {}
+    }
+
+    #[tokio::test]
+    async fn bind_direct_route_allows_with_external_tun_and_stops_conflicting_tun_mode() {
+        let state = crate::state::AppState::new_in_memory();
+        let guard = proxy::NetworkGuard::new();
+        let backend = Arc::new(MockTunBackend {
+            stopped: AtomicUsize::new(0),
+            fail_stop: std::sync::atomic::AtomicBool::new(false),
+        });
+        let runtime = crate::commands::tunnel::TunnelRuntime::with_backend(backend.clone());
+
+        // Without external VPN/TUN -> fail-closed rejection, backend NOT stopped.
+        let err = bind_provider_route_core_with_vpn_probe(
+            "anthropic",
+            Some(routing::DIRECT_ROUTE_ID),
+            &state,
+            &guard,
+            &runtime,
+            || false,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("домашнего IP"));
+        assert_eq!(backend.stopped.load(Ordering::SeqCst), 0);
+
+        // If stop() fails while switching to DIRECT_ROUTE_ID, route state must NOT be mutated.
+        backend.fail_stop.store(true, Ordering::SeqCst);
+        let stop_err = bind_provider_route_core_with_vpn_probe(
+            "anthropic",
+            Some(routing::DIRECT_ROUTE_ID),
+            &state,
+            &guard,
+            &runtime,
+            || true,
+        )
+        .await
+        .unwrap_err();
+        assert!(stop_err.contains("stop failed"));
+        assert_eq!(backend.stopped.load(Ordering::SeqCst), 1);
+        assert!(
+            !state
+                .get_data()
+                .await
+                .provider_routes
+                .contains_key("anthropic")
+        );
+
+        // With external VPN/TUN (e.g. Happ) -> allowed and stops conflicting tun_mode backend.
+        backend.fail_stop.store(false, Ordering::SeqCst);
+        bind_provider_route_core_with_vpn_probe(
+            "anthropic",
+            Some(routing::DIRECT_ROUTE_ID),
+            &state,
+            &guard,
+            &runtime,
+            || true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(backend.stopped.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            state
+                .get_data()
+                .await
+                .provider_routes
+                .get("anthropic")
+                .map(String::as_str),
+            Some(routing::DIRECT_ROUTE_ID)
+        );
+        assert!(!state.get_data().await.v50.tunnel_active_primary);
+    }
 }

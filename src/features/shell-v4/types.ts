@@ -59,6 +59,7 @@ export interface ShellV4Status {
   mascotMood?: MascotMoodV51;
   forceOverrideActive?: boolean;
   cooldownActive?: boolean;
+  guardPaused?: boolean;
   countryCode?: string;
 }
 

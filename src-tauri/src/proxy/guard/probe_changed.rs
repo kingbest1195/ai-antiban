@@ -308,12 +308,34 @@ impl NetworkGuard {
                 return;
             }
         } else if self.pause_mode() == PauseMode::UntilNetworkChange {
+            let same_paused_ip = probed
+                .as_deref()
+                .zip(inner.paused_ip.as_deref())
+                .is_some_and(|(cur, paused)| ips_equal(cur, paused));
             if probed.is_none() {
                 inner.last_probe = Some(Instant::now());
                 inner.paused_route_fp = inner.last_route_fp.clone().or(Some(planned_fp));
                 self.sync_gates_with_state_and_pending(&st, None);
                 self.hide_popup(&env);
                 return;
+            }
+            if same_paused_ip && !self.is_manual_killswitch() {
+                let unrouted = st.enabled_unrouted_providers();
+                let new_ip = probed.as_deref().unwrap_or_default();
+                let matches_pin = all_pinned_or_excepted_for(&st, &unrouted, new_ip)
+                    || any_blocked_pinned_or_excepted_for(&st, &unrouted, new_ip);
+                if !matches_pin {
+                    inner.last_probe = Some(Instant::now());
+                    inner.consecutive_probe_failures = 0;
+                    inner.observed_ip = probed.clone();
+                    inner.handled_ip = probed;
+                    inner.paused_route_fp = inner.last_route_fp.clone().or(Some(planned_fp));
+                    inner.needs_reaudit = false;
+                    inner.route_dirty = false;
+                    self.sync_gates_with_state_and_pending(&st, None);
+                    self.hide_popup(&env);
+                    return;
+                }
             }
         } else if inner.epoch != epoch
             || alert_id
@@ -460,13 +482,22 @@ impl NetworkGuard {
                     .paused_ip
                     .as_deref()
                     .is_some_and(|p| !ips_equal(p, &new_ip));
-                if inner
-                    .handled_ip
-                    .as_deref()
-                    .is_some_and(|h| ips_equal(h, &new_ip))
-                    && !needs_reaudit
-                    && !has_blocked_match
-                    && !paused_ip_moved
+                let same_paused_unpinned = self.pause_mode() == PauseMode::UntilNetworkChange
+                    && !self.is_manual_killswitch()
+                    && inner
+                        .paused_ip
+                        .as_deref()
+                        .is_some_and(|p| ips_equal(p, &new_ip))
+                    && !all_pinned
+                    && !has_blocked_match;
+                if same_paused_unpinned
+                    || (inner
+                        .handled_ip
+                        .as_deref()
+                        .is_some_and(|h| ips_equal(h, &new_ip))
+                        && !needs_reaudit
+                        && !has_blocked_match
+                        && !paused_ip_moved)
                 {
                     self.sync_gates_with_state_and_pending(&st, inner.pending.as_ref());
                     return;

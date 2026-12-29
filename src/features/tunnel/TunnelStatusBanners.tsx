@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
 import { Banner, Button } from "../../ui";
 import type { TunnelStatusDto } from "../../types/tunnel";
 import { openOsNetworkSettings, type OsNetworkSettingsPane } from "../../utils/api/sysproxy";
+import type { ExplainTargetProps } from "../mascot";
 import {
   formatThirdPartyVpnBlockingMessage,
   humanizeTunnelError,
@@ -20,6 +22,7 @@ export interface TunnelStatusBannersProps {
   retrying: boolean;
   onRetryTunnel: () => void;
   onToast?: ShowToast;
+  getExplainProps?: (key: ExplainKey) => ExplainTargetProps;
 }
 
 /** Компактные предупреждения в DS v4 для деградированного системного туннеля и конфликта со сторонним VPN. */
@@ -30,7 +33,10 @@ export function TunnelStatusBanners({
   retrying,
   onRetryTunnel,
   onToast,
+  getExplainProps,
 }: TunnelStatusBannersProps) {
+  const explainAttrs = (key: ExplainKey) =>
+    getExplainProps ? getExplainProps(key) : { "data-explain": key };
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const isMacos = osPlatform === "macos";
   const isWindows = osPlatform === "windows";
@@ -111,6 +117,7 @@ export function TunnelStatusBanners({
                     variant="secondary"
                     onClick={() => void handleOpenOsSettings("extensions")}
                     data-testid="core-tunnel-open-os-settings-btn"
+                    {...explainAttrs("tunnelOsSettings")}
                   >
                     {approvalRequired ? "Открыть настройки macOS" : "Разрешить в Настройках macOS"}
                   </Button>
@@ -121,6 +128,7 @@ export function TunnelStatusBanners({
                   disabled={retrying}
                   onClick={onRetryTunnel}
                   data-testid="core-tunnel-retry-btn"
+                  {...explainAttrs("tunnelSystem")}
                 >
                   {retryLabel}
                 </Button>
@@ -168,6 +176,7 @@ export function TunnelStatusBanners({
                     variant="secondary"
                     onClick={() => void handleOpenOsSettings("vpn")}
                     data-testid="core-tunnel-open-vpn-settings-btn"
+                    {...explainAttrs("tunnelVpnSettings")}
                   >
                     {isWindows ? "Открыть VPN в Windows" : "Открыть VPN в macOS"}
                   </Button>

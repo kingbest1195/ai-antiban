@@ -85,7 +85,7 @@ pub fn is_third_party_utun_candidate(
     match ip {
         std::net::IpAddr::V4(v4) => {
             let octets = v4.octets();
-            if octets == [198, 19, 0, 1] || octets == [198, 18, 0, 1] || octets == [172, 19, 0, 1] {
+            if octets == [198, 19, 0, 1] {
                 return false;
             }
             default_route_ip == Some(std::net::IpAddr::V4(v4))

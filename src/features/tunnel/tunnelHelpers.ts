@@ -167,6 +167,12 @@ export function humanizeTunnelError(
   if (raw.includes("STRICT_PIN_CONFLICT:") || /fail-closed guard active/i.test(raw)) {
     return "Сработало строгое закрепление адреса. Подтвердите обновление закреплённого IP или смените сервер.";
   }
+  if (/ip-change cooldown or network guard block is active/i.test(raw)) {
+    return "Активна пауза безопасности после смены сети. Повторите подключение или снимите паузу на Обзоре.";
+  }
+  if (/strict IP pinning constraint blocks tunnel activation/i.test(raw)) {
+    return "Строгое закрепление IP заблокировало запуск. Выберите закреплённый сервер или подтвердите смену IP.";
+  }
   if (raw.includes("PROPRIETARY_HAPP:")) {
     return copy.import.proprietaryHappError;
   }
@@ -206,6 +212,9 @@ export function humanizeTunnelError(
       return "Системное расширение macOS ещё не одобрено или не прошло проверку. Откройте Настройки macOS → Вход и расширения и разрешите Заставу.";
     }
     return "Системный туннель ещё не одобрен или не прошёл проверку. Проверьте разрешения в настройках системы.";
+  }
+  if (/code signature|signature invalid/i.test(raw)) {
+    return "Системное расширение macOS не прошло проверку подписи — используется локальный шлюз для ИИ. Переустановите приложение из официального релиза или перезагрузите Mac.";
   }
   if (/(?:^|\D)-413\b|\bprovisioning\b/i.test(raw)) {
     return "Системный компонент ещё не подписан или не одобрен системой. Сейчас работает защита только для ИИ.";

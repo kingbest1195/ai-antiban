@@ -106,6 +106,9 @@ export function UnifiedServerLibrary({
           <h2 className="zs-card__title">Мои серверы и подписки</h2>
           {totalServers > 0 && <Badge tone="neutral">{formatServerCountRu(totalServers)}</Badge>}
         </div>
+        <p className="zt-transport__note" data-testid="unified-server-library-sub">
+          Подписку из Happ / V2Box можно перенести сюда и закрыть сторонний VPN.
+        </p>
 
         <div className="zt-import-box" data-testid="core-tunnel-import-box">
           <div className="zt-import zt-import__row">
@@ -274,7 +277,14 @@ export function UnifiedServerLibrary({
           {isUsingExternalVpn ? (
             <Badge tone="info" icon="shield" data-testid="connect-external-vpn-badge">Сейчас: поверх вашего VPN</Badge>
           ) : (
-            <Button size="sm" variant="secondary" disabled={switchingToUserVpn} onClick={() => void onSwitchToUserVpn()} data-testid="connect-switch-user-vpn-btn">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={switchingToUserVpn}
+              onClick={() => void onSwitchToUserVpn()}
+              data-testid="connect-switch-user-vpn-btn"
+              data-explain="tunnelSwitchUserVpn"
+            >
               {switchingToUserVpn ? "Переключаем…" : "Переключиться на ваш VPN"}
             </Button>
           )}

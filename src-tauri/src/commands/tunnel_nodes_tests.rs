@@ -638,3 +638,36 @@ async fn refresh_tunnel_subscription_enforces_fail_closed_guard() {
         "expected fail-closed kill-switch error, got: {err}"
     );
 }
+
+#[tokio::test]
+async fn ping_tunnel_nodes_allowed_during_cooldown_and_strict_pinning_but_blocked_on_killswitch() {
+    let _global_tunnel_guard = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+    let fake = Arc::new(FakeTunnelBackend::new());
+    let runtime = TunnelRuntime::with_backend(fake);
+    let state = AppState::new_in_memory();
+    let guard = NetworkGuard::new();
+
+    state.set_strict_pinning_enabled(true).await.unwrap();
+    state.start_ip_change_cooldown(600).await.unwrap();
+
+    // Active cooldown + strict pinning + fail_closed_active must NOT block node ping.
+    crate::tunnel::profile_store::set_tunnel_fail_closed(true);
+    let res = ping_tunnel_nodes_core(&state, Some(&guard), &runtime).await;
+    assert!(
+        res.is_ok(),
+        "ping must succeed during cooldown/strict_pinning, got: {res:?}"
+    );
+
+    // Manual kill-switch MUST block node ping.
+    guard.set_manual_killswitch(true, &state).await;
+    let err = ping_tunnel_nodes_core(&state, Some(&guard), &runtime)
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("kill-switch"),
+        "expected kill-switch error, got: {err}"
+    );
+}

@@ -68,6 +68,54 @@ pub struct DiagnosticV50Summary {
     #[serde(default)]
     pub provider_tunnel_nodes: BTreeMap<String, String>,
     pub active_mixed_port: Option<u16>,
+    #[serde(default)]
+    pub tunnel_state: Option<String>,
+    #[serde(default)]
+    pub active_backend: Option<String>,
+    #[serde(default)]
+    pub transport_mode: state::CoreTunnelTransportMode,
+    #[serde(default)]
+    pub tun_elevated: bool,
+    #[serde(default)]
+    pub tunnel_active_primary: bool,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TunnelDiagnosticSnapshot {
+    state: String,
+    active_backend: String,
+    tun_elevated: bool,
+    last_error: Option<String>,
+}
+
+static LAST_TUNNEL_DIAG_SNAPSHOT: std::sync::RwLock<Option<TunnelDiagnosticSnapshot>> =
+    std::sync::RwLock::new(None);
+
+/// Records the latest sanitized core tunnel lifecycle snapshot for diagnostic bundles.
+pub fn record_tunnel_status_snapshot(
+    state: &str,
+    active_backend: &str,
+    tun_elevated: bool,
+    last_error: Option<&str>,
+) {
+    let snap = TunnelDiagnosticSnapshot {
+        state: state.to_string(),
+        active_backend: active_backend.to_string(),
+        tun_elevated,
+        last_error: last_error.map(sanitize_diagnostic_text),
+    };
+    if let Ok(mut g) = LAST_TUNNEL_DIAG_SNAPSHOT.write() {
+        *g = Some(snap);
+    }
+}
+
+fn read_tunnel_status_snapshot() -> Option<TunnelDiagnosticSnapshot> {
+    LAST_TUNNEL_DIAG_SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 /// Sanitized, shareable diagnostic report produced by `export_diagnostic_bundle_cmd`.
@@ -101,6 +149,8 @@ pub struct DiagnosticBundle {
     #[serde(default)]
     pub os_pac_effective: Option<bool>,
     #[serde(default)]
+    pub os_pac_physical_applied: Option<bool>,
+    #[serde(default)]
     pub v50_summary: DiagnosticV50Summary,
     #[serde(default)]
     pub pinned_ips: BTreeMap<String, String>,
@@ -108,6 +158,14 @@ pub struct DiagnosticBundle {
     pub route_count: usize,
     #[serde(default)]
     pub default_route_id: Option<String>,
+}
+
+fn pac_url_matches_gateway(url: Option<&str>, expected: &str) -> bool {
+    url.is_some_and(|u| {
+        u.trim()
+            .trim_end_matches('/')
+            .eq_ignore_ascii_case(expected)
+    })
 }
 
 fn read_os_pac_effective_with(
@@ -120,13 +178,57 @@ fn read_os_pac_effective_with(
     let eff = platform.effective_proxy().ok()?;
     let expected = format!("http://127.0.0.1:{gateway_port}/proxy.pac");
     Some(
-        eff.pac_enabled == Some(true)
-            && eff.pac_url.as_deref().is_some_and(|u| {
-                u.trim()
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(&expected)
-            }),
+        eff.pac_enabled == Some(true) && pac_url_matches_gateway(eff.pac_url.as_deref(), &expected),
     )
+}
+
+fn read_os_pac_physical_applied_with(
+    platform: &dyn sysproxy::platform::Platform,
+    gateway_port: u16,
+) -> Option<bool> {
+    if gateway_port == 0 {
+        return None;
+    }
+    let expected = format!("http://127.0.0.1:{gateway_port}/proxy.pac");
+    let enabled: Vec<sysproxy::platform::ServiceId> = platform
+        .list_services()
+        .ok()?
+        .into_iter()
+        .filter(|s| s.enabled)
+        .collect();
+    let active_devices = platform.active_physical_devices();
+    let physical: Vec<sysproxy::platform::ServiceId> =
+        sysproxy::platform::classify_services(platform, &enabled)
+            .into_iter()
+            .filter_map(|(svc, kind)| {
+                if kind != sysproxy::platform::ServiceKind::Physical
+                    || sysproxy::platform::is_virtual_or_non_routable_service(&svc)
+                {
+                    return None;
+                }
+                if let Some(ref devs) = active_devices
+                    && !devs.contains(&svc.device)
+                {
+                    return None;
+                }
+                Some(svc)
+            })
+            .collect();
+    if physical.is_empty() {
+        return None;
+    }
+    let mut saw_readable = false;
+    let mut all_applied = true;
+    for svc in physical {
+        let Ok(pac) = platform.get_pac(&svc) else {
+            continue;
+        };
+        saw_readable = true;
+        if !(pac.enabled == Some(true) && pac_url_matches_gateway(pac.url.as_deref(), &expected)) {
+            all_applied = false;
+        }
+    }
+    saw_readable.then_some(all_applied)
 }
 
 pub fn build_error_diagnostics_report(
@@ -404,26 +506,40 @@ pub(crate) fn build_sanitized_diagnostic_bundle_with_platform(
                 .collect(),
         third_party_vpn_conflict: sysproxy::third_party_vpn_conflict(),
         os_pac_effective: read_os_pac_effective_with(platform, gateway_port),
-        v50_summary: DiagnosticV50Summary {
-            tunnel_mode: data.v50.tunnel_mode,
-            failover_policy: data.v50.failover_policy,
-            tunnel_profile_id: data
-                .v50
-                .tunnel_profile_id
-                .as_deref()
-                .map(sanitize_diagnostic_text),
-            selected_tunnel_node: data
-                .v50
-                .selected_tunnel_node
-                .as_deref()
-                .map(sanitize_diagnostic_text),
-            provider_tunnel_nodes: data
-                .v50
-                .provider_tunnel_nodes
-                .iter()
-                .map(|(k, v)| (sanitize_diagnostic_text(k), sanitize_diagnostic_text(v)))
-                .collect(),
-            active_mixed_port: crate::tunnel::active_mixed_port_addr().map(|a| a.port()),
+        os_pac_physical_applied: read_os_pac_physical_applied_with(platform, gateway_port),
+        v50_summary: {
+            let active_mixed_port = crate::tunnel::active_mixed_port_addr().map(|a| a.port());
+            let snap = read_tunnel_status_snapshot();
+            DiagnosticV50Summary {
+                tunnel_mode: data.v50.tunnel_mode,
+                failover_policy: data.v50.failover_policy,
+                tunnel_profile_id: data
+                    .v50
+                    .tunnel_profile_id
+                    .as_deref()
+                    .map(sanitize_diagnostic_text),
+                selected_tunnel_node: data
+                    .v50
+                    .selected_tunnel_node
+                    .as_deref()
+                    .map(sanitize_diagnostic_text),
+                provider_tunnel_nodes: data
+                    .v50
+                    .provider_tunnel_nodes
+                    .iter()
+                    .map(|(k, v)| (sanitize_diagnostic_text(k), sanitize_diagnostic_text(v)))
+                    .collect(),
+                active_mixed_port,
+                tunnel_state: snap
+                    .as_ref()
+                    .map(|s| s.state.clone())
+                    .or_else(|| active_mixed_port.map(|_| "running".to_string())),
+                active_backend: snap.as_ref().map(|s| s.active_backend.clone()),
+                transport_mode: data.v50.transport_mode,
+                tun_elevated: snap.as_ref().is_some_and(|s| s.tun_elevated),
+                tunnel_active_primary: data.v50.tunnel_active_primary,
+                last_error: snap.and_then(|s| s.last_error),
+            }
         },
         pinned_ips: collect_masked_pinned_ips(data),
         route_count: data.routes.len(),
@@ -476,3 +592,97 @@ pub fn extract_os_version_from_snapshot(lines: &[String]) -> Option<String> {
 #[cfg(test)]
 #[path = "bundle_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod wave2a_tests {
+    use super::*;
+    use crate::sysproxy::platform::{FakePlatform, PacState, ServiceId};
+
+    #[test]
+    fn v50_summary_and_os_pac_physical_applied_populate_and_keep_serde_compat() {
+        let mut data = state::AppStateData::default();
+        data.v50.transport_mode = state::CoreTunnelTransportMode::Auto;
+        data.v50.tunnel_active_primary = true;
+        record_tunnel_status_snapshot("running", "tun_gated", true, Some("err from 203.0.113.7"));
+
+        let platform = FakePlatform::new();
+        // Global scutil --proxy points to V2Box/VPN while Wi-Fi has Zastava PAC applied.
+        platform.set_effective_pac(Some("http://10.0.0.2:1080/vpn.pac"), true);
+        let wifi = ServiceId::new("en0", "Wi-Fi", "Wi-Fi");
+        platform.add_service(wifi.clone());
+        platform.set_active_physical_devices(&["en0"]);
+        platform.seed_pac(
+            &wifi,
+            PacState {
+                enabled: Some(true),
+                url: Some("http://127.0.0.1:8899/proxy.pac".to_string()),
+            },
+        );
+        let stats = state::GatewayStatsSnapshot {
+            protected_ai_requests: 0,
+            intercepted_leaks: 0,
+            direct_bypassed_requests: 0,
+            active_ai_tunnels: 0,
+            uptime_seconds: 1,
+            last_protected_host: None,
+            recent_events: Vec::new(),
+        };
+
+        let bundle = build_sanitized_diagnostic_bundle_with_platform(
+            &data,
+            &stats,
+            &HashMap::new(),
+            true,
+            false,
+            8899,
+            None,
+            &[],
+            &platform,
+        );
+        assert_eq!(bundle.os_pac_effective, Some(false));
+        assert_eq!(bundle.os_pac_physical_applied, Some(true));
+        assert_eq!(bundle.v50_summary.tunnel_state.as_deref(), Some("running"));
+        assert_eq!(
+            bundle.v50_summary.active_backend.as_deref(),
+            Some("tun_gated")
+        );
+        assert_eq!(
+            bundle.v50_summary.transport_mode,
+            state::CoreTunnelTransportMode::Auto
+        );
+        assert!(bundle.v50_summary.tun_elevated);
+        assert!(bundle.v50_summary.tunnel_active_primary);
+        assert!(
+            bundle
+                .v50_summary
+                .last_error
+                .as_deref()
+                .is_some_and(|e| !e.contains("203.0.113.7")),
+            "last_error must mask IP addresses: {:?}",
+            bundle.v50_summary.last_error
+        );
+
+        // Legacy JSON missing all new v50_summary fields and os_pac_physical_applied deserializes cleanly.
+        let mut json = serde_json::to_value(&bundle).unwrap();
+        let obj = json.as_object_mut().unwrap();
+        obj.remove("os_pac_physical_applied");
+        let v50 = obj["v50_summary"].as_object_mut().unwrap();
+        for k in [
+            "tunnel_state",
+            "active_backend",
+            "transport_mode",
+            "tun_elevated",
+            "tunnel_active_primary",
+            "last_error",
+        ] {
+            v50.remove(k);
+        }
+        let legacy: DiagnosticBundle = serde_json::from_value(json).unwrap();
+        assert_eq!(legacy.os_pac_physical_applied, None);
+        assert_eq!(legacy.v50_summary.tunnel_state, None);
+        assert_eq!(legacy.v50_summary.active_backend, None);
+        assert!(!legacy.v50_summary.tun_elevated);
+        assert!(!legacy.v50_summary.tunnel_active_primary);
+        assert_eq!(legacy.v50_summary.last_error, None);
+    }
+}

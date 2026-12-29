@@ -211,7 +211,7 @@ async fn e2e_2_signed_macos_auto_unlocks_apple_ne_tunnel_and_sets_tun_elevated()
             .with_readiness_timeout(Duration::from_secs(2)),
     );
 
-    let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
     let _clash = spawn_mock_mihomo_listeners(&cfg);
 
     backend.start(&cfg).await.unwrap();
@@ -266,7 +266,7 @@ async fn e2e_3_approval_required_and_watchdog_drop_fallback_to_mixed_port_withou
         .with_controller(ne_ctrl.clone())
         .with_readiness_timeout(Duration::from_secs(2));
 
-    let cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
     let _clash = spawn_mock_mihomo_listeners(&cfg);
 
     backend.start(&cfg).await.unwrap();
@@ -400,20 +400,23 @@ async fn e2e_6_excluded_cidrs_always_include_rfc1918_and_loopback_preventing_loo
         .with_controller(ne_ctrl.clone())
         .with_readiness_timeout(Duration::from_secs(2));
 
-    for mode in [
-        CoreTunnelMode::SmartAiTunnel,
-        CoreTunnelMode::FullVpnExceptRu,
-    ] {
-        let cfg = sample_tunnel_config(mode);
-        let _clash = spawn_mock_mihomo_listeners(&cfg);
-        backend.start(&cfg).await.unwrap();
-        backend.stop().await.unwrap();
-    }
+    let smart_cfg = sample_tunnel_config(CoreTunnelMode::SmartAiTunnel);
+    let _smart_clash = spawn_mock_mihomo_listeners(&smart_cfg);
+    backend.start(&smart_cfg).await.unwrap();
+    backend.stop().await.unwrap();
+
+    let full_cfg = sample_tunnel_config(CoreTunnelMode::FullVpnExceptRu);
+    let _full_clash = spawn_mock_mihomo_listeners(&full_cfg);
+    backend.start(&full_cfg).await.unwrap();
+    backend.stop().await.unwrap();
 
     let calls = ne_ctrl.start_calls();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0].tunnel_mode, "smart_ai_tunnel");
-    assert_eq!(calls[1].tunnel_mode, "full_vpn_except_ru");
+    assert_eq!(
+        calls.len(),
+        1,
+        "SmartAiTunnel must not start NE; only FullVpnExceptRu should"
+    );
+    assert_eq!(calls[0].tunnel_mode, "full_vpn_except_ru");
 
     for call in &calls {
         for required in [

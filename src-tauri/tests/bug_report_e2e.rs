@@ -335,7 +335,7 @@ async fn send_bug_report_to_url_posts_zastava_bot_schema_and_handles_errors() {
     assert_eq!(hits_429.load(Ordering::SeqCst), 1);
     assert_eq!(
         err_429,
-        "Слишком много отправок, подождите минуту и попробуйте снова"
+        "[ERR:BUG_REPORT_RATE_LIMIT] Слишком много отправок, подождите минуту и попробуйте снова"
     );
 
     // 4. 413 payload too large handling.

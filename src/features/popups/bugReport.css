@@ -3,7 +3,13 @@
 .zp-bug-form {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: var(--space-3);
+  padding-bottom: 2px;
+}
+
+.zp-bug-form > * {
+  flex-shrink: 0;
 }
 
 .zp-bug-textarea {
@@ -37,8 +43,8 @@
 }
 
 .zp-bug-counter {
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -71,4 +77,22 @@
 .za-win--compact .zp-bug-foot {
   flex-direction: column-reverse;
   align-items: stretch;
+}
+
+@media (max-width: 520px) {
+  .zp-bug-form {
+    gap: 10px;
+  }
+
+  .zp-bug-textarea {
+    min-height: 72px;
+    max-height: 120px;
+    padding: 7px 10px;
+  }
+
+  .zp-bug-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
 }

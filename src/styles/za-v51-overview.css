@@ -13,6 +13,7 @@
 .za5-wrc { color: var(--warn-text); }
 .za5-bdc { color: var(--danger-text); }
 .za5-inc { color: var(--info-text); }
+.za5-hero--overview { height: 336px; }
 .za5-hero-cool-num { font-size: 38px; line-height: 42px; margin-top: 2px; }
 .za5-bsw.is-ask { width: 222px; }
 .za5-bsw > span { white-space: nowrap; }
@@ -99,6 +100,7 @@ button.za5-tg:hover { filter: brightness(1.15); }
 .za5-nd.is-gt { width: 84px; }
 .za5-nd.is-gt > span:first-child { background: var(--brand); color: var(--on-brand); }
 .za5-nd.is-gt.is-bad > span:first-child { background: var(--danger); color: var(--on-danger); }
+.za5-nd.is-gt.is-wrn > span:first-child { background: var(--warn); color: var(--on-warn); }
 .za5-nd.is-gt.is-zz > span:first-child { background: var(--bg-3); color: var(--ink-3); }
 .za5-gfl { position: absolute; right: -7px; bottom: -7px; width: 22px; height: 22px; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg-1); box-shadow: 0 0 0 3px var(--bg-1); }
 svg.za5-l {
@@ -109,6 +111,7 @@ svg.za5-l {
 }
 svg.za5-l.is-st { animation: none; stroke: var(--line-strong); }
 svg.za5-l.is-bd { stroke: var(--danger); }
+svg.za5-l.is-wrn { stroke: var(--warn); }
 svg.za5-l.is-no { animation: none; stroke: var(--bg-3); }
 svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
 @keyframes za5-run { to { stroke-dashoffset: -11.1; } }
@@ -178,7 +181,7 @@ svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
 .za5-cmp .za5-pth .za5-drt { padding-left: 8px; margin-top: 5px; }
 .za5-cmp .za5-pth .za5-f1, .za5-cmp .za5-pth .za5-f3 { width: calc(100% + 8px); }
 .za5-cmp .za5-pth .za5-f2 { margin-left: -6px; width: calc(100% + 4px); }
-.za5-cmp .za5-nd.is-gt { width: 62px; font-size: 11px; }
+.za5-cmp .za5-nd.is-gt { width: 64px; font-size: 12px; }
 .za5-cmp .za5-ais { gap: 3px; }
 .za5-cmp .za5-ais .za5-nd { width: 30px; font-size: 0; }
 .za5-cmp .za5-ais .za5-nd .z5-ai--lg { width: 30px; height: 30px; border-radius: 10px; --z5-ai-glyph-size: 17px; margin-top: 8px; }
@@ -186,8 +189,15 @@ svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
 .za5-cmp .za5-bsw.is-ask { width: 198px; }
 .za5-cmp .za5-b.is-lg { height: 52px; padding: 0 20px; font-size: 15px; }
 .za5-cmp .za5-hero-cool-num { font-size: 30px; line-height: 34px; }
-@media (max-width: 400px) {
+@media (max-width: 480px) {
+  .za5-cmp .za5-hero--overview { display: flex; flex-direction: column; justify-content: space-between; height: auto; min-height: 336px; }
+  .za5-cmp .za5-hero--overview .za5-hero-in { position: relative; inset: auto; padding: 54px 12px 0; z-index: 3; }
+  .za5-cmp .za5-hero--overview .za5-acts { position: relative; left: auto; right: auto; bottom: auto; margin-top: 14px; padding: 0 120px 42px 12px; width: auto; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 4; }
+  .za5-cmp .za5-hero--overview .za5-acts.is-multi { width: auto; }
+  .za5-cmp .za5-hero--overview .za5-hdog { z-index: 2; }
   .za5-cmp .za5-d1 { font-size: 30px; line-height: 32px; }
+  .za5-cmp .za5-d2 { font-size: 25px; line-height: 27px; letter-spacing: -0.03em; overflow-wrap: break-word; }
+  .za5-cmp .za5-acts { left: 12px; right: 12px; flex-wrap: wrap; }
   .za5-cmp .za5-pth { grid-template-columns: 38px minmax(12px, 1fr) 48px minmax(10px, 1fr) auto; }
   .za5-cmp .za5-pth .za5-me { width: 38px; }
   .za5-cmp .za5-nd > span:first-child { width: 36px; height: 36px; border-radius: 11px; }
@@ -198,6 +208,14 @@ svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
   .za5-cmp .za5-ipval { font-size: 15px; }
   .za5-cmp .za5-bsw { width: 152px; height: 50px; font-size: 14px; --bsw-k: 40px; }
   .za5-cmp .za5-bsw.is-ask, .za5-bsw.is-ask { width: 186px; }
+}
+@media (max-width: 380px) {
+  .za5-cmp .za5-hero--overview .za5-d2 { font-size: 22px; line-height: 25px; letter-spacing: -0.025em; overflow-wrap: break-word; }
+  .za5-cmp .za5-hero--overview .za5-sub { font-size: 13px; line-height: 18px; }
+  .za5-cmp .za5-hero--overview .za5-hdog { width: 92px; height: 80px; right: 4px; }
+  .za5-cmp .za5-hero--overview .za5-acts { padding: 0 98px 40px 12px; }
+  .za5-cmp .za5-hero--overview .za5-b.is-lg { height: 46px; padding: 0 16px; font-size: 14px; }
+  .za5-cmp .za5-hero--overview .za5-bsw.is-ask { width: 174px; }
 }
 @media (prefers-reduced-motion: reduce) {
   svg.za5-l, .za5-bsw, .za5-bsw b, .za5-bsw > span, .za5-col1 { animation: none !important; transition: none !important; }

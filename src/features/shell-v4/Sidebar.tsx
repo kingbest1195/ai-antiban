@@ -4,6 +4,7 @@ import { Flag, Icon, cx } from "../../ui";
 import { V4_MASCOT_COPY, V4_NAV_LABELS, V4_NAV_TIPS, V4_SECTION_TITLES, V4_SHELL_COPY, V4_TIP_NAMES } from "../../shared/copy/ru/v4ShellCopy";
 import { WatchdogMascot, WatchdogPaws } from "../mascot";
 import type { MascotMoodV51 } from "../mascot";
+import { deriveShellVerdictCopy } from "../overview/overviewHeroModel";
 import {
   FOOTER_NAV_SECTIONS, SIDEBAR_NAV_GROUPS, SectionGlyph,
   createSidebarHoverController, resolveNavMeta, resolveSidebarMascot,
@@ -19,19 +20,8 @@ const statusCountry = (s: ShellV4Status) =>
     : s.countryCode;
 
 function resolveCapsuleCopy(s: ShellV4Status): { title: string; sub: string; tone: FloodTone; mood: MascotMoodV51 } {
-  const h = s.heroState;
-  const loc = s.locationLabel || s.compactLocationLabel || "";
-  const lat = s.latencyMs !== undefined ? `, ${s.latencyMs} мс` : "";
-  const tone: FloodTone = s.floodTone ?? (!s.protectionOn || s.aiPaused ? "quiet" : s.vpnDropped ? "danger" : s.forceOverrideActive || s.cooldownActive ? "warn" : "ok");
-  const mood: MascotMoodV51 = s.mascotMood ?? (h === "drop" || s.vpnDropped || h === "force" || s.forceOverrideActive ? "m-bad" : h === "cool" || s.cooldownActive ? "m-cool" : h === "wait" || s.checksRunning ? "m-scan" : h === "ask" ? "m-ask" : !s.protectionOn || s.aiPaused || h === "off" || h === "stopped" ? "m-off" : "m-on");
-  if (h === "stopped" || (s.protectionOn && s.aiPaused)) return { title: "ИИ на паузе", sub: "Остановили вы", tone: "quiet", mood: "m-off" };
-  if (h === "drop" || (s.protectionOn && s.vpnDropped)) return { title: "ИИ на паузе", sub: "Связь упала", tone: "danger", mood: "m-bad" };
-  if (h === "off" || !s.protectionOn) return { title: "Защита выключена", sub: "ИИ видят ваш IP", tone: "quiet", mood: "m-off" };
-  if (h === "wait") return { title: "Включаем…", sub: "Проверяем сервер", tone: "quiet", mood: "m-scan" };
-  if (h === "ask") return { title: "Точно выключить?", sub: "Нажмите ещё раз", tone: "warn", mood: "m-ask" };
-  if (h === "force" || s.forceOverrideActive) return { title: "Без защиты", sub: "Вы разрешили сами", tone: "warn", mood: "m-bad" };
-  if (h === "cool" || s.cooldownActive) return { title: "Подождите", sub: "Не входите и не платите", tone: "warn", mood: "m-cool" };
-  return { title: "ИИ под защитой", sub: loc ? `${loc}${lat}` : "Всё в порядке", tone, mood };
+  const copy = deriveShellVerdictCopy(s, false);
+  return { title: copy.capsuleTitle, sub: copy.capsuleSub, tone: copy.tone, mood: copy.mood };
 }
 
 export interface SidebarProps {
@@ -88,7 +78,10 @@ export function Sidebar({
 
   const mascot = resolveSidebarMascot(status, hovered, isTalking);
   const capsule = resolveCapsuleCopy(status);
-  const capTone: FloodTone = section === "overview" ? "quiet" : capsule.tone;
+  const capTone: FloodTone =
+    section === "overview" && (capsule.tone === "ok" || capsule.tone === "quiet")
+      ? "quiet"
+      : capsule.tone;
   const effectiveMood: MascotMoodV51 = petMood ?? (isTalking ? "m-talk" : capsule.mood);
   const dogAway = section === "overview";
   const dogHidden = dogAway || hovered !== null;
@@ -147,7 +140,7 @@ export function Sidebar({
 
       <div className={cx("za5-cap za5-ton", toneCls(capTone))}>
         <div className={cx("za5-spw", dogHidden && "is-away")} aria-hidden="true"><WatchdogPaws mood={effectiveMood} /></div>
-        <button type="button" className="za5-cap-main" onClick={() => onSelectSection("overview")} aria-label={`${capsule.title}. ${capsule.sub}`}>
+        <button type="button" className="za5-cap-main" onClick={() => onSelectSection("overview")} aria-label={`${capsule.title}. ${capsule.sub}`} title={`${capsule.title} — ${capsule.sub}`}>
           <b>{capsule.title}</b><span>{capsule.sub}</span>
         </button>
         <button

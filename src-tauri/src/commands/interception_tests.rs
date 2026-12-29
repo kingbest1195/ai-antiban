@@ -630,3 +630,69 @@ async fn resolve_interception_allow_session_enforces_anthropic_cooldown_override
     assert_eq!(rx.await.unwrap(), proxy::HoldResolution::Allow);
     assert!(!state.is_provider_blocked("anthropic").await);
 }
+
+#[tokio::test]
+async fn rc1b_stale_alert_block_until_network_change_with_empty_block_targets_still_pauses_and_seeds_ip()
+ {
+    let state = state::AppState::new_in_memory();
+    for p in ["anthropic", "openai", "gemini", "antigravity"] {
+        state.set_provider_monitoring(p, false).await.unwrap();
+    }
+    let auditor = auditor::Auditor::new().unwrap();
+    let hq = Arc::new(proxy::HoldQueue::new());
+    let server = Arc::new(
+        proxy::ProxyServer::bind_ephemeral(auditor.clone(), state.clone(), hq, None)
+            .await
+            .unwrap(),
+    );
+    let pm = proxy::ProxyManager::from_server(server);
+
+    // Active alert exists (so adopted_pending is Some), while block_targets resolves to empty.
+    pm.hold_queue.set_alert(proxy::RiskInterceptPayload {
+        id: "active-empty-targets".to_string(),
+        provider: auditor::ProviderId::Anthropic,
+        host: "Смена сети · все ИИ-сервисы".to_string(),
+        report: None,
+        ttl_seconds: proxy::hold_queue::DEFAULT_HOLD_TTL_SECS,
+        scope: "network".to_string(),
+        network_change: Some(proxy::hold_queue::NetworkChange {
+            old_ip: Some("1.1.1.1".to_string()),
+            old_country: Some("DE".to_string()),
+            new_ip: Some("77.88.55.99".to_string()),
+            new_country: Some("RU".to_string()),
+        }),
+        is_simulation: false,
+        detected_at_ms: 1,
+        phase: proxy::hold_queue::PHASE_READY.to_string(),
+        gate_reason: Some("Проверка сети".to_string()),
+        checkout_risk: None,
+        affected_providers: Vec::new(),
+    });
+
+    let out = resolve_interception_core(
+        "stale-id-999",
+        proxy::InterceptionAction::BlockUntilNetworkChange,
+        proxy::ALL_PROVIDERS,
+        Some("network"),
+        &pm,
+        &state,
+        &auditor,
+    )
+    .await
+    .unwrap();
+
+    assert!(out.applied);
+    assert_eq!(
+        pm.guard.pause_mode(),
+        proxy::guard::PauseMode::UntilNetworkChange
+    );
+    assert!(
+        out.pause_status
+            .as_ref()
+            .is_some_and(|s| s.mode == proxy::guard::PauseMode::UntilNetworkChange)
+    );
+    assert_eq!(
+        pm.guard.current_observed_ip().await.as_deref(),
+        Some("77.88.55.99")
+    );
+}
