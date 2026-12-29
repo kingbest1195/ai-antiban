@@ -27,6 +27,7 @@ use std::fmt;
 use std::path::Path;
 
 pub use cmd_timeout::is_configd_backoff_active;
+#[cfg(target_os = "macos")]
 pub(crate) use cmd_timeout::run_command_with_timeout;
 pub use diagnostics::{
     clear_last_os_error, collect_os_diagnostic_snapshot, last_os_error, write_text_to_clipboard,

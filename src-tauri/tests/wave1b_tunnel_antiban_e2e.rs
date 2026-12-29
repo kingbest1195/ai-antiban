@@ -11,14 +11,14 @@ use zastava_lib::commands::tunnel::{
 };
 use zastava_lib::proxy::NetworkGuard;
 use zastava_lib::routing::{DIRECT_ROUTE_ID, parse_route_key};
-use zastava_lib::state::{AppState, FailoverPolicy};
+use zastava_lib::state::{AppState, CoreTunnelMode, FailoverPolicy};
 use zastava_lib::tunnel::backend::TunnelStatusCallback;
 use zastava_lib::tunnel::fakes::FakeTunnelBackend;
 use zastava_lib::tunnel::{
-    TunnelActiveBackend, TunnelBackend, TunnelCapabilities, TunnelConfig, TunnelError,
-    TunnelFuture, TunnelLifecycleState, TunnelStatus, active_mixed_port_addr, active_tunnel_node,
-    is_tunnel_fail_closed, notify_tunnel_fail_closed_suspend, set_active_mixed_port,
-    set_active_tunnel_node, sync_active_mixed_port_from_status,
+    FailClosedSnapshot, TunnelActiveBackend, TunnelBackend, TunnelCapabilities, TunnelConfig,
+    TunnelError, TunnelFuture, TunnelLifecycleState, TunnelStatus, active_mixed_port_addr,
+    active_tunnel_node, is_tunnel_fail_closed, notify_tunnel_fail_closed_suspend,
+    set_active_mixed_port, set_active_tunnel_node, sync_active_mixed_port_from_status,
 };
 
 #[cfg(unix)]
@@ -26,13 +26,13 @@ use std::time::Duration;
 #[cfg(unix)]
 use tempfile::tempdir;
 #[cfg(unix)]
-use zastava_lib::state::{CoreTunnelMode, CoreTunnelTransportMode};
+use zastava_lib::state::CoreTunnelTransportMode;
 #[cfg(unix)]
 use zastava_lib::tunnel::fakes::FakeMacOsNeController;
 #[cfg(unix)]
 use zastava_lib::tunnel::{
-    AppleNeTunnelBackend, FailClosedSnapshot, MihomoSidecarManager, NeControlResponse,
-    ParsedProxyNode, ProxyProtocol, sha256_file_hex,
+    AppleNeTunnelBackend, MihomoSidecarManager, NeControlResponse, ParsedProxyNode, ProxyProtocol,
+    sha256_file_hex,
 };
 
 static WAVE1B_GLOBAL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

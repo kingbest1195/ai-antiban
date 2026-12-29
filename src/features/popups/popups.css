@@ -379,7 +379,7 @@
   display: flex;
   flex-direction: column;
   outline: none;
-  box-shadow: var(--shadow-sheet, 0 24px 64px rgba(0, 0, 0, 0.35));
+  box-shadow: var(--shadow-pop);
 }
 
 .zp-quit-sheet--narrow {
