@@ -62,7 +62,7 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.zc-hero__sub { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.zc-hero__sub { margin: 0; max-width: 340px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .zc-hero__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 
 .zc-sheet {
@@ -199,6 +199,7 @@
 
 @media (max-width: 440px) {
   .zc-hero__in { padding: 60px 14px 48px; }
+  .zc-hero__sub { max-width: 240px; }
   .zc-sheet { padding: 16px 12px 24px; }
 }
 

@@ -86,6 +86,10 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
             outline_loopbacks,
             outline_upstream_ips,
             custom_ai_domains: cfg.custom_ai_domains.clone(),
+            creator_preset_enabled: cfg.creator_preset_enabled,
+            proxy_github_oauth: cfg.proxy_github_oauth,
+            proxy_x_oauth: cfg.proxy_x_oauth,
+            proxy_perplexity: cfg.proxy_perplexity,
             provider_routes: cfg
                 .provider_routes
                 .iter()
@@ -98,7 +102,6 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
             bypass_ips: cfg.bypass_ips.clone(),
             routing_rules: cfg.routing_rules.clone(),
             geo_dir: cfg.geo_dir.clone(),
-            ..MihomoCompileOptions::default()
         },
     );
     if let Some(groups) = compiled
@@ -127,4 +130,28 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
         available_nodes: plan.ordered_proxy_names,
         node_tiers: build_failover_tier_map(&cfg.nodes),
     })
+}
+
+pub(super) async fn write_private_config(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(), TunnelError> {
+    let owned_path = path.to_path_buf();
+    let owned_bytes = bytes.to_vec();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&owned_path)?;
+        f.write_all(&owned_bytes)?;
+        f.sync_all()
+    })
+    .await
+    .map_err(|e| TunnelError::Io(std::io::Error::other(e)))??;
+    Ok(())
 }

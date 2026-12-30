@@ -301,13 +301,19 @@ pub(crate) fn clear_stale_browser_prefs_with(
     }
 }
 
+/// Returns whether legacy `~/.zshenv` cleanup should run on `os` (macOS/Unix only, never Windows).
+pub(crate) fn should_clean_zshenv_for_os(os: Os) -> bool {
+    os != Os::Windows
+}
+
 pub(crate) fn restore_and_migrate_with_options(
     j: &mut Journal,
     p: &dyn Platform,
     at_app_start: bool,
     opts: RestoreOptions,
 ) -> RecoveryReport {
-    let probe = os_effects_enabled().then_some((Os::current(), &RealProbe as &dyn SystemProbe));
+    let os = Os::current();
+    let probe = os_effects_enabled().then_some((os, &RealProbe as &dyn SystemProbe));
     let mut report = restore_with_probe_options(j, p, Scope::All, probe, opts);
     report.items.extend(migrate_legacy_with(
         j,
@@ -316,15 +322,17 @@ pub(crate) fn restore_and_migrate_with_options(
         at_app_start,
     ));
     if let Some(ctx) = FileCtx::real_with_fs(j.fs()) {
-        let (strip, items) = super::super::cli_protection::clean_zshenv(j, p, &ctx);
-        report.items.extend(items);
-        if let Some(note) = strip.note("~/.zshenv") {
-            eprintln!("Застава: {note}");
+        if should_clean_zshenv_for_os(os) {
+            let (strip, items) = super::super::cli_protection::clean_zshenv(j, p, &ctx);
+            report.items.extend(items);
+            if let Some(note) = strip.note("~/.zshenv") {
+                eprintln!("Застава: {note}");
+            }
         }
         if !at_app_start && os_effects_enabled() {
-            clear_stale_browser_prefs_with(j, p, &ctx, Os::current(), &RealProbe);
+            clear_stale_browser_prefs_with(j, p, &ctx, os, &RealProbe);
         }
-    } else if !at_app_start && os_effects_enabled() && Os::current() == Os::Windows {
+    } else if !at_app_start && os_effects_enabled() && os == Os::Windows {
         let _ = browser_policies::cleanup_stale_windows_proxy_policies_with_journal(j, p);
     }
     report

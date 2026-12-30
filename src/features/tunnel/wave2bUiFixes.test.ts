@@ -20,7 +20,7 @@ import { TrayConnectionCard } from "../popups/TrayConnectionCard";
 import { resolveNavMeta, resolveSidebarMascot } from "../shell-v4/sidebarModel";
 import { CoreTunnelCard } from "./CoreTunnelCard";
 import { TunnelStatusBanners } from "./TunnelStatusBanners";
-import { humanizeTunnelError, isTunnelSystemDegraded } from "./tunnelHelpers";
+import { humanizeTunnelError, isTunnelApprovalRequired, isTunnelSystemDegraded } from "./tunnelHelpers";
 
 function makeDegradedStatus(over: Partial<TunnelStatusDto> = {}): TunnelStatusDto {
   return {
@@ -454,5 +454,22 @@ describe("Wave 2b: Honest degraded status, V2BOX conflict, and 6 live P1 fixes",
     );
     expect(runningHtml).not.toContain('data-testid="tunnel-mode-full-hint"');
     expect(runningHtml).toContain("Банки, Госуслуги и РФ-сайты идут напрямую.");
+  });
+
+  it("Wave 3B: русский APPROVAL_REQUIRED_RE и fallback для strict IP pinning excluded all available tunnel nodes", () => {
+    for (const msg of [
+      "Сетевое расширение требует одобрения в системе",
+      "Разрешите системное расширение Заставы",
+      "Open Privacy & Security to allow",
+      "Откройте Системные настройки macOS",
+      "approval_required",
+    ]) {
+      expect(isTunnelApprovalRequired(msg)).toBe(true);
+      expect(humanizeTunnelError(msg, "macos")).toContain("одобрение");
+    }
+
+    const pinMsg = humanizeTunnelError("strict IP pinning excluded all available tunnel nodes");
+    expect(pinMsg).toContain("Строгое закрепление IP исключило все доступные серверы");
+    expect(pinMsg).not.toContain("excluded all available");
   });
 });

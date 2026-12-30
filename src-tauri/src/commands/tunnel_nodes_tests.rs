@@ -634,8 +634,12 @@ async fn refresh_tunnel_subscription_enforces_fail_closed_guard() {
         .await
         .unwrap_err();
     assert!(
-        err.contains("kill-switch"),
-        "expected fail-closed kill-switch error, got: {err}"
+        err.contains("Включён ручной Kill-Switch"),
+        "expected localized fail-closed kill-switch error, got: {err}"
+    );
+    assert!(
+        !err.contains("manual kill-switch is active"),
+        "raw English leaked: {err}"
     );
 }
 

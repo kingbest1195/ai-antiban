@@ -23,14 +23,19 @@ pub async fn export_diagnostic_bundle_cmd(
     let data = state.get_data().await;
     let stats = state.get_gateway_stats().await;
     let sysproxy_enabled = sysproxy::is_sysproxy_active();
-    let (cli_protection_enabled, os_lines) = tokio::task::spawn_blocking(|| {
-        (
-            sysproxy::is_cli_protection_enabled(),
-            sysproxy::platform::collect_os_diagnostic_snapshot(),
-        )
-    })
-    .await
-    .map_err(|e| cmd_task_err("diagnostic probe", e))?;
+    let (cli_protection_enabled, os_lines, windows_vpn_advisory, mihomo_log_tail) =
+        tokio::task::spawn_blocking(|| {
+            (
+                sysproxy::is_cli_protection_enabled(),
+                sysproxy::platform::collect_os_diagnostic_snapshot(),
+                crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
+                crate::tunnel::read_mihomo_wintun_log_tail(
+                    diagnostics::MIHOMO_WINTUN_LOG_TAIL_BYTES,
+                ),
+            )
+        })
+        .await
+        .map_err(|e| cmd_task_err("diagnostic probe", e))?;
 
     let os_version = diagnostics::extract_os_version_from_snapshot(&os_lines);
     let mut provider_reports: HashMap<String, Result<auditor::RiskReport, String>> = HashMap::new();
@@ -54,8 +59,12 @@ pub async fn export_diagnostic_bundle_cmd(
         }
     }
 
-    let diag_entries = diagnostics::dump();
-    let bundle = diagnostics::build_sanitized_diagnostic_bundle(
+    let mut diag_entries = diagnostics::dump();
+    super::bug_report::append_sanitized_windows_vpn_advisory(
+        &mut diag_entries,
+        windows_vpn_advisory.as_ref(),
+    );
+    let mut bundle = diagnostics::build_sanitized_diagnostic_bundle(
         &data,
         &stats,
         &provider_reports,
@@ -64,6 +73,11 @@ pub async fn export_diagnostic_bundle_cmd(
         proxy_manager.server.bound_addr.port(),
         os_version,
         &diag_entries,
+    );
+    super::bug_report::attach_windows_diagnostics_to_bundle(
+        &mut bundle,
+        windows_vpn_advisory.as_ref(),
+        mihomo_log_tail,
     );
     serde_json::to_string_pretty(&bundle).map_err(|e| {
         cmd_err(

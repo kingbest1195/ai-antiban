@@ -330,8 +330,10 @@ impl SidecarCore {
         {
             h.abort();
         }
-        let (mut child, helper_session, forwarders, cfg_path, changed) = {
+        let (mut child, helper_session, clash_api, was_tun_elevated, forwarders, cfg_path, changed) = {
             let mut g = self.inner.lock().await;
+            let was_tun_elevated = g.status.tun_elevated;
+            let clash_api = g.clash_api.clone();
             g.intentional_stop = true;
             g.status.state = TunnelLifecycleState::Stopped;
             g.clear_runtime();
@@ -351,12 +353,21 @@ impl SidecarCore {
             (
                 g.child.take(),
                 g.helper_session.take(),
+                clash_api,
+                was_tun_elevated,
                 std::mem::take(&mut g.forwarders),
                 g.runtime_config_path.take(),
                 changed,
             )
         };
         self.emit(changed);
+        if was_tun_elevated
+            && child.is_some()
+            && let Some(api) = clash_api.as_ref()
+            && api.patch_tun_enabled(false).await.is_ok()
+        {
+            tokio::time::sleep(super::wintun_helper_ops::TUN_DISABLE_SETTLE_DELAY).await;
+        }
         if let Some(ref mut proc_handle) = child {
             let _ = proc_handle.kill().await;
             let _ = proc_handle.wait().await;
@@ -372,6 +383,7 @@ impl SidecarCore {
         if let Some(path) = cfg_path {
             let _ = tokio::fs::remove_file(path).await;
         }
+        super::wintun_helper_ops::remove_cache_db_best_effort(&self.runtime_dir);
         super::unix_orphan::remove_sidecar_pid_file(&self.runtime_dir);
         if !helper_exited {
             eprintln!(

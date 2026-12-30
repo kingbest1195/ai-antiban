@@ -446,3 +446,75 @@ async fn set_geo_source_import_local_geo_asset_and_import_routing_rules_hot_relo
     // No redundant reload when added == 0
     assert_eq!(fake.call_log().await.reload_modes.len(), 2);
 }
+
+#[test]
+fn lint_warnings_flag_unescaped_dot_tld_regex_and_short_ascii_keywords_non_destructively() {
+    let raw = r#"[
+      {
+        "enabled": true,
+        "domain": [
+          "regexp:^.+.ir$",
+          "regexp:example.com$",
+          "regexp:^.+\\.ru$",
+          "regexp:^.+\\\\.ir$",
+          "regexp:^.+(?:.ir)$",
+          "regexp:^[.]ir$",
+          "keyword:ble",
+          "blu",
+          "mci",
+          "snapp",
+          "abcd"
+        ],
+        "outboundTag": "direct",
+        "remarks": "lint-check"
+      }
+    ]"#;
+
+    let parsed = parse_external_routing_rules(raw).expect("rules should parse without dropping");
+    assert_eq!(parsed.skipped_unsupported, 0);
+    // Every rule must be kept unchanged (non-destructive linting).
+    assert_eq!(parsed.rules.len(), 11);
+    assert!(
+        parsed
+            .rules
+            .iter()
+            .any(|r| { r.rule_type == RoutingRuleType::DomainRegex && r.pattern == r"^.+.ir$" })
+    );
+    assert!(
+        parsed
+            .rules
+            .iter()
+            .any(|r| { r.rule_type == RoutingRuleType::DomainKeyword && r.pattern == "ble" })
+    );
+    assert!(
+        parsed
+            .rules
+            .iter()
+            .any(|r| { r.rule_type == RoutingRuleType::DomainKeyword && r.pattern == "blu" })
+    );
+
+    let has_regex_warn = |pat: &str| {
+        parsed
+            .warnings
+            .iter()
+            .any(|w| w.contains(pat) && w.contains("regex"))
+    };
+    assert!(has_regex_warn(r"^.+.ir$"));
+    assert!(has_regex_warn(r"example.com$"));
+    assert!(has_regex_warn(r"^.+\\.ir$"));
+    assert!(has_regex_warn(r"^.+(?:.ir)$"));
+    assert!(!has_regex_warn(r"^.+\.ru$"));
+    assert!(!has_regex_warn(r"^[.]ir$"));
+
+    let has_kw_warn = |pat: &str| {
+        parsed
+            .warnings
+            .iter()
+            .any(|w| w.contains(&format!("'{pat}'")) && w.contains("keyword"))
+    };
+    assert!(has_kw_warn("ble"));
+    assert!(has_kw_warn("blu"));
+    assert!(has_kw_warn("mci"));
+    assert!(!has_kw_warn("snapp"));
+    assert!(!has_kw_warn("abcd"));
+}

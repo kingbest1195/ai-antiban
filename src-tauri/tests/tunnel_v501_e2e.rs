@@ -131,13 +131,19 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     let profile = &val["profile"];
 
     // Transport / top-level v5.0.1 flags
+    assert_eq!(val["ipv6"], false);
     assert_eq!(val["tcp-concurrent"], true);
     assert_eq!(val["keep-alive-interval"], 15);
     assert_eq!(val["unified-delay"], true);
-    assert_eq!(val["find-process-mode"], "strict");
+    let expect_find_process = if cfg!(target_os = "macos") && !expect_tun_enabled {
+        "off"
+    } else {
+        "strict"
+    };
+    assert_eq!(val["find-process-mode"], expect_find_process);
 
     // Profile & sniffer
-    assert_eq!(profile["store-fake-ip"], true);
+    assert_eq!(profile["store-fake-ip"], false);
     assert_eq!(sniffer["enable"], true);
     assert_eq!(sniffer["parse-pure-ip"], true);
     assert_eq!(sniffer["override-destination"], false);
@@ -153,7 +159,10 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     assert_eq!(tun["enable"], expect_tun_enabled);
     assert_eq!(tun["mtu"], 1400);
     assert_eq!(tun["endpoint-independent-nat"], true);
-    assert_eq!(tun["strict-route"], expect_tun_enabled);
+    assert_eq!(
+        tun["strict-route"],
+        expect_tun_enabled && !cfg!(target_os = "windows")
+    );
     if expect_tun_enabled {
         let excl = str_list(&tun["route-exclude-address"]);
         for cidr in OS_DIRECT_CIDRS {
@@ -171,6 +180,10 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     assert_eq!(dns["enhanced-mode"], "fake-ip");
     let defaults = str_list(&dns["default-nameserver"]);
     assert!(!defaults.is_empty());
+    assert!(
+        defaults.iter().all(|s| !s.contains("1.1.1.1")),
+        "default-nameserver must not contain 1.1.1.1: {defaults:?}"
+    );
     assert!(
         defaults.iter().all(|s| s
             .split('#')

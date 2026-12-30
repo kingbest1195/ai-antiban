@@ -305,6 +305,7 @@ async fn handle_wake_or_network_change_inner(
     detected_inputs: Option<(Option<String>, BTreeSet<IpAddr>)>,
 ) -> NetworkRefreshAction {
     let _guard = REFRESH_MUTEX.lock().await;
+    super::macos_ne_watchdog::invalidate_third_party_vpn_conflict_cache();
     let Ok(st) = backend.status().await else {
         return NetworkRefreshAction::Noop;
     };

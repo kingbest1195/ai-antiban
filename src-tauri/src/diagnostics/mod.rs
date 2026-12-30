@@ -12,9 +12,9 @@ pub mod survival;
 
 pub use bundle::{
     DiagnosticBundle, DiagnosticCheckSummary, DiagnosticGatewayStats, DiagnosticProviderAudit,
-    DiagnosticProviderRoute, build_error_diagnostics_report, build_sanitized_diagnostic_bundle,
-    extract_os_version_from_snapshot, format_windows_os_version, mask_ip_address,
-    sanitize_diagnostic_text,
+    DiagnosticProviderRoute, MIHOMO_WINTUN_LOG_TAIL_BYTES, build_error_diagnostics_report,
+    build_sanitized_diagnostic_bundle, extract_os_version_from_snapshot, format_windows_os_version,
+    mask_ip_address, sanitize_diagnostic_text, sanitize_mihomo_wintun_log_tail,
 };
 pub use ipconfig::{collect_unproxied_os_network_snapshot, parse_windows_ipconfig_snapshot};
 pub use preview::{ProtectionChangePreviewItem, build_protection_changes_preview};

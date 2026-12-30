@@ -37,7 +37,7 @@ pub(super) async fn build_snapshot(
     cli_mode: CliMode,
     force: bool,
 ) -> Result<CoverageSnapshot, String> {
-    build_snapshot_inner(proxy_manager, cli_mode, false, false, false, force).await
+    build_snapshot_inner(proxy_manager, cli_mode, false, false, false, false, force).await
 }
 
 async fn build_snapshot_with_data(
@@ -47,12 +47,14 @@ async fn build_snapshot_with_data(
 ) -> Result<CoverageSnapshot, String> {
     let (direct_mode, split_tunnel_mode, recent_regular_probe_offline) =
         CoverageTracker::compute_direct_vpn_compat_hint(data, &proxy_manager.guard);
+    let own_full_vpn_active = crate::commands::tunnel::is_own_full_vpn_active(data).await;
     build_snapshot_inner(
         proxy_manager,
         data.cli_mode,
         direct_mode,
         split_tunnel_mode,
         recent_regular_probe_offline,
+        own_full_vpn_active,
         force,
     )
     .await
@@ -64,6 +66,7 @@ async fn build_snapshot_inner(
     direct_mode: bool,
     split_tunnel_mode: bool,
     recent_regular_probe_offline: bool,
+    own_full_vpn_active: bool,
     force: bool,
 ) -> Result<CoverageSnapshot, String> {
     let coverage = std::sync::Arc::clone(&proxy_manager.coverage);
@@ -85,6 +88,7 @@ async fn build_snapshot_inner(
             direct_mode,
             split_tunnel_mode,
             recent_regular_probe_offline,
+            own_full_vpn_active,
         };
         coverage.snapshot(&env, force)
     })

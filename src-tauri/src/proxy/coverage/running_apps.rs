@@ -399,7 +399,7 @@ mod mac {
         tv_to_epoch_ms(info.pbi_start_tvsec, info.pbi_start_tvusec)
     }
 
-    fn pid_image_path(pid: c_int) -> Option<String> {
+    pub(super) fn pid_image_path(pid: c_int) -> Option<String> {
         let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         let n =
             unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast::<c_void>(), buf.len() as u32) };
@@ -440,6 +440,11 @@ mod mac {
             })
             .collect()
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn mac_pid_image_path(pid: u32) -> Option<String> {
+    mac::pid_image_path(pid as libc::c_int)
 }
 
 #[cfg(target_os = "windows")]

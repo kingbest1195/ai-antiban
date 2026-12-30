@@ -155,7 +155,12 @@ pub fn localize_fail_closed_reason_ru(reason: &str) -> String {
         "strict IP pinning constraint blocks tunnel activation" => {
             "Строгая привязка IP заблокировала запуск туннеля".to_string()
         }
-        "fail-closed guard active" | "tunnel suspended by fail-closed protection" => {
+        "strict IP pinning excluded all available tunnel nodes" => {
+            "Строгая привязка IP исключила все доступные узлы туннеля".to_string()
+        }
+        "fail-closed"
+        | "fail-closed guard active"
+        | "tunnel suspended by fail-closed protection" => {
             "Туннель приостановлен защитой fail-closed".to_string()
         }
         other => other.to_string(),
@@ -225,7 +230,16 @@ pub struct TunnelConfig {
     pub mode: CoreTunnelMode,
     pub transport: CoreTunnelTransportMode,
     pub failover_policy: FailoverPolicy,
+    #[serde(default)]
     pub custom_ai_domains: Vec<String>,
+    #[serde(default)]
+    pub creator_preset_enabled: bool,
+    #[serde(default)]
+    pub proxy_github_oauth: bool,
+    #[serde(default)]
+    pub proxy_x_oauth: bool,
+    #[serde(default)]
+    pub proxy_perplexity: bool,
     pub mixed_port: u16,
     pub controller_port: u16,
     #[serde(default)]
@@ -266,6 +280,10 @@ impl Default for TunnelConfig {
             transport: CoreTunnelTransportMode::Auto,
             failover_policy: FailoverPolicy::Manual,
             custom_ai_domains: Vec::new(),
+            creator_preset_enabled: false,
+            proxy_github_oauth: false,
+            proxy_x_oauth: false,
+            proxy_perplexity: false,
             mixed_port: 18080,
             controller_port: 19090,
             dns_port: None,
@@ -298,6 +316,10 @@ impl fmt::Debug for TunnelConfig {
             .field("transport", &self.transport)
             .field("failover_policy", &self.failover_policy)
             .field("custom_ai_domains", &self.custom_ai_domains)
+            .field("creator_preset_enabled", &self.creator_preset_enabled)
+            .field("proxy_github_oauth", &self.proxy_github_oauth)
+            .field("proxy_x_oauth", &self.proxy_x_oauth)
+            .field("proxy_perplexity", &self.proxy_perplexity)
             .field("mixed_port", &self.mixed_port)
             .field("controller_port", &self.controller_port)
             .field("dns_port", &self.dns_port)
@@ -459,26 +481,4 @@ pub fn fail_closed_snapshot_from(
     }
 }
 
-pub(super) async fn write_private_config(
-    path: &std::path::Path,
-    bytes: &[u8],
-) -> Result<(), TunnelError> {
-    let owned_path = path.to_path_buf();
-    let owned_bytes = bytes.to_vec();
-    tokio::task::spawn_blocking(move || {
-        use std::io::Write;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&owned_path)?;
-        f.write_all(&owned_bytes)?;
-        f.sync_all()
-    })
-    .await
-    .map_err(|e| TunnelError::Io(std::io::Error::other(e)))??;
-    Ok(())
-}
+pub(super) use super::sidecar_setup::write_private_config;

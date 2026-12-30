@@ -127,3 +127,17 @@ fn is_fake_ip_v4_and_ne_excluded_cidrs_filter_loopback_and_fake_ip() {
         );
     }
 }
+
+#[test]
+fn set_ne_fallback_invalidates_third_party_vpn_conflict_cache_epoch() {
+    let ne_state = Mutex::new(NeActiveState {
+        active: true,
+        utun_interface: Some("utun4".to_string()),
+        ..Default::default()
+    });
+    let before = third_party_vpn_conflict_cache_epoch();
+    set_ne_fallback(&ne_state, "dropped");
+    let after = third_party_vpn_conflict_cache_epoch();
+    assert!(after > before);
+    assert!(!ne_state.lock().unwrap().active);
+}

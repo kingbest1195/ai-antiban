@@ -10,7 +10,7 @@ import { CLIENT_SIGNALS_UPDATED_EVENT, dismissIosLaunchNotice, getClientSignals,
 import { Banner, Badge, Button, Collapse, Flag, Segmented, type SegmentedOption } from "../../ui";
 import { connect as copy, tunnel as tunnelCopy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
-import { formatCountryWithCode } from "../../shared/lib/country";
+import { formatCountryWithCode, stripLeadingCountryFlag } from "../../shared/lib/country";
 import { useExplainProps, useShellV4Explain } from "../shell-v4/ShellV4Layout";
 import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
@@ -165,7 +165,19 @@ export function ConnectV4Screen({
   const showIosCard = Boolean(iosSignal?.enabled);
   const heroCountry = currentCountry && currentCountry !== "--" ? currentCountry : undefined;
   const showExternalVpnLabel = isUsingExternalVpn && !(heroCountry?.toUpperCase() === "RU" && !vpnConflict);
-  const heroTitle = activeStatus?.active_node?.trim() || (heroCountry ? formatCountryWithCode(heroCountry) : "") || (showExternalVpnLabel ? "Через ваш VPN" : "Подключение");
+  const rawHeroTitle =
+    activeStatus?.active_node?.trim() ||
+    (heroCountry ? formatCountryWithCode(heroCountry) : "") ||
+    (showExternalVpnLabel ? "Через ваш VPN" : "Подключение");
+  const heroTitle = stripLeadingCountryFlag(rawHeroTitle) || rawHeroTitle;
+  const heroBackendLabel =
+    activeStatus?.state === "running"
+      ? activeStatus.active_backend === "tun_gated"
+        ? "Системный туннель"
+        : activeStatus.active_backend === "mixed_port_sidecar"
+          ? "Локальный шлюз"
+          : null
+      : null;
   const isFullVpnActive =
     isTunnelActive &&
     activeStatus?.tunnel_mode === "full_vpn_except_ru" &&
@@ -206,8 +218,8 @@ export function ConnectV4Screen({
             <Badge tone={isTunnelActive || hasActiveRoute ? "ok" : "neutral"} icon="check">
               {isTunnelActive ? "Основной сервер" : showExternalVpnLabel ? "Поверх вашего VPN" : "Готово"}
             </Badge>
-            {activeStatus?.state === "running" && activeStatus?.active_backend && (
-              <Badge tone="neutral" mono>{activeStatus.active_backend}</Badge>
+            {heroBackendLabel && (
+              <Badge tone="neutral">{heroBackendLabel}</Badge>
             )}
           </div>
         </div>

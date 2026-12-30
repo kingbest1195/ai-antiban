@@ -25,12 +25,12 @@ pub use dns::{DnsLookup, LookupOutcome, SystemDns, TxtOutcome};
 pub use probe::{ClientIpProbe, HttpProbeOutcome, IpProbe, ReqwestProbe};
 #[cfg(test)]
 use system::is_plain_zone_name;
-#[cfg(any(test, target_os = "windows"))]
-pub use system::parse_reg_string_values;
 pub use system::{
     RealSystem, SystemInfo, SystemReadError, is_global_unicast_v6, parse_defaults_values,
     parse_utc_offset,
 };
+#[cfg(any(test, target_os = "windows"))]
+pub use system::{map_win_location_consent_read, parse_reg_string_values};
 pub use udp::{TokioUdp, UdpOutcome, UdpProbe};
 
 #[cfg(test)]

@@ -3,6 +3,9 @@ import Darwin
 import Foundation
 import NetworkExtension
 import SystemExtensions
+import os
+
+private let hostLogger = os.Logger(subsystem: "io.zastava.desktop.ne-host", category: "host")
 
 private let kSysextBundleID = "io.zastava.desktop.packet-tunnel"
 private let kTunnelDescription = "Zastava"
@@ -259,7 +262,82 @@ private func handleStart(
             }
 
             let manager = findZastavaManager(in: managers) ?? NETunnelProviderManager()
-            let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
+            let existingProto = manager.protocolConfiguration as? NETunnelProviderProtocol
+            var excludeAPNsMatches = true
+            if #available(macOS 13.3, *) {
+                excludeAPNsMatches = existingProto?.excludeAPNs == true
+            }
+            let needsSave = existingProto == nil
+                || existingProto?.providerBundleIdentifier != kSysextBundleID
+                || existingProto?.serverAddress != "198.19.0.2"
+                || existingProto?.excludeLocalNetworks != true
+                || !excludeAPNsMatches
+                || manager.localizedDescription != kTunnelDescription
+                || !manager.isEnabled
+
+            let proceedWithManager: () -> Void = {
+                guard let session = manager.connection as? NETunnelProviderSession else {
+                    completion.finish(.error(code: "ne_session_unavailable", message: "NETunnelProviderSession unavailable"))
+                    return
+                }
+
+                let status = session.status
+                if status == .connected || status == .connecting || status == .reasserting {
+                    do {
+                        try session.sendProviderMessage(rawData) { responseData in
+                            if let responseData {
+                                completion.finishRawJsonLine(responseData)
+                            } else {
+                                let currentStatus = session.status
+                                hostLogger.warning(
+                                    "sendProviderMessage(start) returned nil response (status=\(currentStatus.rawValue, privacy: .public))"
+                                )
+                                if currentStatus == .connected {
+                                    completion.finish(.started(utunInterface: "utun-ne"))
+                                } else {
+                                    completion.finish(.error(
+                                        code: "empty_response",
+                                        message: "no response from PacketTunnelProvider (status=\(currentStatus.rawValue))"
+                                    ))
+                                }
+                            }
+                        }
+                    } catch {
+                        let nsErr = error as NSError
+                        hostLogger.error(
+                            "sendProviderMessage(start) failed [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
+                        )
+                        completion.finish(.error(code: "send_provider_message_failed", message: error.localizedDescription))
+                    }
+                    return
+                }
+
+                do {
+                    try session.startVPNTunnel(options: ["request_json": rawJson as NSObject])
+                } catch {
+                    completion.finish(.error(code: "tunnel_start_failed", message: error.localizedDescription))
+                    return
+                }
+
+                let waitBudget = min(kTunnelStartWaitSeconds, max(timeoutSeconds, 0.5))
+                let startTime = Date()
+                waitForTunnelConnected(
+                    session: session,
+                    sessionToken: sessionToken,
+                    startTime: startTime,
+                    deadline: startTime.addingTimeInterval(waitBudget),
+                    sawConnecting: false,
+                    completion: completion
+                )
+            }
+
+            if !needsSave {
+                hostLogger.info("NE preferences already match target config; skipping saveToPreferences")
+                proceedWithManager()
+                return
+            }
+
+            let proto = existingProto ?? NETunnelProviderProtocol()
             proto.providerBundleIdentifier = kSysextBundleID
             proto.serverAddress = "198.19.0.2"
             proto.excludeLocalNetworks = true
@@ -270,6 +348,7 @@ private func handleStart(
             manager.localizedDescription = kTunnelDescription
             manager.isEnabled = true
 
+            hostLogger.info("NE preferences differ from target config; calling saveToPreferences")
             manager.saveToPreferences { saveError in
                 if let saveError {
                     let nsErr = saveError as NSError
@@ -290,61 +369,7 @@ private func handleStart(
                         completion.finish(.error(code: "ne_reload_failed", message: reloadError.localizedDescription))
                         return
                     }
-
-                    guard let session = manager.connection as? NETunnelProviderSession else {
-                        completion.finish(.error(code: "ne_session_unavailable", message: "NETunnelProviderSession unavailable"))
-                        return
-                    }
-
-                    let status = session.status
-                    if status == .connected || status == .connecting || status == .reasserting {
-                        do {
-                            try session.sendProviderMessage(rawData) { responseData in
-                                if let responseData {
-                                    completion.finishRawJsonLine(responseData)
-                                } else {
-                                    let currentStatus = session.status
-                                    NSLog("ZastavaNeHost warning: sendProviderMessage(start) returned nil response (status=%ld)", currentStatus.rawValue)
-                                    if currentStatus == .connected {
-                                        completion.finish(.started(utunInterface: "utun-ne"))
-                                    } else {
-                                        completion.finish(.error(
-                                            code: "empty_response",
-                                            message: "no response from PacketTunnelProvider (status=\(currentStatus.rawValue))"
-                                        ))
-                                    }
-                                }
-                            }
-                        } catch {
-                            let nsErr = error as NSError
-                            NSLog(
-                                "ZastavaNeHost error: sendProviderMessage(start) failed: %@ [domain=%@ code=%ld]",
-                                nsErr.localizedDescription,
-                                nsErr.domain,
-                                nsErr.code
-                            )
-                            completion.finish(.error(code: "send_provider_message_failed", message: error.localizedDescription))
-                        }
-                        return
-                    }
-
-                    do {
-                        try session.startVPNTunnel(options: ["request_json": rawJson as NSObject])
-                    } catch {
-                        completion.finish(.error(code: "tunnel_start_failed", message: error.localizedDescription))
-                        return
-                    }
-
-                    let waitBudget = min(kTunnelStartWaitSeconds, max(timeoutSeconds, 0.5))
-                    let startTime = Date()
-                    waitForTunnelConnected(
-                        session: session,
-                        sessionToken: sessionToken,
-                        startTime: startTime,
-                        deadline: startTime.addingTimeInterval(waitBudget),
-                        sawConnecting: false,
-                        completion: completion
-                    )
+                    proceedWithManager()
                 }
             }
         }
@@ -373,10 +398,13 @@ private func waitForTunnelConnected(
                     } else {
                         let currentStatus = session.status
                         if let responseData {
-                            let rawText = String(data: responseData, encoding: .utf8) ?? "<non-utf8 \(responseData.count)B>"
-                            NSLog("ZastavaNeHost warning: sendProviderMessage(status after connect) returned response without utun_interface (status=%ld): %@", currentStatus.rawValue, rawText)
+                            hostLogger.warning(
+                                "sendProviderMessage(status after connect) missing utun_interface (status=\(currentStatus.rawValue, privacy: .public) bytes=\(responseData.count, privacy: .public))"
+                            )
                         } else {
-                            NSLog("ZastavaNeHost warning: sendProviderMessage(status after connect) returned nil response (status=%ld)", currentStatus.rawValue)
+                            hostLogger.warning(
+                                "sendProviderMessage(status after connect) returned nil response (status=\(currentStatus.rawValue, privacy: .public))"
+                            )
                         }
                         if currentStatus == .connected {
                             completion.finish(.started(utunInterface: "utun-ne"))
@@ -391,15 +419,12 @@ private func waitForTunnelConnected(
                 return
             } catch {
                 let nsErr = error as NSError
-                NSLog(
-                    "ZastavaNeHost warning: sendProviderMessage(status after connect) failed: %@ [domain=%@ code=%ld]",
-                    nsErr.localizedDescription,
-                    nsErr.domain,
-                    nsErr.code
+                hostLogger.warning(
+                    "sendProviderMessage(status after connect) failed [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
                 )
             }
         } else {
-            NSLog("ZastavaNeHost warning: failed to serialize status request JSON after tunnel connect")
+            hostLogger.warning("failed to serialize status request JSON after tunnel connect")
         }
         let currentStatus = session.status
         if currentStatus == .connected {
@@ -487,7 +512,9 @@ private func handleStop(rawData: Data, completion: RequestCompletion) {
             do {
                 try session.sendProviderMessage(rawData) { responseData in
                     if responseData == nil {
-                        NSLog("ZastavaNeHost warning: sendProviderMessage(stop) returned nil response (status=%ld)", session.status.rawValue)
+                        hostLogger.warning(
+                            "sendProviderMessage(stop) returned nil response (status=\(session.status.rawValue, privacy: .public))"
+                        )
                     }
                     finishStop()
                 }
@@ -496,11 +523,8 @@ private func handleStop(rawData: Data, completion: RequestCompletion) {
                 }
             } catch {
                 let nsErr = error as NSError
-                NSLog(
-                    "ZastavaNeHost warning: sendProviderMessage(stop) failed: %@ [domain=%@ code=%ld]",
-                    nsErr.localizedDescription,
-                    nsErr.domain,
-                    nsErr.code
+                hostLogger.warning(
+                    "sendProviderMessage(stop) failed [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
                 )
                 finishStop()
             }
@@ -536,7 +560,9 @@ private func handleStatus(rawData: Data, completion: RequestCompletion) {
                     completion.finishRawJsonLine(responseData)
                 } else {
                     let currentStatus = session.status
-                    NSLog("ZastavaNeHost warning: sendProviderMessage(status) returned nil response (status=%ld)", currentStatus.rawValue)
+                    hostLogger.warning(
+                        "sendProviderMessage(status) returned nil response (status=\(currentStatus.rawValue, privacy: .public))"
+                    )
                     if currentStatus == .connected {
                         completion.finish(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
                     } else {
@@ -547,12 +573,8 @@ private func handleStatus(rawData: Data, completion: RequestCompletion) {
         } catch {
             let nsErr = error as NSError
             let currentStatus = session.status
-            NSLog(
-                "ZastavaNeHost warning: sendProviderMessage(status) failed (status=%ld): %@ [domain=%@ code=%ld]",
-                currentStatus.rawValue,
-                nsErr.localizedDescription,
-                nsErr.domain,
-                nsErr.code
+            hostLogger.warning(
+                "sendProviderMessage(status) failed (status=\(currentStatus.rawValue, privacy: .public)) [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
             )
             if currentStatus == .connected {
                 completion.finish(.status(running: true, utunInterface: "utun-ne", approvalRequired: false))
@@ -581,17 +603,16 @@ private func handleUpdateRoutes(rawData: Data, completion: RequestCompletion) {
                 if let responseData {
                     completion.finishRawJsonLine(responseData)
                 } else {
-                    NSLog("ZastavaNeHost warning: sendProviderMessage(update_routes) returned nil response (status=%ld)", session.status.rawValue)
+                    hostLogger.warning(
+                        "sendProviderMessage(update_routes) returned nil response (status=\(session.status.rawValue, privacy: .public))"
+                    )
                     completion.finish(.error(code: "empty_response", message: "no response from PacketTunnelProvider"))
                 }
             }
         } catch {
             let nsErr = error as NSError
-            NSLog(
-                "ZastavaNeHost error: sendProviderMessage(update_routes) failed: %@ [domain=%@ code=%ld]",
-                nsErr.localizedDescription,
-                nsErr.domain,
-                nsErr.code
+            hostLogger.error(
+                "sendProviderMessage(update_routes) failed [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
             )
             completion.finish(.error(code: "send_provider_message_failed", message: error.localizedDescription))
         }

@@ -30,6 +30,10 @@
 .zs-shutdown__step-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px}
 .zs-shutdown__dot{width:6px;height:6px;border-radius:var(--radius-pill);background:var(--line-strong)}
 
+/* Баннер открытого окна проверки — строго в потоке документа ниже floating Topbar (56px). */
+.zs-alert-anchor{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin:56px var(--space-3) var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--warn-soft);color:var(--warn-text);border:1px solid var(--line);font-size:13px;line-height:18px;font-weight:500}
+.zs-alert-anchor>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
 /* Сворачиваемая секция «Для продвинутых» (VPS и 2-шаговые каскады). */
 .zs-advanced-details{display:flex;flex-direction:column;gap:var(--space-2)}
 .zs-advanced-details__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);cursor:pointer;list-style:none;font-size:13px;line-height:18px;font-weight:600;color:var(--ink)}

@@ -11,8 +11,9 @@
 .za5-ddg>*{display:block;width:100%;height:100%}
 .za5-db{position:relative;margin-top:-24px;border-radius:24px 24px 0 0;background:var(--bg-1);padding:14px 20px 14px;display:flex;flex-direction:column;gap:9px}
 .za5-dpw{position:absolute;right:14px;top:-6px;z-index:3;width:146px;height:24px;pointer-events:none}
-.za5-fln{display:inline-flex;align-items:center;gap:7px;min-width:0}
-.za5-fln>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.za5-fln{display:inline-flex;align-items:center;gap:7px;max-width:100%;min-width:0;overflow:hidden}
+.za5-fln>:first-child{flex:none}
+.za5-fln>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .za5-ls{background:var(--bg-2);border-radius:var(--radius-card);padding:2px 14px}
 .za5-rw{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 0;border-bottom:1px solid var(--line)}
 .za5-rw:last-child{border-bottom:0}
@@ -38,8 +39,10 @@
 .za5-alert-dlg.is-bad .za5-db .zs-route-diff__col:last-child{background:var(--danger-soft)}
 .za5-alert-dlg.is-wrn .za5-db .zs-route-diff__col:last-child{background:var(--warn-soft)}
 .za5-db .zs-route-diff__label{font-size:12px;line-height:16px;color:var(--ink-3)}
-.za5-db .zs-route-diff__country{font-size:15px;line-height:20px;font-weight:600;color:var(--ink)}
-.za5-db .zs-route-diff__col .zs-badge{align-self:flex-start;background:transparent;padding:0;font-size:15px;line-height:20px;font-weight:600;color:var(--ink)}
+.za5-db .zs-route-diff__country{font-size:15px;line-height:20px;font-weight:600;color:var(--ink);max-width:100%;min-width:0;overflow-wrap:break-word}
+.za5-db .zs-route-diff__country .za5-fln,.za5-db .zs-route-diff__col .zs-badge .za5-fln{align-items:flex-start}
+.za5-db .zs-route-diff__country .za5-fln>span,.za5-db .zs-route-diff__col .zs-badge .za5-fln>span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word;word-break:normal}
+.za5-db .zs-route-diff__col .zs-badge{align-self:flex-start;max-width:100%;height:auto;background:transparent;padding:0;font-size:15px;line-height:20px;font-weight:600;color:var(--ink);white-space:normal;text-align:left}
 .za5-db .zs-route-diff__col .zs-badge .zs-ic{display:none}
 .za5-db .zs-route-diff__col .zs-mono{font-size:12.5px;line-height:16px;color:var(--ink-2)}
 .za5-db .zs-route{padding:12px 14px;border-radius:var(--radius-card);background:var(--bg-2);flex-wrap:wrap;gap:8px}
@@ -68,6 +71,30 @@
 @keyframes zp-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-6px) scale(0.98)}}
 @keyframes zp-out-fade{from{opacity:1}to{opacity:0}}
 .za5-alert-dlg.zs-dialog--exiting,.za5-db .zs-dialog.zs-dialog--exiting{animation:zp-out 0.24s var(--ease-out) forwards;pointer-events:none}
+@media (max-width: 480px){
+  .zs-root.zs-alert-win{padding:12px 12px 20px}
+  .za5-alert-dlg{max-height:calc(100vh - 32px)}
+  .za5-dh{padding:18px 20px 0}
+  .za5-d2{font-size:28px;line-height:30px;max-width:210px}
+  .za5-dh-sub{max-width:196px;font-size:13px;line-height:18px}
+  .za5-ddg{right:8px;bottom:16px;width:124px;height:112px}
+  .za5-dpw{right:8px;width:124px}
+  .za5-db .zs-route-diff__col{padding:10px 12px}
+  .za5-db .zs-route-diff__country,.za5-db .zs-route-diff__col .zs-badge{font-size:13px;line-height:17px}
+  .za5-db .zs-dialog__actions{flex-direction:column;width:100%}
+  .za5-db .zs-dialog__actions .zs-btn,.za5-db .zs-dialog__actions .zs-btn:first-child{flex:0 0 auto;width:100%}
+}
+@media (max-width: 390px){
+  .zs-root.zs-alert-win{padding:8px 8px 16px}
+  .za5-alert-dlg{max-height:calc(100vh - 24px)}
+  .za5-dh{height:auto;min-height:118px;padding:16px 48px 34px 16px}
+  .za5-d2{font-size:24px;line-height:27px;max-width:100%}
+  .za5-dh-sub{max-width:100%;font-size:13px;line-height:17px}
+  .za5-ddg,.za5-dpw{display:none}
+  .za5-db{padding:12px 14px 14px}
+  .za5-db .zs-route-diff__cols{grid-template-columns:1fr}
+  .za5-db .zs-route-diff__col .zs-mono{overflow-wrap:normal}
+}
 @media (prefers-reduced-motion: reduce){
   .za5-alert-dlg,.za5-db .zs-dialog{animation:za-fade 0.15s ease}
   .za5-alert-dlg.zs-dialog--exiting,.za5-db .zs-dialog.zs-dialog--exiting{animation:zp-out-fade 0.15s ease forwards}

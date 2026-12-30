@@ -289,3 +289,59 @@ async fn macos_sysext_enabled_gating_and_parser() {
     assert!(elev_dto.tun_elevated);
     assert_eq!(elev_dto.macos_sysext_enabled, None);
 }
+
+#[tokio::test]
+async fn refresh_tunnel_profile_localizes_fail_closed_errors_ru() {
+    let _lock = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+
+    let fake = Arc::new(FakeTunnelBackend::new());
+    let runtime = TunnelRuntime::with_backend(fake);
+    runtime.mark_hydration_attempted();
+    let state = AppState::new_in_memory();
+    let guard = crate::proxy::NetworkGuard::new();
+
+    // Manual kill-switch
+    guard.set_manual_killswitch(true, &state).await;
+    let err = super::tunnel_library::refresh_tunnel_profile_core(
+        "prof-1",
+        &state,
+        Some(&guard),
+        &runtime,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("Включён ручной Kill-Switch"),
+        "expected localized kill-switch error, got: {err}"
+    );
+    assert!(
+        !err.contains("manual kill-switch is active"),
+        "raw English leaked: {err}"
+    );
+
+    // Cooldown without kill-switch
+    guard.set_manual_killswitch(false, &state).await;
+    state
+        .start_ip_change_cooldown_with_reason(3600, "unexpected_ip_change")
+        .await
+        .unwrap();
+    let err_cd = super::tunnel_library::refresh_tunnel_profile_core(
+        "prof-1",
+        &state,
+        Some(&guard),
+        &runtime,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err_cd.contains("Защита сети временно заблокировала запуск туннеля"),
+        "expected localized cooldown error, got: {err_cd}"
+    );
+    assert!(
+        !err_cd.contains("ip-change cooldown"),
+        "raw English leaked: {err_cd}"
+    );
+}

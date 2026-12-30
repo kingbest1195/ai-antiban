@@ -95,9 +95,17 @@ pub fn parse_service_order(output: &str) -> Vec<ServiceId> {
     out
 }
 
+/// Returns `true` when `name` refers to Zastava's own macOS Network Extension service
+/// (`"Zastava"`, `"Zastava Packet Tunnel"`, `"io.zastava.desktop*"`).
+pub fn is_own_zastava_vpn_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower == "zastava" || lower.starts_with("zastava ") || lower.starts_with("io.zastava.")
+}
+
 /// `scutil --nc list` -> connection services. A line looks like
 /// `* (Connected)      <UUID> VPN (<id>) "<name>"  [VPN:<id>]`; the leading `*` marks an enabled
-/// one. Only the state and the quoted name are read. Header and blank lines are skipped.
+/// one. Only the state and the quoted name are read. Header, blank lines, and Zastava's own
+/// Network Extension service are skipped.
 pub fn parse_nc_list(output: &str) -> Vec<VpnConnection> {
     let mut out = Vec::new();
     for line in output.lines() {
@@ -116,6 +124,9 @@ pub fn parse_nc_list(output: &str) -> Vec<VpnConnection> {
         }
         let name = &tail[first + 1..last];
         if state.trim().is_empty() || name.is_empty() {
+            continue;
+        }
+        if is_own_zastava_vpn_name(name) || tail.to_ascii_lowercase().contains("io.zastava.") {
             continue;
         }
         out.push(VpnConnection {
@@ -162,6 +173,11 @@ pub fn is_virtual_or_non_routable_service(svc: &ServiceId) -> bool {
 /// (`nc` is `None`) a service with a non-tunnel device cannot be vouched for and is `Unknown`;
 /// one without a device or with a tunnel device is a VPN whose state is not known, i.e. connected.
 pub fn classify_service(svc: &ServiceId, nc: Option<&[VpnConnection]>) -> ServiceKind {
+    // Zastava's own Network Extension service is never a third-party VPN conflict and must not
+    // be written to as a physical service by `networksetup`.
+    if is_own_zastava_vpn_name(&svc.name) {
+        return ServiceKind::Vpn { connected: false };
+    }
     let is_tunnel = svc.device.is_empty() || is_virtual_tunnel_device(&svc.device);
     let Some(list) = nc else {
         return if is_tunnel {

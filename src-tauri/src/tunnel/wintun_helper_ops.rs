@@ -1,7 +1,8 @@
 //! Windows CRT command-line quoting and graceful stop helpers for `--tunnel-helper`.
 
-use std::path::Path;
-use std::process::Child;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 /// Win32 creation flags: `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` so `mihomo.exe` runs
@@ -12,7 +13,69 @@ pub(super) const CREATE_NO_WINDOW_NEW_GROUP: u32 = 0x0800_0000 | 0x0000_0200;
 /// Grace period given to `mihomo` to clean up TUN routes/adapter before forced termination.
 pub const HELPER_GRACEFUL_STOP_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// Delay after `PATCH /configs {"tun":{"enable":false}}` so `mihomo` tears down Wintun,
+/// routes, and DNS hijack before termination signals are sent.
+pub(super) const TUN_DISABLE_SETTLE_DELAY: Duration = Duration::from_millis(400);
+
+pub(super) const MIHOMO_WINTUN_LOG_FILE: &str = "mihomo-wintun.log";
+pub(super) const MIHOMO_CACHE_DB_FILE: &str = "cache.db";
+
 const STOP_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Returns `<runtime_dir>/mihomo-wintun.log`.
+pub fn mihomo_wintun_log_path(runtime_dir: &Path) -> PathBuf {
+    runtime_dir.join(MIHOMO_WINTUN_LOG_FILE)
+}
+
+/// Best-effort removal of `mihomo`'s persistent FakeIP `cache.db` so stale entries never
+/// poison subsequent starts, mode switches, or third-party VPN coexistence.
+pub(super) fn remove_cache_db_best_effort(runtime_dir: &Path) {
+    let _ = std::fs::remove_file(runtime_dir.join(MIHOMO_CACHE_DB_FILE));
+}
+
+/// Opens (truncating per launch) `<runtime_dir>/mihomo-wintun.log` and clones the handle
+/// so both stdout and stderr of `mihomo.exe` are captured without pipes that could deadlock.
+pub(super) fn open_mihomo_log_stdio(runtime_dir: &Path) -> (Stdio, Stdio) {
+    let _ = std::fs::create_dir_all(runtime_dir);
+    let log_path = mihomo_wintun_log_path(runtime_dir);
+    match std::fs::File::create(&log_path) {
+        Ok(stdout_file) => match stdout_file.try_clone() {
+            Ok(stderr_file) => (Stdio::from(stdout_file), Stdio::from(stderr_file)),
+            Err(_) => (Stdio::from(stdout_file), Stdio::null()),
+        },
+        Err(_) => (Stdio::null(), Stdio::null()),
+    }
+}
+
+/// Reads the trailing up to `max_bytes` bytes of `<runtime_dir>/mihomo-wintun.log`.
+pub fn read_mihomo_wintun_log_tail_in(runtime_dir: &Path, max_bytes: usize) -> Option<String> {
+    if max_bytes == 0 {
+        return None;
+    }
+    let path = mihomo_wintun_log_path(runtime_dir);
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    let cap = max_bytes as u64;
+    if len > cap {
+        let neg_offset = i64::try_from(cap).ok()?.checked_neg()?;
+        file.seek(SeekFrom::End(neg_offset)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(cap) as usize);
+    file.read_to_end(&mut buf).ok()?;
+    if buf.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Reads the trailing up to `max_bytes` bytes of the default `<app_data_dir>/tunnel/mihomo-wintun.log`.
+pub fn read_mihomo_wintun_log_tail(max_bytes: usize) -> Option<String> {
+    let runtime_dir = crate::sysproxy::default_app_data_dir()?.join("tunnel");
+    read_mihomo_wintun_log_tail_in(&runtime_dir, max_bytes)
+}
 
 /// Quotes a single command-line argument following Windows `CommandLineToArgvW` / CRT rules.
 /// Properly doubles backslashes preceding embedded quotes and trailing backslashes so paths

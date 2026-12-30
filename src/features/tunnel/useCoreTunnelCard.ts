@@ -6,7 +6,6 @@ import type {
   CoreTunnelTransportMode,
   FailoverPolicy,
   ImportedTunnelProfileDto,
-  StrictPinConflict,
   TunnelStatusDto,
 } from "../../types/tunnel";
 import {
@@ -21,7 +20,6 @@ import {
   executeSmartTunnelImport,
   mergeNodePingResults,
   runSysextAutoConnect,
-  runWithStrictPinConflictGuard,
 } from "./tunnelCardActions";
 import {
   formatServerCountRu,
@@ -31,6 +29,7 @@ import {
   isSingleSurfaceError,
 } from "./tunnelHelpers";
 import { useSysextAutoConnect, useTunnelLiveSync } from "./useTunnelLiveStatus";
+import { useTunnelRepinGuard } from "./useTunnelRepinGuard";
 
 export interface UseCoreTunnelCardOptions {
   initialStatus?: TunnelStatusDto;
@@ -80,9 +79,6 @@ export function useCoreTunnelCard({
   const [busyTransport, setBusyTransport] = useState<boolean>(false);
   const [resetting, setResetting] = useState<boolean>(false);
   const [supportOpen, setSupportOpen] = useState<boolean>(false);
-  const [pinConflict, setPinConflict] = useState<StrictPinConflict | null>(null);
-  const [pendingRepinAction, setPendingRepinAction] = useState<(() => Promise<void>) | null>(null);
-  const [busyRepin, setBusyRepin] = useState<boolean>(false);
   const [fallbackInputRef] = useState<{ current: HTMLInputElement | null }>(() => ({ current: null }));
   const resolvedInputRef = smartInputRef ?? fallbackInputRef;
   const inputId = useId();
@@ -160,6 +156,15 @@ export function useCoreTunnelCard({
     void onStateSync?.();
   };
 
+  const {
+    pinConflict,
+    busyRepin,
+    registerConflict,
+    runGuarded,
+    confirmStrictRepin,
+    cancelStrictRepin,
+  } = useTunnelRepinGuard({ applyStatus, setActionError, onToast });
+
   useSysextAutoConnect({
     status,
     onAutoConnect: () => {
@@ -169,53 +174,11 @@ export function useCoreTunnelCard({
         setBusy: setBusyLifecycle,
         clearUiErrors: () => { setActionError(null); setSoftPrompt(null); },
         onSuccess: () => onToast?.(copy.controls.startedTitle, undefined, "info"),
-        onConflict: (conflict, retry) => { setActionError(null); setPinConflict(conflict); setPendingRepinAction(() => retry); },
-        onError: (msg) => { setActionError(msg); onToast?.(copy.title, msg, "error"); },
+        onConflict: registerConflict,
+        onError: (msg) => { setActionError(msg); onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`); },
       });
     },
   });
-
-  const runGuarded = (
-    runner: (allowRepin: boolean) => Promise<TunnelStatusDto>,
-    onSuccess?: (next: TunnelStatusDto) => void,
-  ) =>
-    runWithStrictPinConflictGuard({
-      runner,
-      applyStatus,
-      onSuccess,
-      onConflict: (conflict, retry) => {
-        setActionError(null);
-        setPinConflict(conflict);
-        setPendingRepinAction(() => retry);
-      },
-      onError: (msg) => {
-        setActionError(msg);
-        onToast?.(copy.title, msg, "error");
-      },
-    });
-
-  const confirmStrictRepin = async () => {
-    if (busyRepin || !pendingRepinAction) return;
-    setBusyRepin(true);
-    try {
-      await pendingRepinAction();
-      setPinConflict(null);
-      setPendingRepinAction(null);
-      onToast?.("Закреплённый IP обновлён", "Подключение запущено через выбранный сервер.", "success");
-    } catch (err) {
-      const msg = humanizeTunnelError(err);
-      setPinConflict(null);
-      setPendingRepinAction(null);
-      setActionError(msg);
-      onToast?.(copy.title, msg, "error");
-    } finally { setBusyRepin(false); }
-  };
-
-  const cancelStrictRepin = () => {
-    if (busyRepin) return;
-    setPinConflict(null);
-    setPendingRepinAction(null);
-  };
 
   const handleToggleLifecycle = async (fallbackLegacyToggle?: () => Promise<void> | void) => {
     if (busyLifecycle || status.state === "starting") return;
@@ -249,7 +212,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyLifecycle(false); }
   };
 
@@ -266,7 +229,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyLifecycle(false); }
   };
 
@@ -277,7 +240,7 @@ export function useCoreTunnelCard({
     catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyFailover(false); }
   };
 
@@ -322,7 +285,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyPing(false); }
   };
 
@@ -340,7 +303,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyPing(false); setBusyProfileId(null); }
   };
 
@@ -355,7 +318,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyRefresh(false); }
   };
 
@@ -371,7 +334,7 @@ export function useCoreTunnelCard({
     } catch (err) {
       const msg = humanizeTunnelError(err);
       setActionError(msg);
-      onToast?.(copy.title, msg, "error");
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
     } finally { setBusyRefresh(false); setBusyProfileId(null); }
   };
 
@@ -383,7 +346,10 @@ export function useCoreTunnelCard({
       if (imported?.id === profileId) setImported(null);
       applyStatus(next);
       onToast?.("Подписка удалена", undefined, "info");
-    } catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
+    }
     finally { setBusyDeleteKey(null); }
   };
 
@@ -393,7 +359,10 @@ export function useCoreTunnelCard({
     try {
       applyStatus(await deleteTunnelNode(profileId, nodeName));
       onToast?.("Сервер удалён", undefined, "info");
-    } catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
+    }
     finally { setBusyDeleteKey(null); }
   };
 
@@ -401,7 +370,10 @@ export function useCoreTunnelCard({
     if (busyMode || status.tunnel_mode === mode) return;
     setBusyMode(true);
     try { applyStatus(await setTunnelMode(mode)); }
-    catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
+    catch (err) {
+      const msg = humanizeTunnelError(err);
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
+    }
     finally { setBusyMode(false); }
   };
 
@@ -414,7 +386,10 @@ export function useCoreTunnelCard({
       if (transport === "pac_compat" && wasError) {
         onToast?.(copy.quarantine.fallbackDoneTitle, copy.quarantine.fallbackDoneBody, "info");
       }
-    } catch (err) { onToast?.(copy.title, humanizeTunnelError(err), "error"); }
+    } catch (err) {
+      const msg = humanizeTunnelError(err);
+      onToast?.(copy.title, msg, "error", undefined, `tunnel-error:${msg}`);
+    }
     finally { setBusyTransport(false); }
   };
 
@@ -473,7 +448,7 @@ export function useCoreTunnelCard({
     try {
       const closed = await resetAiTunnelConnections();
       onToast?.(copy.transport.resetSuccessTitle, copy.transport.resetSuccessBody(closed), "info");
-    } catch { onToast?.(copy.title, copy.import.genericError, "error"); }
+    } catch { onToast?.(copy.title, copy.import.genericError, "error", undefined, "tunnel-error-reset"); }
     finally { setResetting(false); }
   };
 

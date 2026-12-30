@@ -156,7 +156,7 @@ pub(super) const BASE_FAKE_IP_FILTER: &[&str] = &[
     "+.mos.ru",
 ];
 
-pub(super) const DEFAULT_NAMESERVERS: &[&str] = &["77.88.8.8", "1.1.1.1", "8.8.8.8"];
+pub(super) const DEFAULT_NAMESERVERS: &[&str] = &["77.88.8.8", "8.8.8.8"];
 pub(super) const PROXY_SERVER_NAMESERVERS: &[&str] = &[
     "77.88.8.8",
     "https://common.dot.dns.yandex.net/dns-query",
@@ -220,7 +220,9 @@ pub(super) fn push_os_bypass_rules(rules: &mut Vec<String>) {
 }
 
 pub(super) fn bind_nameservers_to_interface(list: &[&str], iface: Option<&str>) -> Vec<String> {
-    let clean_iface = iface.map(str::trim).filter(|s| !s.is_empty());
+    let clean_iface = iface
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains(['#', '&', '=']));
     list.iter()
         .map(|entry| match clean_iface {
             Some(i) if !entry.contains('#') => format!("{entry}#{i}"),

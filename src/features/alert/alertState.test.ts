@@ -342,7 +342,7 @@ describe("Dialog & AlertWindow (Было → Стало, 2 кнопки)", () =>
       }),
     );
     expect(html).toContain("zs-route-diff");
-    expect(html).toContain(formatCountryWithCode("US"));
+    expect(html).toContain("США (US)");
     expect(html).toContain('aria-keyshortcuts="1"');
     expect(html).toContain('aria-keyshortcuts="2"');
     expect(html).toContain(alertDialog.block);

@@ -36,6 +36,7 @@ impl AppStateData {
         // Dangling references are deliberately kept: a binding to a missing route is `Missing`
         // (blocked), never silently "direct".
         super::antigravity_migration::migrate_antigravity_from_gemini(self);
+        self.clear_expired_ip_change_cooldown(i64::try_from(now).unwrap_or(i64::MAX));
         self.sync_legacy_mirror();
         *self != before
     }

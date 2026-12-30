@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 use super::compile_mihomo_proxies::node_to_mihomo_proxy;
-use super::compile_mihomo_rules::{build_dns_block, build_rules, build_tun_block};
+use super::compile_mihomo_rules::{
+    build_dns_block_for_os, build_rules_for_os, build_tun_block_for_os,
+};
 use super::geo_assets::inspect_geo_dir;
 use super::parser::ParsedProxyNode;
 use crate::routing::DIRECT_ROUTE_ID;
@@ -96,6 +98,7 @@ impl MihomoCompileOptions {
         self.disabled_providers = data.disabled_providers.clone();
         self.selected_node = data.v50.selected_tunnel_node.clone();
         self.provider_nodes = data.v50.provider_tunnel_nodes.clone();
+        self.claude_silence_enabled = data.v4.claude_telemetry.profile.is_active();
         self.bypass_ips = super::compile_mihomo_rules::collect_route_bypass_ips(&data.routes);
         self.routing_rules = data.v50.routing_rules.clone();
     }
@@ -109,11 +112,42 @@ pub struct CompiledMihomoConfig {
     pub proxy_names: Vec<String>,
 }
 
+/// Selects `find-process-mode` per OS/mode: macOS NE `FullVpnExceptRu` without TUN proxies
+/// via loopback `mixed-port` (`"off"` avoids unnecessary process lookup overhead), while
+/// `SmartAiTunnel` and Windows keep `"strict"`.
+pub(crate) fn find_process_mode_for_os(
+    is_macos: bool,
+    mode: CoreTunnelMode,
+    tun_enabled: bool,
+) -> &'static str {
+    if is_macos && mode == CoreTunnelMode::FullVpnExceptRu && !tun_enabled {
+        "off"
+    } else {
+        "strict"
+    }
+}
+
 /// Compiles normalized upstream nodes and tunnel policy into a deterministic, injection-proof
-/// `mihomo` configuration.
+/// `mihomo` configuration for the host OS.
 pub fn compile_mihomo(
     nodes: &[ParsedProxyNode],
     opts: &MihomoCompileOptions,
+) -> CompiledMihomoConfig {
+    compile_mihomo_for_os(
+        nodes,
+        opts,
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
+    )
+}
+
+/// Parameterized compiler entry point allowing cross-platform unit tests to verify both
+/// macOS and Windows output identically to production builds.
+pub(crate) fn compile_mihomo_for_os(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+    is_macos: bool,
+    is_windows: bool,
 ) -> CompiledMihomoConfig {
     let mut used_names = HashSet::new();
     let mut proxy_names = Vec::with_capacity(nodes.len());
@@ -138,9 +172,9 @@ pub fn compile_mihomo(
 
     let geo_avail = inspect_geo_dir(opts.geo_dir.as_deref());
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
-    let rules = build_rules(nodes, opts, geo_avail);
-    let dns = build_dns_block(nodes, opts);
-    let tun = build_tun_block(opts);
+    let rules = build_rules_for_os(nodes, opts, geo_avail, is_windows);
+    let dns = build_dns_block_for_os(nodes, opts, is_macos, is_windows);
+    let tun = build_tun_block_for_os(opts, is_windows);
 
     let mut root = Map::new();
     root.insert("mixed-port".to_string(), json!(opts.mixed_port));
@@ -154,17 +188,25 @@ pub fn compile_mihomo(
         root.insert("interface-name".to_string(), json!(iface));
     }
     root.insert("allow-lan".to_string(), json!(false));
+    root.insert("ipv6".to_string(), json!(false));
     root.insert("mode".to_string(), json!("rule"));
     root.insert("log-level".to_string(), json!("warning"));
     root.insert("tcp-concurrent".to_string(), json!(true));
     root.insert("keep-alive-interval".to_string(), json!(15));
     root.insert("unified-delay".to_string(), json!(true));
-    root.insert("find-process-mode".to_string(), json!("strict"));
+    root.insert(
+        "find-process-mode".to_string(),
+        json!(find_process_mode_for_os(
+            is_macos,
+            opts.mode,
+            opts.tun_enabled
+        )),
+    );
     root.insert(
         "profile".to_string(),
         json!({
             "store-selected": false,
-            "store-fake-ip": true
+            "store-fake-ip": false
         }),
     );
     root.insert(

@@ -25,7 +25,7 @@ export function isSingleSurfaceError(status: TunnelStatusDto): boolean {
 }
 
 const APPROVAL_REQUIRED_RE =
-  /approval_required|ApprovalRequired|System Extension approval required|needsApproval/i;
+  /approval_required|ApprovalRequired|System Extension approval required|needsApproval|требует одобрения|Разрешите.*расширение|Privacy & Security|Системные настройки/i;
 const UAC_ELEVATION_RE =
   /UAC elevation declined|отклонил запрос UAC|ElevationDeclined|ShellExecuteExW|ERROR_CANCELLED|\b(?:elevation|elevate)\b.*\b(?:declined|cancel|failed|required)\b/i;
 const WINTUN_HELPER_RE =
@@ -169,6 +169,9 @@ export function humanizeTunnelError(
   }
   if (/ip-change cooldown or network guard block is active/i.test(raw)) {
     return "Активна пауза безопасности после смены сети. Повторите подключение или снимите паузу на Обзоре.";
+  }
+  if (/strict IP pinning excluded all available tunnel nodes/i.test(raw)) {
+    return "Строгое закрепление IP исключило все доступные серверы. Смените сервер или снимите закрепление адреса.";
   }
   if (/strict IP pinning constraint blocks tunnel activation/i.test(raw)) {
     return "Строгое закрепление IP заблокировало запуск. Выберите закреплённый сервер или подтвердите смену IP.";

@@ -361,3 +361,34 @@ fn multi_ip_pinning_and_ipv6_normalization_avoid_false_mismatch_and_asn_jump() {
     assert!(is_pinned_b);
     assert_eq!(res_b.code, "PINNED_IP_MATCH");
 }
+
+#[test]
+fn impossible_travel_message_uses_provider_display_name() {
+    let now = 200_000;
+    let history = vec![IpHistoryEntry::new("1.1.1.1", "DE", Some(1234), now - 1800)];
+
+    for provider in [
+        ProviderId::Anthropic,
+        ProviderId::Openai,
+        ProviderId::Gemini,
+        ProviderId::Antigravity,
+    ] {
+        let res = evaluate_impossible_travel(&history, "US", now, provider);
+        assert!(
+            res.message.contains(provider.display_name()),
+            "{provider:?}: expected '{}' in '{}'",
+            provider.display_name(),
+            res.message
+        );
+        if provider != ProviderId::Anthropic {
+            assert_eq!(res.code, "IMPOSSIBLE_TRAVEL_WARNING");
+            assert!(
+                !res.message.contains("Антифрод Claude"),
+                "{provider:?} must not hardcode Claude: {}",
+                res.message
+            );
+        } else {
+            assert_eq!(res.code, "IMPOSSIBLE_TRAVEL_CRITICAL");
+        }
+    }
+}

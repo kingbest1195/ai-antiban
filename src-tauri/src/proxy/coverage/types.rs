@@ -165,6 +165,10 @@ pub struct CoverageSnapshot {
     /// Soft hint when Direct mode runs without split tunnel and recent regular probe went offline.
     #[serde(default)]
     pub direct_vpn_compat_hint: bool,
+    /// True when Zastava's own OS-wide Full VPN tunnel (`FullVpnExceptRu` + `tun_elevated` +
+    /// `Running`) is active, so traffic flows through the tunnel without needing `:8899` PAC.
+    #[serde(default)]
+    pub own_full_vpn_active: bool,
 }
 
 /// What kind of connection reached the gateway.
@@ -278,6 +282,8 @@ pub(crate) struct CoverageEnv<'a> {
     pub split_tunnel_mode: bool,
     /// Whether `NetworkGuard::has_recent_regular_probe_offline()` is true.
     pub recent_regular_probe_offline: bool,
+    /// Whether Zastava's own Full VPN tunnel (`FullVpnExceptRu` + `tun_elevated` + `Running`) is active.
+    pub own_full_vpn_active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,6 +305,7 @@ pub(crate) struct ConfigFacts {
     pub browser_pac_policy_active: bool,
     pub browsers_needing_restart: Vec<String>,
     pub browsers_pac_active: Vec<String>,
+    pub own_full_vpn_active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,3 +324,6 @@ pub const ANTIGRAVITY_BYPASS_DETAIL: &str = "Запросы Antigravity, пох�
 
 /// Text when Codex Desktop (MSIX) is installed and cannot be covered by WinINet PAC alone.
 pub const CODEX_MSIX_BYPASS_DETAIL: &str = "Codex Desktop (MSIX) игнорирует системный PAC: используйте системный TUN VPN либо Codex CLI, VS Code или Cursor";
+
+/// Text when traffic flows through Zastava's own active OS-wide Full VPN tunnel.
+pub const OWN_FULL_VPN_DETAIL: &str = "Трафик идёт через системный туннель Заставы";

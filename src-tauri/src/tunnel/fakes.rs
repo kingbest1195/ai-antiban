@@ -283,6 +283,10 @@ impl FakeTunnelBackend {
                 tun_enabled: cfg.tun_enabled,
                 failover_policy: cfg.failover_policy,
                 custom_ai_domains: cfg.custom_ai_domains.clone(),
+                creator_preset_enabled: cfg.creator_preset_enabled,
+                proxy_github_oauth: cfg.proxy_github_oauth,
+                proxy_x_oauth: cfg.proxy_x_oauth,
+                proxy_perplexity: cfg.proxy_perplexity,
                 provider_routes: cfg
                     .provider_routes
                     .iter()

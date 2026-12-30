@@ -7,6 +7,7 @@ use crate::tunnel::{
 use std::sync::{Arc, Mutex};
 
 struct StubReloadBackend {
+    next_start_err: Mutex<Option<TunnelError>>,
     next_reload_err: Mutex<Option<TunnelError>>,
     tun_elevated: Mutex<bool>,
     last_error: Mutex<Option<String>>,
@@ -21,7 +22,13 @@ impl crate::tunnel::TunnelBackend for StubReloadBackend {
         }
     }
     fn start<'a>(&'a self, _cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
-        Box::pin(async { Ok(()) })
+        let err = self.next_start_err.lock().unwrap().take();
+        Box::pin(async move {
+            match err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        })
     }
     fn reload<'a>(&'a self, _cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
         let err = self.next_reload_err.lock().unwrap().take();
@@ -84,6 +91,7 @@ impl crate::tunnel::TunnelBackend for StubReloadBackend {
 #[tokio::test]
 async fn reload_if_running_does_not_poison_tun_uac_declined_without_elevation_declined() {
     let stub = Arc::new(StubReloadBackend {
+        next_start_err: Mutex::new(None),
         next_reload_err: Mutex::new(None),
         tun_elevated: Mutex::new(false),
         last_error: Mutex::new(Some("NE approval required".to_string())),
@@ -234,4 +242,140 @@ async fn idle_tunnel_status_does_not_report_active_sidecar_or_tun_elevated() {
         );
         assert_eq!(dto.channel_status, "inactive");
     }
+}
+
+#[tokio::test]
+async fn manual_start_clears_stale_non_killswitch_cooldown_and_localizes_errors() {
+    let _lock = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+
+    let dir = tempfile::tempdir().unwrap();
+    let state_path = dir.path().join("state.json");
+    let state = AppState::load_or_default(state_path.clone());
+    let fake = Arc::new(crate::tunnel::fakes::FakeTunnelBackend::new());
+    let rt = TunnelRuntime::with_backend(fake).with_runtime_dir(dir.path().to_path_buf());
+    *rt.active_profile.write().await = Some(super::super::tunnel::ActiveTunnelProfile {
+        id: "p1".to_string(),
+        name: "test".to_string(),
+        nodes: vec![ParsedProxyNode::new(
+            "NL",
+            ProxyProtocol::Vless,
+            "1.2.3.4",
+            443,
+        )],
+        source_url: None,
+    });
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_profile_id = Some("p1".to_string());
+        w.v50.transport_mode = CoreTunnelTransportMode::Auto;
+        w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+    }
+    rt.mark_hydration_attempted();
+
+    // Seed non-killswitch cooldown (even active / future): failed start must preserve it,
+    // while a successful manual start clears & persists it.
+    state
+        .start_ip_change_cooldown_with_reason(3600, "unexpected_ip_change")
+        .await
+        .unwrap();
+    let fail_stub = Arc::new(StubReloadBackend {
+        next_start_err: Mutex::new(Some(TunnelError::ClashApiError("boom".to_string()))),
+        next_reload_err: Mutex::new(None),
+        tun_elevated: Mutex::new(false),
+        last_error: Mutex::new(None),
+    });
+    let rt_fail = TunnelRuntime::with_backend(fail_stub).with_runtime_dir(dir.path().to_path_buf());
+    *rt_fail.active_profile.write().await = Some(super::super::tunnel::ActiveTunnelProfile {
+        id: "p1".to_string(),
+        name: "test".to_string(),
+        nodes: vec![ParsedProxyNode::new(
+            "NL",
+            ProxyProtocol::Vless,
+            "1.2.3.4",
+            443,
+        )],
+        source_url: None,
+    });
+    rt_fail.mark_hydration_attempted();
+    assert!(
+        start_tunnel_core_with_repin(&state, None, &rt_fail, false)
+            .await
+            .is_err()
+    );
+    let data_after_fail = state.get_data().await;
+    assert!(data_after_fail.ip_change_cooldown_until.is_some());
+    assert_eq!(
+        data_after_fail.ip_change_cooldown_reason.as_deref(),
+        Some("unexpected_ip_change")
+    );
+    let disk_after_fail: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert!(!disk_after_fail["ip_change_cooldown_until"].is_null());
+
+    let _ = start_tunnel_core_with_repin(&state, None, &rt, false)
+        .await
+        .unwrap();
+    let data = state.get_data().await;
+    assert_eq!(data.ip_change_cooldown_until, None);
+    assert_eq!(data.ip_change_cooldown_reason, None);
+    let disk: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert!(disk["ip_change_cooldown_until"].is_null());
+    assert!(disk["ip_change_cooldown_reason"].is_null());
+
+    // Verify reload_if_running and save_routing_rules_core return clean Russian errors.
+    let stub = Arc::new(StubReloadBackend {
+        next_start_err: Mutex::new(None),
+        next_reload_err: Mutex::new(Some(TunnelError::FailClosedActive(
+            "strict IP pinning excluded all available tunnel nodes".to_string(),
+        ))),
+        tun_elevated: Mutex::new(false),
+        last_error: Mutex::new(None),
+    });
+    let rt_err = TunnelRuntime::with_backend(stub.clone());
+    *rt_err.active_profile.write().await = Some(super::super::tunnel::ActiveTunnelProfile {
+        id: "p1".to_string(),
+        name: "test".to_string(),
+        nodes: vec![ParsedProxyNode::new(
+            "NL",
+            ProxyProtocol::Vless,
+            "1.2.3.4",
+            443,
+        )],
+        source_url: None,
+    });
+    rt_err.mark_hydration_attempted();
+
+    let reload_err = reload_if_running(&state, None, &rt_err).await.unwrap_err();
+    assert!(
+        reload_err.contains("Строгая привязка IP исключила все доступные узлы туннеля"),
+        "expected Russian localization from reload_if_running, got: {reload_err}"
+    );
+    assert!(
+        !reload_err.contains("strict IP pinning excluded"),
+        "raw English leaked in reload_if_running: {reload_err}"
+    );
+
+    *stub.next_reload_err.lock().unwrap() = Some(TunnelError::FailClosedActive(
+        "strict IP pinning excluded all available tunnel nodes".to_string(),
+    ));
+    let routing_err = super::super::tunnel_routing::save_routing_rules_core(
+        crate::state::TunnelRoutingConfig::default(),
+        &state,
+        None,
+        &rt_err,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        routing_err.contains("Строгая привязка IP исключила все доступные узлы туннеля"),
+        "expected Russian localization from save_routing_rules_core, got: {routing_err}"
+    );
+    assert!(
+        !routing_err.contains("strict IP pinning excluded"),
+        "raw English leaked in save_routing_rules_core: {routing_err}"
+    );
 }

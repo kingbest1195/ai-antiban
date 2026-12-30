@@ -7,6 +7,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::routing_import_lint::{lint_imported_rule, push_warn};
 use crate::state::{
     CustomRoutingRule, RoutingRuleAction, RoutingRuleType, TunnelRoutingConfig,
     sanitize_rule_remark, validate_custom_rule,
@@ -80,13 +81,6 @@ pub fn normalize_rule_dedup_pattern(rule_type: RoutingRuleType, pattern: &str) -
         | R::IpCidr => t.to_ascii_lowercase(),
         R::GeoIp => normalize_geoip_tag(t),
         R::DomainRegex | R::ProcessName => t.to_string(),
-    }
-}
-
-fn push_warn(warnings: &mut Vec<String>, msg: impl Into<String>) {
-    let m = msg.into();
-    if !warnings.contains(&m) {
-        warnings.push(m);
     }
 }
 
@@ -326,6 +320,7 @@ fn push_validated(
         out.skipped_unsupported += 1;
         push_warn(&mut out.warnings, format!("Пропущено правило: {err}"));
     } else {
+        lint_imported_rule(&c, &mut out.warnings);
         out.rules.push(c);
     }
 }

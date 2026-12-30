@@ -64,14 +64,25 @@ export function CoverageAppRow({
   const view = viewOf(app, waiting, now, snapshot.cli_mode);
   if (view === "not_installed") return null;
   const advisorySystemVpn = view === "off" && isSystemVpnAdvisoryApp(app);
+  const ownFullVpnActive = snapshot.own_full_vpn_active === true;
+  const tunnelProtectedRunning =
+    ownFullVpnActive &&
+    Boolean(app.running) &&
+    app.ai_requests === 0 &&
+    !app.bypass_suspected &&
+    view !== "confirmed" &&
+    view !== "off" &&
+    view !== "direct" &&
+    !advisorySystemVpn;
   const badge = COVERAGE_BADGES[view];
-  const rowTone = advisorySystemVpn ? "neutral" : coverageRowTone(view);
+  const rowTone = tunnelProtectedRunning ? "ok" : advisorySystemVpn ? "neutral" : coverageRowTone(view);
   const since = sinceLastSeen(app, now);
   const isBrowser = app.category === "browser";
   const configuredFull = isBrowser ? copy.statusSub.configured : copy.statusSub.configuredApp;
   const configuredHint = isBrowser ? copy.statusSub.configuredRestartHint : copy.statusSub.configuredAppRestartHint;
-  const baseSub =
-    view === "confirmed" && app.ai_requests > 0
+  const baseSub = tunnelProtectedRunning
+    ? copy.statusSub.ownFullVpn
+    : view === "confirmed" && app.ai_requests > 0
       ? copy.seen(app.ai_requests, since)
       : view === "waiting"
         ? copy.statusSub.waiting
@@ -87,8 +98,11 @@ export function CoverageAppRow({
               ? app.detail || copy.statusSub.direct
               : app.detail;
   const desktopPacOverridden =
-    app.category === "desktop" && snapshot.sysproxy_enabled && snapshot.system_proxy_effective === false;
-  const udpQuicBypass = isUdpQuicBypassClient(app, view);
+    !ownFullVpnActive &&
+    app.category === "desktop" &&
+    snapshot.sysproxy_enabled &&
+    snapshot.system_proxy_effective === false;
+  const udpQuicBypass = isUdpQuicBypassClient(app, view, ownFullVpnActive);
   const reopenHint = app.needs_reopen_hint?.trim() || null;
   const desktopHint = desktopPacOverridden
     ? copy.statusSub.desktopPacOverridden
@@ -119,7 +133,11 @@ export function CoverageAppRow({
     ) : (
       app.name
     );
-  const trail = advisorySystemVpn ? (
+  const trail = tunnelProtectedRunning ? (
+    <Badge tone="ok" icon="check">
+      {copy.status.tunnel}
+    </Badge>
+  ) : advisorySystemVpn ? (
     <Badge tone="info" icon="info">
       Системный VPN
     </Badge>

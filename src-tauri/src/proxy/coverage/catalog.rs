@@ -6,11 +6,44 @@ pub struct KnownAppInfo {
     pub category: &'static str,
 }
 
+pub(crate) fn browsers_display_name_for_os(is_windows: bool) -> &'static str {
+    if is_windows {
+        "Браузеры (Chrome, Edge, Brave, Arc...)"
+    } else {
+        "Браузеры (Chrome, Safari, Arc, Edge...)"
+    }
+}
+
+/// Windows background/system host processes that can appear as socket owners on localhost
+/// and must never be reported as confirmed AI apps in coverage.
+pub fn is_windows_noise_process(name: &str) -> bool {
+    let base = name
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name.trim())
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "svchost.exe"
+            | "svchost"
+            | "backgroundtaskhost.exe"
+            | "backgroundtaskhost"
+            | "runtimebroker.exe"
+            | "runtimebroker"
+            | "searchhost.exe"
+            | "searchhost"
+            | "widgets.exe"
+            | "widgets"
+    )
+}
+
 pub fn get_known_app_info(id: &str) -> Option<KnownAppInfo> {
     let (id, name, category) = match id {
         "browsers" => (
             "browsers",
-            "Браузеры (Chrome, Safari, Arc, Edge...)",
+            browsers_display_name_for_os(cfg!(target_os = "windows")),
             "browser",
         ),
         "claude-desktop" => ("claude-desktop", "Claude Desktop", "desktop"),
@@ -60,6 +93,9 @@ fn name_words(lower: &str) -> Vec<String> {
 pub fn classify_process_name(name: &str) -> &'static str {
     let trimmed = name.trim();
     let normalized = trimmed.replace('\\', "/").to_ascii_lowercase();
+    if normalized.contains("/chatgpt.app/") {
+        return "chatgpt-desktop";
+    }
     let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
     let cli_path = [
         "/.codex/",
@@ -171,11 +207,52 @@ pub fn classify_process_name(name: &str) -> &'static str {
     "other"
 }
 
+/// Classifies a socket-owning process using both its command name and optional full executable
+/// path. Checking `exe_path` first prevents helper binaries bundled inside `ChatGPT.app`
+/// (such as `Helpers/Codex (Aperitif).app/...` or `Resources/codex-cli/...`) from falling
+/// through to bare `"Codex "` -> `"codex-desktop"`.
+pub fn classify_process_with_path(name: &str, exe_path: Option<&str>) -> Option<&'static str> {
+    if is_windows_noise_process(name) || exe_path.is_some_and(is_windows_noise_process) {
+        return None;
+    }
+    if let Some(path) = exe_path {
+        let norm_path = path.trim().replace('\\', "/").to_ascii_lowercase();
+        if !norm_path.is_empty() {
+            if norm_path.contains("/chatgpt.app/") {
+                return Some("chatgpt-desktop");
+            }
+            if norm_path.contains("/codex.app/")
+                || norm_path.contains("windowsapps/openai.codex_")
+                || norm_path.contains("openai.codex_")
+            {
+                return Some("codex-desktop");
+            }
+        }
+    }
+    let norm_name = name.trim().replace('\\', "/").to_ascii_lowercase();
+    if norm_name.contains("/chatgpt.app/") {
+        return Some("chatgpt-desktop");
+    }
+    let classified = classify_process_name(name);
+    (classified != "other").then_some(classified)
+}
+
 /// Resolves an app identifier, human-readable name, and category from process info.
 pub fn resolve_app_identity(
     raw_process_name: &str,
     user_agent: Option<&str>,
 ) -> (String, String, String) {
+    let raw_norm = raw_process_name
+        .trim()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    if raw_norm.contains("/chatgpt.app/") {
+        return (
+            "chatgpt-desktop".to_string(),
+            "ChatGPT Desktop".to_string(),
+            "desktop".to_string(),
+        );
+    }
     if let Some(ua) = user_agent {
         let ua_lower = ua.to_lowercase();
         if ua_lower.starts_with("curl/") {

@@ -20,6 +20,14 @@ export function countryFlag(code: string | null | undefined): string {
   );
 }
 
+const LEADING_COUNTRY_FLAG_RE = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}[\u{FE0E}\u{FE0F}\u{200D}]*\s*)+/u;
+
+/** Удаляет ведущие emoji-флаги (пары региональных индикаторов) из названия сервера, чтобы Windows не рисовал «us Застава | США». */
+export function stripLeadingCountryFlag(name?: string | null): string {
+  if (!name) return "";
+  return name.replace(LEADING_COUNTRY_FLAG_RE, "").trim();
+}
+
 /** Страна словом по коду ISO: «NL» → «Нидерланды». Без кода или при сбое возвращается исходное значение. */
 export function countryName(code: string | null | undefined): string {
   const normalized = normalizeCountryCode(code);

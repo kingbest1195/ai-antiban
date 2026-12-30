@@ -197,8 +197,45 @@ async fn e2e_build_tunnel_config_forwards_pin_fallback_silence_and_route_bypass_
     let cfg = build_tunnel_config(&state, None, &rt).await;
     assert_eq!(cfg.failover_policy, FailoverPolicy::Manual);
     assert_eq!(cfg.pinned_ip.as_deref(), Some("198.51.100.44"));
-    assert!(cfg.claude_silence_enabled);
+    assert!(!cfg.claude_silence_enabled);
+    assert!(!cfg.creator_preset_enabled);
+    assert!(!cfg.proxy_github_oauth);
+    assert!(!cfg.proxy_x_oauth);
+    assert!(!cfg.proxy_perplexity);
     assert_eq!(cfg.bypass_ips, vec!["185.10.10.99".to_string()]);
+
+    use zastava_lib::state::{ClaudeTelemetryProfile, ClaudeTelemetryState};
+    state.set_creator_preset_enabled(true).await.unwrap();
+    state.set_proxy_github_oauth(true).await.unwrap();
+    state.set_proxy_x_oauth(true).await.unwrap();
+    state.set_proxy_perplexity(true).await.unwrap();
+    state
+        .set_claude_telemetry_state(ClaudeTelemetryState {
+            profile: ClaudeTelemetryProfile::Safe,
+            applied_at_unix: Some(1_700_000_000),
+            strict_mode: false,
+            include_shell_env: true,
+        })
+        .await
+        .unwrap();
+    let cfg_safe = build_tunnel_config(&state, None, &rt).await;
+    assert!(cfg_safe.claude_silence_enabled);
+    assert!(cfg_safe.creator_preset_enabled);
+    assert!(cfg_safe.proxy_github_oauth);
+    assert!(cfg_safe.proxy_x_oauth);
+    assert!(cfg_safe.proxy_perplexity);
+
+    state
+        .set_claude_telemetry_state(ClaudeTelemetryState {
+            profile: ClaudeTelemetryProfile::Strict,
+            applied_at_unix: Some(1_700_000_001),
+            strict_mode: true,
+            include_shell_env: true,
+        })
+        .await
+        .unwrap();
+    let cfg_strict = build_tunnel_config(&state, None, &rt).await;
+    assert!(cfg_strict.claude_silence_enabled);
 }
 
 #[tokio::test]

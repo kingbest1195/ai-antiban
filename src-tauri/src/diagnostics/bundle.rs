@@ -167,6 +167,21 @@ pub struct DiagnosticBundle {
     pub route_count: usize,
     #[serde(default)]
     pub default_route_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mihomo_wintun_log_tail: Option<String>,
+}
+
+/// Maximum tail size (bytes) read from `mihomo-wintun.log` for diagnostics bundles.
+pub const MIHOMO_WINTUN_LOG_TAIL_BYTES: usize = 8192;
+
+/// Trims and sanitizes an optional `mihomo-wintun.log` tail for diagnostic export.
+pub fn sanitize_mihomo_wintun_log_tail(raw: Option<String>) -> Option<String> {
+    let text = raw?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(sanitize_diagnostic_text(trimmed))
 }
 
 fn pac_url_matches_gateway(url: Option<&str>, expected: &str) -> bool {
@@ -453,6 +468,7 @@ pub(crate) fn build_sanitized_diagnostic_bundle_with_platform(
             .default_route_id
             .as_deref()
             .map(sanitize_diagnostic_text),
+        mihomo_wintun_log_tail: None,
     }
 }
 

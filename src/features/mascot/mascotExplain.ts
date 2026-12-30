@@ -1,6 +1,7 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EX_TEXTS, getExplainEntry } from "../../shared/copy/ru/exTexts";
 import type { ExplainContextState, ExplainEntry, ExplainKey } from "../../shared/copy/ru/exTexts";
+import { cmdOrCtrlShortcut } from "../../shared/lib/platform";
 import type { FloodTone } from "../shell-v4/types";
 import { WatchdogPaws, WatchdogV51Svg } from "./WatchdogV51Svg";
 import type { GuardianCloak } from "./mascotModel";
@@ -351,7 +352,7 @@ export function useMascotExplain(
         title: "На посту",
         text: ctx.protectionOn === false
           ? "Я сплю, пока защита выключена. Разбудите меня большой кнопкой."
-          : "Всё спокойно. Нажмите ⌘K, если что-то ищете.",
+          : `Всё спокойно. Нажмите ${cmdOrCtrlShortcut("K")}, если что-то ищете.`,
       };
       setEasterEntry(nextEntry);
       easterTimerRef.current = globalThis.setTimeout(() => {

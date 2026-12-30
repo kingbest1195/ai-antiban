@@ -244,15 +244,15 @@ pub fn classify_windows_vpn_advisory(
     };
     let summary = if wininet_heal_suspended {
         format!(
-            "Активный VPN ({who}) управляет системным прокси — автовосстановление временно приостановлено; надёжнее «Через ваш VPN» или Core Tunnel."
+            "Активный VPN ({who}) управляет системным прокси — автовосстановление временно приостановлено; надёжнее «Через ваш VPN» или встроенный туннель («Покрыть весь интернет»)."
         )
     } else if outline_service_running {
         format!(
-            "Запущена служба Outline ({who}) — она может перехватывать системный прокси; при сбоях выберите «Через ваш VPN» или Core Tunnel."
+            "Запущена служба Outline ({who}) — она может перехватывать системный прокси; при сбоях выберите «Через ваш VPN» или встроенный туннель («Покрыть весь интернет»)."
         )
     } else {
         format!(
-            "Активный адаптер VPN ({who}) может перебивать системный прокси — надёжнее «Через ваш VPN» или Core Tunnel."
+            "Активный адаптер VPN ({who}) может перебивать системный прокси — надёжнее «Через ваш VPN» или встроенный туннель («Покрыть весь интернет»)."
         )
     };
     Some(WindowsVpnAdvisory {
@@ -260,6 +260,39 @@ pub fn classify_windows_vpn_advisory(
         outline_service_running,
         wininet_heal_suspended,
         summary: Some(summary),
+    })
+}
+
+/// Converts a detected [`WindowsVpnAdvisory`] into a [`crate::sysproxy::VpnConflictInfo`] so
+/// `third_party_vpn_conflict` stays consistent across coverage snapshots and diagnostic bundles.
+pub(crate) fn vpn_conflict_info_from_windows_advisory(
+    advisory: Option<&WindowsVpnAdvisory>,
+    browser_pac_policy_active: bool,
+) -> Option<crate::sysproxy::VpnConflictInfo> {
+    let adv = advisory?;
+    if adv.adapters.is_empty() && !adv.outline_service_running && !adv.wininet_heal_suspended {
+        return None;
+    }
+    let vpn_names = if !adv.adapters.is_empty() {
+        adv.adapters.clone()
+    } else if adv.outline_service_running {
+        vec!["Outline".to_string()]
+    } else {
+        vec!["сторонний VPN".to_string()]
+    };
+    let vpn_name = vpn_names.join(", ").chars().take(120).collect();
+    let summary = adv.summary.clone().unwrap_or_else(|| {
+        format!(
+            "Активный адаптер VPN ({vpn_name}) может перебивать системный прокси — надёжнее «Через ваш VPN» или встроенный туннель («Покрыть весь интернет»)."
+        )
+    });
+    Some(crate::sysproxy::VpnConflictInfo {
+        vpn_name,
+        vpn_names,
+        summary,
+        effective_pac_enabled: None,
+        effective_url_matches: false,
+        browser_pac_policy_active,
     })
 }
 

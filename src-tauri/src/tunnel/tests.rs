@@ -402,7 +402,10 @@ fn strict_pinning_rejects_none_exit_ip_and_compiler_emits_reject_kyc_bypass_and_
         },
     );
     assert_eq!(compiled.value["proxy-groups"][0]["type"], "select");
-    assert_eq!(compiled.value["tun"]["strict-route"], true);
+    assert_eq!(
+        compiled.value["tun"]["strict-route"],
+        !cfg!(target_os = "windows")
+    );
     assert_eq!(compiled.value["tun"]["mtu"], 1400);
     assert_eq!(compiled.value["tun"]["endpoint-independent-nat"], true);
 
@@ -426,6 +429,7 @@ fn strict_pinning_rejects_none_exit_ip_and_compiler_emits_reject_kyc_bypass_and_
     for reject_host in [
         "ingest.sentry.io",
         "browser-intake-datadoghq.com",
+        "browser-intake-us5-datadoghq.com",
         "api.segment.io",
         "api.honeycomb.io",
     ] {

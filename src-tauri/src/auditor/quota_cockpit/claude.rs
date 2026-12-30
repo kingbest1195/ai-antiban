@@ -15,6 +15,56 @@ pub use super::claude_agg::{ClaudeQuotaStatus, ClaudeTokenTotals, summarize_clau
 use super::{SEVEN_DAYS_SECS, file_mtime_secs, parse_timestamp_value};
 
 const BUCKET_GRANULARITY_SECS: u64 = 60;
+pub const CLAUDE_BUCKETS_MAX_AGE_SECS: u64 = 14 * 24 * 60 * 60;
+pub const CLAUDE_BUCKETS_MAX_ENTRIES: usize = 64;
+
+/// Prunes `claude_usage_buckets` by removing missing JSONL paths, entries older than 14 days
+/// (by latest bucket timestamp or `mtime_secs`), and anything beyond the 64 most recent entries.
+/// Returns `true` when at least one entry was removed.
+pub fn prune_claude_usage_buckets(
+    buckets: &mut BTreeMap<String, ClaudeFileBuckets>,
+    now_secs: u64,
+    exists_fn: impl Fn(&Path) -> bool,
+) -> bool {
+    let cutoff = now_secs.saturating_sub(CLAUDE_BUCKETS_MAX_AGE_SECS);
+    let prev_len = buckets.len();
+    buckets.retain(|path, entry| {
+        if !exists_fn(Path::new(path)) {
+            return false;
+        }
+        let latest_ts = entry
+            .buckets
+            .iter()
+            .map(|b| b.bucket_ts)
+            .max()
+            .unwrap_or(0)
+            .max(entry.mtime_secs);
+        latest_ts >= cutoff
+    });
+    if buckets.len() > CLAUDE_BUCKETS_MAX_ENTRIES {
+        let mut ranked: Vec<(u64, String)> = buckets
+            .iter()
+            .map(|(k, entry)| {
+                let latest_ts = entry
+                    .buckets
+                    .iter()
+                    .map(|b| b.bucket_ts)
+                    .max()
+                    .unwrap_or(0)
+                    .max(entry.mtime_secs);
+                (latest_ts, k.clone())
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let keep: std::collections::HashSet<String> = ranked
+            .into_iter()
+            .take(CLAUDE_BUCKETS_MAX_ENTRIES)
+            .map(|(_, k)| k)
+            .collect();
+        buckets.retain(|k, _| keep.contains(k));
+    }
+    buckets.len() != prev_len
+}
 
 #[derive(Debug, Clone)]
 struct ParsedUsageEvent {
@@ -222,13 +272,14 @@ pub fn scan_claude_quota_in(
         collect_claude_jsonl_files(&projects_dir, &mut files);
     }
     if files.is_empty() {
+        let pruned = prune_claude_usage_buckets(buckets_cache, now_secs, |p| p.exists());
         let mut status = ClaudeQuotaStatus::default();
         if let Some(orca) =
             super::orca_cache::read_orca_usage_in_home(home_dir, now_secs).and_then(|r| r.claude)
         {
             super::orca_cache::apply_orca_claude(&mut status, &orca, now_secs);
         }
-        return (status, false);
+        return (status, pruned);
     }
 
     let mut changed = false;
@@ -283,11 +334,16 @@ pub fn scan_claude_quota_in(
 
     let proj_prefix = projects_dir.to_string_lossy().into_owned();
     let prev_len = cache.claude_jsonl.len();
+    let prev_buckets_len = buckets_cache.len();
     cache
         .claude_jsonl
         .retain(|k, _| !k.starts_with(&proj_prefix) || active_keys.contains(k));
     buckets_cache.retain(|k, _| !k.starts_with(&proj_prefix) || active_keys.contains(k));
-    if cache.claude_jsonl.len() != prev_len {
+    let pruned_buckets = prune_claude_usage_buckets(buckets_cache, now_secs, |p| p.exists());
+    if cache.claude_jsonl.len() != prev_len
+        || buckets_cache.len() != prev_buckets_len
+        || pruned_buckets
+    {
         changed = true;
     }
 
@@ -326,3 +382,7 @@ pub fn scan_claude_quota_in(
     }
     (status, changed)
 }
+
+#[cfg(test)]
+#[path = "claude_prune_tests.rs"]
+mod prune_tests;

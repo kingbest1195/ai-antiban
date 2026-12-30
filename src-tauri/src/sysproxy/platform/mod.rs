@@ -39,9 +39,9 @@ pub use dns::{
     parse_getsearchdomains, parse_scutil_dns,
 };
 pub use macos::{
-    classify_service, classify_services, is_admin_auth_error, is_virtual_or_non_routable_service,
-    is_virtual_tunnel_device, parse_autoproxy, parse_bypass_domains, parse_nc_list,
-    parse_scutil_proxy, parse_service_order, parse_webproxy,
+    classify_service, classify_services, is_admin_auth_error, is_own_zastava_vpn_name,
+    is_virtual_or_non_routable_service, is_virtual_tunnel_device, parse_autoproxy,
+    parse_bypass_domains, parse_nc_list, parse_scutil_proxy, parse_service_order, parse_webproxy,
 };
 pub use primary_iface::detect_primary_physical_interface;
 pub use real::{RealPlatform, invalidate_temp_dns_cache};

@@ -11,6 +11,7 @@ import type { ExplainTargetProps } from "../mascot";
 import type { FloodTone, OverviewHeroState } from "../shell-v4/types";
 import { TunnelChannelPill } from "../tunnel";
 import { buildActiveAppsStripModel } from "./activeAppsModel";
+import { stripLeadingCountryFlag } from "./countryGrammar";
 import type { UnifiedVerdictKind } from "./overviewHeroModel";
 import type { OverviewHeroSelectiveRoute } from "./OverviewHeroV4";
 import type { buildOverviewIpMenuItems } from "./overviewIpMenu";
@@ -92,6 +93,7 @@ export function OverviewRouteDiagram({
   const directText = directBadge === "ваш VPN" ? "Банки, Госуслуги и остальные сайты" : "Банки, Госуслуги и обычные сайты";
   const appsModel = buildActiveAppsStripModel({ coverageSnapshot, protectionOn: effectiveKind !== "off", compact });
 
+  const cleanRouteLabel = stripLeadingCountryFlag(selectiveRoute?.routeLabel) || "VPN Заставы";
   return (
     <section
       className="za5-pn"
@@ -172,7 +174,7 @@ export function OverviewRouteDiagram({
               <span>{selectiveRoute.primaryTargetLabel || "ИИ-трафик"}</span><span aria-hidden="true"> → </span>
               {selectiveRoute.primaryExitLabel
                 ? <strong style={{ color: "var(--ink)" }}>{selectiveRoute.primaryExitLabel}</strong>
-                : <><strong style={{ color: "var(--ink)" }}>{selectiveRoute.countryLabel}{selectiveRoute.ip ? ` · ${selectiveRoute.ip}` : ""}</strong><span> ({selectiveRoute.routeLabel || "VPN Заставы"})</span></>}
+                : <><strong style={{ color: "var(--ink)" }}>{selectiveRoute.countryLabel}{selectiveRoute.ip ? ` · ${selectiveRoute.ip}` : ""}</strong><span> ({cleanRouteLabel})</span></>}
               {selectiveRoute.secondaryTargetLabel && selectiveRoute.secondaryExitLabel && (
                 <><span aria-hidden="true"> · </span><span>{selectiveRoute.secondaryTargetLabel}</span><span aria-hidden="true"> → </span><strong style={{ color: "var(--ink)" }}>{selectiveRoute.secondaryExitLabel}</strong></>
               )}

@@ -1,3 +1,5 @@
+import { cmdOrCtrlShortcut } from "../../lib/platform";
+
 /**
  * Копирайт каркаса v4 (навигация 12 разделов, шапка, палитра команд, маскот, тарифы и ссылки бота).
  * Перенесено из `design/v4-prototype/source/` и актуализировано по `spec-v4.0.0.md` (§11.2, §11.3, §11.6).
@@ -57,7 +59,7 @@ export const V4_NAV_TIPS: Record<V4SectionKey | "search" | "support" | "github",
 
 export const V4_TIP_NAMES: Record<V4SectionKey | "search" | "support" | "github", string> = {
   ...V4_SECTION_TITLES,
-  search: "Поиск ⌘K",
+  search: `Поиск ${cmdOrCtrlShortcut("K")}`,
   support: "Поддержать",
   github: "GitHub",
 };
@@ -68,8 +70,8 @@ export const V4_SHELL_COPY = {
   mainNavAria: "Основные разделы",
   searchPlaceholder: "Найти действие",
   searchAria: "Найти действие или настройку",
-  searchKbd: "⌘K",
-  searchTipTitle: "Поиск ⌘K",
+  searchKbd: cmdOrCtrlShortcut("K"),
+  searchTipTitle: `Поиск ${cmdOrCtrlShortcut("K")}`,
   searchTipText: "любое действие по слову",
   refreshBtn: "Обновить",
   refreshBusyBtn: "Проверяем…",

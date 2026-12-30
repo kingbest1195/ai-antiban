@@ -229,8 +229,9 @@ pub fn evaluate_impossible_travel_with_exit(
         if elapsed_secs < IMPOSSIBLE_TRAVEL_WINDOW_SECS {
             let time_str = format_elapsed(elapsed_secs);
 
+            let provider_name = provider.display_name();
             let msg = format!(
-                "Аномалия Impossible Travel: резкая смена страны ({prev_country} -> {current_country}) за {time_str} ({prev_country} to {current_country}). Антифрод Claude банит за прыжки между странами.",
+                "Аномалия Impossible Travel: резкая смена страны ({prev_country} -> {current_country}) за {time_str} ({prev_country} to {current_country}). Антифрод {provider_name} банит за прыжки между странами.",
             );
 
             // Anthropic is especially strict on rapid location hops

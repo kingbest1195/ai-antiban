@@ -271,10 +271,13 @@ pub async fn refresh_tunnel_subscription_core(
     let data = state.get_data().await;
     let fc = fail_closed_snapshot_from(&data, guard);
     if fc.is_blocked() {
-        return Err(fc
+        let reason = fc
             .block_reason()
-            .unwrap_or("Обновление подписки заблокировано политикой fail-closed.")
-            .to_string());
+            .map(crate::tunnel::backend::localize_fail_closed_reason_ru)
+            .unwrap_or_else(|| {
+                "Обновление подписки заблокировано политикой fail-closed.".to_string()
+            });
+        return Err(reason);
     }
     let source_url = {
         let guard_prof = runtime.active_profile.read().await;

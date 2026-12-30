@@ -276,6 +276,19 @@ pub fn global_tunnel_runtime_for(app: Option<&tauri::AppHandle>) -> &'static Arc
     rt
 }
 
+pub(crate) async fn is_own_full_vpn_active(data: &crate::state::AppStateData) -> bool {
+    if data.v50.tunnel_mode != CoreTunnelMode::FullVpnExceptRu {
+        return false;
+    }
+    let Some(rt) = DEFAULT_TUNNEL_RUNTIME.get() else {
+        return false;
+    };
+    matches!(
+        rt.backend().status().await,
+        Ok(st) if st.state == crate::tunnel::TunnelLifecycleState::Running && st.tun_elevated
+    )
+}
+
 /// Registers non-blocking Layer 2 -> Layer 3 shutdown and fail-closed hooks at app startup.
 pub fn register_runtime_hooks(app: tauri::AppHandle, state: AppState, guard: Arc<NetworkGuard>) {
     let app_suspend = app.clone();

@@ -42,9 +42,9 @@
 .za5-b.is-lg { height: 58px; border-radius: 29px; padding: 0 26px; font-size: 16px; }
 .za5-b.is-bl { width: 100%; }
 .za5-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.za5-sh { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; min-height: 28px; }
+.za5-sh { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 0 4px; min-height: 28px; min-width: 0; }
 .za5-lnk {
-  display: inline-flex; align-items: center; gap: 3px; min-height: 28px;
+  display: inline-flex; align-items: center; gap: 3px; min-height: 28px; flex-shrink: 0; margin-left: auto;
   border: 0; background: transparent; color: var(--brand-text);
   font-family: var(--font-sans); font-weight: 600; font-size: 13px; white-space: nowrap; cursor: pointer;
 }
@@ -122,10 +122,10 @@ svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
 .za5-ipl { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 .za5-ipval { font-size: 17px; line-height: 24px; font-weight: 600; }
 .za5-ipmeta { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 2px; }
-.za5-run-row { border-top: 1px solid var(--line); padding-top: 12px; }
+.za5-run-row { border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
 .za5-split-box { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
 /* Лента, лимиты, тизер недели */
-.za5-feed-head { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.za5-feed-head { display: inline-flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
 .za5-cts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .za5-ct { background: var(--bg-2); border: 0; border-radius: 14px; padding: 10px 12px; text-align: left; cursor: pointer; transition: background 0.2s var(--ease); color: var(--ink); font-family: var(--font-sans); }
 .za5-ct:hover { background: var(--bg-3); }

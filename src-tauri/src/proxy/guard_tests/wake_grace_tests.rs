@@ -395,3 +395,89 @@ fn orchestrator_fingerprint_tracks_active_mixed_port_and_tunnel_node() {
         "switching tunnel node with same mixed_port must change route fingerprint"
     );
 }
+
+#[tokio::test]
+async fn connect_and_orchestrator_share_effective_upstream_key_without_ping_pong() {
+    let _global_lock = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+
+    crate::tunnel::set_active_mixed_port(Some(49_152));
+    crate::tunnel::set_active_tunnel_node(Some("us-node"));
+
+    let guard = NetworkGuard::new();
+    // Stabilize OS UDP/DNS/iface portion so parallel tests calling `invalidate_os_caches()`
+    // cannot inject unrelated `iface=changed` noise while keeping exact upstream key semantics.
+    *guard.test_fp_fn.lock().unwrap() = Some(std::sync::Arc::new(|up| {
+        format!(
+            "198.51.100.1|198.51.100.1|none|dns:1.1.1.1|if:utun0=10.0.0.2|upstream:{}",
+            up.unwrap_or("")
+        )
+    }));
+    let mut abort_rx = guard.subscribe_tunnel_abort();
+    let initial_abort = *abort_rx.borrow_and_update();
+
+    let orchestrator_fp = guard.current_local_route_fingerprint_for_test();
+    assert!(
+        orchestrator_fp.contains("upstream:http://127.0.0.1:49152#node:us-node"),
+        "expected orchestrator fingerprint to contain active Core Tunnel upstream, got: {orchestrator_fp}"
+    );
+
+    // Seed baseline using the exact same shared helper that `server::connect` uses
+    // when `sysproxy::chained_proxy` is `None`.
+    let connect_upstream = super::super::resolve_effective_upstream_key(None);
+    assert_eq!(
+        connect_upstream.as_deref(),
+        Some("http://127.0.0.1:49152#node:us-node")
+    );
+    guard
+        .seed_baseline_for_test("198.51.100.10", "US", connect_upstream.as_deref())
+        .await;
+    guard.seed_route_fingerprint_for_test(orchestrator_fp).await;
+
+    // Steady-state CONNECT check must NOT flip route_dirty or trigger `sync_default_route_moved`.
+    assert!(
+        !guard.check_route_fingerprint_sync(connect_upstream.as_deref()),
+        "active Core Tunnel with chained_proxy=None must not ping-pong against orchestrator"
+    );
+    assert_eq!(
+        *abort_rx.borrow(),
+        initial_abort,
+        "steady-state CONNECT must never abort active tunnels"
+    );
+
+    // Real node switch MUST still trigger fail-closed + tunnel abort.
+    crate::tunnel::set_active_tunnel_node(Some("de-node"));
+    let switched_upstream = super::super::resolve_effective_upstream_key(None);
+    assert_eq!(
+        switched_upstream.as_deref(),
+        Some("http://127.0.0.1:49152#node:de-node")
+    );
+    assert!(
+        guard.check_route_fingerprint_sync(switched_upstream.as_deref()),
+        "real tunnel node switch must still trigger fail-closed"
+    );
+    assert!(
+        *abort_rx.borrow() > initial_abort,
+        "real tunnel node switch must abort active tunnels"
+    );
+
+    // Real route drop (tunnel cleared) MUST also trigger fail-closed + tunnel abort.
+    let after_switch_abort = *abort_rx.borrow();
+    guard
+        .seed_baseline_for_test("198.51.100.11", "DE", switched_upstream.as_deref())
+        .await;
+    crate::tunnel::set_active_mixed_port(None);
+    crate::tunnel::set_active_tunnel_node(None);
+    let dropped_upstream = super::super::resolve_effective_upstream_key(None);
+    assert_eq!(dropped_upstream, None);
+    assert!(
+        guard.check_route_fingerprint_sync(dropped_upstream.as_deref()),
+        "dropping Core Tunnel upstream must trigger fail-closed"
+    );
+    assert!(
+        *abort_rx.borrow() > after_switch_abort,
+        "dropping Core Tunnel upstream must abort active tunnels"
+    );
+}

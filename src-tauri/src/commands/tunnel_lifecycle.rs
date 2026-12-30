@@ -8,7 +8,7 @@ use super::tunnel::tunnel_library::{build_grouped_profile_summaries, persist_lib
 use super::tunnel::tunnel_nodes::{TunnelNodeDto, build_tunnel_node_dtos_from_merged};
 use super::tunnel::tunnel_pinning::{
     check_or_apply_strict_pin, detect_full_vpn_third_party_conflict, detect_macos_sysext_enabled,
-    format_tunnel_error_ru,
+    format_tunnel_error_ru, invalidate_third_party_vpn_conflict_cache,
 };
 use super::tunnel::{TunnelRuntime, build_tunnel_config, hydrate_profile_if_needed};
 use crate::proxy::NetworkGuard;
@@ -287,6 +287,7 @@ pub(super) async fn start_tunnel_locked(
         .suspended_by_fail_closed
         .store(false, Ordering::SeqCst);
     network_refresh::clear_sleep_state();
+    invalidate_third_party_vpn_conflict_cache();
 
     match runtime.backend().start(&cfg).await {
         Ok(()) => {}
@@ -320,11 +321,26 @@ pub(super) async fn start_tunnel_locked(
             return Err(format_tunnel_error_ru(&e));
         }
     }
-    if manual_start
-        && !manual_ks
-        && let Some(g) = guard
-    {
-        g.wake();
+    if manual_start && !manual_ks {
+        let cleared_cooldown = {
+            let mut w = state.write().await;
+            if w.ip_change_cooldown_until.is_some() || w.ip_change_cooldown_reason.is_some() {
+                w.clear_ip_change_cooldown();
+                true
+            } else {
+                false
+            }
+        };
+        if cleared_cooldown {
+            let _ = state.save_async().await;
+            crate::diagnostics::record(
+                "tunnel:start",
+                "cleared stale/non-killswitch ip_change_cooldown on manual start",
+            );
+        }
+        if let Some(g) = guard {
+            g.wake();
+        }
     }
     runtime.desired_running.store(true, Ordering::SeqCst);
     state.write().await.v50.tunnel_active_primary = true;

@@ -236,6 +236,7 @@ fn the_json_signature_is_strict() {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 #[test]
 fn the_start_pass_cuts_an_old_block_out_of_zshenv_and_leaves_a_half_marker_alone() {
     use crate::sysproxy::shell_rc::{build_shell_rc_guard_block_with_tz, upsert_block};
@@ -373,4 +374,12 @@ fn orphaned_windows_auto_config_url_normalizes_case_trailing_slash_and_query() {
         p.inet_of("AutoConfigURL"),
         Some(RegValue::sz("http://corp.example/proxy.pac?env=prod"))
     );
+}
+
+#[test]
+fn zshenv_cleanup_is_gated_off_on_windows() {
+    use crate::sysproxy::cleanup::restore::should_clean_zshenv_for_os;
+    assert!(!should_clean_zshenv_for_os(Os::Windows));
+    assert!(should_clean_zshenv_for_os(Os::Macos));
+    assert!(should_clean_zshenv_for_os(Os::Linux));
 }

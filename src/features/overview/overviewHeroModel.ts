@@ -11,6 +11,7 @@ import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4Ro
 import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { formatCountryWithCode } from "../../shared/lib/country";
 import { formatIp } from "../../shared/lib/format";
+import { stripLeadingCountryFlag } from "./countryGrammar";
 import type { OverviewHeroSelectiveRoute } from "./OverviewHeroV4";
 import type { OverviewModel } from "./useOverviewModel";
 
@@ -184,22 +185,22 @@ export function buildOverviewHeroModel(params: BuildOverviewHeroModelParams): Ov
     const isFullInternet =
       tunnelStatus?.tunnel_mode === "full_vpn_except_ru" &&
       !isTunnelSystemDegraded(tunnelStatus);
-    const serverLabel =
+    const rawServerLabel =
       activeTunnelNode?.displayName ||
       tunnelStatus?.active_node?.trim() ||
       tunnelStatus?.profile_name?.trim() ||
       "Подключение";
+    const serverLabel = stripLeadingCountryFlag(rawServerLabel) || "Подключение";
+    const detectedCountryCode = activeReport?.telemetry?.country_code?.trim() || "";
     const resolvedCountry =
-      (activeTunnelNode?.countryCode ? formatCountryWithCode(activeTunnelNode.countryCode) : "") ||
-      (activeReport?.telemetry?.country_code
-        ? formatCountryWithCode(activeReport.telemetry.country_code)
-        : "") ||
+      (detectedCountryCode ? formatCountryWithCode(detectedCountryCode) : "") ||
       countryName?.trim() ||
+      (activeTunnelNode?.countryCode ? formatCountryWithCode(activeTunnelNode.countryCode) : "") ||
       "Сервер подключения";
     const rawIp =
-      activeTunnelNode?.exitIp ||
       activeReport?.telemetry?.ip ||
       (currentIp && currentIp !== "--" && currentIp !== "—" ? currentIp : "") ||
+      activeTunnelNode?.exitIp ||
       "";
     selectiveRoute = {
       mode: "full_key",

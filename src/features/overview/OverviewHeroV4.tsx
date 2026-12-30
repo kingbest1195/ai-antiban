@@ -8,6 +8,7 @@ import { cx } from "../../ui";
 import { WatchdogMascot } from "../mascot";
 import type { ExplainTargetProps, GuardianCloak, MascotMoodV51, MascotState } from "../mascot";
 import type { FloodTone, OverviewHeroState } from "../shell-v4/types";
+import { countryInPrepositionalRu } from "./countryGrammar";
 import type { UnifiedVerdict } from "./overviewHeroModel";
 import { useOffConfirm } from "./useOffConfirm";
 
@@ -80,7 +81,8 @@ const stripCode = (s?: string | null) => (s ?? "").replace(/\s*\([A-Z]{2}\)\s*$/
 
 interface HeroCopySpec { tone: FloodTone; mood: MascotMoodV51; mascotState: MascotState; title: string; sub: string; titleCls: string; }
 
-function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, trustScore: number, vpnConnected: boolean, offLeft: number, riskLabel: string, verdict?: UnifiedVerdict, cooldownText?: string): HeroCopySpec {
+function resolveHeroSpec(heroState: OverviewHeroState, countryCode: string | null | undefined, countryLabel: string, trustScore: number, vpnConnected: boolean, offLeft: number, riskLabel: string, verdict?: UnifiedVerdict, cooldownText?: string): HeroCopySpec {
+  const inCountry = countryInPrepositionalRu(countryCode, countryLabel);
   const coolSub = cooldownText?.trim()
     ? "ИИ видят вас в другой стране. Осталось подождать:"
     : "ИИ видят вас в другой стране. Подождите немного";
@@ -91,8 +93,8 @@ function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, tru
     let sub: string;
     switch (verdict.kind) {
       case "on":
-        sub = countryLabel
-          ? `ИИ видят вас в ${countryLabel}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
+        sub = inCountry
+          ? `ИИ видят вас ${inCountry}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
           : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`;
         break;
       case "wait":
@@ -102,16 +104,16 @@ function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, tru
         sub = "Ваш настоящий IP остался скрыт";
         break;
       case "sanctioned":
-        sub = countryLabel
-          ? `ИИ видят вас в ${countryLabel} — доступ запрещён. Смените сервер`
+        sub = inCountry
+          ? `ИИ видят вас ${inCountry} — доступ запрещён. Смените сервер`
           : "Эта страна не поддерживается ИИ. Смените сервер";
         break;
       case "blocked":
         sub = `Доверие к адресу ${trustScore} из 100 · смените сервер или проверьте снова`;
         break;
       case "paused":
-        sub = countryLabel
-          ? `ИИ видят вас в ${countryLabel}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
+        sub = inCountry
+          ? `ИИ видят вас ${inCountry}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
           : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`;
         break;
       case "cool":
@@ -121,8 +123,8 @@ function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, tru
         sub = "Вы разрешили это сами. ИИ видят ваш настоящий IP";
         break;
       case "partial":
-        sub = countryLabel
-          ? `ИИ видят вас в ${countryLabel}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
+        sub = inCountry
+          ? `ИИ видят вас ${inCountry}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}`
           : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`;
         break;
       case "off":
@@ -142,7 +144,7 @@ function resolveHeroSpec(heroState: OverviewHeroState, countryLabel: string, tru
     };
   }
   switch (heroState) {
-    case "on": return { tone: "ok", mood: "m-on", mascotState: "protected", title: "Можно\nработать", sub: countryLabel ? `ИИ видят вас в ${countryLabel}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}` : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`, titleCls: "za5-d1" };
+    case "on": return { tone: "ok", mood: "m-on", mascotState: "protected", title: "Можно\nработать", sub: inCountry ? `ИИ видят вас ${inCountry}. Доверие к адресу ${trustScore} из 100 · ${riskLabel}` : `Доверие к адресу ${trustScore} из 100 · ${riskLabel}`, titleCls: "za5-d1" };
     case "wait": return { tone: "quiet", mood: "m-scan", mascotState: "scanning", title: "Включаем\nзащиту", sub: "Проверяем сервер, это пара секунд", titleCls: "za5-d1" };
     case "ask": return { tone: "warn", mood: "m-ask", mascotState: "warmup", title: "Точно\nвыключить?", sub: `Нажмите ещё раз · отмена через ${offLeft} с`, titleCls: "za5-d1" };
     case "drop": return { tone: "danger", mood: "m-bad", mascotState: "alert", title: "Связь упала.\nИИ на паузе", sub: "Ваш настоящий IP остался скрыт", titleCls: "za5-d2" };
@@ -180,7 +182,7 @@ export function OverviewHeroV4(props: OverviewHeroV4Props) {
   const heroState: OverviewHeroState = offConfirm && protectionOn && !stopped && !alert && !isDangerVerdict ? "ask" : baseState;
   const effectiveKind = heroState === "ask" ? "ask" : (verdict?.kind ?? heroState);
   const countryLabel = stripCode(countryName) || (countryCode ? stripCode(formatCountryWithCode(countryCode)) : "");
-  const spec = resolveHeroSpec(heroState, countryLabel, trustScore, vpnConnected, offLeft, riskLabel, verdict, cooldownText);
+  const spec = resolveHeroSpec(heroState, countryCode, countryLabel, trustScore, vpnConnected, offLeft, riskLabel, verdict, cooldownText);
 
   const hydratedRef = useRef(false);
   const prevToneRef = useRef<FloodTone>(spec.tone);

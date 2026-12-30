@@ -615,3 +615,34 @@ fn admin_auth_error_detection_matches_macos_authorization_failures() {
             .contains("admin")
     );
 }
+
+#[test]
+fn own_zastava_ne_vpn_is_excluded_from_nc_list_and_third_party_vpn_classification() {
+    let raw = "\
+Available network connection services in the current set (*=enabled):\n\
+* (Connected)      AAAAAAAA-1111-2222-3333-444444444444 VPN (io.zastava.desktop.packet-tunnel) \"Zastava\"  [VPN:io.zastava.desktop.packet-tunnel]\n\
+* (Connected)      BBBBBBBB-1111-2222-3333-444444444444 VPN (io.zastava.desktop.packet-tunnel) \"Zastava Packet Tunnel\"  [VPN:io.zastava.desktop.packet-tunnel]\n\
+* (Connected)      CCCCCCCC-1111-2222-3333-444444444444 VPN (io.zastava.desktop.packet-tunnel) \"Custom Localized\"  [VPN:io.zastava.desktop.packet-tunnel]\n\
+* (Connected)      DDDDDDDD-1111-2222-3333-444444444444 VPN (com.happ.vpn) \"Happ\"  [VPN:com.happ.vpn]\n";
+    let list = parse_nc_list(raw);
+    let names: Vec<&str> = list.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["Happ"]);
+
+    assert_eq!(
+        classify_service(&svc("utun7", "Zastava"), Some(&list)),
+        ServiceKind::Vpn { connected: false }
+    );
+    assert_eq!(
+        classify_service(&svc("utun8", "Zastava Packet Tunnel"), Some(&list)),
+        ServiceKind::Vpn { connected: false }
+    );
+    assert_eq!(
+        classify_service(&svc("utun9", "io.zastava.desktop.packet-tunnel"), None),
+        ServiceKind::Vpn { connected: false }
+    );
+    // Third-party VPNs remain classified as connected VPNs.
+    assert_eq!(
+        classify_service(&svc("utun4", "Happ"), Some(&list)),
+        ServiceKind::Vpn { connected: true }
+    );
+}

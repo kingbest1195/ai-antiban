@@ -12,10 +12,12 @@ import { cx } from "../../ui/cx";
 import { connect as copy } from "../../shared/copy/ru";
 import { useExplainProps } from "../shell-v4/ShellV4Layout";
 import {
-  countryFlag,
   formatCountryWithCode,
   formatRouteOptionLabel,
+  hasCountryMention,
   isCountryBlockedForProvider,
+  normalizeCountryCode,
+  stripLeadingCountryFlag,
 } from "../../shared/lib/country";
 import { formatRouteIdentifier, resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { resolveProviderExitCountry } from "./ConnectScreen";
@@ -27,17 +29,18 @@ const PROVIDERS: { id: ProviderId; name: string; aiMark: AiMarkId }[] = [
   { id: "antigravity", name: copy.routes.services.antigravity, aiMark: "antigravity" },
 ];
 
-const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
-
 function formatTunnelNodeOptionLabel(
   node: Pick<TunnelNodeDto, "name" | "country_code" | "delay_ms"> & { display_name?: string; latency_ms?: number | null },
 ): string {
-  const flag = countryFlag(node.country_code);
   const rawName = (node.display_name || node.name).trim();
-  const prefix = flag && !LEADING_FLAG_RE.test(rawName) ? `${flag} ` : "";
+  const cleanName = stripLeadingCountryFlag(rawName) || rawName;
+  const cc = normalizeCountryCode(node.country_code);
   const ms = node.latency_ms ?? node.delay_ms;
-  const ping = typeof ms === "number" ? ` (${ms} мс)` : "";
-  return `${prefix}${rawName}${ping}`;
+  const parts: string[] = [];
+  if (cc && !hasCountryMention(cleanName, cc)) parts.push(cc);
+  if (typeof ms === "number") parts.push(`${ms} мс`);
+  const suffix = parts.length > 0 ? ` (${parts.join(" · ")})` : "";
+  return `${cleanName}${suffix}`;
 }
 
 export interface ProviderRoutesSectionProps {

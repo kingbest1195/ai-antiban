@@ -2,11 +2,16 @@
 
 use std::collections::HashSet;
 use std::net::IpAddr;
-use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
 use super::compile_mihomo::MihomoCompileOptions;
+use super::compile_mihomo_ai_rules::{
+    CLAUDE_TELEMETRY_REJECT_HOSTS, CREATOR_PRESET_SUFFIXES, GITHUB_OAUTH_SUFFIXES,
+    PERPLEXITY_SUFFIXES, REGIONAL_GOOGLE_AI_REGEX_RULES, X_OAUTH_SUFFIXES, ZASTAVA_PROBE_RULES,
+    collect_ai_dns_domains, collect_custom_direct_fake_ip_domains, push_ai_process_rules_for_os,
+    push_provider_matrix_domain_rules, sanitize_rule_domain,
+};
 use super::compile_mihomo_presets::{push_custom_rules, push_preset_rules};
 use super::geo_assets::GeoAssetsAvailability;
 use super::os_bypass_presets::{
@@ -16,81 +21,10 @@ use super::os_bypass_presets::{
     push_os_direct_cidr_rules,
 };
 use super::parser::ParsedProxyNode;
-use crate::auditor::rules::{ProviderMatrix, with_runtime_provider_matrix};
 use crate::core::net_safety::is_forbidden_ip;
 use crate::state::CoreTunnelMode;
 
-static BUNDLED_PROVIDER_MATRIX: OnceLock<Option<ProviderMatrix>> = OnceLock::new();
-
 const LAN_DIRECT_DOMAIN_RULES: &[&str] = &["DOMAIN-SUFFIX,local,DIRECT", "DOMAIN,localhost,DIRECT"];
-
-const AI_PROCESS_RULES: &[&str] = &[
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Codex.*,ZASTAVA_OPENAI",
-    "PROCESS-NAME,Codex.exe,ZASTAVA_OPENAI",
-    "PROCESS-NAME,Codex,ZASTAVA_OPENAI",
-    "PROCESS-NAME,codex,ZASTAVA_OPENAI",
-    "PROCESS-NAME,codex.exe,ZASTAVA_OPENAI",
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*ChatGPT.*,ZASTAVA_OPENAI",
-    "PROCESS-NAME,ChatGPT.exe,ZASTAVA_OPENAI",
-    "PROCESS-NAME,ChatGPT,ZASTAVA_OPENAI",
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]WindowsApps[/\\].*Claude.*,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,Claude.exe,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,Claude,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,Claude Helper,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,claude,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,claude.exe,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,claude-code,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,claude-code.exe,ZASTAVA_ANTHROPIC",
-    "PROCESS-NAME,Antigravity.exe,ZASTAVA_ANTIGRAVITY",
-    "PROCESS-NAME,Antigravity,ZASTAVA_ANTIGRAVITY",
-    r"PROCESS-NAME-REGEX,(?i)^language_server.*,ZASTAVA_ANTIGRAVITY",
-    "PROCESS-NAME,Cursor.exe,ZASTAVA_PROXY",
-    "PROCESS-NAME,Cursor,ZASTAVA_PROXY",
-    "PROCESS-NAME,Cursor Helper,ZASTAVA_PROXY",
-    "PROCESS-NAME,Windsurf.exe,ZASTAVA_PROXY",
-    "PROCESS-NAME,Windsurf,ZASTAVA_PROXY",
-    "PROCESS-NAME,Windsurf Helper,ZASTAVA_PROXY",
-    r"PROCESS-PATH-REGEX,(?i).*[/\\]JetBrains[/\\].*,ZASTAVA_PROXY",
-    r"PROCESS-NAME-REGEX,(?i)^(idea|pycharm|webstorm|goland|clion|rider|rustrover|phpstorm|rubymine|datagrip|fleet)(64)?(\.exe)?$,ZASTAVA_PROXY",
-];
-
-const CREATOR_PRESET_SUFFIXES: &[&str] = &[
-    "midjourney.com",
-    "higgsfield.ai",
-    "suno.com",
-    "suno.ai",
-    "runwayml.com",
-    "klingai.com",
-];
-
-const GITHUB_OAUTH_SUFFIXES: &[&str] = &["github.com", "api.github.com"];
-const X_OAUTH_SUFFIXES: &[&str] = &["x.com", "twitter.com", "api.x.com", "api.twitter.com"];
-const PERPLEXITY_SUFFIXES: &[&str] = &["perplexity.ai", "pplx.ai"];
-
-const CLAUDE_TELEMETRY_REJECT_HOSTS: &[&str] = &[
-    "ingest.sentry.io",
-    "ingest.us.sentry.io",
-    "ingest.de.sentry.io",
-    "browser-intake-datadoghq.com",
-    "http-intake.logs.datadoghq.com",
-    "api.segment.io",
-    "api.honeycomb.io",
-];
-
-const REGIONAL_GOOGLE_AI_REGEX_RULES: &[&str] = &[
-    r"DOMAIN-REGEX,(?i)^[a-z0-9][a-z0-9-]*-aiplatform\.googleapis\.com$,ZASTAVA_GEMINI",
-    r"DOMAIN-REGEX,(?i)^[a-z0-9-]*cloudcode-pa[a-z0-9.-]*\.googleapis\.com$,ZASTAVA_ANTIGRAVITY",
-];
-
-const ZASTAVA_PROBE_RULES: &[&str] = &[
-    "DOMAIN,api.ipify.org,ZASTAVA_PROXY",
-    "DOMAIN,ipwho.is,ZASTAVA_PROXY",
-    "DOMAIN,ipinfo.io,ZASTAVA_PROXY",
-    "DOMAIN,freeipapi.com,ZASTAVA_PROXY",
-    "DOMAIN,cloudflare.com,ZASTAVA_PROXY",
-    "DOMAIN,www.cloudflare.com,ZASTAVA_PROXY",
-    "AND,((IP-CIDR,1.1.1.1/32,no-resolve),(DST-PORT,443)),ZASTAVA_PROXY",
-];
 
 /// Collects valid public IP literals from configured `data.routes` entries for TUN bypass.
 pub(crate) fn collect_route_bypass_ips(routes: &[crate::routing::Route]) -> Vec<String> {
@@ -114,21 +48,31 @@ pub(crate) fn collect_route_bypass_ips(routes: &[crate::routing::Route]) -> Vec<
     out
 }
 
-pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
+pub(super) fn build_tun_block_for_os(opts: &MihomoCompileOptions, is_windows: bool) -> Value {
     let stack = if opts.tun_stack.trim().is_empty() {
         "system"
     } else {
         opts.tun_stack.trim()
     };
     if opts.tun_enabled {
+        let has_interface_name = opts.mode == CoreTunnelMode::FullVpnExceptRu
+            && opts
+                .primary_interface
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+        // Never emit both explicit top-level `interface-name` and `auto-detect-interface: true`
+        // on Windows; also disable `strict-route` on Windows to avoid orphaned WFP filters.
+        let auto_detect_interface = !(is_windows && has_interface_name);
+        let strict_route = !is_windows;
         json!({
             "enable": true,
             "stack": stack,
             "mtu": 1400,
             "endpoint-independent-nat": true,
             "auto-route": true,
-            "auto-detect-interface": true,
-            "strict-route": true,
+            "auto-detect-interface": auto_detect_interface,
+            "strict-route": strict_route,
             "dns-hijack": ["any:53", "tcp://any:53"],
             "route-exclude-address": OS_DIRECT_CIDRS
         })
@@ -168,7 +112,12 @@ pub(super) fn collect_proxy_server_domains(nodes: &[ParsedProxyNode]) -> Vec<Str
     out
 }
 
-pub(super) fn build_dns_block(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions) -> Value {
+pub(super) fn build_dns_block_for_os(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+    is_macos: bool,
+    is_windows: bool,
+) -> Value {
     let mut dns = serde_json::Map::new();
     dns.insert("enable".to_string(), json!(true));
     if let Some(port) = opts.dns_port.filter(|&p| p > 0) {
@@ -178,11 +127,11 @@ pub(super) fn build_dns_block(nodes: &[ParsedProxyNode], opts: &MihomoCompileOpt
     dns.insert("enhanced-mode".to_string(), json!("fake-ip"));
     dns.insert("fake-ip-range".to_string(), json!("198.18.0.1/16"));
     dns.insert("respect-rules".to_string(), json!(true));
-    let bind_iface = if cfg!(target_os = "macos") && opts.mode == CoreTunnelMode::FullVpnExceptRu {
+    let bind_iface = if (is_macos || is_windows) && opts.mode == CoreTunnelMode::FullVpnExceptRu {
         opts.primary_interface
             .as_deref()
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && !s.contains(['#', '&', '=']))
     } else {
         None
     };
@@ -212,10 +161,11 @@ pub(super) fn build_dns_block(nodes: &[ParsedProxyNode], opts: &MihomoCompileOpt
         CoreTunnelMode::SmartAiTunnel => (SMART_DEFAULT_NAMESERVERS, collect_ai_dns_domains(opts)),
     };
     dns.insert("nameserver".to_string(), json!(default_ns));
-    let node_domains = collect_proxy_server_domains(nodes);
+    let mut fake_ip_extras = collect_proxy_server_domains(nodes);
+    fake_ip_extras.extend(collect_custom_direct_fake_ip_domains(opts));
     dns.insert(
         "fake-ip-filter".to_string(),
-        json!(build_fake_ip_filter(&node_domains)),
+        json!(build_fake_ip_filter(&fake_ip_extras)),
     );
     dns.insert(
         "nameserver-policy".to_string(),
@@ -224,10 +174,11 @@ pub(super) fn build_dns_block(nodes: &[ParsedProxyNode], opts: &MihomoCompileOpt
     Value::Object(dns)
 }
 
-pub(super) fn build_rules(
+pub(super) fn build_rules_for_os(
     nodes: &[ParsedProxyNode],
     opts: &MihomoCompileOptions,
     geo: GeoAssetsAvailability,
+    is_windows: bool,
 ) -> Vec<Value> {
     let mut rules: Vec<String> = Vec::new();
     // 1. Unified OS direct CIDRs + proxy node servers + bypass IPs -> DIRECT (always enforced).
@@ -282,9 +233,7 @@ pub(super) fn build_rules(
     for r in REGIONAL_GOOGLE_AI_REGEX_RULES {
         rules.push((*r).to_string());
     }
-    for r in AI_PROCESS_RULES {
-        rules.push((*r).to_string());
-    }
+    push_ai_process_rules_for_os(&mut rules, is_windows);
     if opts.creator_preset_enabled {
         for suffix in CREATOR_PRESET_SUFFIXES {
             rules.push(format!("DOMAIN-SUFFIX,{suffix},ZASTAVA_PROXY"));
@@ -336,115 +285,4 @@ pub(super) fn build_rules(
     };
     rules.push(match_rule.to_string());
     rules.into_iter().map(Value::String).collect()
-}
-
-fn sanitize_rule_domain(raw: &str) -> Option<String> {
-    let dom = raw.trim().trim_start_matches('.').to_ascii_lowercase();
-    if !dom.is_empty()
-        && dom.len() <= 253
-        && dom
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-    {
-        Some(dom)
-    } else {
-        None
-    }
-}
-
-fn collect_matrix_domains(
-    matrix: &ProviderMatrix,
-    claude_silence_enabled: bool,
-) -> Vec<(String, &'static str)> {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out = Vec::new();
-    if claude_silence_enabled {
-        for host in CLAUDE_TELEMETRY_REJECT_HOSTS {
-            seen.insert((*host).to_string());
-        }
-    }
-    for (provider_id, group_name) in [
-        ("anthropic", "ZASTAVA_ANTHROPIC"),
-        ("openai", "ZASTAVA_OPENAI"),
-        ("gemini", "ZASTAVA_GEMINI"),
-        ("antigravity", "ZASTAVA_ANTIGRAVITY"),
-    ] {
-        let Some(provider) = matrix.get_provider_rules(provider_id) else {
-            continue;
-        };
-        for raw in &provider.domains {
-            if let Some(dom) = sanitize_rule_domain(raw)
-                && seen.insert(dom.clone())
-            {
-                out.push((dom, group_name));
-            }
-        }
-    }
-    for raw in &matrix.payment_kyc_domains {
-        if let Some(dom) = sanitize_rule_domain(raw)
-            && seen.insert(dom.clone())
-        {
-            out.push((dom, "ZASTAVA_PROXY"));
-        }
-    }
-    out
-}
-
-fn with_active_matrix_domains(claude_silence_enabled: bool) -> Vec<(String, &'static str)> {
-    let mut out = Vec::new();
-    let used_runtime = with_runtime_provider_matrix(|maybe| {
-        let Some(matrix) = maybe else {
-            return false;
-        };
-        out = collect_matrix_domains(matrix, claude_silence_enabled);
-        true
-    });
-    if !used_runtime
-        && let Some(matrix) =
-            BUNDLED_PROVIDER_MATRIX.get_or_init(|| ProviderMatrix::load_bundled().ok())
-    {
-        out = collect_matrix_domains(matrix, claude_silence_enabled);
-    }
-    out
-}
-
-fn collect_ai_dns_domains(opts: &MihomoCompileOptions) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for (dom, _) in with_active_matrix_domains(opts.claude_silence_enabled) {
-        if seen.insert(dom.clone()) {
-            out.push(dom);
-        }
-    }
-    let extra_groups: [(bool, &[&str]); 4] = [
-        (opts.creator_preset_enabled, CREATOR_PRESET_SUFFIXES),
-        (opts.proxy_github_oauth, GITHUB_OAUTH_SUFFIXES),
-        (opts.proxy_x_oauth, X_OAUTH_SUFFIXES),
-        (opts.proxy_perplexity, PERPLEXITY_SUFFIXES),
-    ];
-    for (enabled, suffixes) in extra_groups {
-        if enabled {
-            for suffix in suffixes {
-                if let Some(dom) = sanitize_rule_domain(suffix)
-                    && seen.insert(dom.clone())
-                {
-                    out.push(dom);
-                }
-            }
-        }
-    }
-    for raw in &opts.custom_ai_domains {
-        if let Some(dom) = sanitize_rule_domain(raw)
-            && seen.insert(dom.clone())
-        {
-            out.push(dom);
-        }
-    }
-    out
-}
-
-fn push_provider_matrix_domain_rules(rules: &mut Vec<String>, claude_silence_enabled: bool) {
-    for (dom, group_name) in with_active_matrix_domains(claude_silence_enabled) {
-        rules.push(format!("DOMAIN-SUFFIX,{dom},{group_name}"));
-    }
 }

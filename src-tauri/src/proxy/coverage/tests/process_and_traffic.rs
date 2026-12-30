@@ -524,3 +524,120 @@ fn pac_fetch_without_known_ua_and_unknown_electron_behave_safely() {
     );
     assert_eq!(probe.count(), 1);
 }
+
+#[test]
+fn windows_browser_catalog_label_and_noise_process_filtering() {
+    use super::super::catalog::{browsers_display_name_for_os, is_windows_noise_process};
+
+    let win_label = browsers_display_name_for_os(true);
+    assert!(
+        !win_label.contains("Safari"),
+        "Windows browser label must not list Safari: {win_label}"
+    );
+    for expected in ["Chrome", "Edge", "Brave", "Arc"] {
+        assert!(
+            win_label.contains(expected),
+            "Windows browser label missing {expected}: {win_label}"
+        );
+    }
+    assert!(browsers_display_name_for_os(false).contains("Safari"));
+
+    for noise in [
+        "svchost.exe",
+        "SVCHOST.EXE",
+        r"C:\Windows\System32\svchost.exe",
+        "backgroundtaskhost.exe",
+        "RuntimeBroker.exe",
+        "SearchHost.exe",
+        "widgets.exe",
+    ] {
+        assert!(is_windows_noise_process(noise), "must filter {noise}");
+    }
+    for real in ["chrome.exe", "claude.exe", "codex.exe", "Antigravity.exe"] {
+        assert!(!is_windows_noise_process(real), "must keep {real}");
+    }
+
+    let rig = Rig::new();
+    let (_, t) = tracker(FakeProbe::failing());
+    t.set_gateway_addr(gw(8899));
+    t.record_hit("svchost.exe", None);
+    t.record_hit("RuntimeBroker.exe", None);
+    t.record_hit("svchost.exe", Some("curl/8.4.0"));
+    let snap = t.snapshot(&rig.env(PacSource::Services, true), true);
+    assert!(
+        snap.apps
+            .iter()
+            .all(|a| !is_windows_noise_process(&a.id) && !is_windows_noise_process(&a.name)),
+        "noise processes must not appear in coverage snapshot: {:?}",
+        snap.apps
+            .iter()
+            .map(|a| (&a.id, &a.name))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(app(&snap, "curl").ai_requests, 1);
+}
+
+#[test]
+fn classify_process_with_path_attributes_chatgpt_bundled_codex_to_chatgpt_desktop() {
+    let chatgpt_aperitif = "/Applications/ChatGPT.app/Contents/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)";
+    let chatgpt_codex_cli = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex";
+    let standalone_codex = "/Applications/Codex.app/Contents/MacOS/Codex";
+
+    assert_eq!(
+        classify_process_with_path("Codex (Aperitif)", Some(chatgpt_aperitif)),
+        Some("chatgpt-desktop")
+    );
+    assert_eq!(
+        classify_process_with_path("codex", Some(chatgpt_codex_cli)),
+        Some("chatgpt-desktop")
+    );
+    // Case-insensitive `/chatgpt.app/` check.
+    assert_eq!(
+        classify_process_with_path(
+            "Codex (Aperitif)",
+            Some(
+                "/Users/dev/Applications/chatgpt.app/Contents/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)"
+            )
+        ),
+        Some("chatgpt-desktop")
+    );
+    // Standalone Codex.app, MSIX, and bare "Codex " remain codex-desktop.
+    assert_eq!(
+        classify_process_with_path("Codex", Some(standalone_codex)),
+        Some("codex-desktop")
+    );
+    assert_eq!(
+        classify_process_with_path(
+            "Codex.exe",
+            Some(r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1.0\app\Codex.exe")
+        ),
+        Some("codex-desktop")
+    );
+    assert_eq!(
+        classify_process_with_path("Codex (Aperitif)", None),
+        Some("codex-desktop")
+    );
+    // Windows noise processes are never misclassified.
+    assert_eq!(
+        classify_process_with_path("svchost.exe", Some(r"C:\Windows\System32\svchost.exe")),
+        None
+    );
+
+    // End-to-end macOS lsof -> proc_pidpath resolver -> resolve_app_identity flow.
+    let lsof = "p9001\ncCodex\\x20(Aperitif)\nn127.0.0.1:50123->127.0.0.1:8899\n";
+    let p = FakeProbe::answering(lsof);
+    let owner = lookup_process_with_pid_path(&*p, Os::Macos, 50123, 1, |pid| {
+        (pid == 9001).then(|| chatgpt_aperitif.to_string())
+    })
+    .unwrap();
+    assert_eq!(
+        resolve_app_identity(&owner, None).0,
+        "chatgpt-desktop",
+        "owner={owner}"
+    );
+    // Even if bundled codex-cli sends a codex/ User-Agent, ChatGPT.app path wins.
+    assert_eq!(
+        resolve_app_identity(chatgpt_codex_cli, Some("codex/1.0")).0,
+        "chatgpt-desktop"
+    );
+}

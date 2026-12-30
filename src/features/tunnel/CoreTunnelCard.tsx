@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import type { ShowToast } from "../../shared/hooks";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import { tunnel as copy } from "../../shared/copy/ru";
-import { countryFlag, formatCountryWithCode } from "../../shared/lib/country";
+import { formatCountryWithCode, normalizeCountryCode, stripLeadingCountryFlag } from "../../shared/lib/country";
 import { resolveRouteCountry } from "../../shared/lib/routeDisplay";
 import { isAiProxyRoute, isVpnRoute } from "../../shared/lib/zastavaKey";
 import type { RouteView, UpstreamProxyConfig } from "../../types";
@@ -31,7 +31,6 @@ import {
 import { type CoreTunnelController, useCoreTunnelCard } from "./useCoreTunnelCard";
 import "./coreTunnel.css";
 
-const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
 export const DEGRADED_BANNER_COVERED_ERROR_RE =
   /approval_required|ApprovalRequired|System Extension approval required|needsApproval|THIRD_PARTY_VPN_BLOCKING:|Packet tunnel failed to reach connected state|проверку подписи|code signature|signature invalid|(?:^|\D)-413\b|\bprovisioning\b|zastava-ne-host|SIGKILL|exit signal:\s*9\b|timed out|\bETIMEDOUT\b|NEVPNError|OSSystemExtensionError|extension category returned error|sysext_activation_failed|NetworkExtensionErrorDomain|NEMachServiceName|extension.*failed to validate|UAC elevation declined|отклонил запрос UAC|ElevationDeclined|elevated (?:tunnel )?helper|system[-_\s]?tunnel|системн[а-яё]*\s+(?:туннел|расширен)|локальн[а-яё]*\s+шлюз/i;
 
@@ -58,7 +57,6 @@ export interface CoreTunnelCardProps {
 
 interface HeroDisplayMeta {
   title: string;
-  flag: string;
   countryCode: string | null;
   protocolPill: string | null;
   countryPill: string | null;
@@ -104,15 +102,14 @@ function resolveHeroDisplayMeta(
         status.active_node ||
         status.profile_name ||
         copy.title;
-      const countryCode = summary?.country_code ?? rich?.country_code ?? null;
-      const flag = countryFlag(countryCode);
+      const countryCode = normalizeCountryCode(summary?.country_code ?? rich?.country_code) || null;
+      const cleanName = stripLeadingCountryFlag(rawName).trim() || rawName;
       const protocolPill = (summary?.protocol || rich?.protocol || "").trim() || null;
       const latencyMs = summary?.latency_ms ?? rich?.delay_ms ?? null;
       const countryPill = countryCode ? formatCountryWithCode(countryCode) : null;
       return {
-        title: rawName,
-        flag: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? flag : "",
-        countryCode: flag && !LEADING_FLAG_RE.test(rawName.trim()) ? countryCode : null,
+        title: cleanName,
+        countryCode,
         protocolPill,
         countryPill,
         latencyMs: typeof latencyMs === "number" ? Math.round(latencyMs) : null,
@@ -154,12 +151,12 @@ function resolveHeroDisplayMeta(
       typeof primaryRoute.health?.latency_ms === "number"
         ? Math.round(primaryRoute.health.latency_ms)
         : null;
-    const title = primaryRoute.label?.trim() || typeLabel;
-    const flag = countryFlag(cc);
+    const rawTitle = primaryRoute.label?.trim() || typeLabel;
+    const title = stripLeadingCountryFlag(rawTitle).trim() || rawTitle;
+    const normalizedCc = normalizeCountryCode(cc) || null;
     return {
       title,
-      flag: flag && !LEADING_FLAG_RE.test(title) ? flag : "",
-      countryCode: flag && !LEADING_FLAG_RE.test(title) ? cc : null,
+      countryCode: normalizedCc,
       protocolPill: typeLabel,
       countryPill: cc ? formatCountryWithCode(cc) : null,
       latencyMs,
@@ -174,7 +171,6 @@ function resolveHeroDisplayMeta(
   if (upstream) {
     return {
       title: upstream.host || "Сторонний прокси",
-      flag: "",
       countryCode: null,
       protocolPill: "Прокси",
       countryPill: null,
@@ -189,7 +185,6 @@ function resolveHeroDisplayMeta(
 
   return {
     title: isUsingExternalVpn ? "Работает ваш VPN" : copy.title,
-    flag: "",
     countryCode: null,
     protocolPill: null,
     countryPill: null,
@@ -340,7 +335,7 @@ export function CoreTunnelHero({
           <div className="zt-hero-head">
             <div className="zt-hero-head__left">
               <span className={cx("zt-hero-icon", hero.isConnected && "zt-hero-icon--active")}>
-                {hero.flag && hero.countryCode ? (
+                {hero.countryCode ? (
                   <Flag code={hero.countryCode} size="sm" />
                 ) : (
                   <Icon name="shield" size={18} />

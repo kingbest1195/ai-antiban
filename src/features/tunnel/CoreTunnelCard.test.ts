@@ -535,6 +535,8 @@ describe("CoreTunnelCard, StrictPinConflict & tunnel API", () => {
       expect.any(String),
       expect.not.stringContaining("Не удалось распознать профиль"),
       "error",
+      undefined,
+      expect.stringMatching(/^tunnel-error:/),
     );
     expect(onToast.mock.calls[onToast.mock.calls.length - 1]?.[1]).toContain("дождаться ответа системного туннеля");
 
@@ -544,6 +546,8 @@ describe("CoreTunnelCard, StrictPinConflict & tunnel API", () => {
       expect.any(String),
       expect.not.stringContaining("Не удалось распознать профиль"),
       "error",
+      undefined,
+      expect.stringMatching(/^tunnel-error:/),
     );
     expect(onToast.mock.calls[onToast.mock.calls.length - 1]?.[1]).toContain("UAC");
 

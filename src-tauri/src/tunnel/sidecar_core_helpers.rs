@@ -341,6 +341,22 @@ pub(super) async fn abort_poller(
 
 pub(super) async fn stop_elevated_helper_session(session: &ElevatedHelperSession) -> bool {
     let meta = read_helper_pid_metadata(&session.pid_file);
+    let port = meta
+        .as_ref()
+        .map(|m| m.controller_port)
+        .filter(|&p| p > 0)
+        .unwrap_or(session.controller_port);
+    if port > 0 {
+        let secret = session.controller_secret.clone();
+        let patched = tokio::task::spawn_blocking(move || {
+            super::clash_api::patch_tun_enabled_sync(port, &secret, false).is_ok()
+        })
+        .await
+        .unwrap_or(false);
+        if patched {
+            tokio::time::sleep(super::wintun_helper_ops::TUN_DISABLE_SETTLE_DELAY).await;
+        }
+    }
     let _ = tokio::fs::write(&session.stop_flag_path, b"stop\n").await;
     let mut exited = false;
     let deadline = Instant::now() + Duration::from_secs(6);
@@ -381,19 +397,5 @@ pub(super) fn emit_callback(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::WatchdogStreak;
-
-    #[test]
-    fn watchdog_streak_survives_four_failures_resets_and_triggers_on_fifth() {
-        let mut s = WatchdogStreak::new(WatchdogStreak::DEFAULT_THRESHOLD);
-        for _ in 0..4 {
-            assert!(!s.record_failure());
-        }
-        s.record_success();
-        for _ in 0..4 {
-            assert!(!s.record_failure());
-        }
-        assert!(s.record_failure());
-    }
-}
+#[path = "sidecar_core_helpers_tests.rs"]
+mod tests;

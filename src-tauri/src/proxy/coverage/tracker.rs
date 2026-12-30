@@ -1,4 +1,6 @@
-use super::catalog::{get_known_app_info, identify_by_user_agent, resolve_app_identity};
+use super::catalog::{
+    get_known_app_info, identify_by_user_agent, is_windows_noise_process, resolve_app_identity,
+};
 use super::ide_scanners::listing_has_antigravity;
 use super::msix::{entries_have_codex_desktop, listing_has_codex_desktop};
 use super::process_lookup::lookup_process_with;
@@ -314,7 +316,8 @@ impl CoverageTracker {
     }
 
     fn run_lookup(&self, peer_port: u16, user_agent: Option<&str>, kind: TrafficKind) {
-        let found = lookup_process_with(&*self.probe, self.os, peer_port, std::process::id());
+        let found = lookup_process_with(&*self.probe, self.os, peer_port, std::process::id())
+            .filter(|name| !is_windows_noise_process(name));
         let now = self.now_ms();
         if let Ok(mut l) = self.lookups.lock() {
             l.inflight.remove(&peer_port);
@@ -373,6 +376,14 @@ impl CoverageTracker {
 
     fn record(&self, kind: TrafficKind, raw_process_name: &str, user_agent: Option<&str>) {
         if kind == TrafficKind::Direct {
+            return;
+        }
+        if is_windows_noise_process(raw_process_name) {
+            if let Some(ua) = user_agent
+                && let Some(identified) = identify_by_user_agent(ua)
+            {
+                self.record(kind, identified, None);
+            }
             return;
         }
         let (id, display_name, category) = resolve_app_identity(raw_process_name, user_agent);

@@ -119,7 +119,19 @@ impl Rig {
             direct_mode,
             split_tunnel_mode,
             recent_regular_probe_offline,
+            own_full_vpn_active: false,
         }
+    }
+
+    fn env_with_full_vpn(
+        &self,
+        source: PacSource,
+        cli: bool,
+        own_full_vpn_active: bool,
+    ) -> CoverageEnv<'_> {
+        let mut env = self.env(source, cli);
+        env.own_full_vpn_active = own_full_vpn_active;
+        env
     }
 
     fn wifi() -> ServiceId {

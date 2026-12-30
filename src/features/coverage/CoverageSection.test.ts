@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hookRuntime = vi.hoisted(() => {
@@ -188,7 +189,14 @@ vi.mock("../../utils/api", async (importOriginal) => {
 import { coverage as copy } from "../../shared/copy/ru";
 import { ConfirmModal } from "../../ui";
 import { CoverageSection } from "./CoverageSection";
+import { CoverageAppRow } from "./CoverageAppRow";
 import { CoverageVpnBanner } from "./CoverageVpnBanner";
+import {
+  browserPacStatus,
+  coverageNeedsAttention,
+  isUdpQuicBypassClient,
+  vpnNotice,
+} from "./coverageModel";
 
 function findInTree(node: ReactNode, predicate: (el: ReactElement) => boolean): ReactElement | null {
   if (!node || typeof node !== "object") return null;
@@ -355,5 +363,118 @@ describe("CoverageSection: тост при перезапуске IDE через
     expect(onSnapshotChange).toHaveBeenCalledWith(expect.objectContaining({ generated_at_ms: 100 }));
 
     hookRuntime.unmount();
+  });
+
+  it("CoverageVpnBanner всегда показывает кнопку «Обновить привязку браузеров» даже без overridden VPN", () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageVpnBanner, {
+        vpn: null,
+        browserPac: null,
+        relaunchingBrowsers: false,
+        linkingBrowsers: false,
+        checking: false,
+        onRelaunchBrowsers: vi.fn(),
+        onLinkBrowsers: vi.fn(),
+        onRecheck: vi.fn(),
+      }),
+    );
+    expect(html).toContain('data-testid="coverage-relink-browsers-btn"');
+    expect(html).toContain(copy.vpn.actions.relinkBrowsers);
+  });
+
+  it("own_full_vpn_active скрывает ложные предупреждения VPN/PAC и показывает «Через туннель» для запущенных программ", () => {
+    const baseSnapshot = {
+      sysproxy_enabled: true,
+      cli_protection_enabled: true,
+      chained_proxy: null,
+      gateway_addr: "127.0.0.1:40111",
+      pac_url: "http://127.0.0.1:40111/proxy.pac",
+      generated_at_ms: 1000,
+      cli_mode: "ai_only" as const,
+      system_proxy_effective: false,
+      vpn_connected: ["Zastava"],
+      browser_pac_policy_active: false,
+      browsers_needing_restart: ["Chrome"],
+      apps: [
+        {
+          id: "chatgpt-desktop",
+          name: "ChatGPT Desktop",
+          category: "desktop" as const,
+          installed: true,
+          status: "configured" as const,
+          requests_seen: 0,
+          ai_requests: 0,
+          pac_fetches: 0,
+          last_seen_ms: null,
+          manual_steps: [],
+          detail: "Трафик идёт через системный туннель Заставы",
+          bypass_suspected: false,
+          running: true,
+        },
+      ],
+    };
+
+    // Без own_full_vpn_active предупреждения остаются на месте.
+    expect(coverageNeedsAttention({ ...baseSnapshot, own_full_vpn_active: false })).toBe(true);
+    expect(vpnNotice({ ...baseSnapshot, own_full_vpn_active: false })).not.toBeNull();
+    expect(browserPacStatus({ ...baseSnapshot, own_full_vpn_active: false }).pacOverridden).toBe(true);
+    expect(isUdpQuicBypassClient(baseSnapshot.apps[0], "configured", false)).toBe(true);
+
+    const htmlOff = renderToStaticMarkup(
+      createElement(CoverageAppRow, {
+        app: baseSnapshot.apps[0],
+        snapshot: { ...baseSnapshot, own_full_vpn_active: false },
+        waiting: { "chatgpt-desktop": 0 },
+        now: 120_000,
+        open: false,
+        onToggle: vi.fn(),
+        copiedId: null,
+        onCopy: vi.fn(),
+        onConfirm: vi.fn(),
+        busy: null,
+        onEnable: vi.fn(),
+        onAskDisable: vi.fn(),
+        canControl: false,
+        canRestart: false,
+        restarting: false,
+        onAskRestart: vi.fn(),
+      }),
+    );
+    expect(htmlOff).toContain(copy.statusSub.desktopPacOverridden);
+    expect(htmlOff).toContain(copy.statusSub.waitingTimeout);
+
+    // С own_full_vpn_active: true — чистое зелёное состояние «Через туннель», без ложных подсказок.
+    const fullSnapshot = { ...baseSnapshot, own_full_vpn_active: true };
+    expect(coverageNeedsAttention(fullSnapshot)).toBe(false);
+    expect(vpnNotice(fullSnapshot)).toBeNull();
+    expect(browserPacStatus(fullSnapshot).pacOverridden).toBe(false);
+    expect(browserPacStatus(fullSnapshot).browsersNeedingRestart).toEqual([]);
+    expect(isUdpQuicBypassClient(fullSnapshot.apps[0], "configured", true)).toBe(false);
+
+    const htmlFull = renderToStaticMarkup(
+      createElement(CoverageAppRow, {
+        app: fullSnapshot.apps[0],
+        snapshot: fullSnapshot,
+        waiting: { "chatgpt-desktop": 0 },
+        now: 120_000,
+        open: false,
+        onToggle: vi.fn(),
+        copiedId: null,
+        onCopy: vi.fn(),
+        onConfirm: vi.fn(),
+        busy: null,
+        onEnable: vi.fn(),
+        onAskDisable: vi.fn(),
+        canControl: false,
+        canRestart: false,
+        restarting: false,
+        onAskRestart: vi.fn(),
+      }),
+    );
+    expect(htmlFull).toContain(copy.status.tunnel);
+    expect(htmlFull).toContain(copy.statusSub.ownFullVpn);
+    expect(htmlFull).not.toContain(copy.statusSub.desktopPacOverridden);
+    expect(htmlFull).not.toContain("UDP/QUIC");
+    expect(htmlFull).not.toContain(copy.statusSub.waitingTimeout);
   });
 });

@@ -6,8 +6,8 @@ use super::ide_scanners::{
 };
 use super::msix::codex_desktop_app_fact;
 use super::types::{
-    AppFact, ConfigFacts, CoverageEnv, CoverageStatus, KNOWN_IDS, Os, PacSource, SystemProbe,
-    Verdict, pac_url_for, steps, steps_of,
+    AppFact, ConfigFacts, CoverageEnv, CoverageStatus, KNOWN_IDS, OWN_FULL_VPN_DETAIL, Os,
+    PacSource, SystemProbe, Verdict, pac_url_for, steps, steps_of,
 };
 use crate::state::CliMode;
 use crate::sysproxy::browser_policies::detect_browser_pac_status_with_confirmed;
@@ -43,6 +43,7 @@ pub(super) fn compute_config_facts(
         browser_pac_policy_active,
         browsers_needing_restart: browser_pac.browsers_needing_restart.clone(),
         browsers_pac_active: browser_pac.browsers_pac_active.clone(),
+        own_full_vpn_active: env.own_full_vpn_active,
     };
 
     // One PAC read serves browsers and desktop apps.
@@ -54,9 +55,21 @@ pub(super) fn compute_config_facts(
     let mut temp_dns_active = false;
     if env.pac_source == PacSource::Services {
         let (vpn_names, temp_dns) = detect_macos_vpn_state(env.platform);
-        facts.vpn_connected = vpn_names;
-        temp_dns_active = temp_dns;
-        facts.system_proxy_effective = gateway.and_then(|g| read_effective_pac(env.platform, g));
+        if env.own_full_vpn_active {
+            // Zastava's own Full VPN tunnel holds the utun interface / temporary DNS; never report
+            // empty top-level `scutil --proxy` or its own temp DNS as a third-party override.
+            facts.vpn_connected = vpn_names
+                .into_iter()
+                .filter(|n| n != "активный туннель (временные DNS)")
+                .collect();
+            temp_dns_active = false;
+            facts.system_proxy_effective = None;
+        } else {
+            facts.vpn_connected = vpn_names;
+            temp_dns_active = temp_dns;
+            facts.system_proxy_effective =
+                gateway.and_then(|g| read_effective_pac(env.platform, g));
+        }
     }
 
     for id in KNOWN_IDS {
@@ -89,7 +102,17 @@ pub(super) fn compute_config_facts(
                 .is_some_and(|k| k != AntigravityKind::Editor);
 
         let (status, manual_steps, detail) = match info.category {
+            "desktop" if env.own_full_vpn_active => (
+                CoverageStatus::Configured,
+                Vec::new(),
+                OWN_FULL_VPN_DETAIL.to_string(),
+            ),
             "desktop" if id == "codex-desktop" => codex_desktop_app_fact(),
+            "browser" if env.own_full_vpn_active && !browser_pac_policy_active => (
+                CoverageStatus::Configured,
+                Vec::new(),
+                OWN_FULL_VPN_DETAIL.to_string(),
+            ),
             "browser" | "desktop" => {
                 if info.category == "browser" && browser_pac_policy_active {
                     let detail = if !facts.browsers_needing_restart.is_empty() {
@@ -150,6 +173,11 @@ pub(super) fn compute_config_facts(
                     }
                 }
             }
+            "ide" if desktop_antigravity && id == "antigravity" && env.own_full_vpn_active => (
+                CoverageStatus::Configured,
+                Vec::new(),
+                OWN_FULL_VPN_DETAIL.to_string(),
+            ),
             "ide" if desktop_antigravity && id == "antigravity" => antigravity_app_fact(
                 env.sysproxy_enabled,
                 facts.system_proxy_effective,
@@ -213,7 +241,8 @@ pub(super) fn compute_config_facts(
                 status,
                 manual_steps,
                 detail,
-                watch_bypass: (id == "antigravity" && desktop_antigravity) || id == "codex-desktop",
+                watch_bypass: !env.own_full_vpn_active
+                    && ((id == "antigravity" && desktop_antigravity) || id == "codex-desktop"),
             },
         );
     }
@@ -235,7 +264,10 @@ pub(crate) fn detect_macos_vpn_state(platform: &dyn Platform) -> (Vec<String>, b
             let enabled: Vec<_> = services.into_iter().filter(|s| s.enabled).collect();
             classify_services(platform, &enabled)
                 .into_iter()
-                .filter(|(_, k)| *k == ServiceKind::Vpn { connected: true })
+                .filter(|(s, k)| {
+                    *k == ServiceKind::Vpn { connected: true }
+                        && !crate::sysproxy::platform::is_own_zastava_vpn_name(&s.name)
+                })
                 .map(|(s, _)| s.name)
                 .collect()
         }

@@ -296,11 +296,36 @@ describe("TunnelServersList & UnifiedServerLibrary UX", () => {
       }),
     );
 
-    expect(multiHtml).toContain("🇬🇧");
-    expect(multiHtml).toContain("🇳🇱");
+    expect(multiHtml).toContain('data-country="GB"');
+    expect(multiHtml).toContain('data-country="NL"');
+    expect(multiHtml).not.toContain("🇬🇧");
+    expect(multiHtml).not.toContain("🇳🇱");
     expect(multiHtml).toContain("42 мс");
     expect(multiHtml).toContain("недоступен");
     expect(multiHtml).toContain(copy.servers.pingBtn);
+
+    const flaggedHtml = renderToStaticMarkup(
+      createElement(TunnelServersList, {
+        hasProfile: true,
+        profileName: "Flags",
+        nodes: [
+          { name: "🇺🇸 Застава | США", protocol: "VLESS", country_code: "US", delay_ms: 95, alive: true, is_backup: false },
+        ],
+        activeNode: "🇺🇸 Застава | США",
+        failoverPolicy: "manual",
+        isRunning: true,
+        sourceUrlPresent: false,
+        busyNode: false,
+        busyPing: false,
+        busyRefresh: false,
+        onSelectNode: vi.fn(),
+        onPingNodes: vi.fn(),
+        onRefreshSubscription: vi.fn(),
+      }),
+    );
+    expect(flaggedHtml).toContain('data-country="US"');
+    expect(flaggedHtml).toContain('<span class="zt-server__name">Застава | США</span>');
+    expect(flaggedHtml).not.toContain('<span class="zt-server__name">🇺🇸');
 
     const sixNodes: TunnelNodeDto[] = Array.from({ length: 6 }, (_, i) => ({
       name: `Сервер ${i + 1}`,
@@ -492,5 +517,27 @@ describe("TunnelServersList & UnifiedServerLibrary UX", () => {
     expect(bound.provider_nodes?.anthropic).toBe("Великобритания · Лондон");
     const cleared = await setProviderTunnelNode("anthropic", null);
     expect(cleared.provider_nodes?.anthropic).toBeUndefined();
+  });
+
+  it("useCoreTunnelCard передаёт dedupKey во все error onToast вызовы", async () => {
+    tauriMocks.isTauri = true;
+    const onToast = vi.fn();
+    const base = makeStatus({ state: "running", active_node: "NL1", profile_id: "p1", node_count: 1 });
+    tauriMocks.call.mockRejectedValue(new Error("strict IP pinning excluded all available tunnel nodes"));
+
+    let ctrl!: ReturnType<typeof useCoreTunnelCard>;
+    hookRuntime.mount(() => {
+      ctrl = useCoreTunnelCard({ initialStatus: base, onToast });
+    });
+
+    await ctrl.handlePingNodes();
+    await ctrl.handlePingNodes();
+    expect(onToast).toHaveBeenCalledTimes(2);
+    const call1 = onToast.mock.calls[0];
+    const call2 = onToast.mock.calls[1];
+    expect(call1[2]).toBe("error");
+    expect(typeof call1[4]).toBe("string");
+    expect(call1[4]).toContain("tunnel-error:");
+    expect(call1[4]).toBe(call2[4]);
   });
 });

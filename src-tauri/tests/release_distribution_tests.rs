@@ -302,6 +302,18 @@ fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
     assert!(swift.contains("ipv4.excludedRoutes = excludedV4"));
     assert!(swift.contains("isLoopbackIPv4(route.destinationAddress)"));
     assert!(swift.contains("isLoopbackIPv6(route.destinationAddress)"));
+    assert!(swift.contains("isFakeIPv4(route.destinationAddress)"));
+    assert!(swift.contains("0xFFFE_0000"));
+    assert!(swift.contains("0xC612_0000"));
+    assert!(swift.contains("import os"));
+    assert!(swift.contains(
+        "os.Logger(subsystem: \"io.zastava.desktop.packet-tunnel\", category: \"tunnel\")"
+    ));
+    assert!(swift.contains("privacy: .public"));
+    assert!(
+        !swift.contains("NSLog("),
+        "PacketTunnelProvider.swift must use os.Logger instead of NSLog"
+    );
 
     let mandatory_v4_start = swift
         .find("private static let mandatoryExcludedCidrs")
@@ -349,6 +361,23 @@ fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
     assert!(ne_host_swift.contains("sendProviderMessage"));
     assert!(ne_host_swift.contains("proto.serverAddress = \"198.19.0.2\""));
     assert!(!ne_host_swift.contains("proto.serverAddress = \"127.0.0.1\""));
+    assert!(ne_host_swift.contains("existingProto?.providerBundleIdentifier != kSysextBundleID"));
+    assert!(ne_host_swift.contains("existingProto?.serverAddress != \"198.19.0.2\""));
+    assert!(ne_host_swift.contains("existingProto?.excludeLocalNetworks != true"));
+    assert!(ne_host_swift.contains("existingProto?.excludeAPNs == true"));
+    assert!(ne_host_swift.contains("manager.localizedDescription != kTunnelDescription"));
+    assert!(ne_host_swift.contains("!manager.isEnabled"));
+    assert!(ne_host_swift.contains("if !needsSave {"));
+    assert!(ne_host_swift.contains("import os"));
+    assert!(
+        ne_host_swift
+            .contains("os.Logger(subsystem: \"io.zastava.desktop.ne-host\", category: \"host\")")
+    );
+    assert!(ne_host_swift.contains("privacy: .public"));
+    assert!(
+        !ne_host_swift.contains("NSLog("),
+        "ZastavaNeHost/main.swift must use os.Logger instead of NSLog"
+    );
     assert!(!ne_host_swift.contains("catch {}"));
     assert!(ne_host_swift.contains("io.zastava.desktop.packet-tunnel"));
     assert!(ne_host_swift.contains("zastava_ne_request_json"));

@@ -73,7 +73,7 @@ pub fn check_dns_leak_with(
             "Проверка DNS-резолверов не выполнена: на этой системе список DNS-серверов ОС не читается.",
             UnknownReason::UnsupportedOs,
         ),
-        Err(SystemReadError::Failed) => CheckResult::unknown(
+        Err(SystemReadError::Failed | SystemReadError::NotFound) => CheckResult::unknown(
             "DNS_RESOLVERS_UNREADABLE",
             "Проверка DNS-резолверов не выполнена: список DNS-серверов ОС не удалось прочитать.",
             UnknownReason::InternalError,
@@ -297,10 +297,17 @@ pub(super) fn resolve_dns_verdict(
         Some(exit) => format!("страна совпадает со страной выхода ({exit})"),
         None => "страну выхода сравнить не с чем".to_string(),
     };
+    let region_note = if country == "RU" {
+        "страна резолвера — РФ"
+    } else if crate::sanctions::is_sanctioned_or_blocked_country(country) {
+        "страна резолвера в списке ограничений"
+    } else {
+        "не РФ"
+    };
     CheckResult::ok(
         "DNS_CLEAN",
         format!(
-            "Ваши DNS-запросы видит резолвер {ip} в {country}: не РФ, {compared}. Настройки DNS ОС (справочно): {config_note}. {caveat}"
+            "Ваши DNS-запросы видит резолвер {ip} в {country}: {region_note}, {compared}. Настройки DNS ОС (справочно): {config_note}. {caveat}"
         ),
     )
     .with_measured_via(MEASURED_VIA)

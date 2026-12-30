@@ -1,3 +1,5 @@
+import { browserListSummary } from "../../lib/platform";
+
 export const providers = {
   anthropic: { name: "Claude", domains: "claude.ai · api.anthropic.com" },
   openai: { name: "ChatGPT", domains: "chatgpt.com · openai.com · vscode.dev" },
@@ -98,7 +100,7 @@ export const overview = {
     tooltipText:
       "Оба пункта используют общий системный прокси Заставы. Переключение любого из них включает или выключает защиту сразу для браузеров и десктопных приложений (а при выключении снимает и защиту редакторов и терминала).",
   },
-  browsers: { title: "Браузеры", sub: "Chrome, Safari, Arc, Edge, Яндекс" },
+  browsers: { title: "Браузеры", sub: browserListSummary() },
   desktopApps: { title: "Десктопные приложения", sub: "Claude Desktop, ChatGPT Desktop" },
   editors: { title: "Редакторы и терминал", sub: "Antigravity, Cursor, VS Code, Windsurf, Claude Code, Gemini CLI, OpenCode" },
   stats: {

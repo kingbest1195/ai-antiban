@@ -154,7 +154,10 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const balance = useOverviewColumnBalance({ compact, attnCount: adviceItems.length, showWeek: true, showStar, showQuota: true, feedCardRef, adviceCardRef });
 
   const activeTunnelNode = isTunnelStatusActive(tunnelStatus) ? findTunnelNodeDetails(tunnelStatus) : null;
-  const countryCode = activeTunnelNode?.countryCode || (activeReport?.telemetry?.country_code ?? null);
+  // Флаг/страна для currentIp ВСЕГДА определяются по реальной стране IP из отчёта,
+  // а не по стране выбранного узла туннеля (иначе при утечке RU-IP покажется флаг США).
+  const detectedCountry = activeReport?.telemetry?.country_code?.trim() || null;
+  const countryCode = detectedCountry || activeTunnelNode?.countryCode || null;
   const countryName = countryCode ? formatCountryWithCode(countryCode) : null;
   const disabledSet = new Set((state?.disabled_providers ?? []).map((p) => p.toLowerCase()));
   const blockedProviders = Array.from(new Set([...(state?.blocked_providers ?? []), ...(props.guardPauseStatus?.blocked_providers ?? [])]))

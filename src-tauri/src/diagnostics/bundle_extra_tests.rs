@@ -137,3 +137,50 @@ fn windows_os_version_formatting_and_snapshot_extraction() {
         None
     );
 }
+
+#[test]
+fn mihomo_wintun_log_tail_is_sanitized_and_serde_compatible() {
+    assert_eq!(sanitize_mihomo_wintun_log_tail(None), None);
+    assert_eq!(
+        sanitize_mihomo_wintun_log_tail(Some("   \n\t ".into())),
+        None
+    );
+    let cleaned = sanitize_mihomo_wintun_log_tail(Some(
+        "level=error msg=\"dial 203.0.113.9:443 failed\"".into(),
+    ))
+    .expect("tail");
+    assert!(!cleaned.contains("203.0.113.9"), "{cleaned}");
+
+    let data = state::AppStateData::default();
+    let stats = state::GatewayStatsSnapshot {
+        protected_ai_requests: 0,
+        intercepted_leaks: 0,
+        direct_bypassed_requests: 0,
+        active_ai_tunnels: 0,
+        uptime_seconds: 1,
+        last_protected_host: None,
+        recent_events: Vec::new(),
+    };
+    let platform = FakePlatform::new();
+    let mut bundle = build_sanitized_diagnostic_bundle_with_platform(
+        &data,
+        &stats,
+        &HashMap::new(),
+        false,
+        false,
+        8899,
+        None,
+        &[],
+        &platform,
+    );
+    assert_eq!(bundle.mihomo_wintun_log_tail, None);
+    let json_without = serde_json::to_value(&bundle).unwrap();
+    assert!(json_without.get("mihomo_wintun_log_tail").is_none());
+    let legacy: DiagnosticBundle = serde_json::from_value(json_without).unwrap();
+    assert_eq!(legacy.mihomo_wintun_log_tail, None);
+
+    bundle.mihomo_wintun_log_tail = Some(cleaned.clone());
+    let roundtrip: DiagnosticBundle =
+        serde_json::from_value(serde_json::to_value(&bundle).unwrap()).unwrap();
+    assert_eq!(roundtrip.mihomo_wintun_log_tail, Some(cleaned));
+}

@@ -233,8 +233,13 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
         onToast: vi.fn(),
       }),
     );
+    const visibleFullHtml = fullHtml.replace(/<pre class="zc-support-pre"[^>]*>[\s\S]*?<\/pre>/g, "");
     expect(fullHtml).toContain("Весь зарубежный трафик идёт через этот сервер. Банки, Госуслуги и РФ-сайты идут напрямую.");
     expect(fullHtml).not.toContain("ИИ видят вас здесь. Соединение защищено.");
+    expect(fullHtml).toContain("Системный туннель");
+    expect(visibleFullHtml).not.toContain("tun_gated");
+    expect(visibleFullHtml).not.toContain("mixed_port_sidecar");
+    expect(visibleFullHtml).not.toContain("pac_compat");
 
     const degradedHtml = renderToStaticMarkup(
       createElement(ConnectV4Screen, {
@@ -264,7 +269,12 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
         onToast: vi.fn(),
       }),
     );
+    const visibleDegradedHtml = degradedHtml.replace(/<pre class="zc-support-pre"[^>]*>[\s\S]*?<\/pre>/g, "");
     expect(degradedHtml).toContain("ИИ видят вас здесь. Соединение защищено.");
+    expect(degradedHtml).toContain("Локальный шлюз");
+    expect(visibleDegradedHtml).not.toContain("mixed_port_sidecar");
+    expect(visibleDegradedHtml).not.toContain("tun_gated");
+    expect(visibleDegradedHtml).not.toContain("pac_compat");
   });
 
   it("SubscriptionGroupCard: 2-клик «Удалить?» (1-й клик не удаляет, 2-й удаляет), «Проверить» вместо «Пинг» и SVG-флаги", () => {
@@ -384,7 +394,7 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
     expect((await hook.handleSubmitRouteOrPro("zastava://eyJ2IjoxfQ==", "all")).ok).toBe(true);
   });
 
-  it("v5.1.2: ConnectV4Screen скрывает mixed_port_sidecar при остановленном туннеле и «Поверх вашего VPN» при RU без VPN", () => {
+  it("v5.1.2: ConnectV4Screen никогда не рендерит сырые enum backend (mixed_port_sidecar/tun_gated/pac_compat) и скрывает «Поверх вашего VPN» при RU без VPN", () => {
     const emptySnapshot: RoutesSnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] };
     const html = renderToStaticMarkup(
       createElement(ConnectV4Screen, {
@@ -412,8 +422,11 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
         onToast: vi.fn(),
       }),
     );
+    const visibleHtml = html.replace(/<pre class="zc-support-pre"[^>]*>[\s\S]*?<\/pre>/g, "");
+    expect(visibleHtml).not.toContain("mixed_port_sidecar");
+    expect(visibleHtml).not.toContain("tun_gated");
+    expect(visibleHtml).not.toContain("pac_compat");
     const heroTagsMatch = html.match(/<div class="zc-hero__tags">[\s\S]*?<\/div>/);
-    expect(heroTagsMatch?.[0] ?? "").not.toContain("mixed_port_sidecar");
     expect(heroTagsMatch?.[0] ?? "").not.toContain("Поверх вашего VPN");
     expect(heroTagsMatch?.[0] ?? "").toContain(">Готово<");
     expect(html).not.toContain("Застава следит за IP поверх вашего VPN.");

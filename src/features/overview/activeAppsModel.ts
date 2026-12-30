@@ -38,17 +38,23 @@ function classifyRunningApp(
   const reopenHint = app.needs_reopen_hint?.trim() || null;
   const directByMode = isDirectByMode(app, snapshot?.cli_mode);
   const systemVpnAdvisory = isSystemVpnAdvisoryApp(app);
+  const ownFullVpnActive = snapshot?.own_full_vpn_active === true;
 
   let pillStatus: ActiveAppPillStatus;
   let tone: ActiveAppPillTone;
   let rank: number;
   let statusLabel: string;
 
-  if (app.bypass_suspected) {
+  if (app.bypass_suspected && !ownFullVpnActive) {
     pillStatus = "bypass_suspected";
     tone = "danger";
     rank = 0;
     statusLabel = "Возможен обход";
+  } else if (ownFullVpnActive && !directByMode && !systemVpnAdvisory && app.status !== "off") {
+    pillStatus = "protected";
+    tone = "ok";
+    rank = 5;
+    statusLabel = app.status === "confirmed" ? "Под защитой" : "Через туннель";
   } else if (reopenHint) {
     pillStatus = "needs_reopen";
     tone = "warn";

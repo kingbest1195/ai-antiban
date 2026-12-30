@@ -499,3 +499,95 @@ fn direct_vpn_compat_hint_only_fires_in_direct_mode_without_split_tunnel_when_re
     );
     assert!(!snap_online.direct_vpn_compat_hint);
 }
+
+#[test]
+fn own_full_vpn_active_suppresses_pac_override_and_bypass_while_false_preserves_them() {
+    let rig = Rig::new();
+    rig.fs
+        .create_private_dir_all(Path::new("/Applications/ChatGPT.app"))
+        .unwrap();
+    rig.fs
+        .create_private_dir_all(Path::new("/Applications/Codex.app"))
+        .unwrap();
+    rig.fs
+        .create_private_dir_all(Path::new("/Applications/Antigravity.app"))
+        .unwrap();
+    rig.platform.add_service(Rig::wifi());
+    rig.platform.set_effective_pac(None, false);
+    // Zastava's own NE service + a real temp DNS flag.
+    rig.platform
+        .add_service(ServiceId::new("utun7", "Zastava", "Zastava"));
+    rig.platform.set_vpn_connection("Zastava", true);
+    rig.platform.set_temp_dns(true);
+
+    let scanner = Arc::new(|_os: Os| {
+        vec![
+            RunningProcessSample {
+                pid: 101,
+                exe_path: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT".to_string(),
+                started_at_ms: Some(1_000),
+            },
+            RunningProcessSample {
+                pid: 102,
+                exe_path: "/Applications/Codex.app/Contents/MacOS/Codex".to_string(),
+                started_at_ms: Some(1_000),
+            },
+            RunningProcessSample {
+                pid: 103,
+                exe_path: "/Applications/Antigravity.app/Contents/MacOS/Antigravity".to_string(),
+                started_at_ms: Some(1_000),
+            },
+        ]
+    });
+    let (_, clock) = clock_at(10_000_000);
+    let t = CoverageTracker::with_process_scanner(clock, FakeProbe::failing(), Os::Macos, scanner);
+    t.set_gateway_addr(gw(8899));
+
+    // When own_full_vpn_active == false, protection checks remain 100% strict.
+    let snap_off = t.snapshot(
+        &rig.env_with_full_vpn(PacSource::Services, false, false),
+        true,
+    );
+    assert!(!snap_off.own_full_vpn_active);
+    assert_eq!(snap_off.system_proxy_effective, Some(false));
+    assert!(
+        !snap_off
+            .vpn_connected
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case("zastava")),
+        "Zastava NE service must never be reported as third-party VPN: {:?}",
+        snap_off.vpn_connected
+    );
+    assert!(app(&snap_off, "chatgpt-desktop").bypass_suspected);
+    assert!(app(&snap_off, "codex-desktop").bypass_suspected);
+    assert!(app(&snap_off, "antigravity").bypass_suspected);
+
+    // When own_full_vpn_active == true, empty scutil --proxy and 0 gateway hits do not alarm.
+    let snap_full = t.snapshot(
+        &rig.env_with_full_vpn(PacSource::Services, false, true),
+        true,
+    );
+    assert!(snap_full.own_full_vpn_active);
+    assert_eq!(snap_full.system_proxy_effective, None);
+    assert!(
+        snap_full.vpn_connected.is_empty(),
+        "own Full VPN temp DNS/NE must not show as third-party VPN: {:?}",
+        snap_full.vpn_connected
+    );
+    for id in ["chatgpt-desktop", "codex-desktop", "antigravity"] {
+        let item = app(&snap_full, id);
+        assert_eq!(item.status, CoverageStatus::Configured, "{id}");
+        assert!(!item.bypass_suspected, "{id}");
+        assert_eq!(item.detail, OWN_FULL_VPN_DETAIL, "{id}");
+    }
+    // Live traffic still upgrades Configured -> Confirmed.
+    t.record_hit("ChatGPT", None);
+    let snap_hit = t.snapshot(
+        &rig.env_with_full_vpn(PacSource::Services, false, true),
+        false,
+    );
+    assert_eq!(
+        app(&snap_hit, "chatgpt-desktop").status,
+        CoverageStatus::Confirmed
+    );
+}

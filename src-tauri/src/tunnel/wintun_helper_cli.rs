@@ -182,7 +182,8 @@ pub fn run_tunnel_helper_with_hashes(
 ) -> Result<(), TunnelError> {
     let secret = std::fs::read_to_string(&args.secret_file)?;
     let _ = std::fs::remove_file(&args.secret_file);
-    if secret.trim().is_empty() {
+    let secret = secret.trim().to_string();
+    if secret.is_empty() {
         return Err(TunnelError::InvalidConfig(
             "tunnel-helper secret file is empty".to_string(),
         ));
@@ -213,6 +214,8 @@ pub fn run_tunnel_helper_with_hashes(
     journal.record_dns_override("wintun")?;
 
     let runtime_dir = args.config.parent().unwrap_or_else(|| Path::new("."));
+    super::wintun_helper_ops::remove_cache_db_best_effort(runtime_dir);
+    let (stdout_stdio, stderr_stdio) = super::wintun_helper_ops::open_mihomo_log_stdio(runtime_dir);
     let mut cmd = std::process::Command::new(&args.mihomo);
     if let Some(mihomo_dir) = args
         .mihomo
@@ -229,8 +232,8 @@ pub fn run_tunnel_helper_with_hashes(
         &args.config.to_string_lossy(),
     ])
     .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
+    .stdout(stdout_stdio)
+    .stderr(stderr_stdio);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -258,21 +261,24 @@ pub fn run_tunnel_helper_with_hashes(
     }
 
     let stop_flag = stop_flag_path_from_pid_file(&args.pid_file);
+    let graceful_shutdown = |child: &mut std::process::Child| {
+        if super::clash_api::patch_tun_enabled_sync(args.controller_port, &secret, false).is_ok() {
+            std::thread::sleep(super::wintun_helper_ops::TUN_DISABLE_SETTLE_DELAY);
+        }
+        super::wintun_helper_ops::wait_or_terminate_child(
+            child,
+            super::wintun_helper_ops::HELPER_GRACEFUL_STOP_TIMEOUT,
+        );
+    };
     loop {
         if stop_flag.exists() {
-            super::wintun_helper_ops::wait_or_terminate_child(
-                &mut child,
-                super::wintun_helper_ops::HELPER_GRACEFUL_STOP_TIMEOUT,
-            );
+            graceful_shutdown(&mut child);
             break;
         }
         if let Some(ppid) = args.parent_pid
             && !is_parent_process_alive(ppid)
         {
-            super::wintun_helper_ops::wait_or_terminate_child(
-                &mut child,
-                super::wintun_helper_ops::HELPER_GRACEFUL_STOP_TIMEOUT,
-            );
+            graceful_shutdown(&mut child);
             break;
         }
         match child.try_wait() {
@@ -282,6 +288,7 @@ pub fn run_tunnel_helper_with_hashes(
     }
 
     let rollback_res = journal.rollback();
+    super::wintun_helper_ops::remove_cache_db_best_effort(runtime_dir);
     let _ = std::fs::remove_file(args.pid_file.with_extension("pid.tmp"));
     let _ = std::fs::remove_file(&args.pid_file);
     let _ = std::fs::remove_file(&stop_flag);
@@ -321,6 +328,7 @@ pub(super) async fn cleanup_failed_start(
         let _ = tokio::fs::remove_file(sp).await;
     }
     let _ = core.dns_journal.rollback();
+    super::wintun_helper_ops::remove_cache_db_best_effort(&core.runtime_dir);
     let _ = tokio::fs::remove_file(config_path).await;
 }
 

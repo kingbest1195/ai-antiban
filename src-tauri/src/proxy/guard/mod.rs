@@ -33,6 +33,7 @@ mod gates;
 mod handover;
 mod killswitch;
 mod orchestrator;
+mod orchestrator_audit;
 mod policy;
 mod probe_apply;
 mod probe_changed;
@@ -60,6 +61,7 @@ pub use fingerprint_os::{UtunDebounceState, stabilize_non_default_utun_for_test}
 #[cfg(any(test, feature = "test-support"))]
 pub use fingerprint_win::{WinIfaceDebounceState, stabilize_windows_interfaces_for_test};
 pub use killswitch::{gate_closed, shutdown_aborted, wait_open};
+pub use orchestrator::resolve_effective_upstream_key;
 pub(crate) use policy::{
     effective_tray_report, is_ip_pinned_for_state, is_report_pinned_travel_only,
     report_allowed_for_state, report_no_critical_and_geo_ok, should_hold_ai_studio_session,

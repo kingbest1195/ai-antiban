@@ -13,6 +13,7 @@ use super::responses::send_forbidden;
 
 const SAFE_EXACT_OR_SUBDOMAIN: &[&str] = &[
     "browser-intake-datadoghq.com",
+    "browser-intake-us5-datadoghq.com",
     "http-intake.logs.datadoghq.com",
     "api.segment.io",
     "api.honeycomb.io",

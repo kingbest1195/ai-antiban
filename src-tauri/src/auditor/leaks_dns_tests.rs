@@ -152,3 +152,31 @@ fn bug3_via_zastava_key_dns_preconditions_enforced() {
         (CheckStatus::Warning, "DNS_YANDEX_LEAK")
     );
 }
+
+#[test]
+fn dns_clean_never_claims_not_rf_for_ru_or_sanctioned_country() {
+    let ru = evaluate_dns_resolver(config_ok(), &located("77.88.8.8", "RU"), "RU");
+    assert_eq!(ru.code, "DNS_CLEAN");
+    assert!(
+        !ru.message.contains("не РФ"),
+        "RU resolver must never claim 'не РФ': {}",
+        ru.message
+    );
+    assert!(ru.message.contains("РФ"), "{}", ru.message);
+
+    let ir = evaluate_dns_resolver(config_ok(), &located("185.143.232.1", "IR"), "IR");
+    assert_eq!(ir.code, "DNS_CLEAN");
+    assert!(
+        !ir.message.contains("не РФ"),
+        "IR resolver must never claim 'не РФ': {}",
+        ir.message
+    );
+
+    let us = evaluate_dns_resolver(config_ok(), &located("9.9.9.9", "US"), "US");
+    assert_eq!(us.code, "DNS_CLEAN");
+    assert!(
+        us.message.contains("не РФ"),
+        "US resolver should state 'не РФ': {}",
+        us.message
+    );
+}

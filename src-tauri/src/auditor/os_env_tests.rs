@@ -409,6 +409,85 @@ fn location_windows_branches() {
     );
 }
 
+#[test]
+fn location_windows_missing_keys_default_and_fallback_to_hkcu() {
+    use crate::auditor::seams::map_win_location_consent_read;
+
+    assert_eq!(
+        map_win_location_consent_read(Ok(Some("Allow".to_string()))),
+        Ok("Allow".to_string())
+    );
+    assert_eq!(
+        map_win_location_consent_read(Ok(None)),
+        Err(SystemReadError::NotFound)
+    );
+    assert_eq!(
+        map_win_location_consent_read(Err("Win32 error 5".to_string())),
+        Err(SystemReadError::Failed)
+    );
+
+    // Win11 Home 26H2: both HKLM and HKCU absent -> informational NotApplicable (not InternalError).
+    let both_missing = FakeSystem {
+        consent_machine: Err(SystemReadError::NotFound),
+        consent_user: Err(SystemReadError::NotFound),
+        ..sys()
+    };
+    let r = check_os_location_services_with(&both_missing);
+    assert!(r.is_not_applicable(), "{r:?}");
+    assert_eq!(r.code, "OS_LOCATION_NOT_APPLICABLE");
+    assert_ne!(r.code, "OS_LOCATION_UNREADABLE");
+
+    // HKLM absent + HKCU = Deny -> OS_LOCATION_SAFE.
+    let hkcu_deny = FakeSystem {
+        consent_machine: Err(SystemReadError::NotFound),
+        consent_user: Ok("Deny".to_string()),
+        ..sys()
+    };
+    let r = check_os_location_services_with(&hkcu_deny);
+    assert_eq!(
+        (r.status, r.code.as_str()),
+        (CheckStatus::Ok, "OS_LOCATION_SAFE")
+    );
+
+    // HKLM absent + HKCU = Allow -> still warns!
+    let hkcu_allow = FakeSystem {
+        consent_machine: Err(SystemReadError::NotFound),
+        consent_user: Ok("Allow".to_string()),
+        ..sys()
+    };
+    let r = check_os_location_services_with(&hkcu_allow);
+    assert_eq!(
+        (r.status, r.code.as_str()),
+        (CheckStatus::Warning, "OS_LOCATION_ENABLED")
+    );
+
+    // HKLM absent + HKCU access denied -> OS_LOCATION_UNREADABLE.
+    let hkcu_err = FakeSystem {
+        consent_machine: Err(SystemReadError::NotFound),
+        consent_user: Err(SystemReadError::Failed),
+        ..sys()
+    };
+    let r = check_os_location_services_with(&hkcu_err);
+    assert_eq!(
+        (r.status, r.code.as_str(), r.reason),
+        (
+            CheckStatus::Unknown,
+            "OS_LOCATION_UNREADABLE",
+            Some(UnknownReason::InternalError)
+        )
+    );
+
+    // HKLM = Allow + HKCU absent -> NotApplicable default.
+    let allow_missing_user = FakeSystem {
+        consent_machine: Ok("Allow".to_string()),
+        consent_user: Err(SystemReadError::NotFound),
+        ..sys()
+    };
+    let r = check_os_location_services_with(&allow_missing_user);
+    assert!(r.is_not_applicable(), "{r:?}");
+    assert_eq!(r.code, "OS_LOCATION_NOT_APPLICABLE");
+}
+
 // ---- time zone / locale switch (independent of the proxy protection) ----
 
 fn ru_host(sync: bool) -> FakeSystem {

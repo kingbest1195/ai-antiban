@@ -113,5 +113,19 @@ export function CoverageVpnBanner({
     );
   }
 
-  return null;
+  return (
+    <div className="zs-cov__vpn zs-banner__actions" data-testid="coverage-browser-bind-row">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={linkingBrowsers || relaunchingBrowsers || checking}
+        onClick={onLinkBrowsers}
+        data-testid="coverage-relink-browsers-btn"
+      >
+        {linkingBrowsers
+          ? copy.vpn.actions.relinkingBrowsers
+          : copy.vpn.actions.relinkBrowsers}
+      </Button>
+    </div>
+  );
 }

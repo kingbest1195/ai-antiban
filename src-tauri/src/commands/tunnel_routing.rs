@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tauri::Emitter;
 
 use super::AppContext;
+use super::tunnel::tunnel_pinning::format_tunnel_error_ru;
 use super::tunnel::{
     TunnelRuntime, build_tunnel_config, global_tunnel_runtime_for, hydrate_profile_if_needed,
     refresh_and_emit_status_for_app,
@@ -61,7 +62,7 @@ async fn reload_active_tunnel_if_needed(
         .backend()
         .status()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_tunnel_error_ru(&e))?;
     let data = state.get_data().await;
     let should_reload = st.state == TunnelLifecycleState::Running
         && data.v50.transport_mode != CoreTunnelTransportMode::PacCompat
@@ -72,7 +73,7 @@ async fn reload_active_tunnel_if_needed(
             .backend()
             .reload(&cfg)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format_tunnel_error_ru(&e))?;
     }
     Ok(())
 }

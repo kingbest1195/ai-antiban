@@ -69,6 +69,9 @@ impl TunnelProcessLauncher for DefaultSidecarLauncher {
         runtime_dir: &Path,
         config_path: &Path,
     ) -> Result<Option<Child>, TunnelError> {
+        super::wintun_helper_ops::remove_cache_db_best_effort(runtime_dir);
+        let (stdout_stdio, stderr_stdio) =
+            super::wintun_helper_ops::open_mihomo_log_stdio(runtime_dir);
         let mut cmd = Command::new(binary_path);
         cmd.args([
             "-d",
@@ -77,8 +80,8 @@ impl TunnelProcessLauncher for DefaultSidecarLauncher {
             &config_path.to_string_lossy(),
         ])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(stdout_stdio)
+        .stderr(stderr_stdio)
         .kill_on_drop(true);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x0800_0000);

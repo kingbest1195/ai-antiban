@@ -45,12 +45,20 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
         },
     );
     let v = &compiled.value;
+    assert_eq!(v["ipv6"], false);
     assert_eq!(v["tcp-concurrent"], true);
     assert_eq!(v["keep-alive-interval"], 15);
     assert_eq!(v["unified-delay"], true);
-    assert_eq!(v["find-process-mode"], "strict");
+    assert_eq!(
+        v["find-process-mode"],
+        if cfg!(target_os = "macos") {
+            "off"
+        } else {
+            "strict"
+        }
+    );
     assert_eq!(v["profile"]["store-selected"], false);
-    assert_eq!(v["profile"]["store-fake-ip"], true);
+    assert_eq!(v["profile"]["store-fake-ip"], false);
     assert_eq!(v["sniffer"]["enable"], true);
     assert_eq!(v["sniffer"]["override-destination"], false);
     assert_eq!(v["sniffer"]["sniff"]["HTTP"]["override-destination"], false);
@@ -67,7 +75,7 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
     assert_eq!(v["dns"]["respect-rules"], true);
     assert_eq!(
         v["dns"]["default-nameserver"],
-        serde_json::json!(["77.88.8.8", "1.1.1.1", "8.8.8.8"])
+        serde_json::json!(["77.88.8.8", "8.8.8.8"])
     );
     assert_eq!(
         v["dns"]["direct-nameserver"],
@@ -379,5 +387,50 @@ fn proxy_server_domains_in_fake_ip_filter_and_dns_bootstrap_avoids_1111_collisio
             main_ns.iter().all(|s| !s.contains('#')),
             "main nameserver must NOT be bound to #en0: {main_ns:?}"
         );
+    }
+}
+
+#[test]
+fn wintun_log_capture_truncation_tail_and_cache_db_cleanup() {
+    use super::wintun_helper_ops::{
+        mihomo_wintun_log_path, open_mihomo_log_stdio, read_mihomo_wintun_log_tail_in,
+        remove_cache_db_best_effort,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache.db");
+    std::fs::write(&cache, b"stale-fake-ip").unwrap();
+    remove_cache_db_best_effort(dir.path());
+    assert!(!cache.exists());
+
+    let log_path = mihomo_wintun_log_path(dir.path());
+    std::fs::write(&log_path, b"old launch log line\n").unwrap();
+    assert!(
+        open_mihomo_log_stdio(dir.path())
+            .0
+            .eq_debug_or_exists(&log_path)
+    );
+    assert_eq!(std::fs::read(&log_path).unwrap().len(), 0);
+    assert_eq!(read_mihomo_wintun_log_tail_in(dir.path(), 64), None);
+
+    std::fs::write(&log_path, b"0123456789abcdef").unwrap();
+    assert_eq!(
+        read_mihomo_wintun_log_tail_in(dir.path(), 6).as_deref(),
+        Some("abcdef")
+    );
+    assert_eq!(
+        read_mihomo_wintun_log_tail_in(dir.path(), 100).as_deref(),
+        Some("0123456789abcdef")
+    );
+    assert_eq!(read_mihomo_wintun_log_tail_in(dir.path(), 0), None);
+}
+
+trait StdioCheckExt {
+    fn eq_debug_or_exists(self, path: &std::path::Path) -> bool;
+}
+impl StdioCheckExt for std::process::Stdio {
+    fn eq_debug_or_exists(self, path: &std::path::Path) -> bool {
+        drop(self);
+        path.is_file()
     }
 }

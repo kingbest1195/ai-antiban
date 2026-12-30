@@ -5,36 +5,24 @@ import type {
   RiskReport,
   RouteUnavailablePayload,
 } from "../../types";
-import { resolvePinnedIp } from "../../shared/lib/format";
 import type { FloodTone, MascotMoodV51, OverviewHeroState } from "../shell-v4/types";
 import type { MascotState } from "../mascot";
+import {
+  SANCTIONED_OR_BLOCKED_COUNTRIES,
+  formatCooldownRemaining,
+  hasBlockingIncompleteCheck,
+  isSanctionedOrBlockedCountry,
+  normalizeIsoCountry,
+  resolveIsPinnedIpMatch,
+} from "./overviewVerdictHelpers";
 
-/** Список санкционных и гео-заблокированных стран (как в `src-tauri/src/core/sanctions.rs`). */
-export const SANCTIONED_OR_BLOCKED_COUNTRIES: ReadonlySet<string> = new Set([
-  "RU",
-  "BY",
-  "IR",
-  "KP",
-  "SY",
-  "CU",
-  "HK",
-  "CN",
-  "MO",
-]);
-
-/** Проверяет, входит ли 2-буквенный ISO-код страны в санкционный/заблокированный список. */
-export function isSanctionedOrBlockedCountry(code?: string | null): boolean {
-  if (!code) return false;
-  const normalized = code.trim().toUpperCase();
-  return SANCTIONED_OR_BLOCKED_COUNTRIES.has(normalized);
-}
-
-export function normalizeIsoCountry(code?: string | null): string | null {
-  if (!code) return null;
-  const trimmed = code.trim().toUpperCase();
-  if (!trimmed || trimmed === "--" || trimmed === "—") return null;
-  return /^[A-Z]{2}$/.test(trimmed) ? trimmed : null;
-}
+export {
+  SANCTIONED_OR_BLOCKED_COUNTRIES,
+  formatCooldownRemaining,
+  isSanctionedOrBlockedCountry,
+  normalizeIsoCountry,
+  resolveIsPinnedIpMatch,
+};
 
 export type UnifiedVerdictKind =
   | "stopped"
@@ -48,38 +36,6 @@ export type UnifiedVerdictKind =
   | "cool"
   | "partial"
   | "on";
-
-/** Определяет, совпадает ли текущий IP с закреплённым IP для активного провайдера/профиля. */
-export function resolveIsPinnedIpMatch(
-  state: AppStateData | null | undefined,
-  activeReport: RiskReport | null | undefined,
-  currentIp?: string | null,
-): boolean {
-  const pinnedIp = (
-    resolvePinnedIp(state, activeReport?.provider) ??
-    resolvePinnedIp(state) ??
-    ""
-  ).trim();
-  const actualIp = (activeReport?.telemetry?.ip || currentIp || "").trim();
-  if (!pinnedIp || pinnedIp === "--" || pinnedIp === "—") return false;
-  if (!actualIp || actualIp === "--" || actualIp === "—") return false;
-  return pinnedIp === actualIp;
-}
-
-/** Компактный русский формат оставшегося времени охлаждения (`3 ч 42 мин`, `18 мин`, `45 с`). */
-export function formatCooldownRemaining(totalSeconds: number): string {
-  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "";
-  const sec = Math.floor(totalSeconds);
-  const hours = Math.floor(sec / 3600);
-  const minutes = Math.floor((sec % 3600) / 60);
-  if (hours > 0) {
-    return minutes > 0 ? `${hours} ч ${minutes} мин` : `${hours} ч`;
-  }
-  if (minutes > 0) {
-    return `${minutes} мин`;
-  }
-  return `${sec} с`;
-}
 
 export interface UnifiedVerdictInput {
   sysproxyActive: boolean;
@@ -198,7 +154,14 @@ export function resolveUnifiedVerdict(input: UnifiedVerdictInput): UnifiedVerdic
       Object.entries(staleOnError).some(([provider, err]) => Boolean(err) && !disabledSet.has(provider.toLowerCase())),
   );
 
-  const isReportIncomplete = Boolean((incomplete ?? activeReport?.incomplete) && !modelDnsProbeExempt);
+  const explicitIncomplete = incomplete ?? activeReport?.incomplete;
+  const isReportIncomplete = Boolean(
+    explicitIncomplete &&
+      !modelDnsProbeExempt &&
+      (activeReport && explicitIncomplete === activeReport.incomplete
+        ? hasBlockingIncompleteCheck(activeReport)
+        : true),
+  );
 
   const base = {
     sanctionedCountry,

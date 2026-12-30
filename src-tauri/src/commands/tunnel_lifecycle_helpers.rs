@@ -1,7 +1,9 @@
 use std::sync::atomic::Ordering;
 
 use super::{TunnelStatusDto, get_tunnel_status_core};
-use crate::commands::tunnel::tunnel_pinning::format_tunnel_error_ru;
+use crate::commands::tunnel::tunnel_pinning::{
+    format_tunnel_error_ru, invalidate_third_party_vpn_conflict_cache,
+};
 use crate::commands::tunnel::{TunnelRuntime, build_tunnel_config, hydrate_profile_if_needed};
 use crate::proxy::NetworkGuard;
 use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode, FailoverPolicy};
@@ -16,6 +18,7 @@ pub(super) fn clear_runtime_stop_flags(runtime: &TunnelRuntime) {
         .suspended_by_fail_closed
         .store(false, Ordering::SeqCst);
     network_refresh::clear_sleep_state();
+    invalidate_third_party_vpn_conflict_cache();
     set_active_mixed_port(None);
     set_active_tunnel_node(None);
 }
@@ -51,7 +54,7 @@ pub(super) async fn reload_if_running(
         .backend()
         .status()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_tunnel_error_ru(&e))?;
     let transport = state.get_data().await.v50.transport_mode;
     if st.state == TunnelLifecycleState::Running && transport != CoreTunnelTransportMode::PacCompat
     {
@@ -60,7 +63,7 @@ pub(super) async fn reload_if_running(
             if matches!(err, TunnelError::ElevationDeclined(_)) {
                 runtime.mark_tun_uac_declined(true);
             }
-            return Err(err.to_string());
+            return Err(format_tunnel_error_ru(&err));
         }
         if cfg.tun_enabled
             && runtime

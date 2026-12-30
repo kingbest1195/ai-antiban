@@ -108,6 +108,8 @@ export interface CoverageSnapshot {
   windows_vpn_advisory?: WindowsVpnAdvisory | null;
   /** Мягкая подсказка переключиться в режим совместимости / split tunnel или Core Tunnel при сбое Direct под VPN. */
   direct_vpn_compat_hint?: boolean;
+  /** Активен собственный системный Full VPN туннель Заставы (`FullVpnExceptRu` + `tun_elevated` + `Running`). */
+  own_full_vpn_active?: boolean;
 }
 
 export interface RelaunchBrowsersResult {

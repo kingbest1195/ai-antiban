@@ -14,6 +14,7 @@ fn telemetry_shield_matrix_respects_safe_strict_and_never_blocks_anthropic_or_se
         "o456.ingest.sentry.io",
         "o789.ingest.de.sentry.io",
         "browser-intake-datadoghq.com",
+        "browser-intake-us5-datadoghq.com",
         "http-intake.logs.datadoghq.com",
         "api.segment.io",
         "api.honeycomb.io",

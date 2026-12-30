@@ -130,6 +130,31 @@ pub async fn collect_diagnostic_bundle(
     collect_diagnostic_bundle_with_reports(state, gateway_port, &HashMap::new()).await
 }
 
+/// Applies sanitized Windows VPN advisory fallback and `mihomo-wintun.log` tail onto a bundle.
+pub(super) fn attach_windows_diagnostics_to_bundle(
+    bundle: &mut diagnostics::DiagnosticBundle,
+    windows_vpn_advisory: Option<&crate::proxy::coverage::WindowsVpnAdvisory>,
+    mihomo_log_tail: Option<String>,
+) {
+    if bundle.third_party_vpn_conflict.is_none()
+        && let Some(mut conflict) =
+            crate::proxy::server::vpn_conflict::vpn_conflict_info_from_windows_advisory(
+                windows_vpn_advisory,
+                false,
+            )
+    {
+        conflict.vpn_name = diagnostics::sanitize_diagnostic_text(&conflict.vpn_name);
+        conflict.vpn_names = conflict
+            .vpn_names
+            .into_iter()
+            .map(|n| diagnostics::sanitize_diagnostic_text(&n))
+            .collect();
+        conflict.summary = diagnostics::sanitize_diagnostic_text(&conflict.summary);
+        bundle.third_party_vpn_conflict = Some(conflict);
+    }
+    bundle.mihomo_wintun_log_tail = diagnostics::sanitize_mihomo_wintun_log_tail(mihomo_log_tail);
+}
+
 /// Collects a sanitized `DiagnosticBundle` including cached latest `provider_reports`.
 pub async fn collect_diagnostic_bundle_with_reports(
     state: &state::AppState,
@@ -139,12 +164,15 @@ pub async fn collect_diagnostic_bundle_with_reports(
     let data = state.get_data().await;
     let stats = state.get_gateway_stats().await;
     let sysproxy_enabled = sysproxy::is_sysproxy_active();
-    let (cli_protection_enabled, os_lines, windows_vpn_advisory) =
+    let (cli_protection_enabled, os_lines, windows_vpn_advisory, mihomo_log_tail) =
         tokio::task::spawn_blocking(|| {
             (
                 sysproxy::is_cli_protection_enabled(),
                 sysproxy::platform::collect_os_diagnostic_snapshot(),
                 crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
+                crate::tunnel::read_mihomo_wintun_log_tail(
+                    diagnostics::MIHOMO_WINTUN_LOG_TAIL_BYTES,
+                ),
             )
         })
         .await
@@ -153,7 +181,7 @@ pub async fn collect_diagnostic_bundle_with_reports(
     let os_version = diagnostics::extract_os_version_from_snapshot(&os_lines);
     let mut diag_entries = diagnostics::dump();
     append_sanitized_windows_vpn_advisory(&mut diag_entries, windows_vpn_advisory.as_ref());
-    Ok(diagnostics::build_sanitized_diagnostic_bundle(
+    let mut bundle = diagnostics::build_sanitized_diagnostic_bundle(
         &data,
         &stats,
         provider_reports,
@@ -162,7 +190,13 @@ pub async fn collect_diagnostic_bundle_with_reports(
         gateway_port,
         os_version,
         &diag_entries,
-    ))
+    );
+    attach_windows_diagnostics_to_bundle(
+        &mut bundle,
+        windows_vpn_advisory.as_ref(),
+        mihomo_log_tail,
+    );
+    Ok(bundle)
 }
 
 fn sanitize_optional_description(raw: Option<&str>) -> Option<String> {

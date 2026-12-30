@@ -74,7 +74,7 @@ describe("buildManualSetup: режим CLI меняет шаги", () => {
   it("Claude/Gemini в ai_only: шаг — включить защиту CLI/IDE; подпись режима в подсказках", () => {
     const s = buildManualSetup(app("claude-code", "cli", ["enable_protection", "set_env_proxy"], "off"), snap("ai_only"));
     expect(s.steps[0].title).toContain("CLI и IDE");
-    expect(s.hints.join(" ")).toContain("Только ИИ-клиенты и IDE");
+    expect(s.hints.join(" ")).toContain("Только ИИ и редакторы");
     const g = buildManualSetup(app("claude-code", "cli", ["enable_protection", "set_env_proxy"], "off"), snap("global_terminal"));
     expect(g.hints.join(" ")).toContain("Весь терминал");
   });

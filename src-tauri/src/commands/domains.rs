@@ -14,6 +14,7 @@ async fn apply_oauth_pac_toggle(app: &tauri::AppHandle) {
             crate::sysproxy::reconcile_browser_pac_prefs(None);
         });
     }
+    super::tunnel::reload_running_tunnel_if_active(app).await;
     let _ = app.emit("network://changed", &());
 }
 

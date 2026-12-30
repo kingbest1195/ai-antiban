@@ -1,3 +1,4 @@
+import { browserListSummary } from "../../shared/lib/platform";
 import { Badge, InfoTip, Row, Rows, Spinner, Switch } from "../../ui";
 import type { OverviewScreenProps } from "../overview/OverviewScreen";
 
@@ -39,7 +40,7 @@ export function ProtectedRows({ p }: { p: OverviewScreenProps }) {
             Браузеры {linked}
           </span>
         }
-        sub="Chrome, Safari, Arc, Edge, Яндекс"
+        sub={browserListSummary()}
         trail={sysBadge}
       />
       <Row

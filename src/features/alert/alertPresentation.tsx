@@ -47,12 +47,18 @@ export interface AlertPresentation {
   rawDetailLines: string;
 }
 
+function compactCountryLabel(code: string): string {
+  if (code === "US") return "США (US)";
+  const label = formatCountryWithCode(code) || countryName(code) || code;
+  return label.replace(/^Соедин[её]нные Штаты\b/i, "США");
+}
+
 function renderCountryWithFlag(code: string | null | undefined, fallback: string): ReactNode {
   const norm = normalizeCountryCode(code);
   if (!norm) return fallback;
-  const label = formatCountryWithCode(norm) || countryName(norm) || norm;
+  const label = compactCountryLabel(norm);
   return (
-    <span className="za5-fln">
+    <span className="za5-fln" title={label}>
       <Flag code={norm} size={20} />
       <span>{label}</span>
     </span>

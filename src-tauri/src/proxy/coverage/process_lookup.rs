@@ -22,11 +22,32 @@ pub fn lookup_process_with(
     port: u16,
     my_pid: u32,
 ) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let resolver = super::running_apps::mac_pid_image_path;
+    #[cfg(not(target_os = "macos"))]
+    let resolver = |_pid: u32| -> Option<String> { None };
+    lookup_process_with_pid_path(probe, os, port, my_pid, resolver)
+}
+
+/// Same as [`lookup_process_with`], accepting a PID-to-executable-path resolver for macOS so
+/// tests can verify `proc_pidpath`-assisted classification deterministically.
+pub(super) fn lookup_process_with_pid_path<F>(
+    probe: &dyn SystemProbe,
+    os: Os,
+    port: u16,
+    my_pid: u32,
+    resolve_pid_path: F,
+) -> Option<String>
+where
+    F: Fn(u32) -> Option<String>,
+{
     match os {
         Os::Macos => {
             let filter = format!("-iTCP:{port}");
             let text = probe.run("lsof", &["-nP", "+c", "0", "-Fpcn", &filter])?;
-            parse_lsof_owner(&text, my_pid)
+            let (pid, cmd) = parse_lsof_owner_entry(&text, my_pid)?;
+            let exe_path = pid.and_then(resolve_pid_path);
+            Some(format_lookup_owner(&cmd, exe_path.as_deref()))
         }
         Os::Windows => {
             if !crate::sysproxy::os_effects_enabled() {
@@ -91,8 +112,21 @@ fn unescape_lsof(s: &str) -> String {
     s.replace("\\x20", " ")
 }
 
-/// `lsof -Fpcn` output -> first command that is not the gateway itself.
-pub fn parse_lsof_owner(text: &str, my_pid: u32) -> Option<String> {
+/// Picks the owner string returned by lookup: prefers the full executable path when it
+/// resolves to a more accurate canonical app ID than the bare command name (e.g.
+/// `Codex (Aperitif)` inside `/Applications/ChatGPT.app/`).
+pub(super) fn format_lookup_owner(cmd: &str, exe_path: Option<&str>) -> String {
+    if let Some(path) = exe_path
+        && let Some(id) = super::catalog::classify_process_with_path(cmd, Some(path))
+        && id != super::catalog::classify_process_name(cmd)
+    {
+        return path.to_string();
+    }
+    cmd.to_string()
+}
+
+/// `lsof -Fpcn` output -> `(pid, command)` of the first socket that is not the gateway itself.
+pub fn parse_lsof_owner_entry(text: &str, my_pid: u32) -> Option<(Option<u32>, String)> {
     let mut current_pid: Option<u32> = None;
     let mut current_cmd: Option<String> = None;
     for line in text.lines() {
@@ -107,11 +141,16 @@ pub fn parse_lsof_owner(text: &str, my_pid: u32) -> Option<String> {
             let own =
                 cmd.eq_ignore_ascii_case("zastava") || cmd.eq_ignore_ascii_case("zastava_lib");
             if current_pid != Some(my_pid) && !own && !cmd.is_empty() {
-                return Some(cmd.clone());
+                return Some((current_pid, cmd.clone()));
             }
         }
     }
     None
+}
+
+/// `lsof -Fpcn` output -> first command that is not the gateway itself.
+pub fn parse_lsof_owner(text: &str, my_pid: u32) -> Option<String> {
+    parse_lsof_owner_entry(text, my_pid).map(|(_, cmd)| cmd)
 }
 
 /// Port of `host:port` / `[::1]:port`.

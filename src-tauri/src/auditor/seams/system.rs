@@ -7,7 +7,9 @@ use std::net::{IpAddr, Ipv6Addr, UdpSocket};
 pub enum SystemReadError {
     /// This operating system has no such source.
     Unsupported,
-    /// The source exists, but reading it failed (command missing, non-zero exit, empty output).
+    /// The source (registry key or value) does not exist on this OS version.
+    NotFound,
+    /// The source exists, but reading it failed (command missing, non-zero exit, empty output, access denied).
     Failed,
 }
 
@@ -270,13 +272,10 @@ impl SystemInfo for RealSystem {
         } else {
             (
                 crate::win_reg::RootKey::HkeyCurrentUser,
-                r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location",
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location",
             )
         };
-        match crate::win_reg::get_string(root, subkey, "Value") {
-            Ok(Some(val)) if !val.trim().is_empty() => Ok(val),
-            _ => Err(SystemReadError::Failed),
-        }
+        map_win_location_consent_read(crate::win_reg::get_string(root, subkey, "Value"))
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -302,6 +301,20 @@ fn run_for_text(cmd: &mut std::process::Command) -> Result<String, SystemReadErr
             }
         }
         _ => Err(SystemReadError::Failed),
+    }
+}
+
+/// Maps a `win_reg::get_string` result for Windows `ConsentStore\location\Value`:
+/// `Ok(None)` means the key or value is simply absent (`NotFound`), while `Err(_)` (such as
+/// `ERROR_ACCESS_DENIED` or type corruption) stays `Failed`.
+#[cfg(any(test, target_os = "windows"))]
+pub fn map_win_location_consent_read(
+    read: Result<Option<String>, String>,
+) -> Result<String, SystemReadError> {
+    match read {
+        Ok(Some(val)) => Ok(val),
+        Ok(None) => Err(SystemReadError::NotFound),
+        Err(_) => Err(SystemReadError::Failed),
     }
 }
 

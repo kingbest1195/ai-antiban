@@ -23,7 +23,10 @@ mod types;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use catalog::identify_by_user_agent;
-pub use catalog::{KnownAppInfo, classify_process_name, get_known_app_info, resolve_app_identity};
+pub use catalog::{
+    KnownAppInfo, classify_process_name, classify_process_with_path, get_known_app_info,
+    resolve_app_identity,
+};
 pub use cli_scanners::check_app_installed;
 #[cfg(test)]
 use cli_scanners::check_app_installed_in;
@@ -34,6 +37,8 @@ use ide_scanners::{AntigravityKind, antigravity_kind, jetbrains_fact, listing_ha
 #[cfg(target_os = "macos")]
 pub(crate) use pac_verify::detect_macos_vpn_state;
 pub(crate) use pac_verify::is_vpn_connected;
+#[cfg(test)]
+use process_lookup::lookup_process_with_pid_path;
 pub use process_lookup::{
     lookup_process_name_by_port, lookup_process_name_by_port_sync, lookup_process_with,
     parse_lsof_owner, parse_netstat_pid, parse_ss_owner, parse_tasklist_name,
@@ -47,7 +52,7 @@ pub(crate) use types::CoverageEnv;
 pub use types::{
     ANTIGRAVITY_BYPASS_DETAIL, AppCategory, AppCoverageItem, BROWSER_RESTART_HINT,
     CODEX_MSIX_BYPASS_DETAIL, CONFIRM_TTL_MS, CoverageSnapshot, CoverageStatus,
-    JETBRAINS_XML_CONFIRMED, KNOWN_IDS, Os, PacSource, RealProbe, SystemProbe,
+    JETBRAINS_XML_CONFIRMED, KNOWN_IDS, OWN_FULL_VPN_DETAIL, Os, PacSource, RealProbe, SystemProbe,
     TERMINAL_REOPEN_HINT, TrafficKind, WindowsVpnAdvisory, pac_url_for, steps,
 };
 
@@ -95,6 +100,7 @@ impl CoverageTracker {
                         && *confirmed == browser_confirmed
                         && now.saturating_sub(*at) < PROD_FACTS_TTL_MS
                         && f.gateway == gateway
+                        && f.own_full_vpn_active == env.own_full_vpn_active
                 }
                 None => false,
             };
@@ -174,7 +180,7 @@ impl CoverageTracker {
             let mut needs_reopen_hint = None;
             if app_id == "browsers" && !facts.browsers_needing_restart.is_empty() {
                 is_running = true;
-                if env.sysproxy_enabled {
+                if env.sysproxy_enabled && !env.own_full_vpn_active {
                     needs_reopen_hint = Some(BROWSER_RESTART_HINT.to_string());
                 }
             }
@@ -211,16 +217,22 @@ impl CoverageTracker {
                     };
                     if bypass_running {
                         is_running = true;
-                        // A running app whose requests never reach the gateway is not covered, even
-                        // when the system PAC is ours: do not show "configured, waiting".
-                        bypass_suspected = true;
-                        status = CoverageStatus::Off;
-                        if app_id == "antigravity" {
-                            detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                        if env.own_full_vpn_active {
+                            status = CoverageStatus::Configured;
+                            detail = OWN_FULL_VPN_DETAIL.to_string();
+                        } else {
+                            // A running app whose requests never reach the gateway is not covered,
+                            // even when the system PAC is ours: do not show "configured, waiting".
+                            bypass_suspected = true;
+                            status = CoverageStatus::Off;
+                            if app_id == "antigravity" {
+                                detail = ANTIGRAVITY_BYPASS_DETAIL.to_string();
+                            }
                         }
                     }
                 } else if (matches!(app_id, "claude-desktop" | "chatgpt-desktop")
                     && env.sysproxy_enabled
+                    && !env.own_full_vpn_active
                     && is_running)
                     || (app_id == "opencode"
                         && cli_mode == CliMode::AiOnly
@@ -230,18 +242,32 @@ impl CoverageTracker {
                 }
                 (status, f.manual_steps.clone(), detail)
             } else if is_running && ai_requests == 0 {
-                if matches!(
-                    app_id,
-                    "claude-desktop" | "chatgpt-desktop" | "codex-desktop" | "antigravity"
-                ) && env.sysproxy_enabled
+                if env.own_full_vpn_active
+                    && matches!(
+                        app_id,
+                        "claude-desktop" | "chatgpt-desktop" | "codex-desktop" | "antigravity"
+                    )
                 {
-                    bypass_suspected = true;
+                    (
+                        CoverageStatus::Configured,
+                        Vec::new(),
+                        OWN_FULL_VPN_DETAIL.to_string(),
+                    )
+                } else {
+                    if matches!(
+                        app_id,
+                        "claude-desktop" | "chatgpt-desktop" | "codex-desktop" | "antigravity"
+                    ) && env.sysproxy_enabled
+                        && !env.own_full_vpn_active
+                    {
+                        bypass_suspected = true;
+                    }
+                    (
+                        CoverageStatus::Unknown,
+                        Vec::new(),
+                        "Приложение запущено, ожидаем трафик".to_string(),
+                    )
                 }
-                (
-                    CoverageStatus::Unknown,
-                    Vec::new(),
-                    "Приложение запущено, ожидаем трафик".to_string(),
-                )
             } else {
                 // Seen on traffic earlier, but nothing to read now.
                 (
@@ -273,9 +299,14 @@ impl CoverageTracker {
         let mut dynamic: Vec<_> = stats_map
             .iter()
             .filter(|(id, t)| {
-                !KNOWN_IDS.contains(&id.as_str())
-                    && t.ai_requests > 0
-                    && !(merge_agent && is_antigravity_agent_id(id))
+                if KNOWN_IDS.contains(&id.as_str()) || t.ai_requests == 0 {
+                    return false;
+                }
+                if merge_agent && is_antigravity_agent_id(id) {
+                    return false;
+                }
+                !catalog::is_windows_noise_process(id)
+                    && !catalog::is_windows_noise_process(&t.detected_name)
             })
             .collect();
         dynamic.sort_by(|a, b| a.0.cmp(b.0));
@@ -306,6 +337,14 @@ impl CoverageTracker {
             });
         }
 
+        let windows_vpn_advisory =
+            crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory();
+        let third_party_vpn_conflict = crate::sysproxy::third_party_vpn_conflict().or_else(|| {
+            crate::proxy::server::vpn_conflict::vpn_conflict_info_from_windows_advisory(
+                windows_vpn_advisory.as_ref(),
+                facts.browser_pac_policy_active,
+            )
+        });
         CoverageSnapshot {
             sysproxy_enabled: env.sysproxy_enabled,
             cli_protection_enabled: env.cli_protection_enabled,
@@ -315,7 +354,7 @@ impl CoverageTracker {
             pac_url: facts.gateway.map(pac_url_for),
             generated_at_ms: now,
             apps,
-            system_proxy_effective: if env.sysproxy_enabled {
+            system_proxy_effective: if env.sysproxy_enabled && !env.own_full_vpn_active {
                 facts.system_proxy_effective
             } else {
                 None
@@ -324,11 +363,12 @@ impl CoverageTracker {
             browser_pac_policy_active: facts.browser_pac_policy_active,
             browsers_needing_restart: facts.browsers_needing_restart.clone(),
             browsers_pac_active: facts.browsers_pac_active.clone(),
-            third_party_vpn_conflict: crate::sysproxy::third_party_vpn_conflict(),
-            windows_vpn_advisory: crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
+            third_party_vpn_conflict,
+            windows_vpn_advisory,
             direct_vpn_compat_hint: env.direct_mode
                 && !env.split_tunnel_mode
                 && env.recent_regular_probe_offline,
+            own_full_vpn_active: env.own_full_vpn_active,
         }
     }
 
@@ -411,6 +451,7 @@ impl CoverageTracker {
             direct_mode,
             split_tunnel_mode,
             recent_regular_probe_offline,
+            own_full_vpn_active: false,
         };
         self.snapshot(&env, force)
     }

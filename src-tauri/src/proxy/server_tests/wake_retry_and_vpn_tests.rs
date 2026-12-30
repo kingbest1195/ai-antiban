@@ -5,7 +5,6 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use super::super::vpn_conflict::{classify_macos_vpn_conflict, detect_windows_vpn_conflict};
 use super::super::*;
 use super::coverage_and_holds_tests::offline_test_auditor;
 use crate::auditor::geo_matrix::ProviderId;
@@ -15,7 +14,6 @@ use crate::proxy::upstream::{
 };
 use crate::routing::{Entry, EntryProto, Route, RouteDownReason, RouteHealthRegistry};
 use crate::state::AppState;
-use crate::win_native::network::AdapterInfo;
 
 pub(super) fn socks5_route(id: &str, port: u16) -> Route {
     Route {
@@ -320,91 +318,6 @@ fn route_unavailable_payload_serde_is_backwards_compatible() {
     let encoded = serde_json::to_string(&with_vpn).unwrap();
     let decoded: RouteUnavailablePayload = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, with_vpn);
-}
-
-fn adapter(friendly: &str, desc: &str, name: &str, is_up: bool, if_type: u32) -> AdapterInfo {
-    AdapterInfo {
-        friendly_name: friendly.to_string(),
-        description: desc.to_string(),
-        adapter_name: name.to_string(),
-        is_up,
-        if_type,
-        ipv4_addrs: vec![],
-        ipv6_addrs: vec![],
-        dns_servers: vec![],
-    }
-}
-
-#[test]
-fn windows_vpn_conflict_classifier_handles_markers_tunnel_type_and_noise() {
-    let normal_only = vec![
-        adapter("Ethernet", "Intel Ethernet", "{eth}", true, 6),
-        adapter(
-            "Teredo Tunneling Pseudo-Interface",
-            "Microsoft Teredo",
-            "{ter}",
-            true,
-            131,
-        ),
-        adapter(
-            "vEthernet (WSL)",
-            "Hyper-V Virtual Ethernet Adapter",
-            "{wsl}",
-            true,
-            6,
-        ),
-        adapter("AmneziaVPN", "AmneziaWG Tunnel", "{amz-down}", false, 53),
-    ];
-    assert_eq!(detect_windows_vpn_conflict(&normal_only), None);
-
-    for marker in [
-        "Wintun Userspace Tunnel",
-        "WireGuard Tunnel",
-        "TAP-Windows Adapter V9",
-        "OpenVPN Data Channel",
-        "AmneziaVPN",
-        "Happ TUN",
-        "Hiddify Next",
-        "sing-box TUN",
-        "Clash Meta",
-        "xray-tun",
-        "v2rayN",
-        "NordLynx",
-        "ProtonVPN",
-        "Mullvad Tunnel",
-        "ExpressVPN Tap",
-        "Outline-TAP",
-    ] {
-        let list = vec![
-            adapter("Wi-Fi", "Intel Wi-Fi", "{wifi}", true, 71),
-            adapter("VPN", marker, "{vpn}", true, 53),
-        ];
-        assert_eq!(
-            detect_windows_vpn_conflict(&list).as_deref(),
-            Some("VPN"),
-            "marker {marker} must trigger conflict"
-        );
-    }
-
-    let tunnel_type = vec![adapter("CustomTunnel", "Some Adapter", "{tun}", true, 131)];
-    assert_eq!(
-        detect_windows_vpn_conflict(&tunnel_type).as_deref(),
-        Some("CustomTunnel")
-    );
-}
-
-#[test]
-fn macos_vpn_conflict_classifier_handles_names_and_temp_dns() {
-    assert_eq!(classify_macos_vpn_conflict(&[], false), None);
-    assert_eq!(
-        classify_macos_vpn_conflict(&[], true).as_deref(),
-        Some("активный туннель (временные DNS)")
-    );
-    assert_eq!(
-        classify_macos_vpn_conflict(&["AmneziaVPN".to_string(), "WireGuard".to_string()], true)
-            .as_deref(),
-        Some("AmneziaVPN, WireGuard")
-    );
 }
 
 #[tokio::test]

@@ -14,7 +14,10 @@ use url::Url;
 use super::backend::TunnelError;
 use super::failover::{DEFAULT_HEALTHCHECK_URL, FALLBACK_HEALTHCHECK_URL};
 
+pub use super::clash_api_sync::patch_tun_enabled_sync;
+
 const CLASH_API_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const CLASH_TUN_PATCH_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Latest latency sample from Clash `/proxies/{group}` `history`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +226,33 @@ impl ClashApiClient {
             let body = resp.text().await.unwrap_or_default();
             return Err(TunnelError::ClashApiError(format!(
                 "PUT /configs?force=true returned HTTP {status}: {body}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Toggles `mihomo` TUN dynamically (`PATCH /configs` with `{"tun":{"enable":...}}`)
+    /// using a 1.5s timeout so graceful shutdown never stalls.
+    pub async fn patch_tun_enabled(&self, enabled: bool) -> Result<(), TunnelError> {
+        let url = format!("{}/configs", self.base_url);
+        let body = serde_json::json!({ "tun": { "enable": enabled } }).to_string();
+        let resp = self
+            .apply_auth(
+                self.client
+                    .patch(url)
+                    .timeout(CLASH_TUN_PATCH_TIMEOUT)
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(body),
+            )
+            .send()
+            .await
+            .map_err(|e| TunnelError::ClashApiError(format!("PATCH /configs failed: {e}")))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let resp_body = resp.text().await.unwrap_or_default();
+            return Err(TunnelError::ClashApiError(format!(
+                "PATCH /configs returned HTTP {status}: {resp_body}"
             )));
         }
         Ok(())

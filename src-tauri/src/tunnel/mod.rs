@@ -6,7 +6,9 @@
 
 pub mod backend;
 pub mod clash_api;
+mod clash_api_sync;
 pub mod compile_mihomo;
+mod compile_mihomo_ai_rules;
 mod compile_mihomo_presets;
 mod compile_mihomo_proxies;
 mod compile_mihomo_rules;
@@ -28,6 +30,7 @@ pub mod parser;
 pub mod profile_library;
 pub mod profile_store;
 pub mod routing_import;
+mod routing_import_lint;
 pub mod sidecar;
 mod sidecar_core;
 mod sidecar_core_helpers;
@@ -47,7 +50,7 @@ pub use backend::{
     TunnelCapabilities, TunnelChannelStatus, TunnelConfig, TunnelDnsJournalPort, TunnelError,
     TunnelFuture, TunnelLifecycleState, TunnelStatus, default_ai_reset_hosts,
 };
-pub use clash_api::{ClashApiClient, ClashGroupStatus};
+pub use clash_api::{ClashApiClient, ClashGroupStatus, patch_tun_enabled_sync};
 pub use compile_mihomo::{
     CompileInputs, CompiledMihomoConfig, MihomoCompileOptions, compile_mihomo,
 };
@@ -121,6 +124,9 @@ pub use wintun_backend::{
     DefaultSidecarLauncher, ElevationAdapter, ElevationOutcome, TunnelProcessLauncher,
     Win32ElevationAdapter, WinTunBackend, WinTunStartOutcome,
 };
+pub use wintun_helper_ops::{
+    mihomo_wintun_log_path, read_mihomo_wintun_log_tail, read_mihomo_wintun_log_tail_in,
+};
 
 #[cfg(test)]
 mod geo_assets_tests;
@@ -132,6 +138,10 @@ mod routing_import_tests;
 mod tests;
 #[cfg(test)]
 mod tests_bypass;
+#[cfg(test)]
+mod tests_bypass_v513;
+#[cfg(test)]
+mod wave45b_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fakes;

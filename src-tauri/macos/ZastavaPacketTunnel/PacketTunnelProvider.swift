@@ -2,6 +2,9 @@
 import Darwin
 import Foundation
 import NetworkExtension
+import os
+
+private let tunnelLogger = os.Logger(subsystem: "io.zastava.desktop.packet-tunnel", category: "tunnel")
 
 private let kBundleIdentifier = "io.zastava.desktop.packet-tunnel"
 private let kDefaultMtu = 1400
@@ -511,7 +514,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 return
             }
             if cfg.dnsPort > 0 && !isLoopbackUdpDnsReady(port: cfg.dnsPort) {
-                NSLog("ZastavaPacketTunnel startup warning: UDP dns_port %u refused probe", cfg.dnsPort)
+                tunnelLogger.warning("startup warning: UDP dns_port \(cfg.dnsPort, privacy: .public) refused probe")
                 if cfg.usesL3Tun {
                     let err = NSError(
                         domain: kBundleIdentifier,
@@ -545,6 +548,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        tunnelLogger.info("stopTunnel reason=\(reason.rawValue, privacy: .public)")
         stopDefaultPathObserver()
         stopSidecarWatchdog()
         stopTun2Socks()
@@ -581,7 +585,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func wake() {
         stateQueue.async { [weak self] in
             guard let self, self.isTunnelRunning, let cfg = self.activeConfig else { return }
-            NSLog("ZastavaPacketTunnel wake: verifying loopback sidecar %u", cfg.mixedPort)
+            tunnelLogger.info("wake: verifying loopback sidecar \(cfg.mixedPort, privacy: .public)")
             // Avoid spurious teardown right after sleep/wake; let consecutive watchdog threshold handle real loss.
             if isLoopbackPortReachable(port: cfg.mixedPort, timeoutMs: kSidecarWatchdogConnectTimeoutMs)
                 && (cfg.dnsPort == 0 || isLoopbackUdpDnsReady(port: cfg.dnsPort))
@@ -589,10 +593,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 self.consecutiveWatchdogFailures = 0
             } else {
                 self.consecutiveWatchdogFailures += 1
-                NSLog(
-                    "ZastavaPacketTunnel wake probe failed (%d/%d)",
-                    self.consecutiveWatchdogFailures,
-                    kSidecarWatchdogFailureThreshold
+                tunnelLogger.warning(
+                    "wake probe failed (\(self.consecutiveWatchdogFailures, privacy: .public)/\(kSidecarWatchdogFailureThreshold, privacy: .public))"
                 )
             }
         }
@@ -608,7 +610,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 return
             }
             if config.dnsPort > 0 && !isLoopbackUdpDnsReady(port: config.dnsPort) {
-                NSLog("ZastavaPacketTunnel start warning: UDP dns_port %u refused probe", config.dnsPort)
+                tunnelLogger.warning("start warning: UDP dns_port \(config.dnsPort, privacy: .public) refused probe")
                 if config.usesL3Tun {
                     reply(.error(code: "sidecar_dns_unavailable", message: "loopback mihomo DNS 127.0.0.1:\(config.dnsPort)/udp is not reachable"))
                     return
@@ -661,7 +663,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let settings = buildNetworkSettings(for: updated)
         setTunnelNetworkSettings(settings) { [weak self] error in
             if let error {
-                NSLog("ZastavaPacketTunnel update_routes failed: %@", error.localizedDescription)
+                let nsErr = error as NSError
+                tunnelLogger.error(
+                    "update_routes failed [domain=\(nsErr.domain, privacy: .public) code=\(nsErr.code, privacy: .public)]: \(nsErr.localizedDescription, privacy: .private)"
+                )
                 reply(.error(code: "apply_settings_failed", message: error.localizedDescription))
                 return
             }
@@ -670,7 +675,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     self?.activeConfig = updated
                 }
             }
-            NSLog("ZastavaPacketTunnel update_routes applied (%d excluded CIDRs)", excludedCidrs.count)
+            tunnelLogger.info("update_routes applied (\(excludedCidrs.count, privacy: .public) excluded CIDRs)")
             reply(.routesUpdated(count: excludedCidrs.count))
         }
     }
@@ -725,13 +730,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
+    private static func isFakeIPv4(_ address: String) -> Bool {
+        var sin = in_addr()
+        guard inet_pton(AF_INET, address, &sin) == 1 else {
+            return address.hasPrefix("198.18.") || address.hasPrefix("198.19.")
+        }
+        return (UInt32(bigEndian: sin.s_addr) & 0xFFFE_0000) == 0xC612_0000
+    }
+
     private func buildExcludedRoutes(from cidrs: [String]) -> [NEIPv4Route] {
         var routes: [NEIPv4Route] = []
         var seen = Set<String>()
         for cidr in Self.mandatoryExcludedCidrs + cidrs {
             guard let route = parseIPv4Route(cidr) else { continue }
             if Self.isLoopbackIPv4(route.destinationAddress) {
-                NSLog("ZastavaPacketTunnel skipping loopback excluded IPv4 route: %@", cidr)
+                tunnelLogger.warning("skipping loopback excluded IPv4 route: \(cidr, privacy: .private)")
+                continue
+            }
+            if Self.isFakeIPv4(route.destinationAddress) {
+                tunnelLogger.warning("skipping FakeIP excluded IPv4 route: \(cidr, privacy: .private)")
                 continue
             }
             let key = "\(route.destinationAddress)/\(route.destinationSubnetMask)"
@@ -748,7 +765,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         for cidr in Self.mandatoryExcludedV6Cidrs + cidrs {
             guard let route = parseIPv6Route(cidr) else { continue }
             if Self.isLoopbackIPv6(route.destinationAddress) {
-                NSLog("ZastavaPacketTunnel skipping loopback excluded IPv6 route: %@", cidr)
+                tunnelLogger.warning("skipping loopback excluded IPv6 route: \(cidr, privacy: .private)")
                 continue
             }
             let key = "\(route.destinationAddress.lowercased())/\(route.destinationNetworkPrefixLength.intValue)"
@@ -908,12 +925,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             guard let self else { return }
             let oldStatus = change.oldValue??.status
             let newStatus = change.newValue??.status
-            let pathDesc = change.newValue??.description ?? "nil"
-            NSLog(
-                "ZastavaPacketTunnel defaultPath transition: %@ -> %@ (%@)",
-                String(describing: oldStatus),
-                String(describing: newStatus),
-                pathDesc
+            tunnelLogger.info(
+                "defaultPath transition: \(String(describing: oldStatus), privacy: .public) -> \(String(describing: newStatus), privacy: .public)"
             )
             self.stateQueue.async { [weak self] in
                 guard let self, self.isTunnelRunning else { return }
@@ -947,9 +960,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             let udpOk = dnsPort == 0 || isLoopbackUdpDnsReady(port: dnsPort)
             if tcpOk && udpOk {
                 if self.consecutiveWatchdogFailures > 0 {
-                    NSLog(
-                        "ZastavaPacketTunnel watchdog recovered after %d failure(s)",
-                        self.consecutiveWatchdogFailures
+                    tunnelLogger.info(
+                        "watchdog recovered after \(self.consecutiveWatchdogFailures, privacy: .public) failure(s)"
                     )
                     self.consecutiveWatchdogFailures = 0
                 }
@@ -957,11 +969,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
             self.consecutiveWatchdogFailures += 1
             let detail = !tcpOk ? "TCP 127.0.0.1:\(mixedPort)" : "UDP DNS 127.0.0.1:\(dnsPort)"
-            NSLog(
-                "ZastavaPacketTunnel watchdog probe failed for %@ (%d/%d)",
-                detail,
-                self.consecutiveWatchdogFailures,
-                kSidecarWatchdogFailureThreshold
+            tunnelLogger.warning(
+                "watchdog probe failed for \(detail, privacy: .public) (\(self.consecutiveWatchdogFailures, privacy: .public)/\(kSidecarWatchdogFailureThreshold, privacy: .public))"
             )
             if self.consecutiveWatchdogFailures >= kSidecarWatchdogFailureThreshold {
                 self.failClosed(reason: "loopback mihomo \(detail) stopped responding after \(kSidecarWatchdogFailureThreshold) consecutive failures")
@@ -984,7 +993,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     /// Must be invoked strictly on `stateQueue`.
     private func failClosed(reason: String) {
-        NSLog("ZastavaPacketTunnel fail-closed: %@", reason)
+        tunnelLogger.error("fail-closed: \(reason, privacy: .private)")
         let pathObs = defaultPathObservation
         defaultPathObservation = nil
         pathObs?.invalidate()

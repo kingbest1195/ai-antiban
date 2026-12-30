@@ -203,8 +203,8 @@ describe("ProviderRoutesSection & ConnectV4Screen unified selector", () => {
     expect(html).toContain('data-testid="provider-routes-toggle"');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('value="tunnel:Великобритания · Лондон"');
-    expect(html).toContain("🇬🇧 Великобритания · Лондон (42 мс)");
-    expect(html).toContain("🇳🇱 Нидерланды · Основной (58 мс)");
+    expect(html).toContain("Великобритания · Лондон (42 мс)");
+    expect(html).toContain("Нидерланды · Основной (58 мс)");
     expect(html).not.toContain("Мои серверы и прокси");
   });
 
@@ -515,8 +515,8 @@ describe("ProviderRoutesSection & ConnectV4Screen unified selector", () => {
     expect(html).toContain('label="Отдельные серверы и прокси"');
     expect(html).toContain("По умолчанию (как в Подключении)");
     expect(html).toContain("Через ваш VPN (напрямую)");
-    expect(html).toContain("🇳🇱 Нидерланды (48 мс)");
-    expect(html).toContain("🇺🇸 США Соло (132 мс)");
+    expect(html).toContain("Нидерланды (48 мс)");
+    expect(html).toContain("США Соло (US · 132 мс)");
     expect(html).toContain("Мой Прокси");
   });
 });

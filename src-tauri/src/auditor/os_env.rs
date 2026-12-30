@@ -323,6 +323,34 @@ pub fn check_os_location_services_with(system: &dyn SystemInfo) -> CheckResult {
                 UnknownReason::NotApplicable,
             );
         }
+        Err(SystemReadError::NotFound) => {
+            // Windows 11 Home 26H2 omits HKLM\...\ConsentStore\location\Value by default.
+            // Fall back to HKCU; if both are absent, treat as informational skipped (NotApplicable).
+            return match system.location_consent(false) {
+                Ok(user) if user.contains("Allow") => CheckResult::warning(
+                    "OS_LOCATION_ENABLED",
+                    "Службы геолокации Windows активны. Отключите их в настройках конфиденциальности ОС.",
+                    Some(GUIDE_OS_PRIVACY.to_string()),
+                ),
+                Ok(user) if user.contains("Deny") => CheckResult::ok(
+                    "OS_LOCATION_SAFE",
+                    "Геолокация Windows запрещена в настройках пользователя (ConsentStore HKCU = Deny).",
+                ),
+                Ok(_) => CheckResult::unknown(
+                    "OS_LOCATION_NO_DATA",
+                    "Геолокация Windows не проверена: настройка пользователя не содержит значения Allow или Deny.",
+                    UnknownReason::NoData,
+                ),
+                Err(SystemReadError::NotFound | SystemReadError::Unsupported) => {
+                    CheckResult::unknown(
+                        "OS_LOCATION_NOT_APPLICABLE",
+                        "Геолокация Windows не настроена явно (ключи ConsentStore HKLM/HKCU отсутствуют — состояние по умолчанию).",
+                        UnknownReason::NotApplicable,
+                    )
+                }
+                Err(SystemReadError::Failed) => location_unreadable(),
+            };
+        }
         Err(SystemReadError::Failed) => return location_unreadable(),
     };
 
@@ -357,7 +385,12 @@ pub fn check_os_location_services_with(system: &dyn SystemInfo) -> CheckResult {
             "Геолокация Windows не проверена: настройка пользователя не содержит значения Allow или Deny.",
             UnknownReason::NoData,
         ),
-        Err(_) => location_unreadable(),
+        Err(SystemReadError::NotFound) => CheckResult::unknown(
+            "OS_LOCATION_NOT_APPLICABLE",
+            "Геолокация Windows: пользовательский ключ ConsentStore HKCU отсутствует (состояние по умолчанию).",
+            UnknownReason::NotApplicable,
+        ),
+        Err(SystemReadError::Failed | SystemReadError::Unsupported) => location_unreadable(),
     }
 }
 

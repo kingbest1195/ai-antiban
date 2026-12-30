@@ -557,4 +557,33 @@ describe("ActiveAppsStrip (Wave 3B F0.6.2)", () => {
       "warning",
     );
   });
+
+  it("own_full_vpn_active рисует запущенные программы зелёными («Через туннель»), а без него сохраняет bypass_suspected", () => {
+    const apps = [
+      makeApp({
+        id: "chatgpt-desktop",
+        name: "ChatGPT Desktop",
+        status: "configured",
+        ai_requests: 0,
+        requests_seen: 0,
+        bypass_suspected: true,
+        detail: "Трафик идёт через системный туннель Заставы",
+      }),
+    ];
+
+    const modelOff = buildActiveAppsStripModel({
+      coverageSnapshot: { ...makeSnapshot(apps), own_full_vpn_active: false },
+      protectionOn: true,
+    });
+    expect(modelOff.visible[0].tone).toBe("danger");
+    expect(modelOff.visible[0].pillStatus).toBe("bypass_suspected");
+
+    const modelOn = buildActiveAppsStripModel({
+      coverageSnapshot: { ...makeSnapshot(apps), own_full_vpn_active: true },
+      protectionOn: true,
+    });
+    expect(modelOn.visible[0].tone).toBe("ok");
+    expect(modelOn.visible[0].pillStatus).toBe("protected");
+    expect(modelOn.visible[0].statusLabel).toBe("Через туннель");
+  });
 });

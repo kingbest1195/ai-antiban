@@ -41,6 +41,7 @@ pub(super) fn set_ne_fallback(ne_state: &Mutex<NeActiveState>, reason: impl Into
     g.utun_interface = None;
     g.fallback_notice = Some(reason.into());
     g.last_watchdog_check = None;
+    invalidate_third_party_vpn_conflict_cache();
 }
 
 pub(super) fn decorate_status_with(
@@ -87,6 +88,7 @@ pub(super) async fn check_ne_watchdog_healthy(
             prev
         };
         if was_active {
+            invalidate_third_party_vpn_conflict_cache();
             let _ = controller.stop_ne().await;
         }
         return Ok(decorate_status_with(ne_state, st));

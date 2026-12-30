@@ -1,11 +1,9 @@
 import { tunnel as copy } from "../../shared/copy/ru";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
-import { countryFlag } from "../../shared/lib/country";
+import { normalizeCountryCode, stripLeadingCountryFlag } from "../../shared/lib/country";
 import type { FailoverPolicy, TunnelNodeDto } from "../../types/tunnel";
-import { Badge, Button, Icon, Spinner, cx } from "../../ui";
+import { Badge, Button, Flag, Icon, Spinner, cx } from "../../ui";
 import type { ExplainTargetProps } from "../mascot";
-
-const LEADING_FLAG_RE = /^[\u{1F1E6}-\u{1F1FF}]{2}/u;
 
 export interface TunnelServersListProps {
   hasProfile: boolean;
@@ -111,8 +109,8 @@ export function TunnelServersList({
           const isSelected = activeNode
             ? activeNode === node.name
             : effectiveNodes.length === 1 && idx === 0;
-          const flag = countryFlag(node.country_code);
-          const showFlag = Boolean(flag) && !LEADING_FLAG_RE.test(node.name.trim());
+          const countryCode = normalizeCountryCode(node.country_code);
+          const displayName = stripLeadingCountryFlag(node.name).trim() || node.name;
           const unavailable = node.alive === false;
           const hasDelay = typeof node.delay_ms === "number";
 
@@ -129,14 +127,12 @@ export function TunnelServersList({
               data-server-name={node.name}
             >
               <span className="zt-server__main">
-                {showFlag ? (
-                  <span className="zt-server__flag" aria-hidden="true">
-                    {flag}
-                  </span>
+                {countryCode ? (
+                  <Flag code={countryCode} size="sm" />
                 ) : (
                   <Icon name="globe" size={14} className="zt-server__globe" />
                 )}
-                <span className="zt-server__name">{node.name}</span>
+                <span className="zt-server__name">{displayName}</span>
               </span>
 
               <span className="zt-server__meta">

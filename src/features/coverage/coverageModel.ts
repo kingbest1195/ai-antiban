@@ -26,7 +26,9 @@ export const UDP_QUIC_NATIVE_CLIENT_HINT =
 export function isUdpQuicBypassClient(
   app: Pick<AppCoverageItem, "id">,
   view: CoverageView,
+  ownFullVpnActive = false,
 ): boolean {
+  if (ownFullVpnActive) return false;
   return UDP_QUIC_NATIVE_CLIENT_IDS.has(app.id) && view !== "confirmed";
 }
 
@@ -122,7 +124,16 @@ export function uncoveredAiApps(snapshot: Pick<CoverageSnapshot, "apps" | "cli_m
  */
 export function coverageNeedsAttention(
   snapshot:
-    | Pick<CoverageSnapshot, "apps" | "cli_mode" | "sysproxy_enabled" | "system_proxy_effective" | "browser_pac_policy_active" | "browsers_needing_restart">
+    | Pick<
+        CoverageSnapshot,
+        | "apps"
+        | "cli_mode"
+        | "sysproxy_enabled"
+        | "system_proxy_effective"
+        | "browser_pac_policy_active"
+        | "browsers_needing_restart"
+        | "own_full_vpn_active"
+      >
     | null
     | undefined,
 ): boolean {
@@ -131,7 +142,12 @@ export function coverageNeedsAttention(
   const browserCoveredByPolicy =
     Boolean(snapshot.browser_pac_policy_active) ||
     snapshot.apps.some((a) => a.category === "browser" && a.status === "confirmed");
-  if (snapshot.sysproxy_enabled && snapshot.system_proxy_effective === false && (needingRestart || !browserCoveredByPolicy)) {
+  if (
+    !snapshot.own_full_vpn_active &&
+    snapshot.sysproxy_enabled &&
+    snapshot.system_proxy_effective === false &&
+    (needingRestart || !browserCoveredByPolicy)
+  ) {
     return true;
   }
   return uncoveredAiApps(snapshot).length > 0;
@@ -147,8 +163,12 @@ export interface VpnNotice {
 }
 
 export function vpnNotice(
-  snapshot: Pick<CoverageSnapshot, "sysproxy_enabled" | "system_proxy_effective" | "vpn_connected" | "browser_pac_policy_active">,
+  snapshot: Pick<
+    CoverageSnapshot,
+    "sysproxy_enabled" | "system_proxy_effective" | "vpn_connected" | "browser_pac_policy_active" | "own_full_vpn_active"
+  >,
 ): VpnNotice | null {
+  if (snapshot.own_full_vpn_active) return null;
   const names = (snapshot.vpn_connected ?? []).filter((n) => n.trim() !== "");
   if (names.length === 0) return null;
   return {
@@ -169,15 +189,21 @@ export interface BrowserPacStatus {
 export function browserPacStatus(
   snapshot: Pick<
     CoverageSnapshot,
-    "sysproxy_enabled" | "system_proxy_effective" | "browser_pac_policy_active" | "browsers_pac_active" | "browsers_needing_restart"
+    | "sysproxy_enabled"
+    | "system_proxy_effective"
+    | "browser_pac_policy_active"
+    | "browsers_pac_active"
+    | "browsers_needing_restart"
+    | "own_full_vpn_active"
   >,
 ): BrowserPacStatus {
   const clean = (items?: string[]) => (items ?? []).map((s) => s.trim()).filter(Boolean);
+  const ownFullVpn = Boolean(snapshot.own_full_vpn_active);
   return {
-    pacOverridden: snapshot.sysproxy_enabled && snapshot.system_proxy_effective === false,
+    pacOverridden: !ownFullVpn && snapshot.sysproxy_enabled && snapshot.system_proxy_effective === false,
     pacPolicyActive: Boolean(snapshot.browser_pac_policy_active),
     browsersPacActive: clean(snapshot.browsers_pac_active),
-    browsersNeedingRestart: clean(snapshot.browsers_needing_restart),
+    browsersNeedingRestart: ownFullVpn ? [] : clean(snapshot.browsers_needing_restart),
   };
 }
 

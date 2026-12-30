@@ -73,6 +73,7 @@ async fn proxy_pac_is_counted_apart_and_gateway_addr_is_the_real_one() {
         direct_mode: false,
         split_tunnel_mode: false,
         recent_regular_probe_offline: false,
+        own_full_vpn_active: false,
     };
     let snap = server.coverage.snapshot(&env, true);
     let curl = snap.apps.iter().find(|a| a.id == "curl").unwrap();
@@ -214,6 +215,7 @@ async fn browser_extension_connect_and_ws_tunnel_for_ai_apis_succeeds() {
         direct_mode: false,
         split_tunnel_mode: false,
         recent_regular_probe_offline: false,
+        own_full_vpn_active: false,
     };
     let snap = server.coverage.snapshot(&env, true);
     let browsers = snap.apps.iter().find(|a| a.id == "browsers").unwrap();

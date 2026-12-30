@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRouteBadgeLabel, formatRouteOptionLabel, hasCountryMention } from "./country";
+import { formatRouteBadgeLabel, formatRouteOptionLabel, hasCountryMention, stripLeadingCountryFlag } from "./country";
 
 describe("hasCountryMention", () => {
   it("распознаёт название страны и ISO-код с учётом границ слова", () => {
@@ -69,5 +69,16 @@ describe("formatRouteBadgeLabel", () => {
     expect(formatRouteBadgeLabel("Zastava · Франция", "FR")).toBe("Zastava · Франция");
     expect(formatRouteBadgeLabel("Zastava · FR", "FR")).toBe("Zastava · FR");
     expect(formatRouteBadgeLabel("Мой сервер", "NL")).toBe("Мой сервер · NL");
+  });
+});
+
+describe("stripLeadingCountryFlag", () => {
+  it("удаляет ведущие emoji-флаги и пробелы, не трогая обычный текст", () => {
+    expect(stripLeadingCountryFlag("🇺🇸 Застава | США")).toBe("Застава | США");
+    expect(stripLeadingCountryFlag("🇺🇸 🇳🇱 Двойной флаг")).toBe("Двойной флаг");
+    expect(stripLeadingCountryFlag("🇳🇱Нидерланды")).toBe("Нидерланды");
+    expect(stripLeadingCountryFlag("Застава | США")).toBe("Застава | США");
+    expect(stripLeadingCountryFlag("Server 🇺🇸 US")).toBe("Server 🇺🇸 US");
+    expect(stripLeadingCountryFlag("")).toBe("");
   });
 });

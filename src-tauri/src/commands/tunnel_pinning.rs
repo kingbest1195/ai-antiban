@@ -236,35 +236,105 @@ pub(in super::super) async fn check_or_apply_strict_pin(
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 type VpnConflictCacheKey = (Option<String>, bool);
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-type VpnConflictCacheEntry = (std::time::Instant, u64, VpnConflictCacheKey, Option<String>);
+#[derive(Debug, Clone)]
+struct VpnConflictCacheEntry {
+    cached_at: std::time::Instant,
+    epoch: u64,
+    key: VpnConflictCacheKey,
+    value: Option<String>,
+}
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<Option<VpnConflictCacheEntry>> =
-    std::sync::Mutex::new(None);
+const THIRD_PARTY_VPN_CACHE_TTL_SHORT: std::time::Duration = std::time::Duration::from_secs(3);
+const THIRD_PARTY_VPN_CACHE_TTL_HEALTHY_NE: std::time::Duration =
+    std::time::Duration::from_secs(45);
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-const THIRD_PARTY_VPN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Clears the cached third-party VPN conflict verdict (e.g. after auto-disconnecting competing
-/// macOS VPNs before starting `FullVpnExceptRu`).
-#[allow(dead_code)]
-pub(in super::super) fn invalidate_third_party_vpn_conflict_cache() {
-    crate::tunnel::macos_ne_backend::invalidate_third_party_vpn_conflict_cache();
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        *THIRD_PARTY_VPN_CONFLICT_CACHE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+fn third_party_vpn_cache_ttl(tun_elevated: bool, value: Option<&str>) -> std::time::Duration {
+    if tun_elevated && value.is_none() {
+        THIRD_PARTY_VPN_CACHE_TTL_HEALTHY_NE
+    } else {
+        THIRD_PARTY_VPN_CACHE_TTL_SHORT
     }
 }
 
+#[derive(Default)]
+struct VpnConflictCache {
+    entry: Option<VpnConflictCacheEntry>,
+}
+
+impl VpnConflictCache {
+    fn get(
+        &self,
+        key: &VpnConflictCacheKey,
+        epoch: u64,
+        now: std::time::Instant,
+    ) -> Option<Option<String>> {
+        let entry = self.entry.as_ref()?;
+        if entry.epoch != epoch || &entry.key != key {
+            return None;
+        }
+        let ttl = third_party_vpn_cache_ttl(entry.key.1, entry.value.as_deref());
+        if now.saturating_duration_since(entry.cached_at) < ttl {
+            Some(entry.value.clone())
+        } else {
+            None
+        }
+    }
+
+    fn store(
+        &mut self,
+        key: VpnConflictCacheKey,
+        epoch: u64,
+        value: Option<String>,
+        now: std::time::Instant,
+    ) {
+        self.entry = Some(VpnConflictCacheEntry {
+            cached_at: now,
+            epoch,
+            key,
+            value,
+        });
+    }
+
+    fn clear(&mut self) {
+        self.entry = None;
+    }
+}
+
+static THIRD_PARTY_VPN_CONFLICT_CACHE: std::sync::Mutex<VpnConflictCache> =
+    std::sync::Mutex::new(VpnConflictCache { entry: None });
+
+/// Clears the cached third-party VPN conflict verdict (e.g. on tunnel start/stop, network change,
+/// or after auto-disconnecting competing macOS VPNs before starting `FullVpnExceptRu`).
+pub(in super::super) fn invalidate_third_party_vpn_conflict_cache() {
+    crate::tunnel::macos_ne_backend::invalidate_third_party_vpn_conflict_cache();
+    THIRD_PARTY_VPN_CONFLICT_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
+
+/// Probes third-party VPN conflicts with an explicit option to bypass the TTL cache.
+#[allow(dead_code)]
+pub(in super::super) async fn detect_full_vpn_third_party_conflict_fresh(
+    zastava_utun: Option<String>,
+    tun_elevated: bool,
+) -> Option<String> {
+    detect_full_vpn_third_party_conflict_inner(zastava_utun, tun_elevated, true).await
+}
+
 pub(in super::super) async fn detect_full_vpn_third_party_conflict(
+    zastava_utun: Option<String>,
+    tun_elevated: bool,
+) -> Option<String> {
+    detect_full_vpn_third_party_conflict_inner(zastava_utun, tun_elevated, false).await
+}
+
+async fn detect_full_vpn_third_party_conflict_inner(
     _zastava_utun: Option<String>,
     _tun_elevated: bool,
+    _bypass_cache: bool,
 ) -> Option<String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
@@ -273,16 +343,13 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
         }
         let cache_key = (_zastava_utun.clone(), _tun_elevated);
         let cache_epoch = crate::tunnel::macos_ne_backend::third_party_vpn_conflict_cache_epoch();
-        if let Some((cached_at, cached_epoch, cached_key, cached_res)) =
-            THIRD_PARTY_VPN_CONFLICT_CACHE
+        if !_bypass_cache
+            && let Some(cached_res) = THIRD_PARTY_VPN_CONFLICT_CACHE
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-            && *cached_epoch == cache_epoch
-            && cached_key == &cache_key
-            && cached_at.elapsed() < THIRD_PARTY_VPN_CACHE_TTL
+                .get(&cache_key, cache_epoch, std::time::Instant::now())
         {
-            return cached_res.clone();
+            return cached_res;
         }
         let res = tokio::time::timeout(
             std::time::Duration::from_millis(800),
@@ -308,14 +375,15 @@ pub(in super::super) async fn detect_full_vpn_third_party_conflict(
         .and_then(Result::ok)
         .flatten();
         if crate::tunnel::macos_ne_backend::third_party_vpn_conflict_cache_epoch() == cache_epoch {
-            *THIRD_PARTY_VPN_CONFLICT_CACHE
+            THIRD_PARTY_VPN_CONFLICT_CACHE
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some((
-                std::time::Instant::now(),
-                cache_epoch,
-                cache_key,
-                res.clone(),
-            ));
+                .unwrap_or_else(|e| e.into_inner())
+                .store(
+                    cache_key,
+                    cache_epoch,
+                    res.clone(),
+                    std::time::Instant::now(),
+                );
         }
         res
     }
@@ -412,3 +480,7 @@ pub(in super::super) fn format_tunnel_error_ru(err: &TunnelError) -> String {
         other => format!("Ошибка туннеля: {other}"),
     }
 }
+
+#[cfg(test)]
+#[path = "tunnel_pinning_tests.rs"]
+mod tests;

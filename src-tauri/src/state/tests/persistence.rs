@@ -503,37 +503,32 @@ async fn test_ip_change_cooldown_helpers_and_ui_redaction() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("state.json");
     let state = AppState::load_or_default(path.clone());
+    let base = crate::auditor::network::current_timestamp() as i64;
 
-    let until = state.record_safe_logout(1_000_000, 14_400).await.unwrap();
-    assert_eq!(until, 1_014_400);
+    let until = state.record_safe_logout(base, 14_400).await.unwrap();
+    assert_eq!(until, base + 14_400);
     assert_eq!(
-        state.ip_change_cooldown_remaining_secs(1_000_100).await,
+        state.ip_change_cooldown_remaining_secs(base + 100).await,
         Some(14_300)
     );
     assert_eq!(
-        state.ip_change_cooldown_remaining_secs(1_014_400).await,
+        state.ip_change_cooldown_remaining_secs(base + 14_400).await,
         None
     );
 
     let ui = state.get_data().await.redacted_for_ui();
-    assert_eq!(ui.ip_change_cooldown_until, Some(1_014_400));
-    assert_eq!(ui.last_safe_logout_at, Some(1_000_000));
+    assert_eq!(ui.ip_change_cooldown_until, Some(base + 14_400));
+    assert_eq!(ui.last_safe_logout_at, Some(base));
 
     let reloaded = AppState::load_or_default(path);
     assert_eq!(
-        reloaded.ip_change_cooldown_remaining_secs(1_000_000).await,
+        reloaded.ip_change_cooldown_remaining_secs(base).await,
         Some(14_400)
     );
-    assert_eq!(
-        reloaded.get_data().await.last_safe_logout_at,
-        Some(1_000_000)
-    );
+    assert_eq!(reloaded.get_data().await.last_safe_logout_at, Some(base));
 
     reloaded.clear_ip_change_cooldown().await.unwrap();
-    assert_eq!(
-        reloaded.ip_change_cooldown_remaining_secs(1_000_000).await,
-        None
-    );
+    assert_eq!(reloaded.ip_change_cooldown_remaining_secs(base).await, None);
     let mut d = reloaded.get_data().await;
     assert_eq!(d.start_ip_change_cooldown(2_000_000, 0), 2_014_400);
     assert_eq!(d.ip_change_cooldown_remaining_secs(2_000_400), Some(14_000));
@@ -561,6 +556,63 @@ async fn test_ip_change_cooldown_helpers_and_ui_redaction() {
         d.check_anthropic_cooldown_override(3_000_100, false)
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn test_expired_ip_change_cooldown_is_cleared_on_load_and_check() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    let now = crate::auditor::network::current_timestamp() as i64;
+    let expired_until = now - 26 * 3600;
+
+    let stale = serde_json::json!({
+        "schema_version": CURRENT_SCHEMA_VERSION,
+        "ip_change_cooldown_until": expired_until,
+        "ip_change_cooldown_reason": "unexpected_ip_change"
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&stale).unwrap()).unwrap();
+
+    // Loading state.json must clear the 26h-expired cooldown and persist the cleaned file.
+    let state = AppState::load_or_default(path.clone());
+    let data = state.get_data().await;
+    assert_eq!(data.ip_change_cooldown_until, None);
+    assert_eq!(data.ip_change_cooldown_reason, None);
+    let disk: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(disk["ip_change_cooldown_until"].is_null());
+    assert!(disk["ip_change_cooldown_reason"].is_null());
+
+    // Orphan reason without timestamp is also cleaned up.
+    {
+        let mut w = state.write().await;
+        w.ip_change_cooldown_until = None;
+        w.ip_change_cooldown_reason = Some("safe_logout".to_string());
+    }
+    assert!(state.clear_expired_ip_change_cooldown(now).await.unwrap());
+    let after_orphan = state.get_data().await;
+    assert_eq!(after_orphan.ip_change_cooldown_reason, None);
+
+    // Active cooldown is NOT cleared by clear_expired_ip_change_cooldown.
+    let active_until = state
+        .start_ip_change_cooldown_with_reason(3600, "unexpected_ip_change")
+        .await
+        .unwrap();
+    assert!(!state.clear_expired_ip_change_cooldown(now).await.unwrap());
+    assert_eq!(
+        state.get_data().await.ip_change_cooldown_until,
+        Some(active_until)
+    );
+
+    // Once expired, check_anthropic_cooldown_override clears stale fields automatically.
+    {
+        let mut w = state.write().await;
+        w.ip_change_cooldown_until = Some(now - 10);
+        w.ip_change_cooldown_reason = Some("unexpected_ip_change".to_string());
+    }
+    assert!(state.check_anthropic_cooldown_override(false).await.is_ok());
+    let cleaned = state.get_data().await;
+    assert_eq!(cleaned.ip_change_cooldown_until, None);
+    assert_eq!(cleaned.ip_change_cooldown_reason, None);
 }
 
 #[test]

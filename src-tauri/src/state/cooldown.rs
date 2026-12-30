@@ -56,6 +56,21 @@ impl AppStateData {
         })
     }
 
+    /// Clears `ip_change_cooldown_until` and `ip_change_cooldown_reason` if the cooldown window
+    /// has already expired relative to `now` (or an orphan reason exists without a timestamp).
+    /// Returns `true` if any stale field was cleared.
+    pub fn clear_expired_ip_change_cooldown(&mut self, now: i64) -> bool {
+        if self.ip_change_cooldown_until.is_none() && self.ip_change_cooldown_reason.is_none() {
+            return false;
+        }
+        if self.ip_change_cooldown_remaining_secs(now).is_none() {
+            self.ip_change_cooldown_until = None;
+            self.ip_change_cooldown_reason = None;
+            return true;
+        }
+        false
+    }
+
     /// Enforces the confirmation gate for Anthropic actions when `ip_change_cooldown` is active.
     pub fn check_anthropic_cooldown_override(
         &self,
@@ -91,6 +106,19 @@ impl AppState {
         Ok(until)
     }
 
+    /// Clears an expired IP-change cooldown (or orphan reason) from memory and `state.json`.
+    /// Returns `true` if state was modified and persisted.
+    pub async fn clear_expired_ip_change_cooldown(&self, now: i64) -> Result<bool, StateError> {
+        let cleared = {
+            let mut w = self.inner.write().await;
+            w.clear_expired_ip_change_cooldown(now)
+        };
+        if cleared {
+            self.save_async().await?;
+        }
+        Ok(cleared)
+    }
+
     /// Returns `Err("COOLDOWN_OVERRIDE_REQUIRED:<json>")` when an IP-change cooldown is active
     /// and `confirm_cooldown_override` is `false`.
     pub async fn check_anthropic_cooldown_override(
@@ -101,9 +129,16 @@ impl AppState {
             return Ok(());
         }
         let now = crate::auditor::network::current_timestamp() as i64;
-        self.inner
-            .read()
-            .await
-            .check_anthropic_cooldown_override(now, confirm_cooldown_override)
+        let (result, has_stale) = {
+            let r = self.inner.read().await;
+            let res = r.check_anthropic_cooldown_override(now, confirm_cooldown_override);
+            let stale = res.is_ok()
+                && (r.ip_change_cooldown_until.is_some() || r.ip_change_cooldown_reason.is_some());
+            (res, stale)
+        };
+        if has_stale {
+            let _ = self.clear_expired_ip_change_cooldown(now).await;
+        }
+        result
     }
 }
