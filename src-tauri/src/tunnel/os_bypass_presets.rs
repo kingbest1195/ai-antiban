@@ -158,9 +158,10 @@ pub(super) const BASE_FAKE_IP_FILTER: &[&str] = &[
 
 pub(super) const DEFAULT_NAMESERVERS: &[&str] = &["77.88.8.8", "1.1.1.1", "8.8.8.8"];
 pub(super) const PROXY_SERVER_NAMESERVERS: &[&str] = &[
-    "https://1.1.1.1/dns-query",
-    "https://8.8.8.8/dns-query",
     "77.88.8.8",
+    "https://common.dot.dns.yandex.net/dns-query",
+    "8.8.8.8",
+    "https://dns.google/dns-query",
 ];
 pub(super) const DIRECT_NAMESERVERS: &[&str] =
     &["https://common.dot.dns.yandex.net/dns-query", "77.88.8.8"];
@@ -218,15 +219,42 @@ pub(super) fn push_os_bypass_rules(rules: &mut Vec<String>) {
     }
 }
 
-pub(super) fn build_fake_ip_filter() -> Vec<Value> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::with_capacity(BASE_FAKE_IP_FILTER.len() + EXTRA_FAKE_IP_FILTER.len());
+pub(super) fn bind_nameservers_to_interface(list: &[&str], iface: Option<&str>) -> Vec<String> {
+    let clean_iface = iface.map(str::trim).filter(|s| !s.is_empty());
+    list.iter()
+        .map(|entry| match clean_iface {
+            Some(i) if !entry.contains('#') => format!("{entry}#{i}"),
+            _ => (*entry).to_string(),
+        })
+        .collect()
+}
+
+pub(super) fn build_fake_ip_filter(extra_domains: &[String]) -> Vec<Value> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(
+        BASE_FAKE_IP_FILTER.len() + EXTRA_FAKE_IP_FILTER.len() + extra_domains.len(),
+    );
     for entry in BASE_FAKE_IP_FILTER
         .iter()
         .chain(EXTRA_FAKE_IP_FILTER.iter())
     {
-        if seen.insert(*entry) {
-            out.push(json!(*entry));
+        let owned = (*entry).to_string();
+        if seen.insert(owned.clone()) {
+            out.push(Value::String(owned));
+        }
+    }
+    for raw in extra_domains {
+        let host = raw
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        if host.is_empty() || host.parse::<std::net::IpAddr>().is_ok() {
+            continue;
+        }
+        if seen.insert(host.clone()) {
+            out.push(Value::String(host));
         }
     }
     out

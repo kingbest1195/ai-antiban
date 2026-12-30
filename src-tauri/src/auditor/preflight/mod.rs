@@ -32,6 +32,12 @@ pub trait PreflightEnv: Send + Sync {
     fn is_tunnel_active(&self) -> bool {
         false
     }
+    fn is_tunnel_tun_elevated(&self) -> bool {
+        false
+    }
+    fn is_codex_desktop_installed(&self) -> bool {
+        false
+    }
     fn enable_sysproxy(&self, pac_url: &str) -> Result<(), String>;
     fn disable_sysproxy(&self) -> Result<(), String>;
     fn detect_third_party_vpn(&self) -> Option<String>;
@@ -112,6 +118,14 @@ impl PreflightEnv for RealPreflightEnv {
 
     fn is_tunnel_active(&self) -> bool {
         crate::tunnel::active_mixed_port_addr().is_some()
+    }
+
+    fn is_tunnel_tun_elevated(&self) -> bool {
+        crate::diagnostics::bundle::is_last_tunnel_tun_elevated()
+    }
+
+    fn is_codex_desktop_installed(&self) -> bool {
+        crate::proxy::coverage::check_app_installed("codex-desktop")
     }
 
     fn enable_sysproxy(&self, pac_url: &str) -> Result<(), String> {

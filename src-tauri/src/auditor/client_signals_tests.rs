@@ -275,3 +275,68 @@ fn force_ios_pair_override_helpers_work_without_env_mutation() {
     assert_eq!(signals.ios_app.min_ios_version, "17.0");
     assert_eq!(signals.ios_app.badge_ru, "App Store");
 }
+
+#[test]
+fn ai_signals_v1_parser_and_merger_match_bot_schema() {
+    let raw = serde_json::json!({
+        "schema_version": 1,
+        "future_bot_field": "ok",
+        "reset_waves": [
+            {
+                "id": "bot-wave-1",
+                "provider": "anthropic",
+                "window": "5h",
+                "detected_at_utc": "2026-12-30T10:00:00Z",
+                "expires_at_utc": "2026-12-31T10:00:00Z",
+                "title_ru": "Волна сброса Claude",
+                "note_ru": "Официальный сброс 5ч-лимитов."
+            },
+            {
+                "id": "   ",
+                "provider": "openai",
+                "window": "5h",
+                "detected_at_utc": "2026-12-30T10:00:00Z",
+                "expires_at_utc": "2026-12-31T10:00:00Z",
+                "title_ru": "Должно отфильтроваться"
+            }
+        ]
+    })
+    .to_string();
+
+    let parsed = parse_ai_signals_reset_waves(&raw).expect("valid ai-signals JSON");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].id, "bot-wave-1");
+    assert_eq!(parsed[0].provider, "anthropic");
+    assert_eq!(parsed[0].window, "5h");
+    assert_eq!(parsed[0].title_ru, "Волна сброса Claude");
+
+    let primary = vec![ResetWaveNotice {
+        id: "bot-wave-1".into(),
+        provider: "claude".into(),
+        window: "5h".into(),
+        detected_at_utc: "2026-12-30T09:00:00Z".into(),
+        expires_at_utc: "2026-12-31T12:00:00Z".into(),
+        title_ru: "Подписанная волна".into(),
+        note_ru: String::new(),
+    }];
+    let secondary = vec![
+        parsed[0].clone(),
+        ResetWaveNotice {
+            id: "bot-wave-2".into(),
+            provider: "openai".into(),
+            window: "weekly".into(),
+            detected_at_utc: "2026-12-30T11:00:00Z".into(),
+            expires_at_utc: "2026-12-31T11:00:00Z".into(),
+            title_ru: "Волна сброса ChatGPT".into(),
+            note_ru: String::new(),
+        },
+    ];
+    let merged = merge_reset_waves(&primary, &secondary);
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[0].title_ru, "Подписанная волна");
+    assert_eq!(merged[1].id, "bot-wave-2");
+
+    assert!(parse_ai_signals_reset_waves("{not-json").is_err());
+    let oversized = "x".repeat(AI_SIGNALS_MAX_BODY_BYTES + 1);
+    assert!(parse_ai_signals_reset_waves(&oversized).is_err());
+}

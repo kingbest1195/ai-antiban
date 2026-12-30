@@ -11,8 +11,8 @@ use super::compile_mihomo_presets::{push_custom_rules, push_preset_rules};
 use super::geo_assets::GeoAssetsAvailability;
 use super::os_bypass_presets::{
     DEFAULT_NAMESERVERS, DIRECT_NAMESERVERS, OS_DIRECT_CIDRS, PRIMARY_NAMESERVERS,
-    PROXY_SERVER_NAMESERVERS, SMART_DEFAULT_NAMESERVERS, build_fake_ip_filter,
-    build_nameserver_policy, node_supports_udp_443, push_os_bypass_rules,
+    PROXY_SERVER_NAMESERVERS, SMART_DEFAULT_NAMESERVERS, bind_nameservers_to_interface,
+    build_fake_ip_filter, build_nameserver_policy, node_supports_udp_443, push_os_bypass_rules,
     push_os_direct_cidr_rules,
 };
 use super::parser::ParsedProxyNode;
@@ -146,7 +146,29 @@ pub(super) fn build_tun_block(opts: &MihomoCompileOptions) -> Value {
     }
 }
 
-pub(super) fn build_dns_block(opts: &MihomoCompileOptions) -> Value {
+pub(super) fn collect_proxy_server_domains(nodes: &[ParsedProxyNode]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for node in nodes {
+        let host = node
+            .server
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        if host.parse::<IpAddr>().is_ok() {
+            continue;
+        }
+        if let Some(dom) = sanitize_rule_domain(host)
+            && dom != "localhost"
+            && seen.insert(dom.clone())
+        {
+            out.push(dom);
+        }
+    }
+    out
+}
+
+pub(super) fn build_dns_block(nodes: &[ParsedProxyNode], opts: &MihomoCompileOptions) -> Value {
     let mut dns = serde_json::Map::new();
     dns.insert("enable".to_string(), json!(true));
     if let Some(port) = opts.dns_port.filter(|&p| p > 0) {
@@ -156,18 +178,45 @@ pub(super) fn build_dns_block(opts: &MihomoCompileOptions) -> Value {
     dns.insert("enhanced-mode".to_string(), json!("fake-ip"));
     dns.insert("fake-ip-range".to_string(), json!("198.18.0.1/16"));
     dns.insert("respect-rules".to_string(), json!(true));
-    dns.insert("default-nameserver".to_string(), json!(DEFAULT_NAMESERVERS));
+    let bind_iface = if cfg!(target_os = "macos") && opts.mode == CoreTunnelMode::FullVpnExceptRu {
+        opts.primary_interface
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+    dns.insert(
+        "default-nameserver".to_string(),
+        json!(bind_nameservers_to_interface(
+            DEFAULT_NAMESERVERS,
+            bind_iface
+        )),
+    );
     dns.insert(
         "proxy-server-nameserver".to_string(),
-        json!(PROXY_SERVER_NAMESERVERS),
+        json!(bind_nameservers_to_interface(
+            PROXY_SERVER_NAMESERVERS,
+            bind_iface
+        )),
     );
-    dns.insert("direct-nameserver".to_string(), json!(DIRECT_NAMESERVERS));
+    dns.insert(
+        "direct-nameserver".to_string(),
+        json!(bind_nameservers_to_interface(
+            DIRECT_NAMESERVERS,
+            bind_iface
+        )),
+    );
     let (default_ns, ai_dns_domains) = match opts.mode {
         CoreTunnelMode::FullVpnExceptRu => (PRIMARY_NAMESERVERS, Vec::new()),
         CoreTunnelMode::SmartAiTunnel => (SMART_DEFAULT_NAMESERVERS, collect_ai_dns_domains(opts)),
     };
     dns.insert("nameserver".to_string(), json!(default_ns));
-    dns.insert("fake-ip-filter".to_string(), json!(build_fake_ip_filter()));
+    let node_domains = collect_proxy_server_domains(nodes);
+    dns.insert(
+        "fake-ip-filter".to_string(),
+        json!(build_fake_ip_filter(&node_domains)),
+    );
     dns.insert(
         "nameserver-policy".to_string(),
         build_nameserver_policy(&ai_dns_domains),

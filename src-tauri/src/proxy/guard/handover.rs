@@ -32,7 +32,8 @@ impl NetworkGuard {
             map.retain(|_, v| *v > now);
             map.insert(self as *const Self as usize, deadline);
         }
-        let was_blocked_or_paused = self.is_paused() || self.any_provider_gate_blocked();
+        let was_paused = self.is_paused();
+        let was_blocked_or_paused = was_paused || self.any_provider_gate_blocked();
         {
             let mut inner = self.inner.lock().await;
             self.clear_until_network_change_locked(&mut inner);
@@ -44,11 +45,33 @@ impl NetworkGuard {
             inner.needs_reaudit = true;
         }
         let _ = state.clear_blocked_providers().await;
-        if was_blocked_or_paused {
-            self.set_gate_reason(Some(
-                "Переключение на туннель — проверяем новый IP…".to_string(),
-            ));
-            self.set_gate(Gate::Pending);
+        if was_blocked_or_paused || self.any_provider_gate_blocked() {
+            let mut moved_any = false;
+            {
+                let _g = self.gate_lock.lock().unwrap_or_else(|p| p.into_inner());
+                if !*self.kill_tx.borrow() {
+                    self.set_gate_reason(Some(
+                        "Переключение на туннель — проверяем новый IP…".to_string(),
+                    ));
+                    if was_paused || *self.gate_tx.borrow() == Gate::Blocked {
+                        self.gate_tx.send_replace(Gate::Pending);
+                        for tx in self.provider_gates.values() {
+                            tx.send_replace(Gate::Pending);
+                        }
+                        moved_any = true;
+                    } else {
+                        for tx in self.provider_gates.values() {
+                            if *tx.borrow() == Gate::Blocked {
+                                tx.send_replace(Gate::Pending);
+                                moved_any = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if moved_any {
+                self.emit_pause_status();
+            }
         }
         true
     }

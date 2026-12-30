@@ -298,3 +298,86 @@ fn smart_ai_tunnel_routes_probe_endpoints_via_proxy_before_match_without_dns_hij
         "UDP/53 DNS traffic to 1.1.1.1 must not be intercepted by probe rules"
     );
 }
+
+#[test]
+fn proxy_server_domains_in_fake_ip_filter_and_dns_bootstrap_avoids_1111_collision() {
+    use super::compile_mihomo::{MihomoCompileOptions, compile_mihomo};
+    use super::os_bypass_presets::PROXY_SERVER_NAMESERVERS;
+
+    assert_eq!(
+        PROXY_SERVER_NAMESERVERS,
+        &[
+            "77.88.8.8",
+            "https://common.dot.dns.yandex.net/dns-query",
+            "8.8.8.8",
+            "https://dns.google/dns-query",
+        ]
+    );
+    assert!(
+        PROXY_SERVER_NAMESERVERS
+            .iter()
+            .all(|s| !s.contains("1.1.1.1")),
+        "PROXY_SERVER_NAMESERVERS must not collide with ZASTAVA_PROBE_RULES 1.1.1.1/32:443"
+    );
+
+    let dom_node = ParsedProxyNode::new(
+        "Panel",
+        ProxyProtocol::Vless,
+        "russia-panel.nomadnocode.com",
+        443,
+    );
+    let ip_node = ParsedProxyNode::new("IpLit", ProxyProtocol::Vless, "185.10.10.1", 443);
+    let compiled = compile_mihomo(
+        &[dom_node, ip_node],
+        &MihomoCompileOptions {
+            mode: crate::state::CoreTunnelMode::FullVpnExceptRu,
+            primary_interface: Some("en0".to_string()),
+            ..Default::default()
+        },
+    );
+    let filter: Vec<&str> = compiled.value["dns"]["fake-ip-filter"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str())
+        .collect();
+    assert!(
+        filter.contains(&"russia-panel.nomadnocode.com"),
+        "active node domain must be in fake-ip-filter: {filter:?}"
+    );
+    assert!(
+        !filter.contains(&"185.10.10.1"),
+        "IP literals must not be added to fake-ip-filter"
+    );
+
+    #[cfg(target_os = "macos")]
+    {
+        for field in [
+            "default-nameserver",
+            "proxy-server-nameserver",
+            "direct-nameserver",
+        ] {
+            let arr: Vec<&str> = compiled.value["dns"][field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|x| x.as_str())
+                .collect();
+            assert!(!arr.is_empty());
+            assert!(
+                arr.iter().all(|s| s.ends_with("#en0")),
+                "expected {field} entries bound to #en0 on macOS FullVpnExceptRu: {arr:?}"
+            );
+        }
+        let main_ns: Vec<&str> = compiled.value["dns"]["nameserver"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x.as_str())
+            .collect();
+        assert!(
+            main_ns.iter().all(|s| !s.contains('#')),
+            "main nameserver must NOT be bound to #en0: {main_ns:?}"
+        );
+    }
+}

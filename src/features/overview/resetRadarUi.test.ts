@@ -144,23 +144,55 @@ describe("ResetRadarBanner, PlanRoiCard и WKWebView fallback", () => {
     expect(empty).toBe("");
   });
 
-  it("PlanRoiCard рендерит все 4 вердикта без рекламных и партнёрских ссылок", () => {
+  it("PlanRoiCard («Темп и сбросы лимитов») рендерит все 4 вердикта, волны сбросов и пустое состояние без рекламы", () => {
     expect(renderToStaticMarkup(createElement(PlanRoiCard, { summaries: [] }))).toBe("");
 
     const html = renderToStaticMarkup(createElement(PlanRoiCard, { summaries: allRoiSummaries }));
     expect(html).toContain('data-testid="plan-roi-card"');
+    expect(html).toContain('data-explain="paceAndResets"');
+    expect(html).toContain("Темп и сбросы лимитов");
+    expect(html).toContain("Локально · без MITM");
     expect(html).toContain('data-roi-verdict="collecting_data"');
     expect(html).toContain('data-roi-verdict="hitting_ceiling"');
     expect(html).toContain('data-roi-verdict="overpaying_reserve"');
     expect(html).toContain('data-roi-verdict="optimal"');
-    expect(html).toContain("Копим данные");
-    expect(html).toContain("Упор в потолок");
-    expect(html).toContain("Есть запас");
-    expect(html).toContain("Оптимально");
+    expect(html).toContain("Следим за темпом");
+    expect(html).toContain("Собираем ритм локально, без перехвата трафика");
+    expect(html).toContain("Притормозите с тратами");
+    expect(html).toContain("Лимит тает быстро — сбавьте темп до сброса");
+    expect(html).toContain("Можно на всю котлету");
+    expect(html).toContain("Запас большой, до сброса не успеете сжечь");
+    expect(html).toContain("Ровный темп");
+    expect(html).toContain("Расход идёт спокойно, до сброса хватит");
     expect(html).not.toMatch(/<a\b/i);
     const htmlWithoutSvg = html.replace(/<svg\b[\s\S]*?<\/svg>/gi, "");
     expect(htmlWithoutSvg).not.toMatch(/https?:\/\//i);
     expect(htmlWithoutSvg).not.toMatch(/промокод|реферал|партнёрск|купить сейчас/i);
+
+    // Wave-only state when planRoi is empty
+    const waveOnlyHtml = renderToStaticMarkup(
+      createElement(PlanRoiCard, { summaries: [], activeResetWaves: [sampleWave] }),
+    );
+    expect(waveOnlyHtml).toContain('data-testid="plan-roi-card"');
+    expect(waveOnlyHtml).toContain('data-roi-verdict="reset_wave"');
+    expect(waveOnlyHtml).toContain("Можно на всю котлету");
+    expect(waveOnlyHtml).toContain("Зафиксирован сброс лимитов — смело запускайте тяжёлые задачи");
+    expect(waveOnlyHtml).toContain("Массовый сброс квот Codex");
+
+    // Matching provider override (anthropic wave matches claude summary; local reset matches claude)
+    const matchedHtml = renderToStaticMarkup(
+      createElement(PlanRoiCard, {
+        summaries: [allRoiSummaries[0]], // claude collecting_data
+        activeResetWaves: [
+          { ...sampleWave, id: "wave-anthropic", provider: "anthropic", title_ru: "Сброс Claude" },
+        ],
+        resetRadarEvents: [sampleEvent],
+      }),
+    );
+    expect(matchedHtml).toContain('data-roi-verdict="reset_wave"');
+    expect(matchedHtml).toContain("Можно на всю котлету");
+    expect(matchedHtml).toContain("Зафиксирован сброс лимитов — смело запускайте тяжёлые задачи");
+    expect((matchedHtml.match(/data-roi-provider=/g) ?? []).length).toBe(1);
   });
 
   it("copyOrSaveFlexCardPng копирует через ClipboardItem или падает в saveShareCardPng на WKWebView", async () => {

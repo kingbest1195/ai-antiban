@@ -116,13 +116,31 @@ fn spawn_mock_clash_with_put_capture(
                         let _ = stream
                             .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
                     } else if req.starts_with("PUT /configs") {
-                        if let Some(ref sink) = put_bodies
-                            && let Some((_, body)) = req.split_once("\r\n\r\n")
-                        {
-                            sink.lock().unwrap().push(body.to_string());
+                        let raw_body = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                        let valid_envelope = serde_json::from_str::<serde_json::Value>(raw_body)
+                            .ok()
+                            .and_then(|v| {
+                                v.as_object()
+                                    .and_then(|m| m.get("payload"))
+                                    .and_then(|p| p.as_str())
+                                    .map(str::to_string)
+                            });
+                        if valid_envelope.is_some() {
+                            if let Some(ref sink) = put_bodies {
+                                sink.lock().unwrap().push(raw_body.to_string());
+                            }
+                            let _ = stream
+                                .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                        } else {
+                            let err =
+                                b"{\"message\":\"expected JSON object with string payload field\"}";
+                            let resp = format!(
+                                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                                err.len()
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                            let _ = stream.write_all(err);
                         }
-                        let _ = stream
-                            .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
                     } else {
                         let _ = stream.write_all(
                             b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{\"version\":\"1.19\"}",
@@ -420,12 +438,10 @@ async fn e2e_6_excluded_cidrs_always_include_rfc1918_and_loopback_preventing_loo
 
     for call in &calls {
         for required in [
-            "127.0.0.0/8",
             "10.0.0.0/8",
             "172.16.0.0/12",
             "192.168.0.0/16",
             "169.254.0.0/16",
-            "::1/128",
             "fc00::/7",
             "fe80::/10",
             "185.10.10.1/32",
@@ -433,6 +449,13 @@ async fn e2e_6_excluded_cidrs_always_include_rfc1918_and_loopback_preventing_loo
             assert!(
                 call.excluded_cidrs.iter().any(|c| c == required),
                 "missing excluded CIDR {required} in {:?}",
+                call.excluded_cidrs
+            );
+        }
+        for forbidden in ["127.0.0.0/8", "::1/128", "198.18.0.1/32", "198.19.0.1/32"] {
+            assert!(
+                !call.excluded_cidrs.iter().any(|c| c == forbidden),
+                "loopback/FakeIP CIDR {forbidden} must NOT be in NE excluded_cidrs: {:?}",
                 call.excluded_cidrs
             );
         }
@@ -495,12 +518,23 @@ async fn e2e_7_reload_while_ne_active_retains_cached_primary_interface_preventin
         .lock()
         .unwrap()
         .iter()
-        .map(|s| serde_json::from_str(s).unwrap())
+        .map(|s| {
+            let outer: serde_json::Value = serde_json::from_str(s).unwrap();
+            assert!(outer.is_object(), "PUT /configs body must be JSON object");
+            let inner = outer["payload"]
+                .as_str()
+                .expect("PUT /configs body must contain string field 'payload'");
+            serde_json::from_str(inner).unwrap()
+        })
         .collect();
     assert_eq!(reloads.len(), 3);
     assert_eq!(reloads[0]["interface-name"], "en0");
     assert_eq!(reloads[1]["interface-name"], "en5");
     assert_eq!(reloads[2]["interface-name"], "en5");
+    let persisted_cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(rt_dir.join("mihomo-runtime.json")).unwrap())
+            .unwrap();
+    assert_eq!(persisted_cfg["interface-name"], "en5");
 
     backend.stop().await.unwrap();
 }

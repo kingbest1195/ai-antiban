@@ -145,10 +145,61 @@ pub(super) fn collect_masked_pinned_ips(data: &state::AppStateData) -> BTreeMap<
     out
 }
 
+/// Formats Windows registry version metadata (`HKLM\...\CurrentVersion`) without shell calls.
+pub fn format_windows_os_version(
+    product_name: Option<&str>,
+    display_version: Option<&str>,
+    current_build: Option<&str>,
+    ubr: Option<u32>,
+) -> Option<String> {
+    let build_str = current_build.map(str::trim).filter(|s| !s.is_empty());
+    let build_num = build_str.and_then(|s| s.parse::<u32>().ok());
+    let product = product_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|p| {
+            // Microsoft keeps "Windows 10" in ProductName on Windows 11 builds (>= 22000).
+            if build_num.is_some_and(|b| b >= 22000) && p.starts_with("Windows 10") {
+                p.replacen("Windows 10", "Windows 11", 1)
+            } else {
+                p.to_string()
+            }
+        });
+    let display = display_version
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let build_part = match (build_str, ubr) {
+        (Some(b), Some(u)) => Some(format!("{b}.{u}")),
+        (Some(b), None) => Some(b.to_string()),
+        (None, _) => None,
+    };
+
+    if product.is_none() && display.is_none() && build_part.is_none() {
+        return None;
+    }
+
+    let mut head = Vec::new();
+    if let Some(p) = product {
+        head.push(p);
+    } else {
+        head.push("Windows".to_string());
+    }
+    if let Some(d) = display {
+        head.push(d);
+    }
+    let label = head.join(" ");
+    match build_part {
+        Some(bp) => Some(format!("{label} ({bp})")),
+        None => Some(label),
+    }
+}
+
 pub fn extract_os_version_from_snapshot(lines: &[String]) -> Option<String> {
+    const PREFIXES: &[&str] = &["macos_version: ", "windows_version: "];
     lines
         .iter()
-        .find_map(|l| l.strip_prefix("macos_version: "))
+        .find_map(|l| PREFIXES.iter().find_map(|p| l.strip_prefix(p)))
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)

@@ -1,5 +1,6 @@
 //! Sanitized OS error tracking, diagnostic snapshot collection, and native clipboard write.
 
+#[cfg(target_os = "macos")]
 use super::{
     macos::{classify_service, parse_nc_list, parse_scutil_proxy, parse_service_order},
     real::run_detailed,
@@ -24,92 +25,138 @@ pub fn last_os_error() -> Option<String> {
     LAST_OS_ERROR.lock().ok().and_then(|g| g.clone())
 }
 
-/// Collects a sanitized, read-only OS network diagnostic snapshot (macOS only; empty on other OS
-/// or when OS effects are disabled in tests).
+/// Collects a sanitized, read-only OS network diagnostic snapshot (empty when OS effects are
+/// disabled in tests; Zero-LOLBin native registry API on Windows).
 pub fn collect_os_diagnostic_snapshot() -> Vec<String> {
-    if !cfg!(target_os = "macos") || !crate::sysproxy::os_effects_enabled() {
+    if !crate::sysproxy::os_effects_enabled() {
         return Vec::new();
     }
-    let mut lines = Vec::new();
-    if let Ok((ok, _, ver, _)) = run_detailed("sw_vers", &["-productVersion"], "diag_sw_vers")
-        && ok
+    #[cfg(target_os = "windows")]
     {
-        let build = run_detailed("sw_vers", &["-buildVersion"], "diag_sw_build")
-            .ok()
-            .filter(|(ok, _, _, _)| *ok)
-            .map(|(_, _, b, _)| b.trim().to_string())
-            .unwrap_or_default();
-        if build.is_empty() {
-            lines.push(format!("macos_version: {}", ver.trim()));
-        } else {
-            lines.push(format!("macos_version: {} ({build})", ver.trim()));
+        const CV_SUBKEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let mut lines = Vec::new();
+        let product = crate::win_reg::get_string(
+            crate::win_reg::RootKey::HkeyLocalMachine,
+            CV_SUBKEY,
+            "ProductName",
+        )
+        .ok()
+        .flatten();
+        let display = crate::win_reg::get_string(
+            crate::win_reg::RootKey::HkeyLocalMachine,
+            CV_SUBKEY,
+            "DisplayVersion",
+        )
+        .ok()
+        .flatten();
+        let build = crate::win_reg::get_string(
+            crate::win_reg::RootKey::HkeyLocalMachine,
+            CV_SUBKEY,
+            "CurrentBuildNumber",
+        )
+        .ok()
+        .flatten();
+        let ubr =
+            crate::win_reg::get_dword(crate::win_reg::RootKey::HkeyLocalMachine, CV_SUBKEY, "UBR")
+                .ok()
+                .flatten();
+        if let Some(ver) = crate::diagnostics::format_windows_os_version(
+            product.as_deref(),
+            display.as_deref(),
+            build.as_deref(),
+            ubr,
+        ) {
+            lines.push(format!("windows_version: {ver}"));
         }
+        lines
     }
-    if let Ok((ok, code, stdout, stderr)) = run_detailed(
-        "networksetup",
-        &["-listnetworkserviceorder"],
-        "diag_services",
-    ) {
-        if ok {
-            let svcs = parse_service_order(&stdout);
-            let nc = run_detailed("scutil", &["--nc", "list"], "diag_nc")
+    #[cfg(target_os = "macos")]
+    {
+        let mut lines = Vec::new();
+        if let Ok((ok, _, ver, _)) = run_detailed("sw_vers", &["-productVersion"], "diag_sw_vers")
+            && ok
+        {
+            let build = run_detailed("sw_vers", &["-buildVersion"], "diag_sw_build")
                 .ok()
                 .filter(|(ok, _, _, _)| *ok)
-                .map(|(_, _, out, _)| parse_nc_list(&out));
-            let summary: Vec<String> = svcs
-                .iter()
-                .map(|s| {
-                    let kind = classify_service(s, nc.as_deref());
-                    format!(
-                        "{}(dev={}, enabled={}, kind={kind:?})",
-                        s.name,
-                        if s.device.is_empty() { "-" } else { &s.device },
-                        s.enabled
-                    )
-                })
-                .collect();
-            lines.push(format!("services: {}", summary.join("; ")));
-            if let Some(connections) = nc {
-                let nc_summary: Vec<String> = connections
+                .map(|(_, _, b, _)| b.trim().to_string())
+                .unwrap_or_default();
+            if build.is_empty() {
+                lines.push(format!("macos_version: {}", ver.trim()));
+            } else {
+                lines.push(format!("macos_version: {} ({build})", ver.trim()));
+            }
+        }
+        if let Ok((ok, code, stdout, stderr)) = run_detailed(
+            "networksetup",
+            &["-listnetworkserviceorder"],
+            "diag_services",
+        ) {
+            if ok {
+                let svcs = parse_service_order(&stdout);
+                let nc = run_detailed("scutil", &["--nc", "list"], "diag_nc")
+                    .ok()
+                    .filter(|(ok, _, _, _)| *ok)
+                    .map(|(_, _, out, _)| parse_nc_list(&out));
+                let summary: Vec<String> = svcs
                     .iter()
-                    .map(|c| {
+                    .map(|s| {
+                        let kind = classify_service(s, nc.as_deref());
                         format!(
-                            "{}={}",
-                            c.name,
-                            if c.connected {
-                                "connected"
-                            } else {
-                                "disconnected"
-                            }
+                            "{}(dev={}, enabled={}, kind={kind:?})",
+                            s.name,
+                            if s.device.is_empty() { "-" } else { &s.device },
+                            s.enabled
                         )
                     })
                     .collect();
-                lines.push(format!(
-                    "scutil_nc: {}",
-                    if nc_summary.is_empty() {
-                        "none".to_string()
-                    } else {
-                        nc_summary.join("; ")
-                    }
-                ));
+                lines.push(format!("services: {}", summary.join("; ")));
+                if let Some(connections) = nc {
+                    let nc_summary: Vec<String> = connections
+                        .iter()
+                        .map(|c| {
+                            format!(
+                                "{}={}",
+                                c.name,
+                                if c.connected {
+                                    "connected"
+                                } else {
+                                    "disconnected"
+                                }
+                            )
+                        })
+                        .collect();
+                    lines.push(format!(
+                        "scutil_nc: {}",
+                        if nc_summary.is_empty() {
+                            "none".to_string()
+                        } else {
+                            nc_summary.join("; ")
+                        }
+                    ));
+                } else {
+                    lines.push("scutil_nc: unavailable".to_string());
+                }
             } else {
-                lines.push("scutil_nc: unavailable".to_string());
+                lines.push(format!("services_error: code={code:?} {}", stderr.trim()));
             }
-        } else {
-            lines.push(format!("services_error: code={code:?} {}", stderr.trim()));
         }
+        if let Ok((ok, _, stdout, _)) = run_detailed("scutil", &["--proxy"], "diag_proxy")
+            && ok
+        {
+            let eff = parse_scutil_proxy(&stdout);
+            lines.push(format!(
+                "scutil_proxy: pac_enabled={:?}, pac_url_present={}",
+                eff.pac_enabled,
+                eff.pac_url.is_some()
+            ));
+        }
+        lines
     }
-    if let Ok((ok, _, stdout, _)) = run_detailed("scutil", &["--proxy"], "diag_proxy")
-        && ok
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let eff = parse_scutil_proxy(&stdout);
-        lines.push(format!(
-            "scutil_proxy: pac_enabled={:?}, pac_url_present={}",
-            eff.pac_enabled,
-            eff.pac_url.is_some()
-        ));
+        Vec::new()
     }
-    lines
 }
 
 /// Writes UTF-8 text to the OS clipboard natively without relying on WebView user activation.

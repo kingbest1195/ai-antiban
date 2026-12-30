@@ -15,17 +15,22 @@ use ring::signature::{ED25519, UnparsedPublicKey};
 
 use crate::auditor::catalog_manifest::CATALOG_ED25519_PUBLIC_KEY;
 use crate::core::client_signals::{
-    ClientSignalsV1, SignedClientSignalsEnvelope, embedded_client_signals_v1,
+    ClientSignalsV1, ResetWaveNotice, SignedClientSignalsEnvelope, embedded_client_signals_v1,
     signing_payload_bytes, validate_signals_not_downgrade,
 };
 use crate::core::sanitize::write_private_file;
 
 pub const CLIENT_SIGNALS_FILE_NAME: &str = "client_signals_v1.json";
 pub const DEFAULT_CLIENT_SIGNALS_URL: &str = "https://zastava.site/rules/client_signals_v1.json";
+pub const AI_SIGNALS_ENV_VAR: &str = "ZASTAVA_AI_SIGNALS_URL";
 const CLIENT_SIGNALS_FETCH_TIMEOUT: Duration = Duration::from_secs(8);
+const AI_SIGNALS_FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const CLIENT_SIGNALS_MAX_BODY_BYTES: usize = 256 * 1024;
+const AI_SIGNALS_MAX_BODY_BYTES: usize = 64 * 1024;
 const CLIENT_SIGNALS_SYNC_INTERVAL: Duration = Duration::from_secs(6 * 3600);
 const CLIENT_SIGNALS_INITIAL_DELAY: Duration = Duration::from_secs(30);
+/// Default TTL for the optional unsigned `/api/ai-signals/v1` public status feed cache (30 minutes).
+pub const AI_SIGNALS_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
 /// Returns `true` when the shared catalog Ed25519 public key is provisioned.
 pub fn is_client_signals_pubkey_configured() -> bool {
@@ -244,4 +249,73 @@ where
             tokio::time::sleep(CLIENT_SIGNALS_SYNC_INTERVAL).await;
         }
     });
+}
+
+#[derive(serde::Deserialize)]
+struct OptionalAiSignalsFeed {
+    #[serde(default)]
+    reset_waves: Vec<ResetWaveNotice>,
+}
+
+/// Pure parser for the optional public `/api/ai-signals/v1` JSON feed (`reset_waves[]`).
+/// Unknown future fields are ignored; invalid wave entries (empty `id`/`provider`/`title_ru`)
+/// are dropped so a single malformed record cannot break the feed.
+/// Never touches or weakens the Ed25519 verification of `client_signals_v1.json`.
+pub fn parse_ai_signals_reset_waves(raw: &str) -> Result<Vec<ResetWaveNotice>, String> {
+    if raw.len() > AI_SIGNALS_MAX_BODY_BYTES {
+        return Err(format!(
+            "ai-signals payload too large ({} bytes)",
+            raw.len()
+        ));
+    }
+    let parsed: OptionalAiSignalsFeed =
+        serde_json::from_str(raw).map_err(|e| format!("invalid ai-signals JSON: {e}"))?;
+    Ok(parsed
+        .reset_waves
+        .into_iter()
+        .filter(|w| {
+            !w.id.trim().is_empty()
+                && !w.provider.trim().is_empty()
+                && !w.title_ru.trim().is_empty()
+        })
+        .collect())
+}
+
+/// Merges signed `primary` reset waves with optional `secondary` feed waves,
+/// deduplicating by `id` so signed waves always take precedence.
+pub fn merge_reset_waves(
+    primary: &[ResetWaveNotice],
+    secondary: &[ResetWaveNotice],
+) -> Vec<ResetWaveNotice> {
+    let mut out = primary.to_vec();
+    for wave in secondary {
+        if !out.iter().any(|existing| existing.id == wave.id) {
+            out.push(wave.clone());
+        }
+    }
+    out
+}
+
+/// Best-effort, fail-safe non-blocking fetch of the optional public `/api/ai-signals/v1` feed.
+/// Uses a strict 5s timeout, no proxy, and 64 KiB body cap; returns `None` on any error.
+pub async fn fetch_optional_ai_signals_waves(url: &str) -> Option<Vec<ResetWaveNotice>> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(AI_SIGNALS_FETCH_TIMEOUT)
+        .build()
+        .ok()?;
+    let resp = client.get(trimmed).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?;
+    if bytes.len() > AI_SIGNALS_MAX_BODY_BYTES {
+        return None;
+    }
+    let raw = std::str::from_utf8(&bytes).ok()?;
+    parse_ai_signals_reset_waves(raw).ok()
 }

@@ -202,7 +202,7 @@ export function ConnectScreen({
       <RouteDisableModals
         pendingDisable={c.pendingDisable}
         confirmProfileReset={c.confirmProfileReset}
-        busy={c.disablingAction}
+        busyAction={c.disablingAction}
         onCancelDisable={() => c.setPendingDisable(null)}
         onChooseDirect={() => void c.handleChooseDirect()}
         onChooseStopAndBlock={() => void c.handleChooseStopAndBlock()}

@@ -140,8 +140,32 @@ pub(super) async fn check_ne_watchdog_healthy(
     Ok(decorated)
 }
 
-/// Builds non-looping excluded CIDRs for macOS `NEPacketTunnelProvider` (loopback, RFC1918,
+/// Returns `true` when `ip` falls in the RFC 2544 / FakeIP pool (`198.18.0.0/15`).
+pub(super) fn is_fake_ip_v4(ip: std::net::Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    octets[0] == 198 && (octets[1] == 18 || octets[1] == 19)
+}
+
+/// Returns `true` for loopback, unspecified, or FakeIP addresses that must NEVER be passed to
+/// macOS `NEPacketTunnelProvider` `excludedRoutes` or cached as resolved node endpoints.
+pub(super) fn is_excluded_ne_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified() || is_fake_ip_v4(v4),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_unspecified() || is_fake_ip_v4(v4))
+        }
+    }
+}
+
+/// Builds non-looping excluded CIDRs for macOS `NEPacketTunnelProvider` (RFC1918,
 /// link-local, CGNAT, explicit bypass/upstream proxy IPs, and resolved node IPs).
+/// Loopback (`127.0.0.0/8`, `::1/128`) and FakeIP (`198.18.0.0/15`) are filtered out because
+/// macOS `NEIPv4Route`/`NEIPv6Route` rejects loopback destination addresses and FakeIPs are
+/// synthetic tunnel addresses.
 pub fn build_ne_excluded_cidrs(cfg: &TunnelConfig) -> Vec<String> {
     build_ne_excluded_cidrs_with_resolved(cfg, &[])
 }
@@ -151,9 +175,14 @@ pub fn build_ne_excluded_cidrs_with_resolved(
     cfg: &TunnelConfig,
     resolved_ips: &[IpAddr],
 ) -> Vec<String> {
-    let mut cidrs: Vec<String> = OS_DIRECT_CIDRS.iter().map(|&s| s.to_string()).collect();
+    let mut cidrs: Vec<String> = OS_DIRECT_CIDRS
+        .iter()
+        .copied()
+        .filter(|&c| c != "127.0.0.0/8" && c != "::1/128")
+        .map(str::to_string)
+        .collect();
     let push_ip = |cidrs: &mut Vec<String>, ip: IpAddr| {
-        if !ip.is_loopback() && !ip.is_unspecified() {
+        if !is_excluded_ne_ip(ip) {
             let cidr = match ip {
                 IpAddr::V4(v4) => format!("{v4}/32"),
                 IpAddr::V6(v6) => format!("{v6}/128"),
@@ -228,7 +257,7 @@ pub(super) async fn resolve_node_server_ips(cfg: &TunnelConfig) -> Vec<IpAddr> {
                 let Some(joined) = res else { break; };
                 if let Ok(ips) = joined {
                     for ip in ips {
-                        if !ip.is_loopback() && !ip.is_unspecified() && !out.contains(&ip) {
+                        if !is_excluded_ne_ip(ip) && !out.contains(&ip) {
                             out.push(ip);
                         }
                     }

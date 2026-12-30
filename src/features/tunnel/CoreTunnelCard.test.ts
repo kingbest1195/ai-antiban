@@ -472,6 +472,28 @@ describe("CoreTunnelCard, StrictPinConflict & tunnel API", () => {
     });
     expect(renderToStaticMarkup(gatedTree)).toContain("Скоро");
 
+    const onSelectProxyOnly = vi.fn();
+    const proxyOnlyTree = TunnelModeSelector({
+      value: "full_vpn_except_ru",
+      disabled: false,
+      tunAvailable: true,
+      proxyOnlyGated: true,
+      osPlatform: "windows",
+      signingGateReason: null,
+      onSelect: onSelectProxyOnly,
+    });
+    const proxyOnlyHtml = renderToStaticMarkup(proxyOnlyTree);
+    expect(proxyOnlyHtml).toContain("Нужен VPN-ключ");
+    expect(proxyOnlyHtml).toContain('data-testid="tunnel-mode-proxy-only-banner"');
+    expect(proxyOnlyHtml).toContain("2ip");
+    expect(proxyOnlyHtml).toContain("Codex Desktop");
+    expect(proxyOnlyHtml).toContain("VLESS");
+    const fullBtn = findElements(proxyOnlyTree, (el) => el.props["data-tunnel-mode"] === "full_vpn_except_ru")[0];
+    expect(fullBtn.props.disabled).toBe(true);
+    expect(fullBtn.props["aria-disabled"]).toBe("true");
+    (fullBtn.props.onClick as () => void)();
+    expect(onSelectProxyOnly).not.toHaveBeenCalled();
+
     tauriMocks.isTauri = false;
     resetMockTunnelState();
     const imported = await importTunnelProfile("ss://Y2hhY2hh@1.2.3.4:443?prefix=%16%03#Outline");

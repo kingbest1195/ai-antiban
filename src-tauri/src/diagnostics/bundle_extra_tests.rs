@@ -88,3 +88,52 @@ fn v50_summary_and_os_pac_physical_applied_populate_and_keep_serde_compat() {
     assert!(!legacy.v50_summary.tunnel_active_primary);
     assert_eq!(legacy.v50_summary.last_error, None);
 }
+
+#[test]
+fn windows_os_version_formatting_and_snapshot_extraction() {
+    assert_eq!(
+        format_windows_os_version(
+            Some("Windows 10 Pro"),
+            Some("24H2"),
+            Some("26100"),
+            Some(2605),
+        )
+        .as_deref(),
+        Some("Windows 11 Pro 24H2 (26100.2605)")
+    );
+    assert_eq!(
+        format_windows_os_version(
+            Some("Windows 10 Home"),
+            Some("22H2"),
+            Some("19045"),
+            Some(5131),
+        )
+        .as_deref(),
+        Some("Windows 10 Home 22H2 (19045.5131)")
+    );
+    assert_eq!(
+        format_windows_os_version(None, None, Some("22631"), None).as_deref(),
+        Some("Windows (22631)")
+    );
+    assert_eq!(format_windows_os_version(Some(" "), None, None, None), None);
+
+    let win_lines = vec![
+        "active_adapters: Ethernet".to_string(),
+        "windows_version: Windows 11 Pro 24H2 (26100.2605)".to_string(),
+    ];
+    assert_eq!(
+        extract_os_version_from_snapshot(&win_lines).as_deref(),
+        Some("Windows 11 Pro 24H2 (26100.2605)")
+    );
+
+    let mac_lines = vec!["macos_version: 15.2 (24C101)".to_string()];
+    assert_eq!(
+        extract_os_version_from_snapshot(&mac_lines).as_deref(),
+        Some("15.2 (24C101)")
+    );
+
+    assert_eq!(
+        extract_os_version_from_snapshot(&["windows_version:   ".to_string()]),
+        None
+    );
+}

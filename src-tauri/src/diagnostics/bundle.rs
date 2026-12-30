@@ -111,6 +111,15 @@ pub fn record_tunnel_status_snapshot(
     }
 }
 
+/// Returns `true` when the latest recorded tunnel snapshot is actively running with elevated TUN.
+pub fn is_last_tunnel_tun_elevated() -> bool {
+    LAST_TUNNEL_DIAG_SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.state == "running" && s.tun_elevated)
+}
+
 fn read_tunnel_status_snapshot() -> Option<TunnelDiagnosticSnapshot> {
     LAST_TUNNEL_DIAG_SNAPSHOT
         .read()
@@ -233,7 +242,9 @@ fn read_os_pac_physical_applied_with(
 
 #[path = "bundle_helpers.rs"]
 mod helpers;
-pub use helpers::{build_error_diagnostics_report, extract_os_version_from_snapshot};
+pub use helpers::{
+    build_error_diagnostics_report, extract_os_version_from_snapshot, format_windows_os_version,
+};
 use helpers::{collect_masked_pinned_ips, sanitize_report_entry};
 
 #[allow(clippy::too_many_arguments)]

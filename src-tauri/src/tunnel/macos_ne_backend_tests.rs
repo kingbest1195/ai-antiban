@@ -74,7 +74,16 @@ fn spawn_mock_clash() -> MockClash {
                     }
                     let req = String::from_utf8_lossy(&raw);
                     let resp: &[u8] = if req.starts_with("PUT /configs") {
-                        b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
+                        let raw_body = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                        let ok = serde_json::from_str::<serde_json::Value>(raw_body)
+                            .ok()
+                            .and_then(|v| v.get("payload").and_then(|p| p.as_str()).map(|_| ()))
+                            .is_some();
+                        if ok {
+                            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
+                        } else {
+                            b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
+                        }
                     } else {
                         b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{\"version\":\"1.19\"}"
                     };

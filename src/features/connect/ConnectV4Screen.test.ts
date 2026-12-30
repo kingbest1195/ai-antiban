@@ -383,4 +383,64 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
     expect(apiMocks.bindProviderRoute).toHaveBeenCalledWith("anthropic", "r-new");
     expect((await hook.handleSubmitRouteOrPro("zastava://eyJ2IjoxfQ==", "all")).ok).toBe(true);
   });
+
+  it("v5.1.2: ConnectV4Screen скрывает mixed_port_sidecar при остановленном туннеле и «Поверх вашего VPN» при RU без VPN", () => {
+    const emptySnapshot: RoutesSnapshot = { routes: [], default_route_id: null, provider_routes: {}, effective: {}, dangling: [] };
+    const html = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: null,
+        routesSnapshot: emptySnapshot,
+        initialTunnelStatus: {
+          state: "stopped",
+          active_backend: "mixed_port_sidecar",
+          tunnel_mode: "smart_ai_tunnel",
+          transport_mode: "auto",
+          failover_policy: "manual",
+          channel_status: "inactive",
+          tun_available: false,
+          signing_gate_reason: null,
+          profile_id: null,
+          profile_name: null,
+          node_count: 0,
+          integrity_error: null,
+          fail_closed_active: false,
+        },
+        currentIp: "91.77.12.34",
+        currentCountry: "RU",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    const heroTagsMatch = html.match(/<div class="zc-hero__tags">[\s\S]*?<\/div>/);
+    expect(heroTagsMatch?.[0] ?? "").not.toContain("mixed_port_sidecar");
+    expect(heroTagsMatch?.[0] ?? "").not.toContain("Поверх вашего VPN");
+    expect(heroTagsMatch?.[0] ?? "").toContain(">Готово<");
+    expect(html).not.toContain("Застава следит за IP поверх вашего VPN.");
+  });
+
+  it("v5.1.2: UnifiedServerLibrary не дублирует upstream в счётчике при наличии маршрута", () => {
+    const route = makeRoute({ id: "zst_gift_1", enabled: true });
+    const snapshot: RoutesSnapshot = {
+      routes: [route], default_route_id: "zst_gift_1", provider_routes: {},
+      effective: { anthropic: "zst_gift_1" }, dangling: [],
+    };
+    const html = renderToStaticMarkup(
+      createElement(ConnectV4Screen, {
+        state: {
+          upstream_proxy: { host: "1.2.3.4", port: 8080, scheme: "http", enabled: true },
+        } as never,
+        routesSnapshot: snapshot,
+        currentIp: "185.212.102.40",
+        currentCountry: "NL",
+        onRefreshState: vi.fn(async () => {}),
+        onOpenGuide: vi.fn(),
+        onToast: vi.fn(),
+      }),
+    );
+    expect(html).toContain("1 сервер");
+    expect(html).not.toContain("2 сервера");
+    expect(html).toContain('data-testid="tunnel-mode-proxy-only-banner"');
+    expect(html).toContain("Нужен VPN-ключ");
+  });
 });

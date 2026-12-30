@@ -147,6 +147,28 @@ fn e2e_p1_7_windows_vpn_conflict_excludes_zastava_wintun_only_when_elevated() {
         detect_windows_vpn_conflict_for_tunnel(&with_competitor, true).as_deref(),
         Some("WireGuard")
     );
+
+    // Generic third-party adapters using "Wintun Userspace Tunnel" must NOT be masked as Zastava's own.
+    let generic_third_party_wintun = vec![
+        mk("Ethernet", "Intel Ethernet", "{eth}", 6),
+        mk("ZastavaTUN", "Zastava Adapter", "{zt1}", 131),
+        mk("AmneziaWG", "Wintun Userspace Tunnel", "{awg1}", 53),
+    ];
+    assert_eq!(
+        detect_windows_vpn_conflict_for_tunnel(&generic_third_party_wintun, true).as_deref(),
+        Some("AmneziaWG")
+    );
+
+    let unnamed_wintun = vec![mk(
+        "Wintun Userspace Tunnel",
+        "Wintun Userspace Tunnel",
+        "{gen1}",
+        53,
+    )];
+    assert_eq!(
+        detect_windows_vpn_conflict_for_tunnel(&unnamed_wintun, true).as_deref(),
+        Some("Wintun Userspace Tunnel")
+    );
 }
 
 #[test]

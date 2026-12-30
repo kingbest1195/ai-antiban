@@ -14,6 +14,7 @@ import {
   getClaudeAutostartStatus, getThirdPartyVpnConflict, openOsLoginItemsSettings,
   setGuardPauseMode, type ClaudeAutostartStatus,
 } from "../../utils/api";
+import { getClientSignals, type ResetWaveNotice } from "../../utils/api/clientSignals";
 import { getQuotaCockpitSnapshot, type QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
 import type { V33State } from "../../utils/api/supporter";
 import { findTunnelNodeDetails, isTunnelStatusActive } from "../../app/shellV4RouteGroups";
@@ -84,6 +85,19 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   const [zastavaAutostartEnabled, setZastavaAutostartEnabled] = useState(true);
   const [polledVpnConflict, setPolledVpnConflict] = useState<VpnConflictInfo | null>(null);
   const [liveQuotaSnapshot, setLiveQuotaSnapshot] = useState<QuotaCockpitSnapshot | null>(props.initialQuotaSnapshot ?? null);
+  const [activeResetWaves, setActiveResetWaves] = useState<ResetWaveNotice[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getClientSignals()
+      .then((res) => {
+        if (!active) return;
+        const waves = res.active_reset_waves?.length ? res.active_reset_waves : res.signals?.reset_waves ?? [];
+        setActiveResetWaves(waves);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (props.initialQuotaSnapshot) {
@@ -246,7 +260,14 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
       {(side === "left" ? balance.quotaLeft : balance.quotaRight) && (
         <QuotaCockpitV4Card initialSnapshot={props.initialQuotaSnapshot} onToast={props.onToast} onOpenSettings={shellNavigate ? () => shellNavigate("settings") : undefined} getExplainProps={getExplainProps} />
       )}
-      {side === "right" && <PlanRoiCard summaries={liveQuotaSnapshot?.planRoi} />}
+      {side === "right" && (
+        <PlanRoiCard
+          summaries={liveQuotaSnapshot?.planRoi}
+          activeResetWaves={activeResetWaves}
+          resetRadarEvents={liveQuotaSnapshot?.resetRadarEvents}
+          getExplainProps={getExplainProps}
+        />
+      )}
       {(side === "left" ? balance.weekLeft : balance.weekRight) && <OverviewWeekTeaser onOpenWeek={openWeekSheet} />}
       {(side === "left" ? balance.starLeft : balance.starRight) && <OverviewStarCard visible={showStar} isCrisis={isCrisis} onDismiss={onStarPromptDismiss} />}
     </>

@@ -38,6 +38,20 @@ pub fn select_competing_connected_vpns(
     out
 }
 
+pub(super) async fn disconnect_competing_vpns_if_needed(should_disconnect: bool) -> Vec<String> {
+    if !should_disconnect {
+        return Vec::new();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        disconnect_competing_macos_vpns().await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(super) async fn disconnect_competing_macos_vpns() -> Vec<String> {
     use crate::sysproxy::platform::{Platform, RealPlatform, invalidate_temp_dns_cache};
@@ -219,5 +233,22 @@ impl AppleNeTunnelBackend {
             return Some(iface);
         }
         if fallback_cache { cache.clone() } else { None }
+    }
+
+    pub(super) async fn ensure_primary_interface_before_ne_start(
+        &self,
+        sidecar_cfg: &mut TunnelConfig,
+    ) {
+        if cfg!(target_os = "macos")
+            && sidecar_cfg.primary_interface.is_none()
+            && let Some(iface) = self.resolve_primary_interface(None, false)
+        {
+            crate::diagnostics::record(
+                "tunnel:ne",
+                &format!("Re-resolved primary interface {iface} after handover; reloading mihomo"),
+            );
+            sidecar_cfg.primary_interface = Some(iface);
+            let _ = self.inner.reload(sidecar_cfg).await;
+        }
     }
 }

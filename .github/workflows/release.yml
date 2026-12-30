@@ -648,16 +648,45 @@ jobs:
           codesign --verify --strict --verbose=2 "$sysext_path"
 
           [ ! -e "$app_path/Contents/MacOS/zastava-ne-host" ] || { echo "::error::Unexpected Contents/MacOS/zastava-ne-host in bundle (must use libzastava_ne_host.dylib)"; exit 1; }
+          if [ -z "${ZASTAVA_APPLE_TEAM_ID:-}" ]; then
+            echo "::error::ZASTAVA_APPLE_TEAM_ID is empty during Developer ID signing; cannot render ZastavaApp.entitlements for XPC IPC"
+            exit 1
+          fi
+          app_entitlements="$RUNNER_TEMP/ZastavaApp.entitlements"
+          trap 'rm -f "$app_entitlements"' EXIT
+          cp -f src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements "$app_entitlements"
+          /usr/libexec/PlistBuddy -c "Delete :com.apple.application-identifier" "$app_entitlements" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string ${ZASTAVA_APPLE_TEAM_ID}.io.zastava.desktop" "$app_entitlements"
+          /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.team-identifier" "$app_entitlements" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string ${ZASTAVA_APPLE_TEAM_ID}" "$app_entitlements"
+
           for bin in "$app_path/Contents/MacOS"/*; do
             [ -f "$bin" ] || continue
             codesign --force --options runtime --timestamp \
-              --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \
+              --entitlements "$app_entitlements" \
               -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$bin"
           done
 
           codesign --force --options runtime --timestamp \
-            --entitlements src-tauri/macos/ZastavaPacketTunnel/ZastavaApp.entitlements \
+            --entitlements "$app_entitlements" \
             -s "$ZASTAVA_APPLE_SIGNING_IDENTITY" "$app_path"
+
+          signed_entitlements="$(codesign -d --entitlements - "$app_path" 2>&1)"
+          if ! printf '%s\n' "$signed_entitlements" | grep -q "com.apple.application-identifier" \
+            || ! printf '%s\n' "$signed_entitlements" | grep -q "${ZASTAVA_APPLE_TEAM_ID}.io.zastava.desktop"; then
+            echo "::error::Signed app bundle is missing expected com.apple.application-identifier (${ZASTAVA_APPLE_TEAM_ID}.io.zastava.desktop)"
+            echo "$signed_entitlements"
+            exit 1
+          fi
+          if ! printf '%s\n' "$signed_entitlements" | grep -q "com.apple.developer.team-identifier" \
+            || ! printf '%s\n' "$signed_entitlements" | grep -q "${ZASTAVA_APPLE_TEAM_ID}"; then
+            echo "::error::Signed app bundle is missing expected com.apple.developer.team-identifier (${ZASTAVA_APPLE_TEAM_ID})"
+            echo "$signed_entitlements"
+            exit 1
+          fi
+          echo "Verified app entitlements contain com.apple.application-identifier and com.apple.developer.team-identifier for team $ZASTAVA_APPLE_TEAM_ID"
+          rm -f "$app_entitlements"
+          trap - EXIT
 
           # Verify mihomo inside .app still matches ZASTAVA_MIHOMO_SHA256 1-for-1
           post_sha="$(shasum -a 256 "$app_path/Contents/Resources/mihomo" | awk '{print $1}')"
@@ -680,6 +709,7 @@ jobs:
 
       - name: Notarize, staple & upload macOS release assets
         if: ${{ matrix.platform == 'macos-latest' && vars.APPLE_SIGNING_ENABLED == 'true' }}
+        timeout-minutes: 45
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -704,22 +734,83 @@ jobs:
             notary_auth_args=(--apple-id "$APPLE_NOTARY_APPLE_ID" --password "$APPLE_NOTARY_PASSWORD" --team-id "$APPLE_NOTARY_TEAM_ID")
           fi
 
-          submit_out="$(xcrun notarytool submit "$dmg_path" "${notary_auth_args[@]}" --output-format json)"
-          submission_id="$(printf '%s' "$submit_out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.id)process.stdout.write(String(j.id));}catch{}})')"
+          # GNU timeout is not installed by default on macOS runners; use Perl with process-group cleanup
+          # so hung xcrun/notarytool children never stall the runner past the per-call budget.
+          run_with_timeout() {
+            local timeout_sec="$1"
+            shift
+            perl -e '
+              my $t = shift;
+              my $pid = fork();
+              die "fork failed: $!" unless defined $pid;
+              if ($pid == 0) {
+                setpgrp(0, 0);
+                exec @ARGV or exit 127;
+              }
+              $SIG{ALRM} = sub {
+                kill "TERM", -$pid;
+                for (1..20) {
+                  last if waitpid($pid, 1) > 0;
+                  select(undef, undef, undef, 0.1);
+                }
+                kill "KILL", -$pid;
+                waitpid($pid, 0);
+                exit 124;
+              };
+              alarm($t);
+              waitpid($pid, 0);
+              my $status = $?;
+              alarm(0);
+              if ($status == -1) { exit 1; }
+              if ($status & 127) { exit 128 + ($status & 127); }
+              exit($status >> 8);
+            ' "$timeout_sec" "$@"
+          }
+
+          submit_timeout_sec="${APPLE_NOTARY_SUBMIT_TIMEOUT_SECONDS:-600}"
+          info_timeout_sec="${APPLE_NOTARY_INFO_TIMEOUT_SECONDS:-60}"
+          max_submit_attempts=3
+          submission_id=""
+          submit_out=""
+          submit_err=""
+          submit_err_file="$RUNNER_TEMP/notary-submit.err"
+
+          for attempt in $(seq 1 "$max_submit_attempts"); do
+            echo "Submitting $dmg_path to Apple Notary (attempt $attempt/$max_submit_attempts, timeout ${submit_timeout_sec}s)..."
+            submit_rc=0
+            submit_out="$(run_with_timeout "$submit_timeout_sec" xcrun notarytool submit "$dmg_path" "${notary_auth_args[@]}" --output-format json 2>"$submit_err_file")" || submit_rc=$?
+            submit_err="$(cat "$submit_err_file" 2>/dev/null || true)"
+            if [ "$submit_rc" -eq 0 ]; then
+              submission_id="$(printf '%s' "$submit_out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.id)process.stdout.write(String(j.id));}catch{}})')"
+              if [ -n "$submission_id" ]; then
+                break
+              fi
+              echo "::warning::notarytool submit attempt $attempt/$max_submit_attempts returned exit 0 without submission ID. stdout: $submit_out stderr: $submit_err"
+            else
+              echo "::warning::notarytool submit attempt $attempt/$max_submit_attempts failed (rc=$submit_rc). stdout: $submit_out stderr: $submit_err"
+            fi
+            if [ "$attempt" -lt "$max_submit_attempts" ]; then
+              backoff=$(( attempt * 30 ))
+              echo "Retrying notarytool submit in ${backoff}s..."
+              sleep "$backoff"
+            fi
+          done
+          rm -f "$submit_err_file"
+
           if [ -z "$submission_id" ]; then
-            echo "::error::Failed to obtain Apple Notary submission ID. Output: $submit_out"
+            echo "::error::Failed to obtain Apple Notary submission ID after $max_submit_attempts attempts. stdout: $submit_out stderr: $submit_err"
             exit 1
           fi
           echo "Apple Notary Submission ID: $submission_id"
 
-          timeout_minutes="${APPLE_NOTARY_TIMEOUT_MINUTES:-90}"
+          timeout_minutes="${APPLE_NOTARY_TIMEOUT_MINUTES:-30}"
           deadline=$(( $(date +%s) + timeout_minutes * 60 ))
           consecutive_errors=0
           max_consecutive_errors=10
           accepted=false
 
           while [ "$(date +%s)" -lt "$deadline" ]; do
-            if ! info_out="$(xcrun notarytool info "$submission_id" "${notary_auth_args[@]}" --output-format json 2>&1)"; then
+            if ! info_out="$(run_with_timeout "$info_timeout_sec" xcrun notarytool info "$submission_id" "${notary_auth_args[@]}" --output-format json 2>&1)"; then
               consecutive_errors=$((consecutive_errors + 1))
               echo "::warning::notarytool info transient error ($consecutive_errors/$max_consecutive_errors): $info_out"
               if [ "$consecutive_errors" -ge "$max_consecutive_errors" ]; then
@@ -750,7 +841,7 @@ jobs:
                 break
                 ;;
               Invalid|Rejected)
-                xcrun notarytool log "$submission_id" "${notary_auth_args[@]}" || true
+                run_with_timeout "$info_timeout_sec" xcrun notarytool log "$submission_id" "${notary_auth_args[@]}" || true
                 echo "::error::Apple notarization failed with status '$status' for submission $submission_id"
                 exit 1
                 ;;
@@ -814,7 +905,7 @@ jobs:
             security delete-keychain "$APPLE_KEYCHAIN_PATH" >/dev/null 2>&1 || true
           fi
           rm -rf "$GITHUB_WORKSPACE/.ci-macos-tunnel-resources" "$RUNNER_TEMP/macos-release-upload" "$RUNNER_TEMP/zastava-dmg-stage"
-          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/tauri-macos-resources.json" "$RUNNER_TEMP/apple-signing-cert.p12" "$RUNNER_TEMP/zastava-sysext.provisionprofile"
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/tauri-macos-resources.json" "$RUNNER_TEMP/apple-signing-cert.p12" "$RUNNER_TEMP/zastava-sysext.provisionprofile" "$RUNNER_TEMP/ZastavaApp.entitlements" "$RUNNER_TEMP/notary-submit.err"
 
       - name: Verify zastava.exe signature survived bundling
         if: ${{ matrix.platform == 'windows-latest' && steps.win_sign_cfg.outputs.enabled == 'true' }}

@@ -133,3 +133,105 @@ async fn reload_if_running_does_not_poison_tun_uac_declined_without_elevation_de
     assert!(reload_if_running(&state, None, &rt).await.is_err());
     assert!(rt.is_tun_uac_declined());
 }
+
+struct StubIdleBackend {
+    state: TunnelLifecycleState,
+    reported_backend: TunnelActiveBackend,
+    reported_tun_elevated: bool,
+}
+
+impl crate::tunnel::TunnelBackend for StubIdleBackend {
+    fn capabilities(&self) -> TunnelCapabilities {
+        TunnelCapabilities {
+            supports_tun: true,
+            supports_mixed_port: true,
+            signing_gate_reason: None,
+        }
+    }
+    fn start<'a>(&'a self, _cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn reload<'a>(&'a self, _cfg: &'a TunnelConfig) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn reset_connections<'a>(
+        &'a self,
+        _hosts: &'a [String],
+    ) -> TunnelFuture<'a, Result<usize, TunnelError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn stop<'a>(&'a self) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn stop_keeping_fail_closed<'a>(
+        &'a self,
+        _reason: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn status<'a>(&'a self) -> TunnelFuture<'a, Result<TunnelStatus, TunnelError>> {
+        let state = self.state;
+        let active_backend = self.reported_backend;
+        let tun_elevated = self.reported_tun_elevated;
+        Box::pin(async move {
+            Ok(TunnelStatus {
+                state,
+                active_backend,
+                tun_elevated,
+                ..TunnelStatus::default()
+            })
+        })
+    }
+    fn select_node<'a>(
+        &'a self,
+        _group: &'a str,
+        _node: &'a str,
+    ) -> TunnelFuture<'a, Result<(), TunnelError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn test_node_delay<'a>(
+        &'a self,
+        _node: &'a str,
+        _timeout_ms: u32,
+    ) -> TunnelFuture<'a, Result<u32, TunnelError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn set_status_callback(&self, _callback: TunnelStatusCallback) {}
+}
+
+#[tokio::test]
+async fn idle_tunnel_status_does_not_report_active_sidecar_or_tun_elevated() {
+    for non_running in [
+        TunnelLifecycleState::Stopped,
+        TunnelLifecycleState::Starting,
+        TunnelLifecycleState::Error,
+        TunnelLifecycleState::Quarantined,
+    ] {
+        let stub = Arc::new(StubIdleBackend {
+            state: non_running,
+            reported_backend: TunnelActiveBackend::MixedPortSidecar,
+            reported_tun_elevated: true,
+        });
+        let rt = TunnelRuntime::with_backend(stub);
+        rt.mark_hydration_attempted();
+        let state = AppState::new_in_memory();
+        {
+            let mut w = state.write().await;
+            w.v50.transport_mode = CoreTunnelTransportMode::Auto;
+            w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+        }
+        let dto = get_tunnel_status_core(&state, None, &rt).await.unwrap();
+        assert_eq!(dto.state, non_running.as_str());
+        assert_eq!(
+            dto.active_backend, "pac_compat",
+            "non-running state {:?} must not advertise active sidecar",
+            non_running
+        );
+        assert!(
+            !dto.tun_elevated,
+            "non-running state {:?} must not advertise tun_elevated=true",
+            non_running
+        );
+        assert_eq!(dto.channel_status, "inactive");
+    }
+}

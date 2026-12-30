@@ -68,6 +68,11 @@
   gap: var(--space-3);
 }
 
+.za-roi .zs-card__head {
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+}
+
 .za-roi__list {
   margin: 0;
   padding: 0;
@@ -85,6 +90,10 @@
   border-radius: var(--radius-md);
   background: var(--bg-2);
   border: 1px solid var(--line);
+}
+
+.za-roi__row--reset {
+  background: var(--ok-soft);
 }
 
 .za-roi__body {
@@ -107,6 +116,13 @@
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
+  color: var(--ink);
+}
+
+.za-roi__guidance {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink);
 }
 

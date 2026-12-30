@@ -201,14 +201,18 @@ impl ClashApiClient {
     }
 
     /// Hot-reloads the `mihomo` configuration (`PUT /configs?force=true`) without restarting TUN.
+    ///
+    /// Wraps the document in `{"payload": "<config>"}` as required by `mihomo` REST API
+    /// (sending raw YAML/JSON returns HTTP 204 and is silently ignored by `mihomo`).
     pub async fn put_config_force(&self, payload_json: &str) -> Result<(), TunnelError> {
         let url = format!("{}/configs?force=true", self.base_url);
+        let wrapped_body = serde_json::json!({ "payload": payload_json }).to_string();
         let resp = self
             .apply_auth(
                 self.client
                     .put(url)
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(payload_json.to_string()),
+                    .body(wrapped_body),
             )
             .send()
             .await

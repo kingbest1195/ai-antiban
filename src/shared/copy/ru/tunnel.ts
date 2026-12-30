@@ -19,10 +19,16 @@ export const tunnel = {
     gate: {
       badgeSigning: "Скоро",
       badgeApplications: "Нужна папка «Программы»",
+      badgeProxyOnly: "Нужен VPN-ключ",
       noteSigning:
         "На macOS откроется автоматически после получения сертификата Apple — сейчас работает „Покрыть только ИИ“",
       noteApplications:
         "Переместите Заставу в папку «Программы» (/Applications), чтобы разблокировать режим",
+      noteProxyOnly:
+        "Работает только с VPN-ключом (VLESS). Сейчас доступен режим «Покрыть только ИИ».",
+      proxyOnlyBannerTitle: "Прокси для ИИ работает через локальный шлюз/PAC",
+      proxyOnlyBannerBody:
+        "Он защищает браузеры и CLI. Чтобы покрыть весь интернет (включая 2ip и приложения Windows вроде Codex Desktop), добавьте VPN-ключ (VLESS).",
       trayTooltip: "Откроется автоматически после подписи Apple для macOS",
     },
   },

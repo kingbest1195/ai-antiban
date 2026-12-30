@@ -219,6 +219,11 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     assert!(inside_out_step.contains("::warning::APPLE_PROVISIONING_PROFILE_APP_B64"));
     assert!(inside_out_step.contains("::warning::APPLE_PROVISIONING_PROFILE_SYSEXT_B64"));
     assert!(inside_out_step.contains("ZastavaApp.entitlements"));
+    assert!(inside_out_step.contains("ZASTAVA_APPLE_TEAM_ID"));
+    assert!(inside_out_step.contains("com.apple.application-identifier"));
+    assert!(inside_out_step.contains("com.apple.developer.team-identifier"));
+    assert!(inside_out_step.contains("${ZASTAVA_APPLE_TEAM_ID}.io.zastava.desktop"));
+    assert!(inside_out_step.contains("codesign -d --entitlements - \"$app_path\""));
     assert!(inside_out_step.contains("shasum -a 256 \"$app_path/Contents/Resources/mihomo\""));
     assert!(inside_out_step.contains("ZASTAVA_MIHOMO_SHA256"));
     assert!(
@@ -227,10 +232,17 @@ fn release_workflow_prepares_macos_sidecar_and_inside_out_sysext_signing() {
     );
 
     let notarize_step = &workflow[notarize_pos..verify_macos_pos];
+    assert!(notarize_step.contains("timeout-minutes: 45"));
+    assert!(notarize_step.contains("run_with_timeout()"));
+    assert!(notarize_step.contains("submit_timeout_sec="));
+    assert!(notarize_step.contains("info_timeout_sec="));
+    assert!(notarize_step.contains("max_submit_attempts=3"));
     assert!(notarize_step.contains("Zastava_universal.app.tar.gz"));
-    assert!(notarize_step.contains("xcrun notarytool submit"));
-    assert!(notarize_step.contains("xcrun notarytool info"));
-    assert!(notarize_step.contains("xcrun notarytool log"));
+    assert!(
+        notarize_step.contains("run_with_timeout \"$submit_timeout_sec\" xcrun notarytool submit")
+    );
+    assert!(notarize_step.contains("run_with_timeout \"$info_timeout_sec\" xcrun notarytool info"));
+    assert!(notarize_step.contains("run_with_timeout \"$info_timeout_sec\" xcrun notarytool log"));
     assert!(notarize_step.contains("xcrun stapler staple"));
 
     let cleanup_step = &workflow[cleanup_macos_pos..];
@@ -272,7 +284,8 @@ fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
     assert!(app_ent.contains("com.apple.developer.system-extension.install"));
     assert!(app_ent.contains("packet-tunnel-provider-systemextension"));
 
-    assert!(swift.contains("NEPacketTunnelNetworkSettings"));
+    assert!(swift.contains("NEPacketTunnelNetworkSettings(tunnelRemoteAddress: \"198.19.0.2\")"));
+    assert!(!swift.contains("NEPacketTunnelNetworkSettings(tunnelRemoteAddress: \"127.0.0.1\")"));
     assert!(swift.contains("NEProxySettings"));
     assert!(swift.contains("198.18.0.1"));
     assert!(swift.contains("198.19.0.1"));
@@ -287,24 +300,56 @@ fn macos_sysext_manifest_and_entitlements_match_sandbox_and_ipc_contract() {
     assert!(swift.contains("if config.usesL3Tun {"));
     assert!(swift.contains("NEIPv4Route.default()"));
     assert!(swift.contains("ipv4.excludedRoutes = excludedV4"));
-    assert!(swift.contains("127.0.0.0/8"));
-    assert!(swift.contains("10.0.0.0/8"));
-    assert!(swift.contains("172.16.0.0/12"));
-    assert!(swift.contains("192.168.0.0/16"));
-    assert!(swift.contains("169.254.0.0/16"));
+    assert!(swift.contains("isLoopbackIPv4(route.destinationAddress)"));
+    assert!(swift.contains("isLoopbackIPv6(route.destinationAddress)"));
+
+    let mandatory_v4_start = swift
+        .find("private static let mandatoryExcludedCidrs")
+        .expect("mandatoryExcludedCidrs missing");
+    let mandatory_v6_start = swift
+        .find("private static let mandatoryExcludedV6Cidrs")
+        .expect("mandatoryExcludedV6Cidrs missing");
+    let full_vpn_exc_start = swift
+        .find("private static let fullVpnExceptionList")
+        .expect("fullVpnExceptionList missing");
+    let smart_ai_start = swift
+        .find("private static let smartAiMatchDomains")
+        .expect("smartAiMatchDomains missing");
+
+    let mandatory_v4 = &swift[mandatory_v4_start..mandatory_v6_start];
+    let mandatory_v6 = &swift[mandatory_v6_start..full_vpn_exc_start];
+    let full_vpn_exc = &swift[full_vpn_exc_start..smart_ai_start];
+
+    assert!(
+        !mandatory_v4.contains("127.0.0.0/8"),
+        "mandatoryExcludedCidrs must not contain loopback 127.0.0.0/8"
+    );
+    assert!(mandatory_v4.contains("10.0.0.0/8"));
+    assert!(mandatory_v4.contains("172.16.0.0/12"));
+    assert!(mandatory_v4.contains("192.168.0.0/16"));
+    assert!(mandatory_v4.contains("169.254.0.0/16"));
     assert!(swift.contains("NEIPv6Settings"));
     assert!(swift.contains("fd00:198:19::1"));
     assert!(swift.contains("NEIPv6Route.default()"));
     assert!(swift.contains("ipv6.excludedRoutes = buildExcludedV6Routes"));
-    assert!(swift.contains("::1/128"));
-    assert!(swift.contains("fe80::/10"));
-    assert!(swift.contains("fc00::/7"));
+    assert!(
+        !mandatory_v6.contains("::1/128"),
+        "mandatoryExcludedV6Cidrs must not contain loopback ::1/128"
+    );
+    assert!(mandatory_v6.contains("fe80::/10"));
+    assert!(mandatory_v6.contains("fc00::/7"));
+    assert!(full_vpn_exc.contains("\"127.0.0.0/8\""));
+    assert!(full_vpn_exc.contains("\"127.0.0.1\""));
+    assert!(full_vpn_exc.contains("\"::1\""));
     assert!(!swift.contains("ne-control.sock"));
     assert!(!swift.contains("homeDirectoryForCurrentUser"));
 
     assert!(ne_host_swift.contains("OSSystemExtensionManager"));
     assert!(ne_host_swift.contains("NETunnelProviderManager"));
     assert!(ne_host_swift.contains("sendProviderMessage"));
+    assert!(ne_host_swift.contains("proto.serverAddress = \"198.19.0.2\""));
+    assert!(!ne_host_swift.contains("proto.serverAddress = \"127.0.0.1\""));
+    assert!(!ne_host_swift.contains("catch {}"));
     assert!(ne_host_swift.contains("io.zastava.desktop.packet-tunnel"));
     assert!(ne_host_swift.contains("zastava_ne_request_json"));
     assert!(ne_host_swift.contains("zastava_ne_free_string"));

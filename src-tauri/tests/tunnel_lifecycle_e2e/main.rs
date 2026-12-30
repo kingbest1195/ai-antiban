@@ -290,7 +290,11 @@ async fn e2e_mode_switch_triggers_put_configs_force_without_stop() {
     assert_eq!(reqs[0].method, "PUT");
     assert_eq!(reqs[0].target, "/configs?force=true");
     assert_eq!(reqs[0].auth.as_deref(), Some("Bearer session-secret-xyz"));
-    let body0: Value = serde_json::from_str(&reqs[0].body).unwrap();
+    let outer0: Value = serde_json::from_str(&reqs[0].body).unwrap();
+    let inner0 = outer0["payload"]
+        .as_str()
+        .expect("PUT /configs?force=true must wrap payload string");
+    let body0: Value = serde_json::from_str(inner0).unwrap();
     assert!(
         body0["rules"]
             .as_array()
@@ -298,7 +302,11 @@ async fn e2e_mode_switch_triggers_put_configs_force_without_stop() {
             .iter()
             .any(|r| r == "MATCH,ZASTAVA_PROXY")
     );
-    let body1: Value = serde_json::from_str(&reqs[1].body).unwrap();
+    let outer1: Value = serde_json::from_str(&reqs[1].body).unwrap();
+    let inner1 = outer1["payload"]
+        .as_str()
+        .expect("PUT /configs?force=true must wrap payload string");
+    let body1: Value = serde_json::from_str(inner1).unwrap();
     assert!(
         body1["rules"]
             .as_array()

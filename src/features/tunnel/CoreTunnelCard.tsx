@@ -419,10 +419,14 @@ export function CoreTunnelHero({
             disabled={c.busyMode}
             isRunning={status.state === "running"}
             tunAvailable={status.tun_available}
+            proxyOnlyGated={!c.hasProfile && routes.length > 0}
             systemDegraded={systemDegraded}
             osPlatform={osPlatform}
             signingGateReason={status.signing_gate_reason}
-            onSelect={(modeKey) => void c.handleModeSelect(modeKey)}
+            onSelect={(modeKey) => {
+              if (!c.hasProfile && routes.length > 0 && modeKey === "full_vpn_except_ru") return;
+              void c.handleModeSelect(modeKey);
+            }}
             getExplainProps={getExplainProps}
           />
 

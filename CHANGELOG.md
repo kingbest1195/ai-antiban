@@ -7,6 +7,28 @@
 
 ---
 
+## [5.1.2] - 2026-12-30
+
+Патч стабильности **Застава v5.1.2** для **macOS** и **Windows**: надёжная перезагрузка `mihomo` и физический uplink fallback в macOS FullVPN, исправление DNS/FakeIP и loopback-маршрутов в `PacketTunnelProvider`, строгий порядок handover конкурирующих VPN, честный гейтинг прокси-маршрутов и предупреждение Codex MSIX в Pre-Flight, закрытые хвосты Windows-аудита (Zero-LOLBin), обновлённая карточка «Темп и сбросы лимитов» и харденинг macOS-нотаризации в CI.
+
+### Исправлено и улучшено
+* **macOS FullVPN, `mihomo` и Network Extension:**
+  * `PUT /configs?force=true` теперь оборачивает конфиг в `{"payload": ...}` с атомарным сохранением `mihomo-runtime.json`.
+  * Добавлен fallback физического uplink (`SCDynamicStore` + `getifaddrs`) под активным VPN.
+  * Домены узлов вынесены в `fake-ip-filter`, разведены `PROXY_SERVER_NAMESERVERS` и `ZASTAVA_PROBE_RULES`, добавлена привязка DNS к `#<iface>`.
+  * Сериализован handover (`ne_op_lock` + `lifecycle_lock.try_lock()`): конкурирующие VPN отключаются до `resolve_primary_interface`, FakeIP/loopback/IPv4-mapped адреса исключены из NE excluded CIDRs.
+  * В `PacketTunnelProvider.swift` удалены loopback-маршруты, добавлены `isLoopbackIPv4`/`isLoopbackIPv6`, remote/server address переведён на `198.19.0.2`, добавлена явная IPC-диагностика в `ZastavaNeHost`.
+* **Windows, Pre-Flight и интерфейс:**
+  * Честный гейтинг `full_vpn_except_ru` для прокси-only маршрутов (`zst_gift_*` / legacy `Route`).
+  * Pre-Flight предупреждение для Codex Desktop (MSIX) на Windows при `tun_elevated == false`.
+  * Дедуплицирован счётчик серверов в `UnifiedServerLibrary`, исправлен hero-статус и чип бэкенда при остановленном туннеле, разделён `busyAction` в `RouteDisableModals`.
+  * Исправлен сброс `provider_gates` и гонка `set_gate_reason` при ручном handover, уточнён `is_zastava_wintun_adapter`, добавлен нативный (Zero-LOLBin) экспорт `os_version` в диагностике Windows и `#[cfg(not(target_os = "windows"))]` на `app_clone.restart()`.
+* **«Темп и сбросы лимитов» и CI/нотаризация:**
+  * Обновлена карточка `PlanRoiCard` («Темп и сбросы лимитов») и добавлен opt-in `ZASTAVA_AI_SIGNALS_URL` helper.
+  * В `.github/workflows/release.yml` добавлена инъекция `com.apple.application-identifier` и `com.apple.developer.team-identifier` в `ZastavaApp.entitlements`, проверка `codesign` и таймауты для `notarytool`.
+
+---
+
 ## [5.1.1] - 2026-12-29
 
 Патч стабильности и честности статусов **Застава v5.1.1** для **macOS** и **Windows**: корректная работа `developer.apple.com` через «Покрыть весь интернет», исправленная маршрутизация IP/гео-проб в «Покрыть только ИИ», разблокированный пинг серверов при паузе безопасности с автосбросом cooldown и кнопкой «Снять паузу», защита живых AI-соединений при сетевом флапе, авто-отключение конкурирующих VPN на macOS, честные красные статусы паузы, кнопка питания в сайдбаре и обновлённые окна выхода и отката в ДС 5.1.

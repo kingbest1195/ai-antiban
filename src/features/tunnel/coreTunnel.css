@@ -44,7 +44,8 @@
 .zt-mode--gated .zt-mode__radio { border-color: var(--line); opacity: 0.65; }
 .zt-mode--gated .zt-mode__title { color: var(--ink-2); }
 .zt-mode__badge--gate { color: var(--ink-2); }
-.zt-mode__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: nowrap; }
+.zt-mode-gate-banner { margin-top: var(--space-2); }
+.zt-mode__head { display: flex; align-items: center; gap: 4px var(--space-2); min-width: 0; flex-wrap: wrap; }
 .zt-mode__radio {
   width: 16px; height: 16px; flex: none; display: grid; place-items: center;
   border-radius: var(--radius-pill); border: 1.5px solid var(--line-strong);
@@ -54,7 +55,7 @@
 .zt-mode[aria-checked="true"] .zt-mode__radio::after {
   content: ""; width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--brand);
 }
-.zt-mode__title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zt-mode__title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; }
 .zt-mode__badge { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
 .zt-mode__desc { font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: break-word; }
 

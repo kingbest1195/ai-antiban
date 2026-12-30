@@ -94,7 +94,7 @@ pub struct TunnelRuntime {
     pub(super) suspended_by_fail_closed: AtomicBool,
     pub(super) hydration_attempted: AtomicBool,
     pub(super) tun_uac_declined: AtomicBool,
-    pub(super) lifecycle_lock: tokio::sync::Mutex<()>,
+    pub(crate) lifecycle_lock: tokio::sync::Mutex<()>,
     app_handle: OnceLock<tauri::AppHandle>,
 }
 

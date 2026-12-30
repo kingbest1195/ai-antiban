@@ -222,6 +222,7 @@ impl SidecarCore {
             Err(err) => return Err(self.abort_if_fail_closed(err).await),
         };
         clash_api.put_config_force(&setup.yaml).await?;
+        self.persist_reloaded_config_best_effort(&setup.yaml).await;
         super::win_dns_recovery::flush_dns_resolver_cache_best_effort();
         let changed = {
             let mut g = self.inner.lock().await;
@@ -238,6 +239,36 @@ impl SidecarCore {
         };
         self.emit(changed);
         Ok(())
+    }
+
+    async fn persist_reloaded_config_best_effort(&self, yaml: &str) {
+        let config_path = self
+            .inner
+            .lock()
+            .await
+            .runtime_config_path
+            .clone()
+            .unwrap_or_else(|| {
+                self.runtime_dir
+                    .join(super::profile_store::RUNTIME_CONFIG_FILE_NAME)
+            });
+        if let Some(parent) = config_path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        let tmp_path = config_path.with_extension("json.tmp");
+        if super::backend::write_private_config(&tmp_path, yaml.as_bytes())
+            .await
+            .is_ok()
+        {
+            if let Err(err) = tokio::fs::rename(&tmp_path, &config_path).await {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                eprintln!(
+                    "[zastava] warning: failed to persist reloaded mihomo-runtime.json: {err}"
+                );
+            }
+        } else {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+        }
     }
 
     pub async fn select_node(&self, group: &str, node: &str) -> Result<(), TunnelError> {

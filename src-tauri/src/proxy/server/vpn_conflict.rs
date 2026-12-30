@@ -142,10 +142,17 @@ fn is_noisy_windows_adapter(adapter: &AdapterInfo) -> bool {
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn is_zastava_wintun_adapter(fields: &[String; 3]) -> bool {
-    const OWN_MARKERS: &[&str] = &["zastava", "wintun", "mihomo"];
-    fields
+    const OWN_MARKERS: &[&str] = &["zastava", "mihomo"];
+    if fields
         .iter()
         .any(|f| OWN_MARKERS.iter().any(|m| f.contains(m)))
+    {
+        return true;
+    }
+    // `mihomo` defaults its Windows WinTun friendly_name to "Meta" when `device` is unset.
+    // Never match bare "wintun" so generic third-party "Wintun Userspace Tunnel" VPNs are not masked.
+    fields[0] == "meta"
+        && (fields[1].is_empty() || fields[1].contains("wintun") || fields[1].contains("meta"))
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]

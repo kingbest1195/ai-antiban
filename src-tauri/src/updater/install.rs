@@ -458,11 +458,14 @@ async fn run_install_pipeline(
     );
 
     // Windows: `install` hands over to the installer and exits the process, so this is macOS only.
-    let app_clone = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        app_clone.restart();
-    });
+    #[cfg(not(target_os = "windows"))]
+    {
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            app_clone.restart();
+        });
+    }
 
     let result_message = if is_rollback {
         format!(

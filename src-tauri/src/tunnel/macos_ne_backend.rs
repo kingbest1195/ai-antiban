@@ -44,8 +44,7 @@ const DEFAULT_NE_BG_WATCHDOG_INTERVAL: Duration = Duration::from_secs(3);
 
 #[path = "macos_ne_handover.rs"]
 mod handover;
-#[cfg(target_os = "macos")]
-use handover::disconnect_competing_macos_vpns;
+use handover::disconnect_competing_vpns_if_needed;
 pub use handover::select_competing_connected_vpns;
 
 struct SuppressInnerStatusGuard<'a>(&'a AtomicBool);
@@ -70,6 +69,7 @@ pub struct AppleNeTunnelBackend {
     pub(super) primary_iface_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     third_party_vpn_probe: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub(super) primary_iface_cache: Mutex<Option<String>>,
+    ne_op_lock: tokio::sync::Mutex<()>,
     ne_state: Arc<Mutex<NeActiveState>>,
     readiness_timeout: Duration,
     bg_watchdog_interval: Duration,
@@ -96,6 +96,7 @@ impl AppleNeTunnelBackend {
             primary_iface_probe: Arc::new(detect_primary_physical_interface),
             third_party_vpn_probe: Arc::new(detect_competing_third_party_vpn),
             primary_iface_cache: Mutex::new(None),
+            ne_op_lock: tokio::sync::Mutex::new(()),
             ne_state: Arc::new(Mutex::new(NeActiveState::default())),
             readiness_timeout: DEFAULT_READINESS_TIMEOUT,
             bg_watchdog_interval: DEFAULT_NE_BG_WATCHDOG_INTERVAL,
@@ -282,16 +283,7 @@ impl AppleNeTunnelBackend {
         }
     }
 
-    async fn start_ne_for_config(&self, cfg: &TunnelConfig) {
-        #[cfg(target_os = "macos")]
-        let unstopped_vpns: Vec<String> =
-            if cfg.mode == CoreTunnelMode::FullVpnExceptRu && cfg.tun_enabled {
-                disconnect_competing_macos_vpns().await
-            } else {
-                Vec::new()
-            };
-        #[cfg(not(target_os = "macos"))]
-        let unstopped_vpns: Vec<String> = Vec::new();
+    async fn start_ne_for_config(&self, cfg: &TunnelConfig, unstopped_vpns: Vec<String>) {
         let resolved_ips = if cfg.mode == CoreTunnelMode::FullVpnExceptRu {
             resolve_node_server_ips(cfg).await
         } else {
@@ -376,6 +368,7 @@ impl AppleNeTunnelBackend {
     }
 
     pub(super) async fn start_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
+        let _op_guard = self.ne_op_lock.lock().await;
         let mut sidecar_cfg = cfg.clone();
         sidecar_cfg.tun_enabled = false;
         if cfg.transport == CoreTunnelTransportMode::PacCompat {
@@ -384,11 +377,13 @@ impl AppleNeTunnelBackend {
             return self.inner.start(&sidecar_cfg).await;
         }
         let wants_ne = cfg.mode == CoreTunnelMode::FullVpnExceptRu && cfg.tun_enabled;
+        let caps = self.capabilities();
+        let unstopped_vpns =
+            disconnect_competing_vpns_if_needed(wants_ne && caps.supports_tun).await;
         if cfg!(target_os = "macos") && cfg.mode == CoreTunnelMode::FullVpnExceptRu {
             sidecar_cfg.primary_interface =
                 self.resolve_primary_interface(sidecar_cfg.primary_interface.take(), true);
         }
-        let caps = self.capabilities();
         self.clear_ne_state();
         if !wants_ne {
             let _ = self.controller.stop_ne().await;
@@ -404,25 +399,29 @@ impl AppleNeTunnelBackend {
             );
             return Ok(());
         }
-        self.start_ne_for_config(cfg).await;
+        self.ensure_primary_interface_before_ne_start(&mut sidecar_cfg)
+            .await;
+        self.start_ne_for_config(cfg, unstopped_vpns).await;
         drop(suppress);
         self.emit_current_status().await;
         Ok(())
     }
 
     pub(super) async fn reload_impl(&self, cfg: &TunnelConfig) -> Result<(), TunnelError> {
+        let _op_guard = self.ne_op_lock.lock().await;
         let mut sidecar_cfg = cfg.clone();
         sidecar_cfg.tun_enabled = false;
         let is_full_vpn = cfg.mode == CoreTunnelMode::FullVpnExceptRu
             && cfg.transport != CoreTunnelTransportMode::PacCompat;
-        if cfg!(target_os = "macos") && is_full_vpn {
-            sidecar_cfg.primary_interface =
-                self.resolve_primary_interface(sidecar_cfg.primary_interface.take(), true);
-        }
         let ne_active = self.is_ne_active();
         let need_start =
             is_full_vpn && cfg.tun_enabled && !ne_active && self.capabilities().supports_tun;
         let need_stop = !is_full_vpn && ne_active;
+        let unstopped_vpns = disconnect_competing_vpns_if_needed(need_start).await;
+        if cfg!(target_os = "macos") && is_full_vpn {
+            sidecar_cfg.primary_interface =
+                self.resolve_primary_interface(sidecar_cfg.primary_interface.take(), true);
+        }
         let suppress = (need_start || need_stop)
             .then(|| SuppressInnerStatusGuard::arm(&self.suppress_inner_status));
         let res = self.inner.reload(&sidecar_cfg).await;
@@ -435,7 +434,9 @@ impl AppleNeTunnelBackend {
         }
         if res.is_ok() {
             if need_start {
-                self.start_ne_for_config(cfg).await;
+                self.ensure_primary_interface_before_ne_start(&mut sidecar_cfg)
+                    .await;
+                self.start_ne_for_config(cfg, unstopped_vpns).await;
                 drop(suppress);
                 self.emit_current_status().await;
             } else if need_stop {
@@ -453,6 +454,7 @@ impl AppleNeTunnelBackend {
     }
 
     pub(super) async fn stop_impl(&self) -> Result<(), TunnelError> {
+        let _op_guard = self.ne_op_lock.lock().await;
         self.abort_ne_watchdog();
         let _ = self.controller.stop_ne().await;
         self.clear_ne_state();
@@ -467,6 +469,7 @@ impl AppleNeTunnelBackend {
         &self,
         reason: &str,
     ) -> Result<(), TunnelError> {
+        let _op_guard = self.ne_op_lock.lock().await;
         self.abort_ne_watchdog();
         let _ = self.controller.stop_ne().await;
         self.clear_ne_state();

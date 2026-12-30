@@ -1,7 +1,7 @@
 import { tunnel as copy } from "../../shared/copy/ru";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { CoreTunnelMode } from "../../types/tunnel";
-import { Badge, cx } from "../../ui";
+import { Badge, Banner, cx } from "../../ui";
 import type { ExplainTargetProps } from "../mascot";
 import { detectTunnelPlatform } from "./tunnelHelpers";
 
@@ -26,6 +26,7 @@ export interface TunnelModeSelectorProps {
   disabled: boolean;
   isRunning?: boolean;
   tunAvailable?: boolean;
+  proxyOnlyGated?: boolean;
   systemDegraded?: boolean;
   osPlatform?: TunnelOsPlatform;
   signingGateReason?: string | null;
@@ -39,13 +40,15 @@ export function TunnelModeSelector({
   disabled,
   isRunning = false,
   tunAvailable = false,
+  proxyOnlyGated = false,
   systemDegraded = false,
   osPlatform = detectTunnelPlatform(),
   signingGateReason = null,
   onSelect,
   getExplainProps,
 }: TunnelModeSelectorProps) {
-  const fullModeGated = osPlatform === "macos" && !tunAvailable;
+  const osGate = osPlatform === "macos" && !tunAvailable;
+  const fullModeGated = proxyOnlyGated || osGate;
   const applicationsGate = isApplicationsGateReason(signingGateReason);
   const fullModePreHint =
     !fullModeGated && value === "full_vpn_except_ru" && !isRunning
@@ -71,13 +74,17 @@ export function TunnelModeSelector({
             ? getExplainProps(explainKey)
             : { "data-explain": explainKey };
           const defaultBadge = "badge" in modeCopy ? modeCopy.badge : null;
-          const gateBadge = applicationsGate
-            ? copy.modes.gate.badgeApplications
-            : copy.modes.gate.badgeSigning;
+          const gateBadge = proxyOnlyGated
+            ? copy.modes.gate.badgeProxyOnly
+            : applicationsGate
+              ? copy.modes.gate.badgeApplications
+              : copy.modes.gate.badgeSigning;
           const description = isGated
-            ? applicationsGate
-              ? copy.modes.gate.noteApplications
-              : copy.modes.gate.noteSigning
+            ? proxyOnlyGated
+              ? copy.modes.gate.noteProxyOnly
+              : applicationsGate
+                ? copy.modes.gate.noteApplications
+                : copy.modes.gate.noteSigning
             : modeCopy.description;
 
           return (
@@ -127,6 +134,13 @@ export function TunnelModeSelector({
           );
         })}
       </div>
+      {proxyOnlyGated && (
+        <div className="zt-mode-gate-banner" data-testid="tunnel-mode-proxy-only-banner">
+          <Banner tone="info" title={copy.modes.gate.proxyOnlyBannerTitle}>
+            {copy.modes.gate.proxyOnlyBannerBody}
+          </Banner>
+        </div>
+      )}
       {fullModePreHint && (
         <p
           className="zt-failover-desc"

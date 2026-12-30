@@ -249,6 +249,38 @@ describe("Bug #6: Route Toggle OFF UX, profile_route_id guard и Disabled banner
     expect(profileConfirmHtml).toContain(copy.routes.profileResetModal.title);
     expect(profileConfirmHtml).toContain(copy.routes.profileResetModal.confirm);
     expect(profileConfirmHtml).toContain("аккаунты");
+
+    const directBusyHtml = renderToStaticMarkup(
+      createElement(RouteDisableModals, {
+        pendingDisable: { routeId: "profile-r", routeLabel: "Амстердам", usage },
+        confirmProfileReset: null,
+        busyAction: "direct",
+        onCancelDisable: vi.fn(),
+        onChooseDirect: vi.fn(),
+        onChooseStopAndBlock: vi.fn(),
+        onCancelProfileReset: vi.fn(),
+        onConfirmProfileReset: vi.fn(),
+      }),
+    );
+    expect(directBusyHtml).toContain(copy.routes.disableModal.busy);
+    expect(directBusyHtml).toContain(copy.routes.disableModal.stopAndBlock);
+    expect(directBusyHtml).not.toContain(copy.routes.disableModal.switchToDirect);
+
+    const stopBusyHtml = renderToStaticMarkup(
+      createElement(RouteDisableModals, {
+        pendingDisable: { routeId: "profile-r", routeLabel: "Амстердам", usage },
+        confirmProfileReset: null,
+        busyAction: "stop",
+        onCancelDisable: vi.fn(),
+        onChooseDirect: vi.fn(),
+        onChooseStopAndBlock: vi.fn(),
+        onCancelProfileReset: vi.fn(),
+        onConfirmProfileReset: vi.fn(),
+      }),
+    );
+    expect(stopBusyHtml).toContain(copy.routes.disableModal.busy);
+    expect(stopBusyHtml).toContain(copy.routes.disableModal.switchToDirect);
+    expect(stopBusyHtml).not.toContain(copy.routes.disableModal.stopAndBlock);
   });
 
   it("перевод маршрута в Direct сбрасывает default/provider привязки, но блокирует тихий сброс profile_route_id без подтверждения", async () => {

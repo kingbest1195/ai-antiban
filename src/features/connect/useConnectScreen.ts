@@ -83,7 +83,7 @@ export function useConnectScreen({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDisable, setPendingDisable] = useState<PendingDisableRoute | null>(null);
   const [confirmProfileReset, setConfirmProfileReset] = useState<PendingDisableRoute | null>(null);
-  const [disablingAction, setDisablingAction] = useState<boolean>(false);
+  const [disablingAction, setDisablingAction] = useState<"direct" | "stop" | null>(null);
   const [proActivation, setProActivation] = useState<ProActivationResult | null>(null);
   const [switchingToUserVpn, setSwitchingToUserVpn] = useState<boolean>(false);
   const quarantine = useQuarantineGuard({ profileId: state?.clean_room?.active_profile_id ?? null });
@@ -243,12 +243,12 @@ export function useConnectScreen({
 
   const handleChooseStopAndBlock = async () => {
     if (!pendingDisable) return;
-    setDisablingAction(true);
+    setDisablingAction("stop");
     try {
       await performToggleRoute(pendingDisable.routeId, false, pendingDisable.usage.affected);
       setPendingDisable(null);
     } finally {
-      setDisablingAction(false);
+      setDisablingAction(null);
     }
   };
 
@@ -260,7 +260,7 @@ export function useConnectScreen({
       setConfirmProfileReset(target);
       return;
     }
-    setDisablingAction(true);
+    setDisablingAction("direct");
     try {
       await disableRouteAndSwitchBindingsToDirect(target);
       await refresh(target.usage.affected);
@@ -269,14 +269,14 @@ export function useConnectScreen({
     } catch (err: unknown) {
       onToast(copy.key.toast.toggleError, humanizeErrorText(err), "error");
     } finally {
-      setDisablingAction(false);
+      setDisablingAction(null);
     }
   };
 
   const handleConfirmProfileReset = async () => {
     if (!confirmProfileReset) return;
     const target = confirmProfileReset;
-    setDisablingAction(true);
+    setDisablingAction("direct");
     try {
       await resetProfileRouteAndDisable(target);
       await refresh(target.usage.affected);
@@ -285,7 +285,7 @@ export function useConnectScreen({
     } catch (err: unknown) {
       onToast(copy.routes.toast.boundError, humanizeErrorText(err), "error");
     } finally {
-      setDisablingAction(false);
+      setDisablingAction(null);
     }
   };
 

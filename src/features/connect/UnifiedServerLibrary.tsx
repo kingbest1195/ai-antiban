@@ -92,7 +92,7 @@ export function UnifiedServerLibrary({
   const isSubOpen = (id: string, idx: number) => (id in openSubs ? openSubs[id] : activeProfileId ? id === activeProfileId : idx === 0);
   const toggleSub = (id: string, current: boolean) => setOpenSubs((prev) => ({ ...prev, [id]: !current }));
 
-  const totalServers = subscriptions.reduce((acc, p) => acc + p.nodes.length, 0) + standaloneNodes.length + routes.length + (upstream ? 1 : 0);
+  const totalServers = subscriptions.reduce((acc, p) => acc + p.nodes.length, 0) + standaloneNodes.length + routes.length + (routes.length === 0 && upstream ? 1 : 0);
   const hasStandaloneOrLegacy = standaloneNodes.length > 0 || routes.length > 0 || Boolean(upstream);
   const isTunnelRunning = c.status.state === "running";
   const activeLegacyId = !c.hasProfile

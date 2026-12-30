@@ -171,7 +171,13 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     assert_eq!(dns["enhanced-mode"], "fake-ip");
     let defaults = str_list(&dns["default-nameserver"]);
     assert!(!defaults.is_empty());
-    assert!(defaults.iter().all(|s| s.parse::<IpAddr>().is_ok()));
+    assert!(
+        defaults.iter().all(|s| s
+            .split('#')
+            .next()
+            .is_some_and(|ip| ip.parse::<IpAddr>().is_ok())),
+        "default-nameserver entries must be IP literals (optionally with #<iface>): {defaults:?}"
+    );
     let proxy_ns = str_list(&dns["proxy-server-nameserver"]);
     assert!(proxy_ns.iter().any(|s| s.starts_with("https://")));
     let direct_ns = str_list(&dns["direct-nameserver"]);
@@ -504,23 +510,33 @@ fn real_mihomo_binary_validates_both_macos_and_windows_configs() {
     let dir = tempdir().expect("tempdir");
     let mut nodes = parse_profile(REALITY_VLESS_URI).unwrap().nodes;
     nodes.extend(parse_profile(IP_NODE_URI).unwrap().nodes);
-    for (name, mode, tun_enabled, dns_port) in [
+    for (name, mode, tun_enabled, dns_port, primary_interface) in [
         (
             "macos-sidecar-full.yaml",
             CoreTunnelMode::FullVpnExceptRu,
             false,
             Some(19053),
+            None,
+        ),
+        (
+            "macos-sidecar-full-en0.yaml",
+            CoreTunnelMode::FullVpnExceptRu,
+            false,
+            Some(19053),
+            Some("en0"),
         ),
         (
             "macos-sidecar-smart.yaml",
             CoreTunnelMode::SmartAiTunnel,
             false,
             Some(19053),
+            None,
         ),
         (
             "windows-wintun-full.yaml",
             CoreTunnelMode::FullVpnExceptRu,
             true,
+            None,
             None,
         ),
         (
@@ -528,12 +544,14 @@ fn real_mihomo_binary_validates_both_macos_and_windows_configs() {
             CoreTunnelMode::SmartAiTunnel,
             true,
             None,
+            None,
         ),
     ] {
         let opts = MihomoCompileOptions {
             mode,
             tun_enabled,
             dns_port,
+            primary_interface: primary_interface.map(str::to_string),
             controller_secret: "mihomo-test-secret".to_string(),
             ..MihomoCompileOptions::default()
         };

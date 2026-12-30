@@ -79,7 +79,7 @@ describe("shell-v4 verdict / power / capsule", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "5.1.1",
+      version: "5.1.2",
       currentCountry: "BY",
       scanLatencyMs: 40,
       trustScore: 0,
@@ -152,7 +152,7 @@ describe("shell-v4 verdict / power / capsule", () => {
       partialAudit: null,
       state: null,
       isGuardian: false,
-      version: "5.1.1",
+      version: "5.1.2",
       scanLatencyMs: 30,
     };
 

@@ -2,10 +2,14 @@ import { Banner, Button, ConfirmModal, Modal } from "../../ui";
 import { connect as copy } from "../../shared/copy/ru";
 import { formatRouteUsageSummary, type PendingDisableRoute } from "./routeDisableModel";
 
+export type RouteDisableBusyAction = "direct" | "stop" | null;
+
 export interface RouteDisableModalsProps {
   pendingDisable: PendingDisableRoute | null;
   confirmProfileReset: PendingDisableRoute | null;
-  busy: boolean;
+  busyAction?: RouteDisableBusyAction;
+  /** @deprecated используйте busyAction */
+  busy?: boolean;
   onCancelDisable: () => void;
   onChooseDirect: () => void;
   onChooseStopAndBlock: () => void;
@@ -21,6 +25,7 @@ export interface RouteDisableModalsProps {
 export function RouteDisableModals({
   pendingDisable,
   confirmProfileReset,
+  busyAction,
   busy,
   onCancelDisable,
   onChooseDirect,
@@ -30,15 +35,18 @@ export function RouteDisableModals({
 }: RouteDisableModalsProps) {
   const dCopy = copy.routes.disableModal;
   const pCopy = copy.routes.profileResetModal;
+  const isBusy = Boolean(busyAction) || Boolean(busy);
+  const directBusy = busyAction === "direct" || (busyAction === undefined && Boolean(busy));
+  const stopBusy = busyAction === "stop" || (busyAction === undefined && Boolean(busy));
 
   return (
     <>
       <Modal
         open={pendingDisable !== null}
-        onClose={busy ? () => {} : onCancelDisable}
+        onClose={isBusy ? () => {} : onCancelDisable}
         title={dCopy.title(pendingDisable?.routeLabel || copy.key.defaultLabel)}
         footer={
-          <Button variant="quiet" onClick={onCancelDisable} disabled={busy}>
+          <Button variant="quiet" onClick={onCancelDisable} disabled={isBusy}>
             {dCopy.cancel}
           </Button>
         }
@@ -52,11 +60,11 @@ export function RouteDisableModals({
               </Banner>
             )}
             <div className="zs-stack gap-2">
-              <Button variant="primary" block disabled={busy} onClick={onChooseDirect}>
-                {busy ? dCopy.busy : dCopy.switchToDirect}
+              <Button variant="primary" block disabled={isBusy} onClick={onChooseDirect}>
+                {directBusy ? dCopy.busy : dCopy.switchToDirect}
               </Button>
-              <Button variant="danger" block disabled={busy} onClick={onChooseStopAndBlock}>
-                {busy ? dCopy.busy : dCopy.stopAndBlock}
+              <Button variant="danger" block disabled={isBusy} onClick={onChooseStopAndBlock}>
+                {stopBusy ? dCopy.busy : dCopy.stopAndBlock}
               </Button>
             </div>
           </div>
@@ -68,7 +76,7 @@ export function RouteDisableModals({
         title={pCopy.title}
         confirmLabel={pCopy.confirm}
         cancelLabel={pCopy.cancel}
-        busy={busy}
+        busy={isBusy}
         busyLabel={pCopy.busy}
         onConfirm={onConfirmProfileReset}
         onCancel={onCancelProfileReset}

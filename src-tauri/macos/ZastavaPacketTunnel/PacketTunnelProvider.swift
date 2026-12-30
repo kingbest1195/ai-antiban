@@ -445,7 +445,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var tunBoxOpaque: UnsafeMutableRawPointer?
 
     private static let mandatoryExcludedCidrs: [String] = [
-        "127.0.0.0/8",
         "10.0.0.0/8",
         "172.16.0.0/12",
         "192.168.0.0/16",
@@ -456,7 +455,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     ]
 
     private static let mandatoryExcludedV6Cidrs: [String] = [
-        "::1/128",
         "fe80::/10",
         "fc00::/7",
         "ff00::/8",
@@ -705,11 +703,37 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         return NeStartConfig(mixedPort: UInt16(port), dnsPort: dnsPort, tunnelMode: mode, excludedCidrs: excluded, mtu: mtu, enableIPv6: enableIPv6)
     }
 
+    private static func isLoopbackIPv4(_ address: String) -> Bool {
+        var sin = in_addr()
+        guard inet_pton(AF_INET, address, &sin) == 1 else {
+            return address.hasPrefix("127.")
+        }
+        return (UInt32(bigEndian: sin.s_addr) & 0xFF00_0000) == 0x7F00_0000
+    }
+
+    private static func isLoopbackIPv6(_ address: String) -> Bool {
+        var sin6 = in6_addr()
+        guard inet_pton(AF_INET6, address, &sin6) == 1 else {
+            return address == "::1"
+        }
+        return withUnsafeBytes(of: sin6) { raw in
+            guard raw.count == 16 else { return false }
+            for i in 0..<15 where raw[i] != 0 {
+                return false
+            }
+            return raw[15] == 1
+        }
+    }
+
     private func buildExcludedRoutes(from cidrs: [String]) -> [NEIPv4Route] {
         var routes: [NEIPv4Route] = []
         var seen = Set<String>()
         for cidr in Self.mandatoryExcludedCidrs + cidrs {
             guard let route = parseIPv4Route(cidr) else { continue }
+            if Self.isLoopbackIPv4(route.destinationAddress) {
+                NSLog("ZastavaPacketTunnel skipping loopback excluded IPv4 route: %@", cidr)
+                continue
+            }
             let key = "\(route.destinationAddress)/\(route.destinationSubnetMask)"
             if seen.insert(key).inserted {
                 routes.append(route)
@@ -723,6 +747,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         var seen = Set<String>()
         for cidr in Self.mandatoryExcludedV6Cidrs + cidrs {
             guard let route = parseIPv6Route(cidr) else { continue }
+            if Self.isLoopbackIPv6(route.destinationAddress) {
+                NSLog("ZastavaPacketTunnel skipping loopback excluded IPv6 route: %@", cidr)
+                continue
+            }
             let key = "\(route.destinationAddress.lowercased())/\(route.destinationNetworkPrefixLength.intValue)"
             if seen.insert(key).inserted {
                 routes.append(route)
@@ -732,7 +760,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func buildNetworkSettings(for config: NeStartConfig) -> NEPacketTunnelNetworkSettings {
-        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.19.0.2")
         settings.mtu = NSNumber(value: config.mtu)
         let excludedV4 = buildExcludedRoutes(from: config.excludedCidrs)
 

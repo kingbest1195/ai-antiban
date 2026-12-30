@@ -52,6 +52,9 @@ pub async fn run_preflight_guard_with_env(
     let asns = Arc::new(auditor.rules.dangerous_asns.read().await.clone());
     let sysproxy_on = env.is_sysproxy_active();
     let tunnel_active = env.is_tunnel_active();
+    let tun_elevated = tunnel_active && env.is_tunnel_tun_elevated();
+    let codex_desktop_installed =
+        target == PreflightTargetAi::Codex && env.is_codex_desktop_installed();
     let via_key = tunnel_active
         || matches!(&selection, RouteSelection::Route(r) if r.check_usable(now).is_ok());
 
@@ -160,6 +163,8 @@ pub async fn run_preflight_guard_with_env(
             &selection,
             geo.as_ref(),
             &exit_cc,
+            codex_desktop_installed,
+            tun_elevated,
         ),
         build_step2(
             sysproxy_on || tunnel_active,

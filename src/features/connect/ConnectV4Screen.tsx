@@ -164,7 +164,8 @@ export function ConnectV4Screen({
   const iosSignal = clientSignals?.signals.ios_app;
   const showIosCard = Boolean(iosSignal?.enabled);
   const heroCountry = currentCountry && currentCountry !== "--" ? currentCountry : undefined;
-  const heroTitle = activeStatus?.active_node?.trim() || (heroCountry ? formatCountryWithCode(heroCountry) : "") || (isUsingExternalVpn ? "Через ваш VPN" : "Подключение");
+  const showExternalVpnLabel = isUsingExternalVpn && !(heroCountry?.toUpperCase() === "RU" && !vpnConflict);
+  const heroTitle = activeStatus?.active_node?.trim() || (heroCountry ? formatCountryWithCode(heroCountry) : "") || (showExternalVpnLabel ? "Через ваш VPN" : "Подключение");
   const isFullVpnActive =
     isTunnelActive &&
     activeStatus?.tunnel_mode === "full_vpn_except_ru" &&
@@ -173,7 +174,7 @@ export function ConnectV4Screen({
     ? "Весь зарубежный трафик идёт через этот сервер. Банки, Госуслуги и РФ-сайты идут напрямую."
     : isTunnelActive
       ? "ИИ видят вас здесь. Соединение защищено."
-      : isUsingExternalVpn
+      : showExternalVpnLabel
         ? "Застава следит за IP поверх вашего VPN."
         : "Добавьте ключ, подписку или работайте поверх своего VPN.";
 
@@ -203,9 +204,11 @@ export function ConnectV4Screen({
           <p className="zc-hero__sub">{heroSub}</p>
           <div className="zc-hero__tags">
             <Badge tone={isTunnelActive || hasActiveRoute ? "ok" : "neutral"} icon="check">
-              {isTunnelActive ? "Основной сервер" : isUsingExternalVpn ? "Поверх вашего VPN" : "Готово"}
+              {isTunnelActive ? "Основной сервер" : showExternalVpnLabel ? "Поверх вашего VPN" : "Готово"}
             </Badge>
-            {activeStatus?.active_backend && <Badge tone="neutral" mono>{activeStatus.active_backend}</Badge>}
+            {activeStatus?.state === "running" && activeStatus?.active_backend && (
+              <Badge tone="neutral" mono>{activeStatus.active_backend}</Badge>
+            )}
           </div>
         </div>
       </section>
@@ -350,7 +353,7 @@ export function ConnectV4Screen({
         <PairIphoneModal open={pairModalOpen} onClose={() => setPairModalOpen(false)} appStoreUrl={iosSignal.app_store_url} minIosVersion={iosSignal.min_ios_version} onToast={onToast} />
       )}
       <RouteDisableModals
-        pendingDisable={c.pendingDisable} confirmProfileReset={c.confirmProfileReset} busy={c.disablingAction}
+        pendingDisable={c.pendingDisable} confirmProfileReset={c.confirmProfileReset} busyAction={c.disablingAction}
         onCancelDisable={() => c.setPendingDisable(null)} onChooseDirect={() => void c.handleChooseDirect()}
         onChooseStopAndBlock={() => void c.handleChooseStopAndBlock()}
         onCancelProfileReset={() => c.setConfirmProfileReset(null)} onConfirmProfileReset={() => void c.handleConfirmProfileReset()}

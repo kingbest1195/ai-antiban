@@ -243,7 +243,7 @@ pub async fn resolve_proxy_node_ips(cfg: &TunnelConfig) -> BTreeSet<IpAddr> {
                 let Some(joined) = res else { break; };
                 if let Ok(ips) = joined {
                     for ip in ips {
-                        if !ip.is_loopback() && !ip.is_unspecified() {
+                        if !super::macos_ne_watchdog::is_excluded_ne_ip(ip) {
                             out.insert(ip);
                         }
                     }

@@ -1,9 +1,9 @@
-## Застава ${VERSION} — стабильность туннеля и AI-сессий, честные статусы защиты, macOS-хэндовер и доставка баг-репортов
+## Застава ${VERSION} — надёжный macOS FullVPN, исправленный NE/DNS/loopback, Windows-бэклог и радар сбросов лимитов
 
-Патч **Застава ${VERSION}** для **macOS** и **Windows**: корректная работа `developer.apple.com` через «Покрыть весь интернет», исправленная маршрутизация IP/гео-проб в «Покрыть только ИИ», разблокированный пинг серверов при паузе с автосбросом cooldown и кнопкой «Снять паузу», защита живых AI-соединений при сетевом флапе, авто-отключение конкурирующих VPN на macOS, честные красные статусы, кнопка питания в сайдбаре, обновлённые окна выхода и отката в ДС 5.1 и надёжная доставка баг-репортов.
+Патч **Застава ${VERSION}** для **macOS** и **Windows**: исправлена перезагрузка `mihomo` и определение физического uplink в macOS FullVPN, убраны loopback-маршруты и DNS/FakeIP-конфликты в `PacketTunnelProvider`, улучшена сериализация handover конкурирующих VPN, добавлен честный гейтинг «Покрыть весь интернет» для прокси-маршрутов, предупреждение Codex MSIX в Pre-Flight, исправлены хвосты Windows-аудита и обновлена карточка «Темп и сбросы лимитов».
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v51/01-overview.png" alt="Главный экран Заставы v5.1.1" width="85%" />
+  <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v51/01-overview.png" alt="Главный экран Заставы v5.1.2" width="85%" />
 </p>
 <p align="center">
   <img src="https://raw.githubusercontent.com/kingbest1195/ai-antiban/main/docs/screenshots/v51/02-connect-full.png" alt="Подключение, серверы и маршруты" width="58%" />
@@ -16,26 +16,22 @@
 
 ### Что исправлено и улучшено в ${VERSION}
 
-#### 1. macOS-туннель и Apple Developer
-* **`developer.apple.com` и сервисы Apple Developer** теперь корректно работают через режим **«Покрыть весь интернет»**, при этом системные службы macOS, App Store, APNs, обновления, OCSP, NTP и captive portal по-прежнему идут напрямую без сбоев.
-* **Убрана стартовая ошибка** на вкладке «Подключение» на macOS при включении «Покрыть весь интернет» и исправлено переключение режимов на лету.
-* **Повышена стабильность параллельных TCP-соединений** в macOS-туннеле `zastava-tun2socks` (устранена гонка `SYN` и преждевременного `SYN-ACK`).
+#### 1. macOS FullVPN, `mihomo` и Network Extension
+* Исправлена перезагрузка конфига `mihomo` в macOS FullVPN (`PUT /configs?force=true` с `{"payload": ...}` и атомарным сохранением `mihomo-runtime.json`).
+* Добавлен fallback определения физического uplink (`SCDynamicStore` + `getifaddrs`) при уже активном VPN.
+* Устранены DNS/FakeIP-конфликты: домены узлов добавлены в `fake-ip-filter`, разведены `PROXY_SERVER_NAMESERVERS` и `ZASTAVA_PROBE_RULES`, добавлена привязка DNS к `#<iface>`.
+* Сериализован handover (`ne_op_lock` + `lifecycle_lock.try_lock()`): конкурирующие VPN отключаются до `resolve_primary_interface`, FakeIP/loopback/IPv4-mapped адреса исключены из NE excluded CIDRs.
+* В `PacketTunnelProvider.swift` убраны loopback-маршруты, добавлены `isLoopbackIPv4`/`isLoopbackIPv6`, remote/server address переведён на `198.19.0.2`, а `ZastavaNeHost` выдаёт явную диагностику IPC.
 
-#### 2. Честные статусы защиты в интерфейсе v4
-* В санкционных регионах (`BY`, `RU` и др.), при красном отчёте или `trust_score = 0` карточка, капсула сайдбара, верхняя панель и схема маршрута теперь честно показывают **красный статус паузы** вместо зелёного «Можно работать».
+#### 2. Windows, Pre-Flight и честные статусы
+* Прокси-only маршруты (`zst_gift_*` / legacy `Route`) теперь честно гейтятся для режима «Покрыть весь интернет» с понятным объяснением ограничений.
+* В Pre-Flight для **Codex Desktop (MSIX)** на Windows при `tun_elevated == false` возвращается явное предупреждение об обходе PAC.
+* Дедуплицирован счётчик серверов, исправлен hero-статус и чип бэкенда при остановленном туннеле, разделены состояния `busyAction` в окне отключения маршрута.
+* Исправлен сброс `provider_gates` и гонка `set_gate_reason` при ручном handover, уточнён `is_zastava_wintun_adapter`, добавлен нативный (Zero-LOLBin) экспорт `os_version` в диагностический бандл Windows и `#[cfg(not(target_os = "windows"))]` на `app_clone.restart()` в апдейтере.
 
-#### 3. Надёжная доставка баг-репортов
-* Добавлен **3-й резервный канал** через активный маршрут/туннель Заставы, санитизированное логирование попыток, кнопка **«Скопировать детали»** при ошибке и фоновая доставка уведомлений в боте.
-
-#### 4. Внешний VPN/TUN, `localhost` и обновления
-* **Исправлено распознавание внешнего VPN/TUN** (`Happ`, `sing-box`, `Clash`) и переключение в режим **«Через ваш VPN»**.
-* **Добавлена защита `localhost` / `+.localhost` от FakeIP** для корректной работы локальных OAuth/MCP callback.
-* **Добавлены ретраи при сетевой ошибке загрузки обновлений** и человекочитаемые сообщения при сбоях обновления.
-
-#### 5. Подсказки, часовой пояс и полировка компактных окон
-* **Исправлена синхронизация часового пояса для США и других стран с несколькими поясами**: гео-каскад больше не останавливается на ответе без таймзоны, убраны ошибочные подстановки `Europe/Amsterdam` / `Europe/London`, а старая сохранённая таймзона не перекрывает текущий выходной IP.
-* Добавлена превентивная однострочная подсказка перед первым запуском «Покрыть весь интернет» и новые подсказки маскота.
-* Исправлена вёрстка на компактных окнах (`420×660`, `352×440`), в капсуле сайдбара, верхней панели и модальном окне баг-репорта.
+#### 3. «Темп и сбросы лимитов» и CI/нотаризация
+* Обновлена карточка **«Темп и сбросы лимитов»** (`PlanRoiCard`) с opt-in поддержкой `ZASTAVA_AI_SIGNALS_URL`.
+* В `.github/workflows/release.yml` добавлена инъекция `com.apple.application-identifier` и `com.apple.developer.team-identifier` в `ZastavaApp.entitlements`, проверка `codesign` и жёсткие таймауты для `notarytool`.
 
 ---
 
@@ -43,8 +39,8 @@
 
 | Платформа | Файл релиза / Пакетный менеджер | Как установить или обновиться |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon и Intel)** | `Zastava_5.1.1_universal.dmg` / Homebrew | Откройте `.dmg` и перетащите **Zastava** в `/Applications`, либо:<br>`brew install --cask kingbest1195/zastava/zastava` |
-| **Windows 10/11 (x64)** | `Zastava_5.1.1_x64-setup.exe` / `Zastava_5.1.1_x64_en-US.msi` / `Zastava_5.1.1_windows-x64-portable.zip` / Scoop / Winget | Рекомендуется `-setup.exe` (NSIS) или portable `.zip`.<br>`scoop install zastava` · `winget install Zastava.Zastava` |
+| **macOS (Apple Silicon и Intel)** | `Zastava_5.1.2_universal.dmg` / Homebrew | Откройте `.dmg` и перетащите **Zastava** в `/Applications`, либо:<br>`brew install --cask kingbest1195/zastava/zastava` |
+| **Windows 10/11 (x64)** | `Zastava_5.1.2_x64-setup.exe` / `Zastava_5.1.2_x64_en-US.msi` / `Zastava_5.1.2_windows-x64-portable.zip` / Scoop / Winget | Рекомендуется `-setup.exe` (NSIS) или portable `.zip`.<br>`scoop install zastava` · `winget install Zastava.Zastava` |
 | **Обновление внутри приложения** | `Zastava_universal.app.tar.gz`, `*.sig`, `latest.json` | **Настройки → Обновления → «Проверить обновления»** или `⌘K` (обновления проверяются криптоподписью minisign) |
 
 > **Подсказка для macOS:** при первом включении режима **«Покрыть весь интернет»** разрешите сетевое расширение **Zastava** в *Системных настройках → Конфиденциальность и безопасность / Сетевые расширения* — приложение само откроет нужный раздел и подключит системный туннель сразу после включения тумблера.

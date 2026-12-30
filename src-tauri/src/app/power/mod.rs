@@ -111,6 +111,13 @@ fn spawn_debounced_network_refresh() {
     };
     let rt = crate::commands::tunnel::global_tunnel_runtime_for(None);
     tauri::async_runtime::spawn(async move {
+        let Ok(_lifecycle_guard) = rt.lifecycle_lock.try_lock() else {
+            crate::diagnostics::record(
+                "tunnel:refresh",
+                "Skipping debounced network_changed refresh: lifecycle transition in progress",
+            );
+            return;
+        };
         let _ = crate::tunnel::network_refresh::handle_wake_or_network_change(
             rt.backend(),
             &cfg,

@@ -225,10 +225,12 @@ fn rc3_c_build_ne_excluded_cidrs_includes_resolved_domain_ips_and_rfc1918() {
         "203.0.113.42".parse().unwrap(),
         "2001:db8::42".parse().unwrap(),
         "127.0.0.1".parse().unwrap(),
+        "::1".parse().unwrap(),
+        "198.18.0.5".parse().unwrap(),
+        "198.19.255.1".parse().unwrap(),
     ];
     let cidrs = build_ne_excluded_cidrs_with_resolved(&cfg, &resolved);
     for req in [
-        "127.0.0.0/8",
         "10.0.0.0/8",
         "172.16.0.0/12",
         "192.168.0.0/16",
@@ -239,7 +241,18 @@ fn rc3_c_build_ne_excluded_cidrs_includes_resolved_domain_ips_and_rfc1918() {
     ] {
         assert!(cidrs.iter().any(|c| c == req), "missing {req} in {cidrs:?}");
     }
-    assert!(!cidrs.iter().any(|c| c == "127.0.0.1/32"));
+    for forbidden in [
+        "127.0.0.0/8",
+        "127.0.0.1/32",
+        "::1/128",
+        "198.18.0.5/32",
+        "198.19.255.1/32",
+    ] {
+        assert!(
+            !cidrs.iter().any(|c| c == forbidden),
+            "forbidden loopback/FakeIP {forbidden} leaked into NE excluded CIDRs: {cidrs:?}"
+        );
+    }
 }
 
 #[tokio::test]

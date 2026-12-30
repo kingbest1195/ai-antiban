@@ -73,3 +73,57 @@ fn unstopped_vpn_ondemand_notice_and_error_masking_guard() {
         "NEPacketTunnelProvider timed out"
     ));
 }
+
+#[test]
+fn is_fake_ip_v4_and_ne_excluded_cidrs_filter_loopback_and_fake_ip() {
+    use std::net::Ipv4Addr;
+
+    assert!(is_fake_ip_v4(Ipv4Addr::new(198, 18, 0, 1)));
+    assert!(is_fake_ip_v4(Ipv4Addr::new(198, 19, 255, 254)));
+    assert!(!is_fake_ip_v4(Ipv4Addr::new(198, 17, 255, 254)));
+    assert!(!is_fake_ip_v4(Ipv4Addr::new(198, 20, 0, 1)));
+    assert!(is_excluded_ne_ip("127.0.0.1".parse().unwrap()));
+    assert!(is_excluded_ne_ip("::1".parse().unwrap()));
+    assert!(is_excluded_ne_ip("198.18.1.2".parse().unwrap()));
+    assert!(is_excluded_ne_ip("198.19.0.1".parse().unwrap()));
+    assert!(is_excluded_ne_ip("::ffff:198.18.0.9".parse().unwrap()));
+    assert!(
+        is_excluded_ne_ip("::ffff:127.0.0.1".parse().unwrap())
+            && is_excluded_ne_ip("::ffff:0.0.0.0".parse().unwrap())
+    );
+    assert!(!is_excluded_ne_ip("185.10.10.1".parse().unwrap()));
+
+    let cfg = TunnelConfig {
+        bypass_ips: vec![
+            "127.0.0.9".to_string(),
+            "198.18.0.42".to_string(),
+            "203.0.113.5".to_string(),
+        ],
+        ..Default::default()
+    };
+    let cidrs = build_ne_excluded_cidrs_with_resolved(
+        &cfg,
+        &[
+            "198.19.0.2".parse().unwrap(),
+            "127.0.0.1".parse().unwrap(),
+            "::1".parse().unwrap(),
+            "198.51.100.7".parse().unwrap(),
+        ],
+    );
+    assert!(cidrs.contains(&"10.0.0.0/8".to_string()));
+    assert!(cidrs.contains(&"203.0.113.5/32".to_string()));
+    assert!(cidrs.contains(&"198.51.100.7/32".to_string()));
+    for bad in [
+        "127.0.0.0/8",
+        "::1/128",
+        "127.0.0.9/32",
+        "127.0.0.1/32",
+        "198.18.0.42/32",
+        "198.19.0.2/32",
+    ] {
+        assert!(
+            !cidrs.contains(&bad.to_string()),
+            "unexpected {bad} in {cidrs:?}"
+        );
+    }
+}

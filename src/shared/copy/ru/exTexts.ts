@@ -52,6 +52,7 @@ export type ExplainKey =
   | "quotaProviderRow"
   | "quotaReserveRunway"
   | "quotaAutoTeleport"
+  | "paceAndResets"
   | "antigravityReanimate"
   | "claudeMultiAccount"
   | "tour";
@@ -299,6 +300,11 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
     tone: "ok",
     title: "Перенести правила и контекст",
     text: "Перенести правила и контекст — автоматически скопирует ваши рабочие инструкции между профилями при переключении.",
+  },
+  paceAndResets: {
+    tone: "ok",
+    title: "Темп и сбросы лимитов",
+    text: "Считает ваш темп расхода локально и читает официальные публичные сигналы о сбросах лимитов — без перехвата трафика (MITM).",
   },
   antigravityReanimate: {
     tone: "ok",

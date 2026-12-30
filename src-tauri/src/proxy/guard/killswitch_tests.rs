@@ -85,3 +85,35 @@ async fn handover_cleared_and_suspends_on_ready_risk_alert_while_gate_pending() 
     assert!(crate::tunnel::is_tunnel_fail_closed());
     assert_eq!(crate::tunnel::active_mixed_port_addr(), None);
 }
+
+#[tokio::test]
+async fn prepare_for_manual_tunnel_start_resets_blocked_provider_gates_to_pending() {
+    let state = AppState::new_in_memory();
+    let hold_queue = Arc::new(crate::proxy::hold_queue::HoldQueue::new());
+    let guard = Arc::new(NetworkGuard::new());
+    guard.install_noop_env_for_test(
+        crate::auditor::Auditor::new().expect("auditor"),
+        state.clone(),
+        hold_queue,
+    );
+
+    // Only Anthropic is blocked while global gate and OpenAI remain Open.
+    guard
+        .provider_gates
+        .get(&ProviderId::Anthropic)
+        .unwrap()
+        .send_replace(Gate::Blocked);
+    assert_eq!(guard.gate(), Gate::Open);
+    assert_eq!(guard.gate_for(ProviderId::Anthropic), Gate::Blocked);
+    assert_eq!(guard.gate_for(ProviderId::Openai), Gate::Open);
+    assert!(guard.any_provider_gate_blocked());
+
+    assert!(guard.prepare_for_manual_tunnel_start(&state).await);
+    assert!(
+        !guard.any_provider_gate_blocked(),
+        "blocked per-provider gate must be reset to Pending on manual handover"
+    );
+    assert_eq!(guard.gate_for(ProviderId::Anthropic), Gate::Pending);
+    assert_eq!(guard.gate_for(ProviderId::Openai), Gate::Open);
+    assert!(guard.is_manual_tunnel_handover_active());
+}

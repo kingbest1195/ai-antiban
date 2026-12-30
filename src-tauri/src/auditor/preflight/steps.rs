@@ -27,6 +27,16 @@ fn step(
     }
 }
 
+pub(super) fn should_warn_codex_msix_bypass(
+    target: PreflightTargetAi,
+    is_windows: bool,
+    codex_desktop_installed: bool,
+    tun_elevated: bool,
+) -> bool {
+    target == PreflightTargetAi::Codex && is_windows && codex_desktop_installed && !tun_elevated
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_step1(
     target: PreflightTargetAi,
     sysproxy_on: bool,
@@ -34,11 +44,38 @@ pub(super) fn build_step1(
     selection: &RouteSelection,
     geo: Option<&CheckResult>,
     exit_cc: &str,
+    codex_desktop_installed: bool,
+    tun_elevated: bool,
+) -> PreflightStepResult {
+    build_step1_for_os(
+        target,
+        sysproxy_on,
+        tunnel_active,
+        selection,
+        geo,
+        exit_cc,
+        cfg!(target_os = "windows"),
+        codex_desktop_installed,
+        tun_elevated,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_step1_for_os(
+    target: PreflightTargetAi,
+    sysproxy_on: bool,
+    tunnel_active: bool,
+    selection: &RouteSelection,
+    geo: Option<&CheckResult>,
+    exit_cc: &str,
+    is_windows: bool,
+    codex_desktop_installed: bool,
+    tun_elevated: bool,
 ) -> PreflightStepResult {
     let routed = tunnel_active || matches!(selection, RouteSelection::Route(_));
     let connection_on = sysproxy_on || tunnel_active;
     let geo_ok = geo.is_some_and(|g| g.status.is_ok());
-    let (status, summary, hint) = match (connection_on, geo, routed) {
+    let (mut status, mut summary, mut hint) = match (connection_on, geo, routed) {
         (true, Some(g), _) if g.status.is_ok() => (
             PreflightStepStatus::Ok,
             format!(
@@ -92,6 +129,16 @@ pub(super) fn build_step1(
             None,
         ),
     };
+    if status == PreflightStepStatus::Ok
+        && should_warn_codex_msix_bypass(target, is_windows, codex_desktop_installed, tun_elevated)
+    {
+        status = PreflightStepStatus::Warning;
+        summary = crate::proxy::coverage::CODEX_MSIX_BYPASS_DETAIL.to_string();
+        hint = Some(
+            "Включите режим «Весь интернет (TUN)» с правами администратора либо используйте Codex CLI, VS Code или Cursor."
+                .to_string(),
+        );
+    }
     step(
         1,
         "connection_exit",

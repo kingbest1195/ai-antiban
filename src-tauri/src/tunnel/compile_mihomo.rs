@@ -139,7 +139,7 @@ pub fn compile_mihomo(
     let geo_avail = inspect_geo_dir(opts.geo_dir.as_deref());
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
     let rules = build_rules(nodes, opts, geo_avail);
-    let dns = build_dns_block(opts);
+    let dns = build_dns_block(nodes, opts);
     let tun = build_tun_block(opts);
 
     let mut root = Map::new();

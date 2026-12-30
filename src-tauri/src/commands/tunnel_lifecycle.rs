@@ -99,21 +99,21 @@ pub async fn get_tunnel_status_core(
         .and_then(|p| p.source_url.as_deref())
         .is_some_and(|u| !u.trim().is_empty());
 
+    let running = backend_status.state == TunnelLifecycleState::Running;
     let effective_backend = if data.v50.transport_mode == CoreTunnelTransportMode::PacCompat {
         TunnelActiveBackend::PacCompat
-    } else if backend_status.state == TunnelLifecycleState::Running {
+    } else if running {
         backend_status.active_backend
-    } else if caps.supports_tun {
-        TunnelActiveBackend::MixedPortSidecar
     } else {
         TunnelActiveBackend::PacCompat
     };
 
-    let channel_status = if backend_status.state == TunnelLifecycleState::Running {
+    let channel_status = if running {
         backend_status.channel_status
     } else {
         TunnelChannelStatus::Inactive
     };
+    let tun_elevated = running && backend_status.tun_elevated;
 
     let available_nodes = if !backend_status.available_nodes.is_empty() {
         backend_status.available_nodes
@@ -129,7 +129,6 @@ pub async fn get_tunnel_status_core(
             .map(ToString::to_string)
     });
 
-    let running = backend_status.state == TunnelLifecycleState::Running;
     let desired_running = runtime.desired_running.load(Ordering::SeqCst);
     let third_party_vpn_conflict = if data.v50.tunnel_mode == CoreTunnelMode::FullVpnExceptRu
         && data.v50.transport_mode != CoreTunnelTransportMode::PacCompat
@@ -137,24 +136,23 @@ pub async fn get_tunnel_status_core(
     {
         detect_full_vpn_third_party_conflict(
             runtime.backend().active_utun_interface(),
-            backend_status.tun_elevated,
+            tun_elevated,
         )
         .await
     } else {
         None
     };
-    let macos_sysext_enabled = if data.v50.tunnel_mode == CoreTunnelMode::FullVpnExceptRu
-        && !backend_status.tun_elevated
-    {
-        detect_macos_sysext_enabled().await
-    } else {
-        None
-    };
+    let macos_sysext_enabled =
+        if data.v50.tunnel_mode == CoreTunnelMode::FullVpnExceptRu && !tun_elevated {
+            detect_macos_sysext_enabled().await
+        } else {
+            None
+        };
 
     crate::diagnostics::bundle::record_tunnel_status_snapshot(
         backend_status.state.as_str(),
         effective_backend.as_str(),
-        backend_status.tun_elevated,
+        tun_elevated,
         backend_status.last_error.as_deref(),
     );
 
@@ -178,7 +176,7 @@ pub async fn get_tunnel_status_core(
         available_nodes,
         last_error: backend_status.last_error,
         mixed_port: backend_status.mixed_port,
-        tun_elevated: backend_status.tun_elevated,
+        tun_elevated,
         nodes: rich_nodes,
         profiles,
         source_url_present,
