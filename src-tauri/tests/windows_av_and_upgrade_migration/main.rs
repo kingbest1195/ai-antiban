@@ -342,6 +342,11 @@ async fn upgrade_from_v2_3_0_state_json_migrates_to_v3_with_backup_and_zero_data
     let state_path = dir.path().join("state.json");
     let v2_bak_path = dir.path().join(STATE_V2_BACKUP_NAME);
 
+    let active_cooldown_until = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64)
+        + 3600;
     let v230_json = r#"{
       "schema_version": 2, "pinned_ip": "185.10.20.30",
       "pinned_ips": { "default": "185.10.20.30", "openai": "198.51.100.7" },
@@ -368,9 +373,10 @@ async fn upgrade_from_v2_3_0_state_json_migrates_to_v3_with_backup_and_zero_data
       "provider_routes": { "openai": "route-de" },
       "default_route_id": "route-nl", "profile_route_id": "route-nl",
       "ip_change_cooldown_until": 1730014400, "last_safe_logout_at": 1730000000
-    }"#;
+    }"#
+    .replace("1730014400", &active_cooldown_until.to_string());
 
-    fs::write(&state_path, v230_json).unwrap();
+    fs::write(&state_path, &v230_json).unwrap();
     let state = AppState::load_or_default(state_path.clone());
     let data = state.get_data().await;
 
@@ -423,7 +429,7 @@ async fn upgrade_from_v2_3_0_state_json_migrates_to_v3_with_backup_and_zero_data
         data.ip_history.get("anthropic").unwrap()[0].asn,
         Some(20473)
     );
-    assert_eq!(data.ip_change_cooldown_until, Some(1730014400));
+    assert_eq!(data.ip_change_cooldown_until, Some(active_cooldown_until));
     assert_eq!(data.last_safe_logout_at, Some(1730000000));
     assert_eq!(data.custom_ai_domains, vec!["my-ai.example.com"]);
     assert!(data.disabled_providers.contains("gemini"));
