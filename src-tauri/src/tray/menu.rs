@@ -267,7 +267,7 @@ fn populate_profiles_submenu(
                 .as_deref()
                 .or(p.bound_country.as_deref())
                 .unwrap_or("Основной");
-            let proxy_badge = if p.bound_upstream_key.is_some() {
+            let proxy_badge = if p.bound_route_id.is_some() {
                 " [Прокси]"
             } else {
                 ""

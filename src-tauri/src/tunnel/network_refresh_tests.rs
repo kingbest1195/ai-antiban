@@ -223,9 +223,25 @@ impl StubClashServer {
             while !stop_c.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 1024];
-                        let n = stream.read(&mut buf).unwrap_or(0);
-                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut buf = [0u8; 2048];
+                        let mut total = 0;
+                        loop {
+                            match stream.read(&mut buf[total..]) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    total += n;
+                                    if total >= buf.len()
+                                        || buf[..total].windows(4).any(|w| w == b"\r\n\r\n")
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        let req = String::from_utf8_lossy(&buf[..total]);
                         let resp = if req.starts_with("DELETE /connections") {
                             delete_hits_c.fetch_add(1, Ordering::SeqCst);
                             b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
@@ -233,6 +249,7 @@ impl StubClashServer {
                             b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\nConnection: close\r\n\r\n{\"version\":\"1.19\"}".as_slice()
                         };
                         let _ = stream.write_all(resp);
+                        let _ = stream.flush();
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(5));

@@ -11,7 +11,9 @@ use zastava_lib::auditor::{OverallStatus, ProviderId};
 use zastava_lib::commands::claude::sync_active_profile_binding_to_runtime;
 use zastava_lib::proxy::Gate;
 use zastava_lib::proxy::guard::PauseMode;
-use zastava_lib::routing::{RouteSelection, select_route, snapshot as build_routes_snapshot};
+use zastava_lib::routing::{
+    RouteSelection, parse_route_key, select_route, snapshot as build_routes_snapshot,
+};
 use zastava_lib::state::PROVIDER_ANTHROPIC;
 
 use crate::helpers::{
@@ -24,6 +26,11 @@ async fn e2e_scenario_2_parallel_accounts_pinned_key_and_unrouted_ai_isolation()
     let (k1_port, _) = spawn_socks_echo().await;
     let k1_raw = format!("socks5://127.0.0.1:{k1_port}#AccountA-NL");
     let k1_id = resolve_route_id_for_key(Some(&k1_raw)).unwrap();
+    // Mirror create_claude_profile_cmd: register route in AppState; profiles.json stores only bound_route_id.
+    state
+        .upsert_route(parse_route_key(&k1_raw, current_timestamp()).unwrap())
+        .await
+        .unwrap();
     let ip_a = "185.212.102.40";
     auditor
         .resolver
@@ -48,6 +55,11 @@ async fn e2e_scenario_2_parallel_accounts_pinned_key_and_unrouted_ai_isolation()
         Some(k1_raw.clone()),
     )
     .unwrap();
+    let profiles_disk = std::fs::read_to_string(storage.join("profiles.json")).unwrap();
+    assert!(
+        !profiles_disk.contains(&k1_raw) && !profiles_disk.contains("bound_upstream_key"),
+        "profiles.json must never persist plaintext upstream key: {profiles_disk}"
+    );
     let prof_a = c
         .profiles
         .iter()
@@ -118,6 +130,10 @@ async fn e2e_scenario_3_ru_drop_on_bound_key_a_then_switch_to_direct_b() {
     let (k1_port, k1_tunnels) = spawn_socks_echo().await;
     let k1_raw = format!("socks5://127.0.0.1:{k1_port}#KeyA");
     let k1_id = resolve_route_id_for_key(Some(&k1_raw)).unwrap();
+    state
+        .upsert_route(parse_route_key(&k1_raw, current_timestamp()).unwrap())
+        .await
+        .unwrap();
     auditor
         .resolver
         .set_cached_for_route(Some(k1_id.clone()), route_telemetry("185.212.102.40", "NL"))
@@ -249,6 +265,10 @@ async fn e2e_scenario_4_fail_closed_on_key_disable_or_delete_and_vpn_recovery() 
     let (k1_port, _) = spawn_socks_echo().await;
     let k1_raw = format!("socks5://127.0.0.1:{k1_port}#KeyA");
     let k1_id = resolve_route_id_for_key(Some(&k1_raw)).unwrap();
+    state
+        .upsert_route(parse_route_key(&k1_raw, current_timestamp()).unwrap())
+        .await
+        .unwrap();
     auditor
         .resolver
         .set_cached_for_route(Some(k1_id.clone()), route_telemetry("185.212.102.40", "NL"))

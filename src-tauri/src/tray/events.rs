@@ -69,11 +69,17 @@ pub fn handle_menu_event(
                             app_handle.try_state::<std::sync::Arc<proxy::NetworkGuard>>(),
                         ) {
                             (Some(st), Some(guard)) => {
+                                let rk = crate::commands::claude::resolve_profile_route_key(
+                                    &st,
+                                    res.bound_upstream_key_updated.as_deref(),
+                                    res.active_profile.bound_route_id.as_deref(),
+                                )
+                                .await;
                                 crate::commands::claude::sync_active_profile_binding_to_runtime(
                                     &st,
                                     &guard,
                                     res.pinned_ip_updated.clone(),
-                                    res.bound_upstream_key_updated.as_deref(),
+                                    rk.as_deref(),
                                     res.active_profile.bound_route_id.as_deref(),
                                 )
                                 .await
@@ -88,9 +94,15 @@ pub fn handle_menu_event(
                                 {
                                     Err(e.to_string())
                                 } else {
-                                    crate::routing::apply_profile_binding(
+                                    let rk = crate::commands::claude::resolve_profile_route_key(
                                         &st,
                                         res.bound_upstream_key_updated.as_deref(),
+                                        res.active_profile.bound_route_id.as_deref(),
+                                    )
+                                    .await;
+                                    crate::routing::apply_profile_binding(
+                                        &st,
+                                        rk.as_deref(),
                                         res.active_profile.bound_route_id.as_deref(),
                                     )
                                     .await
