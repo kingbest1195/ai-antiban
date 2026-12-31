@@ -130,8 +130,9 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     let sniffer = &val["sniffer"];
     let profile = &val["profile"];
 
-    // Transport / top-level v5.0.1 flags
-    assert_eq!(val["ipv6"], false);
+    // Transport / top-level v5.0.1 flags (v5.1.4 captures & rejects global IPv6 on Windows Wintun FullVPN).
+    let expect_root_ipv6 = cfg!(target_os = "windows") && expect_tun_enabled;
+    assert_eq!(val["ipv6"], expect_root_ipv6);
     assert_eq!(val["tcp-concurrent"], true);
     assert_eq!(val["keep-alive-interval"], 15);
     assert_eq!(val["unified-delay"], true);
@@ -172,6 +173,16 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
             !excl.contains(&"17.0.0.0/8"),
             "17.0.0.0/8 must NOT be excluded from TUN (blocks developer.apple.com)"
         );
+        if expect_root_ipv6 {
+            assert_eq!(
+                str_list(&tun["inet6-address"]),
+                vec!["fdfe:dcba:9876::1/126"]
+            );
+            assert!(
+                rules.contains(&"IP-CIDR6,::/0,REJECT,no-resolve"),
+                "Windows Wintun FullVPN must reject global IPv6 inside TUN"
+            );
+        }
     }
 
     // DoH/DoT DNS & expanded policy
