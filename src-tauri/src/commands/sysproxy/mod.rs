@@ -304,15 +304,18 @@ pub async fn sync_os_timezone_cmd(
         )
     })?;
 
+    let fallback_tz = resolved_tz.clone();
     let status =
         tokio::task::spawn_blocking(move || os_tz::sync_os_timezone(&data_dir, &resolved_tz))
             .await
             .map_err(|e| cmd_task_err("os_tz sync", e))??;
-    if status.synced
-        && let Some(orig) = status.original_os_tz.clone()
-    {
-        let _ = state.set_home_tz(Some(orig)).await;
-    }
+    helpers::apply_synced_os_tz_state_with(
+        &state,
+        &status,
+        &fallback_tz,
+        sysproxy::apply_cli_settings,
+    )
+    .await;
     crate::tray::refresh_tray_time(&app);
     auditor.resolver.check_cache().os.clear().await;
     let _ = app.emit("tray://state-changed", ());
@@ -323,6 +326,7 @@ pub async fn sync_os_timezone_cmd(
 #[tauri::command]
 pub async fn restore_os_timezone_cmd(
     app: tauri::AppHandle,
+    state: tauri::State<'_, state::AppState>,
     auditor: tauri::State<'_, auditor::Auditor>,
 ) -> Result<os_tz::OsTzSyncStatus, String> {
     let data_dir = os_tz::resolve_app_data_dir(Some(&app)).ok_or_else(|| {
@@ -335,6 +339,7 @@ pub async fn restore_os_timezone_cmd(
     let status = tokio::task::spawn_blocking(move || os_tz::restore_os_timezone(&data_dir))
         .await
         .map_err(|e| cmd_task_err("os_tz restore", e))??;
+    helpers::apply_restored_os_tz_state_with(&state, sysproxy::apply_cli_settings).await;
     crate::tray::refresh_tray_time(&app);
     auditor.resolver.check_cache().os.clear().await;
     let _ = app.emit("tray://state-changed", ());

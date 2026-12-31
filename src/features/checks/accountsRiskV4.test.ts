@@ -283,7 +283,7 @@ describe("AccountsRiskV4Screen (§11.5 #21 & DS v4)", () => {
     expect(html).toContain("Браузерные аккаунты ведите в «Чистой комнате»");
     expect(html).toContain('data-explain="clean"');
     expect(html).toContain("Безопасный выход (смена IP / VPN)");
-    expect(html).toContain("не загружайте документы РФ, чтобы не потерять аккаунт");
+    expect(html).toContain("Не загружайте документы РФ, чтобы не потерять аккаунт");
   });
 
   it("renders High-Risk emergency banner with Bunker backup & Clean Room CTA", () => {

@@ -225,8 +225,16 @@ export function humanizeTunnelError(
   if (/zastava-ne-host|SIGKILL|exit signal:\s*9\b/i.test(raw)) {
     return "Системный туннель не запустился или был остановлен системой. Защита ИИ продолжает работать через локальный шлюз.";
   }
+  if (/Защита\s+fail-closed\s+заблокировала/iu.test(raw)) {
+    return raw
+      .replace(/Защита\s+fail-closed\s+заблокировала/giu, "Защита сети приостановила")
+      .replace(/\bfail-closed\b/giu, "безопасности");
+  }
   if (/timed out|\bETIMEDOUT\b/i.test(raw)) {
     return "Не удалось дождаться ответа системного туннеля. Проверьте разрешения системы или повторите запуск.";
+  }
+  if (/\bfail-closed\b/iu.test(raw)) {
+    return raw.replace(/\bfail-closed\b/giu, "безопасности");
   }
   return raw;
 }

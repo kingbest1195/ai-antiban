@@ -457,7 +457,7 @@ pub(in super::super) fn format_tunnel_error_ru(err: &TunnelError) -> String {
     match err {
         TunnelError::FailClosedActive(reason) => {
             format!(
-                "Защита fail-closed заблокировала запуск туннеля: {}",
+                "Защита остановила запуск подключения: {}",
                 crate::tunnel::backend::localize_fail_closed_reason_ru(reason)
             )
         }

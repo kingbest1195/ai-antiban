@@ -75,11 +75,11 @@ fn compile_mihomo_h1_unified_config_dns_sniffer_os_bypass_and_udp443_fallback() 
     assert_eq!(v["dns"]["respect-rules"], true);
     assert_eq!(
         v["dns"]["default-nameserver"],
-        serde_json::json!(["77.88.8.8", "8.8.8.8"])
+        serde_json::json!(["77.88.8.8", "77.88.8.1", "8.8.8.8"])
     );
     assert_eq!(
         v["dns"]["direct-nameserver"],
-        serde_json::json!(["https://common.dot.dns.yandex.net/dns-query", "77.88.8.8"])
+        serde_json::json!(["https://77.88.8.8/dns-query", "77.88.8.8", "77.88.8.1"])
     );
     let ns_policy = v["dns"]["nameserver-policy"].as_object().unwrap();
     for key in [
@@ -316,9 +316,9 @@ fn proxy_server_domains_in_fake_ip_filter_and_dns_bootstrap_avoids_1111_collisio
         PROXY_SERVER_NAMESERVERS,
         &[
             "77.88.8.8",
-            "https://common.dot.dns.yandex.net/dns-query",
+            "77.88.8.1",
+            "https://77.88.8.8/dns-query",
             "8.8.8.8",
-            "https://dns.google/dns-query",
         ]
     );
     assert!(

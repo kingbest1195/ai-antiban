@@ -135,7 +135,10 @@ impl GuardIo for TauriIo {
                 .and_then(|w| w.is_focused().ok())
                 .unwrap_or(false);
             if !main_focused {
-                crate::proxy::popup_port::show_alert_popup(&app, None);
+                crate::proxy::popup_port::show_alert_popup(
+                    &app,
+                    Some(("recovered".to_string(), Instant::now())),
+                );
             }
         });
     }
@@ -289,6 +292,11 @@ pub(super) struct Inner {
     pub(super) default_route_moved: bool,
     /// Alert id for which `show_alert_popup` was already triggered (prevents duplicate shows).
     pub(super) popup_shown_alert_id: Option<String>,
+    /// Last popup reason key and timestamp — survives `invalidate_alert()` to throttle UUID flaps.
+    pub(super) last_popup_reason_key: Option<String>,
+    pub(super) last_popup_shown_at: Option<Instant>,
+    /// True when `PauseMode::UntilNetworkChange` was entered by a transient offline drop (not user block).
+    pub(super) paused_due_to_offline: bool,
     /// Alert id whose `PHASE_DETECTING` preloader was hidden by the UI (e.g. 5s timeout);
     /// blocks duplicate `PHASE_DETECTING` re-shows while allowing `ready`/`failed` to re-open.
     pub(super) popup_hidden_detecting_id: Option<String>,

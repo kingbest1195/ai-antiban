@@ -11,13 +11,12 @@ use super::device_registry::{
     is_regular_file, read_existing_device_id, restrict_to_owner,
 };
 use super::keychain::{KeychainBackend, OsKeychainBackend};
+use super::route_sync::{resolve_route_id_in_storage, sanitize_storage_for_disk};
 use super::session::{
     clean_claude_auth_artifacts_with_keychain, clean_claude_caches_with_dirs,
     restore_claude_session_with_home_and_keychain, snapshot_claude_session_with_home_and_keychain,
 };
-use super::{
-    ClaudeProfile, ClaudeProfileListResponse, ProfileSwitchResult, resolve_route_id_for_key,
-};
+use super::{ClaudeProfile, ClaudeProfileListResponse, ProfileSwitchResult};
 
 static PROFILES_LOCK: Mutex<()> = Mutex::new(());
 
@@ -40,9 +39,12 @@ pub(super) fn load_or_init_storage_in(
 
     if is_regular_file(&profiles_file) {
         let content = super::device_registry::read_json_bom_safe(&profiles_file)?;
-        if let Ok(storage) = serde_json::from_str::<ProfilesStorage>(&content)
+        if let Ok(mut storage) = serde_json::from_str::<ProfilesStorage>(&content)
             && !storage.profiles.is_empty()
         {
+            if sanitize_storage_for_disk(storage_dir, &mut storage) {
+                save_storage_in(storage_dir, &storage)?;
+            }
             return Ok(storage);
         }
     }
@@ -80,8 +82,10 @@ pub(super) fn load_or_init_storage_in(
 pub(super) fn save_storage_in(storage_dir: &Path, storage: &ProfilesStorage) -> Result<(), String> {
     use std::io::Write;
     fs::create_dir_all(storage_dir).map_err(|e| e.to_string())?;
+    let mut sanitized = storage.clone();
+    sanitize_storage_for_disk(storage_dir, &mut sanitized);
     let profiles_file = storage_dir.join("profiles.json");
-    let json = serde_json::to_string_pretty(storage).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&sanitized).map_err(|e| e.to_string())?;
     let tmp_path = storage_dir.join(format!("profiles.json.tmp.{}", std::process::id()));
     {
         let mut f = create_private_file(&tmp_path).map_err(|e| e.to_string())?;
@@ -120,8 +124,10 @@ fn build_list_response(
         .cloned()
         .map(|mut p| {
             if p.bound_route_id.is_none() {
-                p.bound_route_id = resolve_route_id_for_key(p.bound_upstream_key.as_deref());
+                p.bound_route_id =
+                    resolve_route_id_in_storage(storage_dir, p.bound_upstream_key.as_deref());
             }
+            p.bound_upstream_key = None;
             p
         })
         .collect();
@@ -161,13 +167,13 @@ pub fn create_claude_profile_in(
     let bind_ip = clean_opt(bind_ip);
     let bind_country = clean_opt(bind_country);
     let bind_upstream_key = clean_opt(bind_upstream_key);
-    let bound_route_id = resolve_route_id_for_key(bind_upstream_key.as_deref());
+    let bound_route_id = resolve_route_id_in_storage(storage_dir, bind_upstream_key.as_deref());
     let new_profile = ClaudeProfile {
         id: new_id.clone(),
         name: name.trim().to_string(),
         bound_ip: bind_ip,
         bound_country: bind_country,
-        bound_upstream_key: bind_upstream_key,
+        bound_upstream_key: None,
         bound_route_id,
         isolated_device_id: device_id,
         created_at: now,
@@ -213,7 +219,8 @@ fn switch_claude_profile_in_locked(
         let now = current_timestamp();
         storage.profiles[target_idx].last_used_at = now;
         if storage.profiles[target_idx].bound_route_id.is_none() {
-            storage.profiles[target_idx].bound_route_id = resolve_route_id_for_key(
+            storage.profiles[target_idx].bound_route_id = resolve_route_id_in_storage(
+                storage_dir,
                 storage.profiles[target_idx].bound_upstream_key.as_deref(),
             );
         }
@@ -275,7 +282,8 @@ fn switch_claude_profile_in_locked(
         let now = current_timestamp();
         storage.profiles[target_idx].last_used_at = now;
         if storage.profiles[target_idx].bound_route_id.is_none() {
-            storage.profiles[target_idx].bound_route_id = resolve_route_id_for_key(
+            storage.profiles[target_idx].bound_route_id = resolve_route_id_in_storage(
+                storage_dir,
                 storage.profiles[target_idx].bound_upstream_key.as_deref(),
             );
         }
@@ -472,8 +480,8 @@ pub fn update_profile_bound_upstream_in(
         .ok_or_else(|| format!("Профиль «{profile_id}» не найден."))?;
 
     let upstream_key = clean_opt(upstream_key);
-    p.bound_route_id = resolve_route_id_for_key(upstream_key.as_deref());
-    p.bound_upstream_key = upstream_key;
+    p.bound_route_id = resolve_route_id_in_storage(storage_dir, upstream_key.as_deref());
+    p.bound_upstream_key = None;
 
     save_storage_in(storage_dir, &storage)?;
     build_list_response(storage_dir, claude_dir, &storage)

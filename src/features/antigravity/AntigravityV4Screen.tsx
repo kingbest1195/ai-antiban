@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { openExternal } from "../../utils/opener";
 import { Badge, Banner, Button, Card, Icon, Link, Skeleton } from "../../ui";
 import type { ExplainKey } from "../../shared/copy/ru/exTexts";
 import type { ShowToast } from "../../shared/hooks";
@@ -266,13 +267,33 @@ export function AntigravityV4Screen({
                   <p>{diagnosis.explanation}</p>
                   {(diagnosis.recommendedSteps ?? []).length > 0 && (
                     <p style={{ marginTop: 6 }}>
-                      {(diagnosis.recommendedSteps ?? []).join(" ")} <Link href="https://payments.google.com">payments.google.com</Link>
+                      {(diagnosis.recommendedSteps ?? []).join(" ")}{" "}
+                      <Link
+                        href="https://payments.google.com"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          void openExternal("https://payments.google.com");
+                        }}
+                      >
+                        payments.google.com
+                      </Link>
                     </p>
                   )}
                 </Banner>
               ) : !netClean ? (
                 <Banner tone="info" icon="shield" title="Если появляется ошибка 400" className="zs-bunker__block">
-                  <span>{report.billing400Hint} <Link href="https://payments.google.com">Проверить платёжный профиль</Link></span>
+                  <span>
+                    {report.billing400Hint}{" "}
+                    <Link
+                      href="https://payments.google.com"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        void openExternal("https://payments.google.com");
+                      }}
+                    >
+                      Проверить платёжный профиль
+                    </Link>
+                  </span>
                 </Banner>
               ) : null}
             </>

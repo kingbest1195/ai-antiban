@@ -161,11 +161,24 @@ pub async fn switch_claude_profile_cmd(
     let _runtime_lock = lock_profile_runtime().await;
     let res = auditor::profile_switcher::switch_claude_profile(&target_id)?;
     tray::menu::refresh_profiles_submenu(&app);
+    let resolved_key = if res.bound_upstream_key_updated.is_some() {
+        res.bound_upstream_key_updated.clone()
+    } else if let Some(ref rid) = res.active_profile.bound_route_id {
+        state
+            .get_data()
+            .await
+            .routes
+            .iter()
+            .find(|r| r.id == *rid)
+            .map(|r| r.raw_key.clone())
+    } else {
+        None
+    };
     sync_active_profile_binding_to_runtime(
         &state,
         &guard,
         res.pinned_ip_updated.clone(),
-        res.bound_upstream_key_updated.as_deref(),
+        resolved_key.as_deref(),
         res.active_profile.bound_route_id.as_deref(),
     )
     .await?;
@@ -196,12 +209,26 @@ pub async fn delete_claude_profile_cmd(
             .profiles
             .iter()
             .find(|p| p.id == resp.active_profile_id);
+        let active_route_id = active.and_then(|p| p.bound_route_id.as_deref());
+        let resolved_key = if let Some(key) = active.and_then(|p| p.bound_upstream_key.clone()) {
+            Some(key)
+        } else if let Some(rid) = active_route_id {
+            state
+                .get_data()
+                .await
+                .routes
+                .iter()
+                .find(|r| r.id == rid)
+                .map(|r| r.raw_key.clone())
+        } else {
+            None
+        };
         sync_active_profile_binding_to_runtime(
             &state,
             &guard,
             active.and_then(|p| p.bound_ip.clone()),
-            active.and_then(|p| p.bound_upstream_key.as_deref()),
-            active.and_then(|p| p.bound_route_id.as_deref()),
+            resolved_key.as_deref(),
+            active_route_id,
         )
         .await?;
         let _ = super::tunnel::reset_ai_tunnel_connections_core(

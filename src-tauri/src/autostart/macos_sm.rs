@@ -363,3 +363,67 @@ pub fn run_launchctl(args: &[&str]) -> Option<(bool, String)> {
         }
     }
 }
+
+fn legacy_plist_matches_bundle(plist_body: &str, bundle_path: Option<&Path>) -> bool {
+    let Some(prog) = super::macos::extract_plist_program_arg(plist_body) else {
+        return false;
+    };
+    match bundle_path {
+        Some(bundle) => Path::new(&prog).starts_with(bundle.join("Contents").join("MacOS")),
+        None => {
+            prog == super::macos::APPLICATIONS_APP_EXE
+                || prog.starts_with("/Applications/Zastava.app/Contents/MacOS/")
+        }
+    }
+}
+
+/// Removes a leftover `LaunchAgent` plist when it points to the matching Zastava bundle.
+pub fn cleanup_legacy_launch_agent_if_present_with(
+    home_dir: &Path,
+    expected_bundle: Option<&Path>,
+    read_plist: impl Fn(&Path) -> Option<String>,
+    remove_legacy: impl FnOnce(&Path) -> Result<(), String>,
+) -> bool {
+    let plist_path = super::macos::launch_agent_plist_path_in(home_dir);
+    let Some(body) = read_plist(&plist_path) else {
+        return false;
+    };
+    if !legacy_plist_matches_bundle(&body, expected_bundle) {
+        return false;
+    }
+    if let Err(err) = remove_legacy(home_dir) {
+        crate::diagnostics::record(
+            "autostart:sm",
+            &format!("failed to remove legacy LaunchAgent: {err}"),
+        );
+        return false;
+    }
+    crate::diagnostics::record(
+        "autostart:sm",
+        "removed legacy LaunchAgent plist while SMAppService is Enabled",
+    );
+    true
+}
+
+/// One-shot startup/post-update cleanup of a legacy `LaunchAgent` plist when `SMAppService` is `Enabled`.
+pub fn cleanup_legacy_macos_launch_agent_once(home_dir: &Path) -> bool {
+    static CLEANUP_ONCE: std::sync::Once = std::sync::Once::new();
+    let mut removed = false;
+    CLEANUP_ONCE.call_once(|| {
+        if !crate::sysproxy::os_effects_enabled() || sm_status() != SmAppServiceStatus::Enabled {
+            return;
+        }
+        let bundle = current_bundle_path().or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|e| enclosing_app_bundle_from_exe(&e))
+        });
+        removed = cleanup_legacy_launch_agent_if_present_with(
+            home_dir,
+            bundle.as_deref(),
+            |p| std::fs::read_to_string(p).ok(),
+            super::macos::launchctl_bootout_and_remove_plist,
+        );
+    });
+    removed
+}

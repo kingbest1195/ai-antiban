@@ -71,6 +71,17 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
     } else {
         FailoverPolicy::Manual
     };
+    let mut bypass_ips = cfg.bypass_ips.clone();
+    if tun_enabled {
+        // Resolve domain-based proxy nodes before compiling TUN config so their /32 IPs are
+        // added to `tun.route-exclude-address` and `IP-CIDR,...,DIRECT,no-resolve`.
+        for ip in super::network_refresh::resolve_proxy_node_ips(cfg).await {
+            let text = ip.to_string();
+            if !bypass_ips.contains(&text) {
+                bypass_ips.push(text);
+            }
+        }
+    }
     let mut compiled = compile_mihomo(
         &cfg.nodes,
         &MihomoCompileOptions {
@@ -99,7 +110,7 @@ pub(super) async fn prepare_sidecar_setup_with_tun(
             selected_node: cfg.selected_node.clone(),
             provider_nodes: cfg.provider_nodes.clone(),
             claude_silence_enabled: cfg.claude_silence_enabled,
-            bypass_ips: cfg.bypass_ips.clone(),
+            bypass_ips,
             routing_rules: cfg.routing_rules.clone(),
             geo_dir: cfg.geo_dir.clone(),
         },

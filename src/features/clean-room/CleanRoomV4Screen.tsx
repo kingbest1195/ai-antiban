@@ -144,8 +144,20 @@ export function CleanRoomV4Screen({
   };
 
   const manualKillswitch = Boolean(manualKillswitchProp ?? state?.manual_killswitch);
-  const readyToLaunch = isCleanRoomReadyToLaunch(auditReport, manualKillswitch) && auditReport?.route_reachable !== false;
   const activeProfile = cleanState.profiles.find((p) => p.id === selectedProfileId) ?? cleanState.profiles[0] ?? null;
+  const activeBoundRoute = activeProfile?.bound_route_id
+    ? (routesSnap?.routes ?? []).find((r) => r.id === activeProfile.bound_route_id)
+    : undefined;
+  const activeRouteDisabled =
+    Boolean(activeBoundRoute && !activeBoundRoute.enabled) || auditReport?.route_disabled === true;
+  const activeRouteMissing =
+    Boolean(activeProfile?.bound_route_id && routesSnap && !activeBoundRoute) ||
+    auditReport?.route_missing === true;
+  const readyToLaunch =
+    isCleanRoomReadyToLaunch(auditReport, manualKillswitch) &&
+    auditReport?.route_reachable !== false &&
+    !activeRouteDisabled &&
+    !activeRouteMissing;
   const exitCountry = auditReport?.exit_country || (report?.telemetry.country_code && report.telemetry.country_code !== "--" ? report.telemetry.country_code : "");
   const collisionFinding = auditReport?.findings.find((f) => f.id === "ip_used_by_other_profile" || Boolean(f.conflict_profile_id));
   const collisionInfo = collisionFinding ? resolveFindingCollision(collisionFinding, cleanState.profiles) : null;
@@ -260,6 +272,7 @@ export function CleanRoomV4Screen({
                 manualKillswitch={manualKillswitch}
                 audit={initialAudit !== undefined ? auditReport : undefined}
                 onAuditUpdated={setAuditReport}
+                onRoutesUpdated={setRoutesSnap}
                 onTaintedStateUpdated={refreshCleanProfiles}
                 onNavigateToConnect={onNavigateToConnect}
                 onAcknowledgeIsolation={() => setCreateTrigger((n) => n + 1)}

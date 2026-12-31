@@ -2,12 +2,90 @@
 
 use crate::state;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
 pub use crate::core::timing::{log_timing, timing_enabled};
 
 static POPUP_GENERATION: AtomicU64 = AtomicU64::new(0);
+static POPUP_RATE_LIMITER: Mutex<PopupRateLimiter> = Mutex::new(PopupRateLimiter::new());
+
+/// Anti-flap cooldown for re-showing the same popup key (e.g. repeated route/probe flaps).
+pub(crate) const POPUP_DEDUP_COOLDOWN: Duration = Duration::from_secs(10);
+/// Anti-flap cooldown for unkeyed fallback popup show requests.
+pub(crate) const POPUP_UNKEYED_COOLDOWN: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Default)]
+pub(crate) struct PopupRateLimiter {
+    visible: bool,
+    last_shown_key: Option<String>,
+    last_shown_at: Option<Instant>,
+}
+
+impl PopupRateLimiter {
+    pub(crate) const fn new() -> Self {
+        Self {
+            visible: false,
+            last_shown_key: None,
+            last_shown_at: None,
+        }
+    }
+
+    pub(crate) fn should_allow_show(
+        &mut self,
+        key: Option<&str>,
+        now: Instant,
+        startup_ready: bool,
+        wake_grace_active: bool,
+    ) -> bool {
+        if !startup_ready {
+            return false;
+        }
+        if wake_grace_active && key.is_none() {
+            return false;
+        }
+        match key {
+            Some(k) => {
+                if self.visible && self.last_shown_key.as_deref() == Some(k) {
+                    return false;
+                }
+                if self.last_shown_key.as_deref() == Some(k)
+                    && self
+                        .last_shown_at
+                        .is_some_and(|t| now.saturating_duration_since(t) < POPUP_DEDUP_COOLDOWN)
+                {
+                    return false;
+                }
+                self.last_shown_key = Some(k.to_string());
+            }
+            None => {
+                if self.visible {
+                    return false;
+                }
+                if self
+                    .last_shown_at
+                    .is_some_and(|t| now.saturating_duration_since(t) < POPUP_UNKEYED_COOLDOWN)
+                {
+                    return false;
+                }
+                self.last_shown_key = None;
+            }
+        }
+        self.last_shown_at = Some(now);
+        self.visible = true;
+        true
+    }
+
+    pub(crate) fn mark_hidden(&mut self) {
+        self.visible = false;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
+    }
+}
 
 fn should_show_for_generation(expected_gen: u64, current_gen: u64) -> bool {
     expected_gen == current_gen
@@ -137,11 +215,25 @@ pub fn show_and_position_alert_popup(app: &tauri::AppHandle) {
 
 /// Same as [`show_and_position_alert_popup`]; `timing` = `(alert id, detection instant)` adds the
 /// `popup_shown` line to the `ZASTAVA_TIMING` log. Position and show run in ONE main-thread
-/// closure; the caller does not wait for it.
+/// closure; the caller does not wait for it. Enforces startup-ready gating and anti-flap dedup.
 pub fn show_and_position_alert_popup_timed(
     app: &tauri::AppHandle,
     timing: Option<(String, Instant)>,
 ) {
+    let startup_ready = app
+        .try_state::<Arc<crate::startup::StartupState>>()
+        .is_none_or(|s| s.is_ready());
+    let wake_grace_active = app
+        .try_state::<Arc<crate::proxy::NetworkGuard>>()
+        .is_some_and(|g| g.is_wake_grace_active());
+    let key = timing.as_ref().map(|(id, _)| id.as_str());
+    let allowed = POPUP_RATE_LIMITER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .should_allow_show(key, Instant::now(), startup_ready, wake_grace_active);
+    if !allowed {
+        return;
+    }
     let expected_gen = POPUP_GENERATION.load(Ordering::SeqCst);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -186,7 +278,7 @@ fn show_on_main(app: &tauri::AppHandle) {
             let _ = popup.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
         }
         present_alert_popup(&popup);
-        let _ = app.emit("popup://shown", ());
+        let _ = app.emit_to("alert-popup", "popup://shown", ());
     } else if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.unminimize();
         let _ = main_win.show();
@@ -194,9 +286,19 @@ fn show_on_main(app: &tauri::AppHandle) {
     }
 }
 
+/// Marks the alert popup hidden in the rate limiter (e.g. when dismissed from UI)
+/// so a subsequent phase transition (e.g. `detecting:{id}` -> `ready:{id}`) can show immediately.
+pub(crate) fn mark_popup_hidden() {
+    POPUP_RATE_LIMITER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .mark_hidden();
+}
+
 /// Hides the alert popup unconditionally and enables click-through (main thread; caller does not wait).
 pub fn hide_alert_popup(app: &tauri::AppHandle) {
     POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+    mark_popup_hidden();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(popup) = handle.get_webview_window("alert-popup") {
@@ -206,126 +308,5 @@ pub fn hide_alert_popup(app: &tauri::AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        AlertPopupOps, POPUP_GENERATION, configure_alert_popup_init, dismiss_alert_popup,
-        present_alert_popup, should_show_for_generation,
-    };
-    use std::cell::RefCell;
-    use std::sync::atomic::Ordering;
-
-    #[derive(Default)]
-    struct MockPopupWindow {
-        ops: RefCell<Vec<String>>,
-    }
-
-    impl MockPopupWindow {
-        fn record(&self, op: impl Into<String>) {
-            self.ops.borrow_mut().push(op.into());
-        }
-    }
-
-    impl AlertPopupOps for MockPopupWindow {
-        fn set_shadow(&self, enable: bool) -> tauri::Result<()> {
-            self.record(format!("set_shadow({enable})"));
-            Ok(())
-        }
-        fn set_decorations(&self, decorations: bool) -> tauri::Result<()> {
-            self.record(format!("set_decorations({decorations})"));
-            Ok(())
-        }
-        fn set_always_on_top(&self, always_on_top: bool) -> tauri::Result<()> {
-            self.record(format!("set_always_on_top({always_on_top})"));
-            Ok(())
-        }
-        #[cfg(target_os = "macos")]
-        fn set_visible_on_all_workspaces(&self, visible: bool) -> tauri::Result<()> {
-            self.record(format!("set_visible_on_all_workspaces({visible})"));
-            Ok(())
-        }
-        #[cfg(target_os = "windows")]
-        fn set_skip_taskbar(&self, skip: bool) -> tauri::Result<()> {
-            self.record(format!("set_skip_taskbar({skip})"));
-            Ok(())
-        }
-        fn set_ignore_cursor_events(&self, ignore: bool) -> tauri::Result<()> {
-            self.record(format!("set_ignore_cursor_events({ignore})"));
-            Ok(())
-        }
-        fn set_background_color(&self, color: Option<tauri::window::Color>) -> tauri::Result<()> {
-            self.record(format!(
-                "set_background_color({:?})",
-                color.map(|c| (c.0, c.1, c.2, c.3))
-            ));
-            Ok(())
-        }
-        fn unminimize(&self) -> tauri::Result<()> {
-            self.record("unminimize");
-            Ok(())
-        }
-        fn show(&self) -> tauri::Result<()> {
-            self.record("show");
-            Ok(())
-        }
-        fn hide(&self) -> tauri::Result<()> {
-            self.record("hide");
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn init_and_hide_always_enable_cursor_pass_through_and_hide() {
-        let win_init = MockPopupWindow::default();
-        configure_alert_popup_init(&win_init);
-        let init_ops = win_init.ops.borrow();
-        let ign_idx = init_ops
-            .iter()
-            .position(|op| op == "set_ignore_cursor_events(true)")
-            .expect("init must enable cursor pass-through");
-        let hide_idx = init_ops
-            .iter()
-            .position(|op| op == "hide")
-            .expect("init must hide alert popup");
-        assert!(ign_idx < hide_idx);
-
-        let win_hide = MockPopupWindow::default();
-        dismiss_alert_popup(&win_hide);
-        assert_eq!(
-            win_hide.ops.borrow().as_slice(),
-            ["set_ignore_cursor_events(true)", "hide"]
-        );
-    }
-
-    #[test]
-    fn show_disables_cursor_ignore_and_sets_transparent_bg_before_show() {
-        let win = MockPopupWindow::default();
-        present_alert_popup(&win);
-        let ops = win.ops.borrow();
-        let ign_idx = ops
-            .iter()
-            .position(|op| op == "set_ignore_cursor_events(false)")
-            .expect("show must re-enable cursor events");
-        let bg_idx = ops
-            .iter()
-            .position(|op| op == "set_background_color(Some((0, 0, 0, 0)))")
-            .expect("show must set transparent background");
-        let show_idx = ops.iter().position(|op| op == "show").expect("show");
-        assert!(ign_idx < show_idx);
-        assert!(bg_idx < show_idx);
-    }
-
-    #[test]
-    fn popup_generation_blocks_stale_show_queued_before_hide() {
-        let gen_before = POPUP_GENERATION.load(Ordering::SeqCst);
-        assert!(should_show_for_generation(
-            gen_before,
-            POPUP_GENERATION.load(Ordering::SeqCst)
-        ));
-        let gen_after_hide = POPUP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-        assert!(!should_show_for_generation(gen_before, gen_after_hide));
-        assert!(should_show_for_generation(
-            gen_after_hide,
-            POPUP_GENERATION.load(Ordering::SeqCst)
-        ));
-    }
-}
+#[path = "popup_tests.rs"]
+mod tests;

@@ -111,7 +111,10 @@
 .zp-map .zi { color: var(--ink-3); }
 
 /* ======================= тосты ======================= */
-.zp-toasts { position: fixed; right: 16px; bottom: 16px; top: auto; width: min(360px, calc(100vw - 32px)); height: auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; z-index: 40; pointer-events: none; }
+.zp-toasts { position: fixed; right: 16px; top: 64px; bottom: auto; width: min(360px, calc(100vw - 32px)); height: auto; display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; z-index: 45; pointer-events: none; }
+@media (max-width: 759px) {
+  .zp-toasts { top: 60px; left: 68px; right: 10px; width: auto; }
+}
 .zp-toasts > * { pointer-events: auto; }
 .zp-toasts__clear { align-self: flex-end; background: var(--bg-2) !important; border: 1px solid var(--line); box-shadow: var(--shadow-pop); }
 .zp-toast { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--bg-3); box-shadow: var(--shadow-pop); transition: transform 0.38s var(--spring), opacity 0.3s ease; overflow: hidden; }

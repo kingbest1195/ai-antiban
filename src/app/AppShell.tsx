@@ -42,26 +42,9 @@ export function AppShell() {
     cleanRoomNavKey,
     sosBranch,
     sosNavKey,
-    guideTarget,
-    guideNavKey,
-    checksProvider,
-    openCleanRoom,
-    openGuide,
-    openChecks,
-    openSos,
-    openWelcome,
-    tour,
-    toasts,
-    showToast,
-    dismissToast,
-    clearAll,
-    setCrashTestOpen,
-    setTimezoneOpen,
-    setAboutOpen,
-    routeUnavailableBanner,
-    profileRefreshKey,
-    personaRisk,
-    stats,
+    guideTarget, guideNavKey, checksProvider, openCleanRoom, openGuide, openChecks, openSos, openWelcome,
+    tour, toasts, showToast, dismissToast, dismissByPrefix, clearAll,
+    setCrashTestOpen, setTimezoneOpen, setAboutOpen, routeUnavailableBanner, profileRefreshKey, personaRisk, stats,
     gw,
     toggles,
     pinning,
@@ -144,6 +127,7 @@ export function AppShell() {
     partialAudit: gw.partialAudit,
     state: gw.state,
     isGuardian: v33.isGuardian,
+    proActive: ctrl.proActive,
     version,
     updateInfo: updater.updateInfo,
     currentIp: gw.currentIp,
@@ -212,6 +196,7 @@ export function AppShell() {
         onRefreshState={() => refreshState().catch(() => {})}
         openTelegramModalSeq={ctrl.telegramModalSeq}
         modalOpen={ctrl.hasBlockingModal}
+        hasAlertAnchor={hasActiveAlertWindow}
         tourOpen={tour?.tourOpen}
         onStartTour={() => tour?.startTour()}
         tourOverlay={
@@ -230,7 +215,7 @@ export function AppShell() {
       >
         {hasActiveAlertWindow && (
           <div className="zs-alert-anchor" role="status">
-            <span>Окно проверки открыто —</span>
+            <span>Окно проверки открыто и ждёт вашего решения</span>
             <Button
               size="sm"
               variant="quiet"
@@ -270,7 +255,7 @@ export function AppShell() {
               currentIp={gw.currentIp} currentCountry={gw.currentCountry} hideIpMode={hideIpMode}
               onRefreshState={refreshState} onRefreshRoutes={gw.refreshRoutes}
               onAuditRefresh={(providerId) => (providerId ? gw.runProviderAudit(providerId, true) : runFullAudit(true))}
-              onOpenGuide={openGuide} onToast={showToast} onDismissHint={handleDismissHint} focusKeySeq={connectKeyFocusSeq}
+              onOpenGuide={openGuide} onToast={showToast} onDismissToasts={dismissByPrefix} onDismissHint={handleDismissHint} focusKeySeq={connectKeyFocusSeq}
             />
           </div>
         )}

@@ -282,6 +282,65 @@ async fn connect_goes_through_the_chained_proxy() {
 }
 
 #[tokio::test]
+async fn connect_routes_non_ai_probe_through_active_mixed_port_sidecar() {
+    use crate::tunnel::profile_store::{
+        TunnelGlobalsResetGuard, set_active_mixed_port, tunnel_global_test_lock,
+    };
+    let _lock = tunnel_global_test_lock().lock().await;
+    let _reset = TunnelGlobalsResetGuard;
+
+    let echo = spawn_echo().await;
+    let (sidecar, seen) = spawn_fake_proxy(None, "").await;
+    set_active_mixed_port(Some(sidecar.port()));
+
+    let env = start(echo, &[PUBLIC_V4], None).await;
+    let (mut c, head) = open_tunnel(env.addr(), "api.ipify.org:443").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    ping(&mut c, b"via-sidecar").await;
+
+    let seen_req = seen.lock().unwrap().join(" ");
+    assert!(
+        seen_req.contains("CONNECT api.ipify.org:443"),
+        "8899 must route api.ipify.org through active mixed-port sidecar, got: {seen_req}"
+    );
+    assert_eq!(
+        env.dial_count(),
+        0,
+        "must not bypass active sidecar to direct/singbox_tun"
+    );
+}
+
+#[tokio::test]
+async fn connect_prefers_chained_proxy_over_active_mixed_port_sidecar() {
+    use crate::tunnel::profile_store::{
+        TunnelGlobalsResetGuard, set_active_mixed_port, tunnel_global_test_lock,
+    };
+    let _lock = tunnel_global_test_lock().lock().await;
+    let _reset = TunnelGlobalsResetGuard;
+
+    let echo = spawn_echo().await;
+    let (sidecar, sidecar_seen) = spawn_fake_proxy(None, "").await;
+    let (chained, chained_seen) = spawn_fake_proxy(None, "").await;
+    set_active_mixed_port(Some(sidecar.port()));
+
+    let env = start(echo, &[PUBLIC_V4], Some(chained.to_string())).await;
+    let (mut c, head) = open_tunnel(env.addr(), "api.ipify.org:443").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    ping(&mut c, b"via-chained").await;
+
+    let chained_req = chained_seen.lock().unwrap().join(" ");
+    assert!(
+        chained_req.contains("CONNECT api.ipify.org:443"),
+        "expected chained_proxy to handle transit CONNECT, got: {chained_req}"
+    );
+    assert!(
+        sidecar_seen.lock().unwrap().is_empty(),
+        "must not bypass explicit chained_proxy to active mixed-port sidecar"
+    );
+    assert_eq!(env.dial_count(), 0);
+}
+
+#[tokio::test]
 async fn connect_falls_back_to_direct_once_when_the_chained_proxy_is_down() {
     let echo = spawn_echo().await;
     let env = start(echo, &[PUBLIC_V4], Some(dead_addr().await)).await;

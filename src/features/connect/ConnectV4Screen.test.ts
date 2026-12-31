@@ -150,9 +150,7 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
     expect(html).toContain("Правила");
     expect(html).toContain("Готовые серверы");
     expect(html).toContain('data-testid="core-tunnel-card"');
-    expect(html).toContain('data-testid="connect-inline-controls"');
-    expect(html).toContain("Если сервер упал");
-    expect(html).toContain("Способ подключения");
+    expect(html).not.toContain('data-testid="connect-inline-controls"');
     expect(html).toContain("Детали для поддержки");
     expect(html).toContain('data-testid="unified-server-library"');
     expect(html).toContain("Мои серверы и подписки");
@@ -270,7 +268,8 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
       }),
     );
     const visibleDegradedHtml = degradedHtml.replace(/<pre class="zc-support-pre"[^>]*>[\s\S]*?<\/pre>/g, "");
-    expect(degradedHtml).toContain("ИИ видят вас здесь. Соединение защищено.");
+    expect(degradedHtml).toContain("Локальный шлюз для ИИ работает, но системный туннель не активен.");
+    expect(degradedHtml).not.toContain("ИИ видят вас здесь. Соединение защищено.");
     expect(degradedHtml).toContain("Локальный шлюз");
     expect(visibleDegradedHtml).not.toContain("mixed_port_sidecar");
     expect(visibleDegradedHtml).not.toContain("tun_gated");
@@ -428,7 +427,8 @@ describe("ConnectV4Screen DS v5.1: 3 вкладки, 2-клик «Удалить
     expect(visibleHtml).not.toContain("pac_compat");
     const heroTagsMatch = html.match(/<div class="zc-hero__tags">[\s\S]*?<\/div>/);
     expect(heroTagsMatch?.[0] ?? "").not.toContain("Поверх вашего VPN");
-    expect(heroTagsMatch?.[0] ?? "").toContain(">Готово<");
+    expect(heroTagsMatch?.[0] ?? "").toContain("Неподдерживаемая страна");
+    expect(heroTagsMatch?.[0] ?? "").not.toContain(">Готово<");
     expect(html).not.toContain("Застава следит за IP поверх вашего VPN.");
   });
 

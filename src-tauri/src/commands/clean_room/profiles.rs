@@ -73,6 +73,16 @@ pub async fn create_clean_profile_in(
 
     {
         let mut w = state.write().await;
+        let label_key = profile.label.to_lowercase();
+        if w.clean_room
+            .profiles
+            .iter()
+            .any(|p| p.label.trim().to_lowercase() == label_key)
+        {
+            return Err(
+                "Профиль с таким названием уже существует. Выберите уникальное имя.".to_string(),
+            );
+        }
         w.clean_room.active_profile_id = Some(profile.id.clone());
         w.clean_room.profiles.push(profile.clone());
     }
@@ -289,13 +299,15 @@ pub async fn prepare_clean_browser_launch_with_env<E: DetectorEnv>(
     ))
     .await?;
     if !audit.ready_to_launch {
-        if audit
-            .findings
-            .iter()
-            .any(|f| f.id == "profile_route_unreachable")
-            && audit.critical_count == 1
-            && let Some(route_err) = audit.route_error
-        {
+        let route_broken = audit.route_disabled == Some(true)
+            || audit.route_missing == Some(true)
+            || audit.route_reachable == Some(false)
+            || (audit
+                .findings
+                .iter()
+                .any(|f| f.id == "profile_route_unreachable")
+                && audit.critical_count == 1);
+        if route_broken && let Some(route_err) = audit.route_error {
             return Err(route_err);
         }
         return Err(format!(

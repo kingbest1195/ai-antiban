@@ -21,11 +21,24 @@ export function countryFlag(code: string | null | undefined): string {
 }
 
 const LEADING_COUNTRY_FLAG_RE = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}[\u{FE0E}\u{FE0F}\u{200D}]*\s*)+/u;
+const FIRST_COUNTRY_FLAG_RE = /^([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/u;
 
 /** Удаляет ведущие emoji-флаги (пары региональных индикаторов) из названия сервера, чтобы Windows не рисовал «us Застава | США». */
 export function stripLeadingCountryFlag(name?: string | null): string {
   if (!name) return "";
   return name.replace(LEADING_COUNTRY_FLAG_RE, "").trim();
+}
+
+/** Извлекает ISO-код страны из ведущего emoji-флага («🇸🇪 Швеция» → `{ code: "SE", label: "Швеция" }`). */
+export function splitLeadingCountryFlag(text?: string | null): { code: string | null; label: string } {
+  if (!text) return { code: null, label: "" };
+  const trimmed = text.trim();
+  const match = FIRST_COUNTRY_FLAG_RE.exec(trimmed);
+  if (!match) return { code: null, label: trimmed };
+  const a = match[1].codePointAt(0)! - 0x1f1e6;
+  const b = match[2].codePointAt(0)! - 0x1f1e6;
+  const code = String.fromCharCode(65 + a, 65 + b);
+  return { code, label: stripLeadingCountryFlag(trimmed) };
 }
 
 /** Страна словом по коду ISO: «NL» → «Нидерланды». Без кода или при сбое возвращается исходное значение. */

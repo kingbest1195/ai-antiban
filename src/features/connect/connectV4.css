@@ -60,7 +60,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.zc-hero__title > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.zc-hero__title > .zs-flag {
+  flex: none;
 }
 .zc-hero__sub { margin: 0; max-width: 340px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .zc-hero__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
@@ -197,10 +205,13 @@
   .zc-g2, .zc-showcase .za-offers, .zc-showcase .za-grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 440px) {
+@media (max-width: 480px) {
   .zc-hero__in { padding: 60px 14px 48px; }
+  .zc-hero__title { font-size: clamp(22px, 6.2vw, 28px); line-height: 1.15; }
   .zc-hero__sub { max-width: 240px; }
+  .zc-hero__arc { opacity: 0.3; transform: translate(84px, -36px); }
   .zc-sheet { padding: 16px 12px 24px; }
+  .zc-tabs .za-seg__opt { padding: 6px 6px; font-size: 12px; line-height: 16px; white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {

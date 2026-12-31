@@ -39,6 +39,7 @@ export interface UseCoreTunnelCardOptions {
   onStatusChange?: (status: TunnelStatusDto) => void;
   onStateSync?: () => Promise<unknown> | void;
   onToast?: ShowToast;
+  onDismissToasts?: (prefix: string) => void;
   onSubmitRouteOrPro?: (raw: string, target: string) => Promise<{ ok: boolean; error?: string }>;
   onSwitchToUserVpn?: () => void | Promise<void>;
   smartInputRef?: RefObject<HTMLInputElement | null>;
@@ -52,6 +53,7 @@ export function useCoreTunnelCard({
   onStatusChange,
   onStateSync,
   onToast,
+  onDismissToasts,
   onSubmitRouteOrPro,
   onSwitchToUserVpn,
   smartInputRef,
@@ -105,6 +107,7 @@ export function useCoreTunnelCard({
         setStatus(next);
         if (next.tun_elevated === true || (next.state === "running" && !next.last_error)) {
           setActionError(null);
+          onDismissToasts?.("tunnel-error");
         }
         onStatusChange?.(next);
       }).catch(() => {});
@@ -119,6 +122,9 @@ export function useCoreTunnelCard({
         if (!active) return;
         setStatus(next);
         setActionError(null);
+        if (next.state === "running" && !next.last_error) {
+          onDismissToasts?.("tunnel-error");
+        }
         onStatusChange?.(next);
       },
       onProfileImported: (profile) => {
@@ -152,6 +158,9 @@ export function useCoreTunnelCard({
   const applyStatus = (next: TunnelStatusDto) => {
     setStatus(next);
     setActionError(null);
+    if (next.state === "running" && !next.last_error) {
+      onDismissToasts?.("tunnel-error");
+    }
     onStatusChange?.(next);
     void onStateSync?.();
   };

@@ -1,3 +1,4 @@
+import { normalizeCountryCode, splitLeadingCountryFlag, stripLeadingCountryFlag } from "../../shared/lib/country";
 import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
 import type { QuotaCockpitSnapshot } from "../../utils/api/quotaCockpit";
 import type { TrayPopoverState } from "../../utils/api/trayPopover";
@@ -7,6 +8,7 @@ import { isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 export interface TrayConnectionMeta {
   hasProfile: boolean;
   title: string;
+  countryCode: string | null;
   statusText: string;
   dotTone: "ok" | "warn" | "danger" | "muted";
   pulse: boolean;
@@ -49,9 +51,17 @@ export function resolveTrayConnectionMeta(
             ? "Нужна проверка"
             : "Отключено";
 
+    const rawTitle = tunnelStatus.active_node?.trim() || tunnelStatus.profile_name?.trim() || "Подключение";
+    const split = splitLeadingCountryFlag(rawTitle);
+    const activeNodeObj = tunnelStatus.nodes?.find((n) => n.name === tunnelStatus.active_node) ??
+      tunnelStatus.profiles?.flatMap((p) => p.nodes).find((n) => n.name === tunnelStatus.active_node || n.display_name === tunnelStatus.active_node);
+    const countryCode = normalizeCountryCode(activeNodeObj?.country_code) || split.code || null;
+    const cleanTitle = stripLeadingCountryFlag(rawTitle) || rawTitle;
+
     return {
       hasProfile: true,
-      title: tunnelStatus.active_node?.trim() || tunnelStatus.profile_name?.trim() || "Подключение",
+      title: cleanTitle,
+      countryCode,
       statusText,
       dotTone: isDegraded ? "warn" : isRunning ? "ok" : isStarting || isError ? "warn" : "muted",
       pulse: isRunning && !isDegraded,
@@ -72,6 +82,7 @@ export function resolveTrayConnectionMeta(
   return {
     hasProfile: false,
     title: "Подключение",
+    countryCode: null,
     statusText: "",
     dotTone,
     pulse: state.protection_active && !stoppedOrPaused,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToastTone } from "../../ui";
-import { MAX_VISIBLE_TOASTS, TOAST_CALM_AUTO_HIDE_MS, mergeToastWithDedup } from "../errors";
+import { MAX_VISIBLE_TOASTS, TOAST_CALM_AUTO_HIDE_MS, TOAST_ERROR_AUTO_HIDE_MS, mergeToastWithDedup } from "../errors";
 
 /** Тип уведомления в прежнем API: так вызывают showToast старые вкладки. */
 export type ToastKind = "success" | "warning" | "error" | "info";
@@ -92,15 +92,15 @@ export function useToasts() {
       }
     }
     for (const toast of toasts) {
-      if (toast.tone === "danger") continue;
       const count = toast.count ?? 1;
       const existing = timersRef.current.get(toast.id);
       if (existing && existing.count === count) continue;
       if (existing) clearTimeout(existing.timer);
+      const delay = toast.tone === "danger" ? TOAST_ERROR_AUTO_HIDE_MS : TOAST_CALM_AUTO_HIDE_MS;
       const timer = setTimeout(() => {
         timersRef.current.delete(toast.id);
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
-      }, TOAST_CALM_AUTO_HIDE_MS);
+      }, delay);
       timersRef.current.set(toast.id, { timer, count });
     }
   }, [toasts, clearTimer]);

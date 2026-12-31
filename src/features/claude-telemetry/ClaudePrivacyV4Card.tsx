@@ -86,6 +86,20 @@ export function ClaudePrivacyV4Card({
     }
   }, [initialStatus, refresh]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 5_000);
+    const onFocus = () => {
+      void refresh();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+
   const active = status.profile !== "off";
   const isStrictSelected = status.profile === "strict" || (!active && status.strict_mode);
   const rawBadge = claudePrivacyBadgeOf(status.verification);

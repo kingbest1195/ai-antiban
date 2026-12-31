@@ -108,6 +108,8 @@ pub fn run_clean_room_audit_with<E: DetectorEnv>(
         warning_count,
         ready_to_launch,
         route_reachable: None,
+        route_disabled: None,
+        route_missing: None,
         route_error: None,
     }
 }

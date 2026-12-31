@@ -84,7 +84,12 @@ fn windows_and_macos_compile_for_os_tun_dns_process_mode_and_custom_direct_fake_
         false,
         true,
     );
-    assert_eq!(win_iface.value["ipv6"], false);
+    assert_eq!(win_iface.value["ipv6"], true);
+    assert_eq!(
+        win_iface.value["tun"]["inet6-address"],
+        serde_json::json!(["fdfe:dcba:9876::1/126"])
+    );
+    assert_eq!(win_iface.value["dns"]["ipv6"], false);
     assert_eq!(win_iface.value["profile"]["store-fake-ip"], false);
     assert_eq!(win_iface.value["find-process-mode"], "strict");
     assert_eq!(win_iface.value["interface-name"], "Ethernet");
@@ -107,6 +112,13 @@ fn windows_and_macos_compile_for_os_tun_dns_process_mode_and_custom_direct_fake_
             "Windows {field} must bind to #Ethernet: {arr:?}"
         );
     }
+    let ru_ns: Vec<&str> = win_iface.value["dns"]["nameserver-policy"]["+.ru"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str())
+        .collect();
+    assert!(!ru_ns.is_empty() && ru_ns.iter().all(|s| s.ends_with("#Ethernet")));
     let main_ns: Vec<&str> = win_iface.value["dns"]["nameserver"]
         .as_array()
         .unwrap()
@@ -121,6 +133,7 @@ fn windows_and_macos_compile_for_os_tun_dns_process_mode_and_custom_direct_fake_
         .iter()
         .filter_map(|x| x.as_str())
         .collect();
+    assert!(win_rules.contains(&"IP-CIDR6,::/0,REJECT,no-resolve"));
     assert!(win_rules.iter().any(|r| r.contains("WindowsApps")));
     assert!(win_rules.iter().any(|r| r.contains("Claude.exe")));
 
@@ -205,12 +218,14 @@ fn windows_and_macos_compile_for_os_tun_dns_process_mode_and_custom_direct_fake_
     );
     assert_eq!(mac_ne.value["find-process-mode"], "off");
     assert_eq!(mac_ne.value["ipv6"], false);
+    assert!(mac_ne.value["tun"].get("inet6-address").is_none());
     let mac_rules: Vec<&str> = mac_ne.value["rules"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|x| x.as_str())
         .collect();
+    assert!(!mac_rules.contains(&"IP-CIDR6,::/0,REJECT,no-resolve"));
     assert!(!mac_rules.iter().any(|r| r.contains("WindowsApps")));
     assert!(!mac_rules.iter().any(|r| r.contains(".exe")));
     assert!(mac_rules.contains(&"PROCESS-NAME,Claude,ZASTAVA_ANTHROPIC"));
@@ -315,24 +330,23 @@ async fn clash_api_patch_tun_enabled_async_and_sync_send_expected_request() {
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
-    let spawn_mock = |status: &'static str| {
+    let mock_http = |status: &'static str| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let captured = Arc::new(Mutex::new(String::new()));
         let cap_bg = Arc::clone(&captured);
-        let handle = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            let mut buf = [0u8; 4096];
-            let mut total = Vec::new();
-            while let Ok(n) = stream.read(&mut buf) {
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let (mut buf, mut total) = ([0u8; 4096], Vec::new());
+            while let Ok(n) = s.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
                 total.extend_from_slice(&buf[..n]);
                 let text = String::from_utf8_lossy(&total);
                 if let Some((hdr, body)) = text.split_once("\r\n\r\n") {
-                    let content_len = hdr
+                    let cl = hdr
                         .lines()
                         .find_map(|l| {
                             let (k, v) = l.split_once(':')?;
@@ -342,74 +356,56 @@ async fn clash_api_patch_tun_enabled_async_and_sync_send_expected_request() {
                                 .flatten()
                         })
                         .unwrap_or(0);
-                    if body.len() >= content_len {
+                    if body.len() >= cl {
                         break;
                     }
                 }
             }
             *cap_bg.lock().unwrap() = String::from_utf8_lossy(&total).into_owned();
-            let resp =
-                format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            let _ = stream.write_all(resp.as_bytes());
+            let _ = s.write_all(
+                format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            );
         });
-        (port, captured, handle)
+        (port, captured, h)
+    };
+    let assert_patch = |req: &str, sec: &str| {
+        assert!(req.starts_with("PATCH /configs HTTP/1.1\r\n"), "{req:?}");
+        assert!(
+            req.to_ascii_lowercase()
+                .contains(&format!("authorization: bearer {sec}\r\n")),
+            "{req:?}"
+        );
+        let body = req.split_once("\r\n\r\n").unwrap().1;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            serde_json::json!({"tun": {"enable": false}})
+        );
     };
 
-    // 1. Sync helper against mock 204
-    let (port, captured, handle) = spawn_mock("204 No Content");
-    patch_tun_enabled_sync(port, "sync-sec-123", false).expect("sync patch ok");
-    handle.join().unwrap();
-    let req = captured.lock().unwrap().clone();
-    assert!(
-        req.starts_with("PATCH /configs HTTP/1.1\r\n"),
-        "req={req:?}"
-    );
-    assert!(
-        req.to_ascii_lowercase()
-            .contains("authorization: bearer sync-sec-123\r\n"),
-        "missing bearer header: {req:?}"
-    );
-    let body = req.split_once("\r\n\r\n").unwrap().1;
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(body).unwrap(),
-        serde_json::json!({"tun": {"enable": false}})
-    );
+    let (port, cap, h) = mock_http("204 No Content");
+    patch_tun_enabled_sync(port, "sync-sec-123", false).unwrap();
+    h.join().unwrap();
+    assert_patch(&cap.lock().unwrap(), "sync-sec-123");
 
-    // 2. Sync helper rejects non-2xx & control characters in secret
-    let (port_err, _, handle_err) = spawn_mock("401 Unauthorized");
+    let (port_err, _, h_err) = mock_http("401 Unauthorized");
     assert!(patch_tun_enabled_sync(port_err, "bad", false).is_err());
-    handle_err.join().unwrap();
-    for bad_secret in ["bad\r\ninjected", "bad\0sec", "bad\x7fsec", "bad\tsec"] {
+    h_err.join().unwrap();
+    for bad in ["bad\r\ninjected", "bad\0sec", "bad\x7fsec", "bad\tsec"] {
         assert!(
-            patch_tun_enabled_sync(port_err, bad_secret, false).is_err(),
-            "expected control-char secret {bad_secret:?} to be rejected"
+            patch_tun_enabled_sync(port_err, bad, false).is_err(),
+            "{bad:?}"
         );
     }
 
-    // 3. Async helper against mock 204
-    let (port_async, cap_async, handle_async) = spawn_mock("204 No Content");
-    let client = ClashApiClient::from_loopback_port(port_async, "async-sec-456").unwrap();
-    client
+    let (port_a, cap_a, h_a) = mock_http("204 No Content");
+    ClashApiClient::from_loopback_port(port_a, "async-sec-456")
+        .unwrap()
         .patch_tun_enabled(false)
         .await
-        .expect("async patch ok");
-    handle_async.join().unwrap();
-    let req_a = cap_async.lock().unwrap().clone();
-    assert!(
-        req_a.starts_with("PATCH /configs HTTP/1.1\r\n"),
-        "req={req_a:?}"
-    );
-    assert!(
-        req_a
-            .to_ascii_lowercase()
-            .contains("authorization: bearer async-sec-456\r\n"),
-        "missing bearer header: {req_a:?}"
-    );
-    let body_a = req_a.split_once("\r\n\r\n").unwrap().1;
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(body_a).unwrap(),
-        serde_json::json!({"tun": {"enable": false}})
-    );
+        .unwrap();
+    h_a.join().unwrap();
+    assert_patch(&cap_a.lock().unwrap(), "async-sec-456");
 }
 
 #[test]

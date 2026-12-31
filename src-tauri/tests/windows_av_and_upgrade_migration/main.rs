@@ -295,9 +295,12 @@ fn upgrade_from_legacy_profiles_json_without_bound_route_id_migrates_cleanly() {
         list.profiles[0].bound_route_id.as_deref(),
         Some(expected_route_id.as_str())
     );
-    assert_eq!(
-        list.profiles[0].bound_upstream_key.as_deref(),
-        Some(work_key)
+    // v5.1.4 security invariant: plaintext bound_upstream_key is scrubbed on load/migration.
+    assert_eq!(list.profiles[0].bound_upstream_key, None);
+    let migrated_disk = fs::read_to_string(storage_dir.join("profiles.json")).unwrap();
+    assert!(
+        !migrated_disk.contains(work_key),
+        "plaintext key must be purged from profiles.json on migration"
     );
     assert_eq!(list.profiles[1].bound_route_id, None);
     assert_eq!(list.profiles[1].bound_upstream_key, None);
@@ -307,7 +310,7 @@ fn upgrade_from_legacy_profiles_json_without_bound_route_id_migrates_cleanly() {
         .expect("active binding state must resolve");
     assert_eq!(binding.profile_id, "default");
     assert_eq!(binding.bound_ip.as_deref(), Some("198.51.100.2"));
-    assert_eq!(binding.bound_upstream_key.as_deref(), Some(work_key));
+    assert_eq!(binding.bound_upstream_key, None);
     assert_eq!(
         binding.bound_route_id.as_deref(),
         Some(expected_route_id.as_str())

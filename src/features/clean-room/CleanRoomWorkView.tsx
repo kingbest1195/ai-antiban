@@ -105,15 +105,20 @@ export function CleanRoomWorkView({
   const boundRoute = activeProfile?.bound_route_id
     ? routes.find((r) => r.id === activeProfile.bound_route_id)
     : undefined;
-  const boundRouteDisabled = Boolean(boundRoute && !boundRoute.enabled);
+  const boundRouteDisabled =
+    Boolean(boundRoute && !boundRoute.enabled) || auditReport?.route_disabled === true;
+  const boundRouteMissing =
+    Boolean(activeProfile?.bound_route_id && routes.length > 0 && !boundRoute) ||
+    auditReport?.route_missing === true;
   const readyToLaunch =
     !boundRouteDisabled &&
+    !boundRouteMissing &&
     isCleanRoomReadyToLaunch(auditReport, manualKillswitch) &&
     auditReport?.route_reachable !== false;
   const blockReason = activeProfile
     ? resolveSandboxBlockReason(activeProfile, readyToLaunch, manualKillswitch)
     : copy.sandbox.profileCard.blockedReasonAudit;
-  const canLaunch = Boolean(activeProfile) && !boundRouteDisabled && blockReason === null;
+  const canLaunch = Boolean(activeProfile) && !boundRouteDisabled && !boundRouteMissing && blockReason === null;
   const selectedAi = WORK_AI_TARGETS.find((t) => t.id === aiTarget) ?? WORK_AI_TARGETS[0];
 
   const criticalFindings = (auditReport?.findings ?? []).filter(
@@ -220,19 +225,23 @@ export function CleanRoomWorkView({
     : "Привязанный маршрут не отвечает — проверьте подключение или выберите другой.";
 
   const effectiveBlocked = !canLaunch && Boolean(activeProfile);
-  const bottomProblemLabel = boundRouteDisabled
-    ? `Маршрут «${boundRoute?.label ?? ""}» выключен`
-    : manualKillswitch
-      ? copy.audit.gate.blockedKillswitch
-      : activeProfile?.status === "tainted"
-        ? copy.work.statusTainted
-        : auditReport?.route_reachable === false
-          ? "Маршрут профиля недоступен"
-          : criticalFindings[0]?.title
-            ? criticalFindings[0].title
-            : auditReport && !readyToLaunch
-              ? copy.audit.gate.blockedCritical(auditReport.critical_count)
-              : null;
+  const bottomProblemLabel = boundRouteMissing
+    ? "Нужно выбрать маршрут"
+    : boundRouteDisabled
+      ? `Маршрут «${boundRoute?.label ?? ""}» выключен`
+      : manualKillswitch
+        ? copy.audit.gate.blockedKillswitch
+        : activeProfile?.status === "tainted"
+          ? copy.work.statusTainted
+          : auditReport?.route_reachable === false
+            ? "Маршрут профиля недоступен"
+            : criticalFindings[0]?.title
+              ? criticalFindings[0].title
+              : auditReport && !readyToLaunch
+                ? auditReport.critical_count > 0
+                  ? copy.audit.gate.blockedCritical(auditReport.critical_count)
+                  : "Нужна проверка"
+                : null;
 
   return (
     <div className="cr-stack">
@@ -243,10 +252,18 @@ export function CleanRoomWorkView({
             {profiles.map((p) => {
               const isActive = p.id === activeProfile?.id;
               const route = p.bound_route_id ? routes.find((r) => r.id === p.bound_route_id) : undefined;
-              const routeText = route
-                ? formatRouteOptionLabel({ label: route.label, country: resolveRouteCountry(route), ipOrHost: formatRouteIdentifier(route, hideIpMode) })
-                : copy.work.routeDirect;
-              const st = statusMeta(p.status);
+              const isRouteMissing = Boolean(p.bound_route_id && routes.length > 0 && !route);
+              const isRouteDisabled = Boolean(route && !route.enabled);
+              const routeText = isRouteMissing
+                ? copy.sandbox.profileCard.routeMissing
+                : route
+                  ? formatRouteOptionLabel({ label: route.label, country: resolveRouteCountry(route), ipOrHost: formatRouteIdentifier(route, hideIpMode) })
+                  : copy.work.routeDirect;
+              const st = isRouteMissing
+                ? { label: "Нужно выбрать маршрут", tone: "warn" as const }
+                : isRouteDisabled
+                  ? { label: "Маршрут выключен", tone: "warn" as const }
+                  : statusMeta(p.status);
               return (
                 <li key={p.id} className={`cr-profile-card ${isActive ? "cr-profile-card--active" : ""} ${p.status === "tainted" ? "cr-profile-card--tainted" : ""}`.trim()}>
                   <div className="cr-row-between">
@@ -276,7 +293,20 @@ export function CleanRoomWorkView({
               <Switch checked={openPreflightTab} aria-label={copy.work.preflightToggle} onChange={setOpenPreflightTab} />
             </div>
 
-            {boundRouteDisabled && boundRoute ? (
+            {boundRouteMissing ? (
+              <Banner
+                tone="warn"
+                icon="alert"
+                title="Привязанный маршрут был удалён"
+                action={
+                  <Button size="sm" variant="secondary" onClick={onGoLaunchpad}>
+                    Выбрать маршрут
+                  </Button>
+                }
+              >
+                Выберите новый маршрут для этой комнаты, чтобы продолжить работу.
+              </Banner>
+            ) : boundRouteDisabled && boundRoute ? (
               <Banner
                 tone="warn"
                 icon="alert"
@@ -383,16 +413,11 @@ export function CleanRoomWorkView({
                 </>
               )}
             </div>
-            {effectiveBlocked && (
+            {effectiveBlocked && !boundRouteDisabled && (
               <div className="cr-row-inline">
-                {boundRouteDisabled && boundRoute ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={enablingRoute}
-                    onClick={() => void handleEnableBoundRoute(boundRoute.id, boundRoute.label)}
-                  >
-                    {enablingRoute ? "Включаем…" : "Включить маршрут"}
+                {boundRouteMissing ? (
+                  <Button size="sm" variant="secondary" onClick={onGoLaunchpad}>
+                    Выбрать маршрут
                   </Button>
                 ) : (
                   <>

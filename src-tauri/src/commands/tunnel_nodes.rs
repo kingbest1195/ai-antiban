@@ -274,9 +274,7 @@ pub async fn refresh_tunnel_subscription_core(
         let reason = fc
             .block_reason()
             .map(crate::tunnel::backend::localize_fail_closed_reason_ru)
-            .unwrap_or_else(|| {
-                "Обновление подписки заблокировано политикой fail-closed.".to_string()
-            });
+            .unwrap_or_else(|| "Защита остановила обновление подписки.".to_string());
         return Err(reason);
     }
     let source_url = {

@@ -57,6 +57,20 @@ impl ProxyServer {
         port: u16,
         gateway_port: u16,
     ) -> Result<UpstreamStream, std::io::Error> {
+        if !self.is_alias
+            && self.transit.chained_proxy(gateway_port).is_none()
+            && let Some(addr) = crate::tunnel::active_mixed_port_addr()
+            && addr.port() != gateway_port
+        {
+            return crate::proxy::upstream::connect_via_mixed_port(
+                addr,
+                host,
+                port,
+                Duration::from_secs(CHAINED_CONNECT_TIMEOUT_SECS),
+                gateway_port,
+            )
+            .await;
+        }
         self.connect_via_chained_or_direct(host, port, gateway_port, true)
             .await
     }

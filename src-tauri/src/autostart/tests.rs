@@ -242,3 +242,59 @@ fn enclosing_app_bundle_and_sm_ffi_smoke() {
     let status = sm_status();
     assert_ne!(status, SmAppServiceStatus::Unknown(-99999));
 }
+
+#[test]
+fn cleanup_legacy_launch_agent_removes_stale_plist_only_when_bundle_matches() {
+    use super::macos::cleanup_legacy_launch_agent_if_present_with;
+    use std::cell::Cell;
+
+    let home = Path::new("/Users/alice");
+    let app_bundle = Path::new("/Applications/Zastava.app");
+    let matching_plist = build_launch_agent_plist_in(
+        Some(home),
+        Path::new("/Applications/Zastava.app/Contents/MacOS/zastava"),
+    );
+    let foreign_plist = build_launch_agent_plist_in(
+        Some(home),
+        Path::new("/Users/alice/Other/Zastava.app/Contents/MacOS/zastava"),
+    );
+
+    let removed = Cell::new(false);
+    assert!(!cleanup_legacy_launch_agent_if_present_with(
+        home,
+        Some(app_bundle),
+        |_| None,
+        |_| {
+            removed.set(true);
+            Ok(())
+        }
+    ));
+    assert!(!removed.get());
+
+    assert!(!cleanup_legacy_launch_agent_if_present_with(
+        home,
+        Some(app_bundle),
+        |_| Some(foreign_plist.clone()),
+        |_| {
+            removed.set(true);
+            Ok(())
+        }
+    ));
+    assert!(
+        !removed.get(),
+        "must not remove plist pointing to another path"
+    );
+
+    assert!(cleanup_legacy_launch_agent_if_present_with(
+        home,
+        Some(app_bundle),
+        |p| p
+            .ends_with("io.zastava.desktop.plist")
+            .then(|| matching_plist.clone()),
+        |_| {
+            removed.set(true);
+            Ok(())
+        }
+    ));
+    assert!(removed.get());
+}

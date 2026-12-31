@@ -7,6 +7,8 @@ export interface ChecksV51HeroProps {
   passed: number;
   total: number;
   failed: number;
+  remaining?: number;
+  unknownCount?: number;
   countryCode?: string | null;
   countryLabel?: string | null;
   onRecheck?: () => void;
@@ -27,20 +29,25 @@ export function ChecksV51Hero({
   passed,
   total,
   failed,
+  remaining,
+  unknownCount = 0,
   countryCode,
   countryLabel,
   onRecheck,
 }: ChecksV51HeroProps) {
   const tiles = Array.from({ length: 14 }, (_, idx) => items[idx]);
+  const issueCount = remaining ?? Math.max(0, total - passed);
   const title = busy
     ? `Проверяем,\n${passed} из ${total}`
     : `${passed} из ${total}\nв порядке`;
   const sub = busy
     ? "Страж осматривается"
-    : failed > 0
-      ? failed === 1
-        ? "Осталось 1 замечание"
-        : `Осталось замечаний: ${failed}`
+    : issueCount > 0
+      ? unknownCount > 0 && failed > 0
+        ? `Осталось замечаний: ${issueCount} (${failed} · не проверено: ${unknownCount})`
+        : issueCount === 1
+          ? "Осталось 1 замечание"
+          : `Осталось замечаний: ${issueCount}`
       : "Неприменимые проверки не считаем";
   const normalizedCountry = countryCode?.trim().toUpperCase();
   const showFlag = Boolean(normalizedCountry && normalizedCountry !== "--");

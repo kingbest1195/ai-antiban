@@ -192,6 +192,22 @@ impl Auditor {
                 &sink,
                 5,
                 run_check("IPv6 Leak", CHECK_LIMIT_IO, {
+                    let ipv4_cc = country.trim().to_ascii_uppercase();
+                    let ipv4_is_non_blocked = ipv4_cc.len() == 2
+                        && ipv4_cc.bytes().all(|b| b.is_ascii_uppercase())
+                        && !matches!(ipv4_cc.as_str(), "XX" | "ZZ")
+                        && !matrix
+                            .global_blocked_countries
+                            .iter()
+                            .any(|c| c.eq_ignore_ascii_case(&ipv4_cc));
+                    let smart_ai_sidecar_active = state_data.v50.tunnel_mode
+                        == crate::state::CoreTunnelMode::SmartAiTunnel
+                        && state_data.v50.transport_mode
+                            != crate::state::CoreTunnelTransportMode::PacCompat
+                        && crate::tunnel::active_mixed_port_addr().is_some()
+                        && !crate::tunnel::profile_store::is_tunnel_fail_closed();
+                    let ipv6_tcp_isolated =
+                        via_zastava_key || (smart_ai_sidecar_active && ipv4_is_non_blocked);
                     let (cache, matrix, country, env, split_tunnel_mode) = (
                         cache.clone(),
                         matrix.clone(),
@@ -200,8 +216,9 @@ impl Auditor {
                         state_data.split_tunnel_mode,
                     );
                     async move {
-                        let key =
-                            format!("{country}|split={split_tunnel_mode}|routed={via_zastava_key}");
+                        let key = format!(
+                            "{country}|split={split_tunnel_mode}|routed={via_zastava_key}|smart_ai={smart_ai_sidecar_active}|iso={ipv6_tcp_isolated}"
+                        );
                         cached_check(&cache.ipv6, &key, IPV6_TTL, async {
                             check_ipv6_leak_with_route(
                                 &*env.probe,
@@ -211,7 +228,7 @@ impl Auditor {
                                 &country,
                                 &matrix.global_blocked_countries,
                                 split_tunnel_mode,
-                                via_zastava_key,
+                                ipv6_tcp_isolated,
                             )
                             .await
                         })

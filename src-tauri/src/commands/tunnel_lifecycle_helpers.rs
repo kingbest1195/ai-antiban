@@ -45,11 +45,50 @@ pub async fn stop_tunnel_core(
     get_tunnel_status_core(state, guard, runtime).await
 }
 
+pub(super) async fn clear_non_killswitch_cooldown_if_present(
+    state: &AppState,
+    guard: Option<&NetworkGuard>,
+    log_tag: &str,
+) {
+    let manual_ks =
+        state.get_data().await.manual_killswitch || guard.is_some_and(|g| g.is_manual_killswitch());
+    if manual_ks {
+        return;
+    }
+    let cleared_cooldown = {
+        let mut w = state.write().await;
+        if w.ip_change_cooldown_until.is_some() || w.ip_change_cooldown_reason.is_some() {
+            w.clear_ip_change_cooldown();
+            true
+        } else {
+            false
+        }
+    };
+    if cleared_cooldown {
+        let _ = state.save_async().await;
+        crate::diagnostics::record(log_tag, "cleared stale/non-killswitch ip_change_cooldown");
+    }
+    if let Some(g) = guard {
+        g.wake();
+    }
+}
+
 pub(super) async fn reload_if_running(
     state: &AppState,
     guard: Option<&NetworkGuard>,
     runtime: &TunnelRuntime,
 ) -> Result<(), String> {
+    reload_if_running_with(state, guard, runtime, false)
+        .await
+        .map(|_| ())
+}
+
+async fn reload_if_running_with(
+    state: &AppState,
+    guard: Option<&NetworkGuard>,
+    runtime: &TunnelRuntime,
+    manual_mode_switch: bool,
+) -> Result<bool, String> {
     let st = runtime
         .backend()
         .status()
@@ -58,7 +97,14 @@ pub(super) async fn reload_if_running(
     let transport = state.get_data().await.v50.transport_mode;
     if st.state == TunnelLifecycleState::Running && transport != CoreTunnelTransportMode::PacCompat
     {
-        let cfg = build_tunnel_config(state, guard, runtime).await;
+        let mut cfg = build_tunnel_config(state, guard, runtime).await;
+        let manual_ks = cfg.fail_closed_guard.manual_killswitch
+            || guard.is_some_and(|g| g.is_manual_killswitch());
+        if manual_mode_switch && !manual_ks {
+            cfg.fail_closed_guard.ip_change_cooldown_active = false;
+            cfg.fail_closed_guard.strict_pinning_blocked = false;
+            set_tunnel_fail_closed(false);
+        }
         if let Err(err) = runtime.backend().reload(&cfg).await {
             if matches!(err, TunnelError::ElevationDeclined(_)) {
                 runtime.mark_tun_uac_declined(true);
@@ -74,8 +120,9 @@ pub(super) async fn reload_if_running(
         {
             runtime.mark_tun_uac_declined(true);
         }
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 pub async fn set_tunnel_mode_core(
@@ -91,7 +138,10 @@ pub async fn set_tunnel_mode_core(
     }
     state.write().await.v50.tunnel_mode = mode;
     state.save_async().await.map_err(|e| e.to_string())?;
-    reload_if_running(state, guard, runtime).await?;
+    let reloaded = reload_if_running_with(state, guard, runtime, true).await?;
+    if reloaded {
+        clear_non_killswitch_cooldown_if_present(state, guard, "tunnel:mode_switch").await;
+    }
     get_tunnel_status_core(state, guard, runtime).await
 }
 

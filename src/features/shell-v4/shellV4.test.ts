@@ -660,4 +660,28 @@ describe("shell-v4 каркас", () => {
     expect(sidebarCss).toMatch(/\.za-nav\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
     expect(sidebarCss).toMatch(/\.za-tg-radio\s*\{[^}]*flex-shrink:\s*0;/s);
   });
+
+  it("Sidebar показывает «Застава Pro» при proActive=true и «Бесплатно» при бесплатном плане", () => {
+    const proHtml = renderToStaticMarkup(
+      createElement(Sidebar, {
+        section: "overview",
+        onSelectSection: vi.fn(),
+        onOpenPalette: vi.fn(),
+        status: { ...BASE_STATUS, proActive: true },
+      }),
+    );
+    expect(proHtml).toContain("Застава Pro");
+    expect(proHtml).not.toContain("Бесплатно и локально");
+
+    const freeHtml = renderToStaticMarkup(
+      createElement(Sidebar, {
+        section: "overview",
+        onSelectSection: vi.fn(),
+        onOpenPalette: vi.fn(),
+        status: { ...BASE_STATUS, proActive: false },
+      }),
+    );
+    expect(freeHtml).toContain("Бесплатно");
+    expect(freeHtml).not.toContain("Застава Pro");
+  });
 });

@@ -31,7 +31,7 @@ const COMPACT_PROXY_BULLETS = [
 const COMPACT_VPN_BULLETS = [
   "Безлимитный трафик · до 5 слотов на узел",
   "9 стран: Нидерланды, Германия, США, UK, Япония и др.",
-  "Тот же ключ работает в Заставе, Happ и Xray",
+  "Тот же ключ работает в Заставе, Happ и V2Box",
 ] as const;
 
 const PROXY_COUNTRY_CHIPS: ReadonlyArray<{ code: string; name: string }> = [

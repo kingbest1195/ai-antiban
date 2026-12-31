@@ -127,6 +127,7 @@ impl NetworkGuard {
 
         inner.handled_ip = None;
         inner.needs_reaudit = true;
+        inner.paused_due_to_offline = true;
 
         // Avoid replacing an already open offline/detecting popup on subsequent ticks.
         if inner

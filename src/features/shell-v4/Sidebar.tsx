@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Heart, Power, Search, Star } from "lucide-react";
 import { Flag, Icon, cx } from "../../ui";
 import { V4_MASCOT_COPY, V4_NAV_LABELS, V4_NAV_TIPS, V4_SECTION_TITLES, V4_SHELL_COPY, V4_TIP_NAMES } from "../../shared/copy/ru/v4ShellCopy";
+import { isWindowsPlatform } from "../../shared/lib/platform";
 import { WatchdogMascot, WatchdogPaws } from "../mascot";
 import type { MascotMoodV51 } from "../mascot";
 import { deriveShellVerdictCopy } from "../overview/overviewHeroModel";
@@ -85,7 +86,12 @@ export function Sidebar({
   const effectiveMood: MascotMoodV51 = petMood ?? (isTalking ? "m-talk" : capsule.mood);
   const dogAway = section === "overview";
   const dogHidden = dogAway || hovered !== null;
-  const idleBrandSub = section === "overview" ? "Бесплатно и локально" : "Бесплатно";
+  const idleBrandSub = status.proActive
+    ? "Застава Pro"
+    : section === "overview"
+      ? "Бесплатно и локально"
+      : "Бесплатно";
+  const searchLabel = isWindowsPlatform() ? "Поиск…" : V4_SHELL_COPY.searchPlaceholder;
   const brandSubText = hovered ? `${V4_TIP_NAMES[hovered]} — ${V4_NAV_TIPS[hovered]}` : idleBrandSub;
   const brandSubTipCls = hovered ? (hoverSeq % 2 === 1 ? "za-brand__sub--tip" : "za-brand__sub--tip2") : "";
 
@@ -155,7 +161,7 @@ export function Sidebar({
 
       <button className="za-search za5-find" type="button" onClick={onOpenPalette} onMouseEnter={() => enterHover("search")} onFocus={() => enterHover("search")} onBlur={leaveSidebar} aria-label={V4_SHELL_COPY.searchAria}>
         <Search className="zs-ic zi" size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span>{V4_SHELL_COPY.searchPlaceholder}</span>
+        <span>{searchLabel}</span>
         <span className="za-kbd za5-kbd">{V4_SHELL_COPY.searchKbd}</span>
         <span className="za-nav__tip" aria-hidden="true"><strong>{V4_SHELL_COPY.searchTipTitle}</strong><span>{V4_SHELL_COPY.searchTipText}</span></span>
       </button>

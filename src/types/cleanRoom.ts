@@ -49,6 +49,8 @@ export interface CleanRoomAuditReport {
   /** Hard Readiness Gate: true только когда critical_count === 0. */
   ready_to_launch: boolean;
   route_reachable?: boolean | null;
+  route_disabled?: boolean | null;
+  route_missing?: boolean | null;
   route_error?: string | null;
 }
 
@@ -58,6 +60,8 @@ export interface CleanProfileRoutePreflight {
   route_id?: string | null;
   route_label?: string | null;
   latency_ms?: number | null;
+  route_disabled?: boolean;
+  route_missing?: boolean;
   error?: string | null;
 }
 

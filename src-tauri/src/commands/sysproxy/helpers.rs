@@ -307,6 +307,48 @@ where
     finalize_report(&report)
 }
 
+pub(super) async fn apply_synced_os_tz_state_with(
+    state: &state::AppState,
+    status: &os_tz::OsTzSyncStatus,
+    fallback_tz: &str,
+    apply_cli: impl FnOnce(state::CliMode, Option<&str>) -> sysproxy::CliApplied,
+) {
+    if status.synced
+        && let Some(orig) = status.original_os_tz.clone()
+    {
+        let _ = state.set_home_tz(Some(orig)).await;
+    }
+    if !(status.synced || status.already_matches_target) {
+        return;
+    }
+    let applied_tz = status
+        .synced_target_tz
+        .clone()
+        .or_else(|| status.current_os_tz.clone())
+        .or_else(|| status.target_tz.clone())
+        .unwrap_or_else(|| fallback_tz.to_string());
+    let _ = state.set_synced_ai_timezone(Some(applied_tz.clone())).await;
+    let _ = state.set_sync_ai_tz_enabled(true).await;
+    let mode = state.get_cli_mode().await;
+    let applied = apply_cli(mode, Some(&applied_tz));
+    if let Some(err) = applied.error {
+        crate::diagnostics::record("cmd:os_tz_sync_cli", &err);
+    }
+}
+
+pub(super) async fn apply_restored_os_tz_state_with(
+    state: &state::AppState,
+    apply_cli: impl FnOnce(state::CliMode, Option<&str>) -> sysproxy::CliApplied,
+) {
+    let _ = state.set_synced_ai_timezone(None).await;
+    let _ = state.set_sync_ai_tz_enabled(false).await;
+    let mode = state.get_cli_mode().await;
+    let applied = apply_cli(mode, None);
+    if let Some(err) = applied.error {
+        crate::diagnostics::record("cmd:os_tz_restore_cli", &err);
+    }
+}
+
 /// Shared protection-disable path for `toggle_sysproxy_shared(false)` and `force_clean_os_proxy_cmd`:
 /// restores OS timezone (unless preserved), cleans journaled OS/CLI settings, invalidates coverage
 /// facts, updates auditor protection flags, and updates tray/feedback while keeping `ProxyServer`

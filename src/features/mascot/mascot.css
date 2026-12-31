@@ -188,8 +188,12 @@
 .za-tg-modal__title-row{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .za-tg-modal__list{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--bg-2);border:1px solid var(--line)}
 .za-tg-modal__form{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
-.za-tg-modal__input{flex:1 1 180px;min-width:0;font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase}
+.za-tg-modal__input{flex:1 1 180px;min-width:0;width:auto;font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase}
 .za-tg-modal__input::placeholder{font-family:var(--font-sans);letter-spacing:normal;text-transform:none}
+@media (max-width: 520px){
+  .za-tg-modal__form{flex-direction:column;align-items:stretch}
+  .za-tg-modal__input{flex:0 0 auto;width:100%}
+}
 .za-tg-modal__connected{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border-radius:var(--radius-md);background:var(--bg-2);border:1px solid var(--line)}
 .za-tg-modal__device{display:flex;align-items:center;gap:var(--space-3)}
 .za-tg-modal__actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}

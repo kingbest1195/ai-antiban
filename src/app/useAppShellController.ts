@@ -42,6 +42,7 @@ import { getAntigravityShieldStatus } from "../utils/api/antigravityShield";
 import { scanAgentHygiene, type AgentHygieneReport } from "../utils/api/agentHygiene";
 import { getBunkerStatus } from "../utils/api/bunker";
 import { getClaudeTelemetryStatus } from "../utils/api/claudeTelemetry";
+import { getProStatus } from "../utils/api/pro";
 import { runPreflightGuard, type PreflightReport } from "../utils/api/preflight";
 import { useOnboarding } from "../features/onboarding";
 import type { OnboardingGoal } from "../features/onboarding";
@@ -89,6 +90,7 @@ export function useAppShellController() {
   const [bunkerLastBackupAt, setBunkerLastBackupAt] = useState<number | null>(null);
   const [agentHygieneReport, setAgentHygieneReport] = useState<AgentHygieneReport | null>(null);
   const [preflightReport, setPreflightReport] = useState<PreflightReport | null>(null);
+  const [proActive, setProActive] = useState(false);
   const [whatsNewBusy, setWhatsNewBusy] = useState(false);
   const checksAuditAttemptedRef = useRef(false);
   const preflightWarmedRef = useRef(false);
@@ -297,9 +299,8 @@ export function useAppShellController() {
     getBunkerStatus()
       .then((b) => { if (!cancelled) setBunkerLastBackupAt(b.settings.last_backup_at ?? b.latest_snapshot?.created_at ?? null); })
       .catch(() => {});
-    scanAgentHygiene()
-      .then((h) => { if (!cancelled) setAgentHygieneReport(h); })
-      .catch(() => {});
+    scanAgentHygiene().then((h) => { if (!cancelled) setAgentHygieneReport(h); }).catch(() => {});
+    getProStatus().then((p) => { if (!cancelled) setProActive(p.status === "active"); }).catch(() => {});
     if (!preflightWarmedRef.current) {
       preflightWarmedRef.current = true;
       runPreflightGuard("claude", false, false).then((p) => { if (!cancelled) setPreflightReport(p); }).catch(() => {});
@@ -482,7 +483,7 @@ export function useAppShellController() {
     browserSimulation, setBrowserSimulation, pendingDeepLinkKey, submittingDeepLink,
     routeUnavailableBanner, setRouteUnavailableBanner, shutdownProgress, profileRefreshKey,
     stats, gw, toggles, coworkGuard, personaRisk, whatsNewBusy, pinning, tz, updater,
-    claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt, tunnelStatus,
+    claudeSilenceOn, antigravityConfigured, bunkerLastBackupAt, tunnelStatus, proActive,
     agentHygieneReport, setAgentHygieneReport, preflightReport, setPreflightReport,
     hideIpMode, intercept, backup, version, menuItems, v33,
     handleToggleHideIp, handleConfirmDeepLink, handleCancelDeepLink, handleOpenSupport,

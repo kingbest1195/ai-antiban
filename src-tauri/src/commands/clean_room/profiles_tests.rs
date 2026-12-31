@@ -60,3 +60,35 @@ async fn select_clean_profile_persists_active_profile_and_rejects_unknown_or_inv
 
     assert!(select_clean_profile_in("../bad", &state).await.is_err());
 }
+
+#[tokio::test]
+async fn create_clean_profile_rejects_duplicate_labels_case_insensitively() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::load_or_default(dir.path().join("state.json"));
+
+    let _ = create_clean_profile_in(
+        CreateCleanProfileInput {
+            label: "Работа NL".to_string(),
+            provider: "anthropic".to_string(),
+            browser_engine: "chrome".to_string(),
+            bound_route_id: None,
+        },
+        &state,
+    )
+    .await
+    .unwrap();
+
+    let err = create_clean_profile_in(
+        CreateCleanProfileInput {
+            label: "  работа nl  ".to_string(),
+            provider: "openai".to_string(),
+            browser_engine: "chrome".to_string(),
+            bound_route_id: None,
+        },
+        &state,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("уже существует"), "{err}");
+    assert_eq!(state.get_data().await.clean_room.profiles.len(), 1);
+}

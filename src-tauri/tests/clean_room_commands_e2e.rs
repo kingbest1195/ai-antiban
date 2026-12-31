@@ -411,7 +411,11 @@ async fn audit_error_and_tainted_profile_and_custom_provider_enforcement() {
     )
     .await
     .unwrap_err();
-    assert!(err.contains("заблокирован проверкой безопасности"), "{err}");
+    assert!(
+        err.contains("Маршрут профиля отключён")
+            || err.contains("заблокирован проверкой безопасности"),
+        "{err}"
+    );
 
     // 3. P0 #3: Tainted profile must be rejected server-side BEFORE audit/launch
     let tainted_prof = create_clean_profile_in(

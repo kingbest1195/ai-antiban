@@ -244,7 +244,14 @@ export function OverviewV4Screen(props: OverviewV4ScreenProps) {
   });
   const cooldownText = verdict.kind === "cool" ? formatCooldownRemaining(cooldownRemainingSec) : undefined;
 
-  const canPinCurrentIp = Boolean(currentIp && currentIp !== "--" && currentIp !== "—");
+  const canPinCurrentIp = Boolean(
+    currentIp &&
+      currentIp !== "--" &&
+      currentIp !== "—" &&
+      !verdict.sanctionedCountry &&
+      verdict.kind !== "sanctioned" &&
+      activeReport?.overall_status !== "red",
+  );
   const isPausedHero = verdict.kind === "paused" || Boolean(!killswitchFrozen && (model.isPaused || props.guardPauseStatus?.paused));
   const heroPresentation = buildOverviewHeroModel({
     model, isPausedHero, sysproxyActive, state, activeReport, reports, routesSnapshot: props.routesSnapshot,

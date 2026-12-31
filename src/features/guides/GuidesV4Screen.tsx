@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Row, Rows, Segmented, cx } from "../../ui";
+import { Badge, Button, Card, Flag, Row, Rows, Segmented, cx } from "../../ui";
 import { guides as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
+import { splitLeadingCountryFlag } from "../../shared/lib/country";
 import { openExternal, openTelegramSupport } from "../../utils/opener";
 import { CatalogAndToolsCard } from "./CatalogAndToolsCard";
 import { GuideContext, type GuideContextValue } from "./context";
@@ -177,11 +178,15 @@ export function GuidesV4Screen({
                   <p className="zs-row__sub">{v.tier}</p>
                   <p className="za-prov__specs">{v.specs}</p>
                   <div className="za-mini">
-                    {v.locations.map((loc) => (
-                      <span key={loc} className="za-chipx">
-                        {loc}
-                      </span>
-                    ))}
+                    {v.locations.map((loc) => {
+                      const { code, label } = splitLeadingCountryFlag(loc);
+                      return (
+                        <span key={loc} className="za-chipx">
+                          {code && <Flag code={code} size={13} />}
+                          <span>{label}</span>
+                        </span>
+                      );
+                    })}
                   </div>
                   <p className="zs-row__sub">Оплата: {v.payments.join(", ")}</p>
                   <span className="za-prov__spacer" />

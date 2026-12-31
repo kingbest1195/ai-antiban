@@ -183,7 +183,16 @@ impl NetworkGuard {
                     crate::auditor::geo_matrix::ProviderId::from_id(pid)
                         .is_some_and(|p| super::policy::is_ip_pinned_for_state(&st, p, pip))
                 });
-            if !self.is_manual_killswitch() && reason.is_some() && !is_safe_logout && on_pinned_ip {
+            let on_trusted_baseline_ip = inner.paused_due_to_offline
+                && inner
+                    .baseline
+                    .as_ref()
+                    .is_some_and(|b| b.trusted && super::policy::ips_equal(&b.ip, &ip));
+            if !self.is_manual_killswitch()
+                && reason.is_some()
+                && !is_safe_logout
+                && (on_pinned_ip || on_trusted_baseline_ip)
+            {
                 let _ = env.state.clear_ip_change_cooldown().await;
             }
             inner.observed_ip = Some(ip.clone());

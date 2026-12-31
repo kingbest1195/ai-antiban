@@ -171,8 +171,10 @@ pub struct DiagnosticBundle {
     pub mihomo_wintun_log_tail: Option<String>,
 }
 
+/// Maximum startup head size (bytes) read from `mihomo-wintun.log` for diagnostics bundles.
+pub const MIHOMO_WINTUN_LOG_HEAD_BYTES: usize = 4096;
 /// Maximum tail size (bytes) read from `mihomo-wintun.log` for diagnostics bundles.
-pub const MIHOMO_WINTUN_LOG_TAIL_BYTES: usize = 8192;
+pub const MIHOMO_WINTUN_LOG_TAIL_BYTES: usize = 12288;
 
 /// Trims and sanitizes an optional `mihomo-wintun.log` tail for diagnostic export.
 pub fn sanitize_mihomo_wintun_log_tail(raw: Option<String>) -> Option<String> {

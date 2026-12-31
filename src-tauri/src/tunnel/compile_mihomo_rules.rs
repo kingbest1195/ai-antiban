@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use serde_json::{Value, json};
 
-use super::compile_mihomo::MihomoCompileOptions;
+use super::compile_mihomo::{MihomoCompileOptions, should_capture_and_reject_ipv6_tun};
 use super::compile_mihomo_ai_rules::{
     CLAUDE_TELEMETRY_REJECT_HOSTS, CREATOR_PRESET_SUFFIXES, GITHUB_OAUTH_SUFFIXES,
     PERPLEXITY_SUFFIXES, REGIONAL_GOOGLE_AI_REGEX_RULES, X_OAUTH_SUFFIXES, ZASTAVA_PROBE_RULES,
@@ -15,9 +15,10 @@ use super::compile_mihomo_ai_rules::{
 use super::compile_mihomo_presets::{push_custom_rules, push_preset_rules};
 use super::geo_assets::GeoAssetsAvailability;
 use super::os_bypass_presets::{
-    DEFAULT_NAMESERVERS, DIRECT_NAMESERVERS, OS_DIRECT_CIDRS, PRIMARY_NAMESERVERS,
-    PROXY_SERVER_NAMESERVERS, SMART_DEFAULT_NAMESERVERS, bind_nameservers_to_interface,
-    build_fake_ip_filter, build_nameserver_policy, node_supports_udp_443, push_os_bypass_rules,
+    DEFAULT_NAMESERVERS, DIRECT_DNS_BYPASS_IPS, DIRECT_NAMESERVERS, OS_DIRECT_CIDRS,
+    PRIMARY_NAMESERVERS, PROXY_SERVER_NAMESERVERS, SMART_DEFAULT_NAMESERVERS,
+    bind_nameservers_to_interface, build_fake_ip_filter, build_nameserver_policy,
+    is_safe_mihomo_dns_iface_fragment, node_supports_udp_443, push_os_bypass_rules,
     push_os_direct_cidr_rules,
 };
 use super::parser::ParsedProxyNode;
@@ -48,7 +49,52 @@ pub(crate) fn collect_route_bypass_ips(routes: &[crate::routing::Route]) -> Vec<
     out
 }
 
-pub(super) fn build_tun_block_for_os(opts: &MihomoCompileOptions, is_windows: bool) -> Value {
+/// Synthetic ULA prefix assigned to Windows Wintun when IPv6 capture+reject is active so
+/// `mihomo` installs the `::/0` route into `Meta` instead of leaking IPv6 out the physical NIC.
+const WINTUN_INET6_CAPTURE_ADDR: &str = "fdfe:dcba:9876::1/126";
+
+fn collect_direct_bypass_ips(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+) -> Vec<IpAddr> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for ip in opts.outline_upstream_ips.iter().copied() {
+        if !ip.is_loopback() && !ip.is_unspecified() && seen.insert(ip) {
+            out.push(ip);
+        }
+    }
+    for node in nodes {
+        let host = node
+            .server
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        if let Ok(ip) = host.parse::<IpAddr>()
+            && !ip.is_loopback()
+            && !ip.is_unspecified()
+            && seen.insert(ip)
+        {
+            out.push(ip);
+        }
+    }
+    for raw_ip in &opts.bypass_ips {
+        let trimmed = raw_ip.trim().trim_start_matches('[').trim_end_matches(']');
+        if let Ok(ip) = trimmed.parse::<IpAddr>()
+            && !is_forbidden_ip(&ip)
+            && seen.insert(ip)
+        {
+            out.push(ip);
+        }
+    }
+    out
+}
+
+pub(super) fn build_tun_block_for_os(
+    nodes: &[ParsedProxyNode],
+    opts: &MihomoCompileOptions,
+    is_windows: bool,
+) -> Value {
     let stack = if opts.tun_stack.trim().is_empty() {
         "system"
     } else {
@@ -65,17 +111,37 @@ pub(super) fn build_tun_block_for_os(opts: &MihomoCompileOptions, is_windows: bo
         // on Windows; also disable `strict-route` on Windows to avoid orphaned WFP filters.
         let auto_detect_interface = !(is_windows && has_interface_name);
         let strict_route = !is_windows;
-        json!({
-            "enable": true,
-            "stack": stack,
-            "mtu": 1400,
-            "endpoint-independent-nat": true,
-            "auto-route": true,
-            "auto-detect-interface": auto_detect_interface,
-            "strict-route": strict_route,
-            "dns-hijack": ["any:53", "tcp://any:53"],
-            "route-exclude-address": OS_DIRECT_CIDRS
-        })
+        let mut route_exclude: Vec<String> =
+            OS_DIRECT_CIDRS.iter().map(|s| (*s).to_string()).collect();
+        for ip in collect_direct_bypass_ips(nodes, opts) {
+            let cidr = match ip {
+                IpAddr::V4(v4) => format!("{v4}/32"),
+                IpAddr::V6(v6) => format!("{v6}/128"),
+            };
+            if !route_exclude.contains(&cidr) {
+                route_exclude.push(cidr);
+            }
+        }
+        let mut tun = serde_json::Map::new();
+        tun.insert("enable".to_string(), json!(true));
+        tun.insert("stack".to_string(), json!(stack));
+        tun.insert("mtu".to_string(), json!(1400));
+        tun.insert("endpoint-independent-nat".to_string(), json!(true));
+        tun.insert("auto-route".to_string(), json!(true));
+        tun.insert(
+            "auto-detect-interface".to_string(),
+            json!(auto_detect_interface),
+        );
+        tun.insert("strict-route".to_string(), json!(strict_route));
+        if should_capture_and_reject_ipv6_tun(opts.mode, opts.tun_enabled, is_windows) {
+            tun.insert(
+                "inet6-address".to_string(),
+                json!([WINTUN_INET6_CAPTURE_ADDR]),
+            );
+        }
+        tun.insert("dns-hijack".to_string(), json!(["any:53", "tcp://any:53"]));
+        tun.insert("route-exclude-address".to_string(), json!(route_exclude));
+        Value::Object(tun)
     } else {
         json!({
             "enable": false,
@@ -131,7 +197,7 @@ pub(super) fn build_dns_block_for_os(
         opts.primary_interface
             .as_deref()
             .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.contains(['#', '&', '=']))
+            .filter(|s| is_safe_mihomo_dns_iface_fragment(s))
     } else {
         None
     };
@@ -169,7 +235,7 @@ pub(super) fn build_dns_block_for_os(
     );
     dns.insert(
         "nameserver-policy".to_string(),
-        build_nameserver_policy(&ai_dns_domains),
+        build_nameserver_policy(&ai_dns_domains, bind_iface),
     );
     Value::Object(dns)
 }
@@ -183,38 +249,31 @@ pub(super) fn build_rules_for_os(
     let mut rules: Vec<String> = Vec::new();
     // 1. Unified OS direct CIDRs + proxy node servers + bypass IPs -> DIRECT (always enforced).
     push_os_direct_cidr_rules(&mut rules);
-    let mut seen_bypass_ips = HashSet::new();
-    let mut seen_bypass_domains = HashSet::new();
-    for ip in opts.outline_upstream_ips.iter().copied() {
-        if !ip.is_loopback() && !ip.is_unspecified() && seen_bypass_ips.insert(ip) {
-            rules.push(super::outline_prefix::direct_bypass_rule(ip));
-        }
+    for ip in collect_direct_bypass_ips(nodes, opts) {
+        rules.push(super::outline_prefix::direct_bypass_rule(ip));
     }
+    for dns_ip in DIRECT_DNS_BYPASS_IPS {
+        rules.push(format!("IP-CIDR,{dns_ip}/32,DIRECT,no-resolve"));
+    }
+    let mut seen_bypass_domains = HashSet::new();
     for node in nodes {
         let host = node
             .server
             .trim()
             .trim_start_matches('[')
             .trim_end_matches(']');
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if !ip.is_loopback() && !ip.is_unspecified() && seen_bypass_ips.insert(ip) {
-                rules.push(super::outline_prefix::direct_bypass_rule(ip));
-            }
-        } else if let Some(dom) = sanitize_rule_domain(host)
+        if host.parse::<IpAddr>().is_err()
+            && let Some(dom) = sanitize_rule_domain(host)
             && dom != "localhost"
             && seen_bypass_domains.insert(dom.clone())
         {
             rules.push(format!("DOMAIN,{dom},DIRECT"));
         }
     }
-    for raw_ip in &opts.bypass_ips {
-        let trimmed = raw_ip.trim().trim_start_matches('[').trim_end_matches(']');
-        if let Ok(ip) = trimmed.parse::<IpAddr>()
-            && !is_forbidden_ip(&ip)
-            && seen_bypass_ips.insert(ip)
-        {
-            rules.push(super::outline_prefix::direct_bypass_rule(ip));
-        }
+    if should_capture_and_reject_ipv6_tun(opts.mode, opts.tun_enabled, is_windows) {
+        // After loopback/ULA/link-local/multicast and explicit proxy IPv6 /128 bypasses,
+        // reject all remaining global IPv6 inside Wintun for instant IPv4 tunnel fallback.
+        rules.push("IP-CIDR6,::/0,REJECT,no-resolve".to_string());
     }
     for r in LAN_DIRECT_DOMAIN_RULES {
         rules.push((*r).to_string());

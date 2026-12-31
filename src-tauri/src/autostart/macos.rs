@@ -206,7 +206,7 @@ pub fn set_launch_agent_in(
     }
 }
 
-fn launchctl_bootout_and_remove_plist(home_dir: &Path) -> Result<(), String> {
+pub(super) fn launchctl_bootout_and_remove_plist(home_dir: &Path) -> Result<(), String> {
     let svc_target = format!("gui/{}/{}", current_uid(), LAUNCH_AGENT_LABEL);
     let _ = run_launchctl(&["bootout", &svc_target]);
     let plist_path = launch_agent_plist_path_in(home_dir);
@@ -331,7 +331,11 @@ pub fn probe_launch_agent_with(
     ))
 }
 
-/// Probes macOS autostart state (`SMAppService.mainApp` + `LaunchAgent`) without mutating OS.
+pub use super::macos_sm::{
+    cleanup_legacy_launch_agent_if_present_with, cleanup_legacy_macos_launch_agent_once,
+};
+
+/// Read-only probe of macOS autostart state (`SMAppService.mainApp` + `LaunchAgent`).
 pub fn probe_macos_autostart(home_dir: Option<&Path>) -> MacOsAutostartProbe {
     let bundle_display = current_bundle_path()
         .or_else(|| {

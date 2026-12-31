@@ -103,13 +103,34 @@ pub fn is_physical_adapter_candidate(
         && !is_virtual_adapter_name(friendly_name, desc)
 }
 
-#[cfg(target_os = "windows")]
-pub fn detect_windows_physical_adapter() -> Option<String> {
-    let adapters = crate::win_native::network::get_adapters_addresses().ok()?;
-    let mut best: Option<(u8, String)> = None;
-    for a in adapters {
-        let has_v4 = !a.ipv4_addrs.is_empty();
-        let has_ip = has_v4 || !a.ipv6_addrs.is_empty();
+/// Candidate row describing a Windows network adapter for gateway-aware physical uplink selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsAdapterCandidate {
+    pub if_index: u32,
+    pub if_type: u32,
+    pub is_up: bool,
+    pub friendly_name: String,
+    pub description: String,
+    pub has_ipv4: bool,
+    pub has_ipv6: bool,
+    pub has_ipv4_gateway: bool,
+    pub has_ipv6_gateway: bool,
+    pub ipv4_metric: u32,
+}
+
+/// Pure selector preferring a physical adapter with a real IPv4 default gateway (and matching
+/// Win32 `GetBestInterface` when that index refers to a physical uplink). Returns `None` when
+/// no physical candidate has a gateway so `mihomo` falls back to `auto-detect-interface: true`
+/// instead of binding to a LAN-only or dead interface.
+type AdapterScore = (u8, u8, std::cmp::Reverse<u32>);
+
+pub fn select_windows_physical_adapter(
+    candidates: &[WindowsAdapterCandidate],
+    best_if_index: Option<u32>,
+) -> Option<String> {
+    let mut best: Option<(AdapterScore, String)> = None;
+    for a in candidates {
+        let has_ip = a.has_ipv4 || a.has_ipv6;
         if !is_physical_adapter_candidate(
             a.if_type,
             a.is_up,
@@ -123,13 +144,143 @@ pub fn detect_windows_physical_adapter() -> Option<String> {
         if name.is_empty() {
             continue;
         }
-        let is_std_phy = a.if_type == IF_TYPE_IEEE80211 || a.if_type == IF_TYPE_ETHERNET_CSMACD;
-        let score = (u8::from(is_std_phy) << 1) | u8::from(has_v4);
-        if best.as_ref().is_none_or(|(prev, _)| score > *prev) {
-            best = Some((score, name.to_string()));
+        let tier = if a.has_ipv4 && a.has_ipv4_gateway {
+            if best_if_index.is_some_and(|idx| idx != 0 && idx == a.if_index) {
+                3
+            } else {
+                2
+            }
+        } else if a.has_ipv6 && a.has_ipv6_gateway {
+            1
+        } else {
+            // Never pick an adapter with no default gateway.
+            continue;
+        };
+        let is_std_phy =
+            u8::from(a.if_type == IF_TYPE_IEEE80211 || a.if_type == IF_TYPE_ETHERNET_CSMACD);
+        let key = (tier, is_std_phy, std::cmp::Reverse(a.ipv4_metric));
+        if best.as_ref().is_none_or(|(prev, _)| key > *prev) {
+            best = Some((key, name.to_string()));
         }
     }
     best.map(|(_, name)| name)
+}
+
+#[cfg(target_os = "windows")]
+pub fn detect_windows_physical_adapter() -> Option<String> {
+    use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GET_ADAPTERS_ADDRESSES_FLAGS,
+        GetAdaptersAddresses, GetBestInterface, IP_ADAPTER_ADDRESSES_LH,
+        IP_ADAPTER_GATEWAY_ADDRESS_LH, IP_ADAPTER_UNICAST_ADDRESS_LH,
+    };
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::{
+        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
+    };
+
+    unsafe fn gateway_flags(first: *const IP_ADAPTER_GATEWAY_ADDRESS_LH) -> (bool, bool) {
+        let mut has_v4 = false;
+        let mut has_v6 = false;
+        let mut cur = first;
+        while !cur.is_null() {
+            // SAFETY: Linked list node resides inside the Win32-populated buffer.
+            let g = unsafe { &*cur };
+            let sa: *const SOCKADDR = g.Address.lpSockaddr;
+            let len = g.Address.iSockaddrLength;
+            if !sa.is_null() && len >= core::mem::size_of::<u16>() as i32 {
+                // SAFETY: Length verified for `sa_family`.
+                let family = unsafe { (*sa).sa_family };
+                if family == AF_INET && len >= core::mem::size_of::<SOCKADDR_IN>() as i32 {
+                    let sin = unsafe { &*(sa.cast::<SOCKADDR_IN>()) };
+                    if unsafe { sin.sin_addr.S_un.S_addr } != 0 {
+                        has_v4 = true;
+                    }
+                } else if family == AF_INET6 && len >= core::mem::size_of::<SOCKADDR_IN6>() as i32 {
+                    let sin6 = unsafe { &*(sa.cast::<SOCKADDR_IN6>()) };
+                    if unsafe { sin6.sin6_addr.u.Byte }.iter().any(|&b| b != 0) {
+                        has_v6 = true;
+                    }
+                }
+            }
+            cur = g.Next;
+        }
+        (has_v4, has_v6)
+    }
+
+    let mut best_if_index = 0u32;
+    // 8.8.8.8 in network byte order (`IPAddr`).
+    let best_if = unsafe { GetBestInterface(u32::from_ne_bytes([8, 8, 8, 8]), &mut best_if_index) };
+    let best_if_opt = (best_if == ERROR_SUCCESS.0 && best_if_index != 0).then_some(best_if_index);
+
+    let flags =
+        GET_ADAPTERS_ADDRESSES_FLAGS(GAA_FLAG_INCLUDE_PREFIX.0 | GAA_FLAG_INCLUDE_GATEWAYS.0);
+    let mut size: u32 = 16 * 1024;
+    for _ in 0..4 {
+        let word_count = (size as usize).div_ceil(core::mem::size_of::<u64>());
+        let mut buf = vec![0u64; word_count];
+        let ptr = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        // SAFETY: `ptr` points to `size` writable bytes aligned to `u64`.
+        let rc =
+            unsafe { GetAdaptersAddresses(AF_UNSPEC.0 as u32, flags, None, Some(ptr), &mut size) };
+        if rc == ERROR_BUFFER_OVERFLOW.0 {
+            continue;
+        }
+        if rc != ERROR_SUCCESS.0 {
+            return None;
+        }
+        let mut candidates = Vec::new();
+        let mut cur = ptr as *const IP_ADAPTER_ADDRESSES_LH;
+        while !cur.is_null() {
+            // SAFETY: `cur` walks a valid Win32-populated linked list inside `buf`.
+            let item = unsafe { &*cur };
+            let mut has_ipv4 = false;
+            let mut has_ipv6 = false;
+            let mut ua: *const IP_ADAPTER_UNICAST_ADDRESS_LH =
+                item.FirstUnicastAddress.cast_const();
+            while !ua.is_null() {
+                let u = unsafe { &*ua };
+                if !u.Address.lpSockaddr.is_null()
+                    && u.Address.iSockaddrLength >= core::mem::size_of::<u16>() as i32
+                {
+                    let family = unsafe { (*u.Address.lpSockaddr).sa_family };
+                    if family == AF_INET {
+                        has_ipv4 = true;
+                    } else if family == AF_INET6 {
+                        has_ipv6 = true;
+                    }
+                }
+                ua = u.Next;
+            }
+            let (has_ipv4_gateway, has_ipv6_gateway) =
+                unsafe { gateway_flags(item.FirstGatewayAddress.cast_const()) };
+            let friendly_name = if item.FriendlyName.0.is_null() {
+                String::new()
+            } else {
+                unsafe { item.FriendlyName.to_string().unwrap_or_default() }
+            };
+            let description = if item.Description.0.is_null() {
+                String::new()
+            } else {
+                unsafe { item.Description.to_string().unwrap_or_default() }
+            };
+            candidates.push(WindowsAdapterCandidate {
+                if_index: unsafe { item.Anonymous1.Anonymous.IfIndex },
+                if_type: item.IfType,
+                is_up: item.OperStatus.0 == IfOperStatusUp.0,
+                friendly_name,
+                description,
+                has_ipv4,
+                has_ipv6,
+                has_ipv4_gateway,
+                has_ipv6_gateway,
+                ipv4_metric: item.Ipv4Metric,
+            });
+            cur = item.Next;
+        }
+        return select_windows_physical_adapter(&candidates, best_if_opt);
+    }
+    None
 }
 
 #[cfg(not(target_os = "windows"))]

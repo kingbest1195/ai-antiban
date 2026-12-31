@@ -322,25 +322,8 @@ pub(super) async fn start_tunnel_locked(
         }
     }
     if manual_start && !manual_ks {
-        let cleared_cooldown = {
-            let mut w = state.write().await;
-            if w.ip_change_cooldown_until.is_some() || w.ip_change_cooldown_reason.is_some() {
-                w.clear_ip_change_cooldown();
-                true
-            } else {
-                false
-            }
-        };
-        if cleared_cooldown {
-            let _ = state.save_async().await;
-            crate::diagnostics::record(
-                "tunnel:start",
-                "cleared stale/non-killswitch ip_change_cooldown on manual start",
-            );
-        }
-        if let Some(g) = guard {
-            g.wake();
-        }
+        lifecycle_helpers::clear_non_killswitch_cooldown_if_present(state, guard, "tunnel:start")
+            .await;
     }
     runtime.desired_running.store(true, Ordering::SeqCst);
     state.write().await.v50.tunnel_active_primary = true;

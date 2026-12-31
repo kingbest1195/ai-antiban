@@ -3,22 +3,21 @@ import { listen } from "@tauri-apps/api/event";
 import { Smartphone } from "lucide-react";
 import worldMapSvg from "../../assets/map.svg";
 import type { AppStateData, ProviderId, RouteView, RoutesSnapshot } from "../../types";
-import type { CoreTunnelTransportMode, FailoverPolicy, TunnelStatusDto } from "../../types/tunnel";
+import type { TunnelStatusDto } from "../../types/tunnel";
 import { getThirdPartyVpnConflict, getTunnelStatus, stopTunnel } from "../../utils/api";
 import { isTauri } from "../../utils/api/client";
 import { CLIENT_SIGNALS_UPDATED_EVENT, dismissIosLaunchNotice, getClientSignals, type ClientSignalsResponse } from "../../utils/api/clientSignals";
-import { Banner, Badge, Button, Collapse, Flag, Segmented, type SegmentedOption } from "../../ui";
-import { connect as copy, tunnel as tunnelCopy } from "../../shared/copy/ru";
+import { Banner, Badge, Button, Flag, Segmented, type SegmentedOption } from "../../ui";
+import { connect as copy } from "../../shared/copy/ru";
 import type { ShowToast } from "../../shared/hooks";
-import { formatCountryWithCode, stripLeadingCountryFlag } from "../../shared/lib/country";
 import { useExplainProps, useShellV4Explain } from "../shell-v4/ShellV4Layout";
 import { CONNECT_KEY_FOCUS_EVENT } from "../supporter/useV33DeepLinks";
 import { QuarantineBanner, QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { CoreTunnelHero } from "../tunnel/CoreTunnelCard";
 import { RoutingRulesSection } from "../tunnel/RoutingRulesSection";
-import { collectSupportDetails, isTunnelSystemDegraded } from "../tunnel/tunnelHelpers";
 import { useCoreTunnelCard } from "../tunnel/useCoreTunnelCard";
 import { useTunnelLiveSync } from "../tunnel/useTunnelLiveStatus";
+import { resolveConnectHero } from "./connectHeroModel";
 import { ConnectV4KeyCard } from "./ConnectV4KeyCard";
 import { ConnectV4Showcase } from "./ConnectV4Showcase";
 import { PairIphoneModal } from "./PairIphoneModal";
@@ -35,14 +34,6 @@ const CONNECT_TABS: SegmentedOption<ConnectTabId>[] = [
   { value: "rules", label: "Правила" },
   { value: "shop", label: "Готовые серверы" },
 ];
-const FAILOVER_OPTIONS: SegmentedOption<FailoverPolicy>[] = [
-  { value: "manual", label: "Только один сервер", explainKey: "tunnelFailover" },
-  { value: "auto_fallback", label: "Резерв при обрыве", explainKey: "tunnelFailover" },
-];
-const TRANSPORT_OPTIONS: SegmentedOption<CoreTunnelTransportMode>[] = [
-  { value: "auto", label: "Автоматический", explainKey: "tunnelTransport" },
-  { value: "pac_compat", label: "Режим совместимости", explainKey: "tunnelTransport" },
-];
 
 export interface ConnectV4ScreenProps {
   state: AppStateData | null;
@@ -57,6 +48,7 @@ export interface ConnectV4ScreenProps {
   onAuditRefresh?: (providerId?: ProviderId) => Promise<void> | void;
   onOpenGuide: (guideId: string) => void;
   onToast: ShowToast;
+  onDismissToasts?: (prefix: string) => void;
   onDismissHint?: (hintId: string) => Promise<unknown> | void;
   focusKeySeq?: number;
   visible?: boolean;
@@ -67,13 +59,12 @@ export interface ConnectV4ScreenProps {
 export function ConnectV4Screen({
   state, routesSnapshot: propSnapshot, initialTunnelStatus = null, currentCountry,
   hideIpMode = false, initialTab = "servers", onRefreshState, onRefreshRoutes,
-  onAuditRefresh, onOpenGuide, onToast, focusKeySeq, visible = true, paused = false,
+  onAuditRefresh, onOpenGuide, onToast, onDismissToasts, focusKeySeq, visible = true, paused = false,
 }: ConnectV4ScreenProps) {
   const c = useConnectScreen({ state, propSnapshot, hideIpMode, onRefreshState, onRefreshRoutes, onAuditRefresh, onToast });
   const [activeTab, setActiveTab] = useState<ConnectTabId>(initialTab);
   const [tunnelStatus, setTunnelStatus] = useState<TunnelStatusDto | null>(initialTunnelStatus);
   const [vpnConflict, setVpnConflict] = useState<string | null>(null);
-  const [supportOpen, setSupportOpen] = useState(false);
   const [clientSignals, setClientSignals] = useState<ClientSignalsResponse | null>(null);
   const [pairModalOpen, setPairModalOpen] = useState(false);
   const smartInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,7 +105,7 @@ export function ConnectV4Screen({
   };
 
   const tunnelCtrl = useCoreTunnelCard({
-    initialStatus: initialTunnelStatus ?? undefined, visible, paused, onToast,
+    initialStatus: initialTunnelStatus ?? undefined, visible, paused, onToast, onDismissToasts,
     onStateSync: onRefreshState, onStatusChange: setTunnelStatus,
     onSubmitRouteOrPro: c.handleSubmitRouteOrPro, onSwitchToUserVpn: handleSwitchToUserVpn, smartInputRef,
   });
@@ -157,38 +148,17 @@ export function ConnectV4Screen({
   const hasRoutes = c.routes.length > 0;
   const isLegacyConfigured = Boolean(c.upstream);
   const showProviderRoutes = hasRoutes || isLegacyConfigured || Boolean(activeStatus?.profile_id || (activeStatus?.profiles?.length ?? 0) > 0 || (activeStatus?.nodes?.length ?? 0) > 0 || (activeStatus?.available_nodes?.length ?? 0) > 0);
-  const hasActiveRoute = c.routes.some((r) => r.enabled) || Boolean(c.upstream?.enabled);
-  const isTunnelActive = activeStatus?.state === "running" || activeStatus?.state === "starting";
-  const isUsingExternalVpn = !isTunnelActive && !hasActiveRoute;
-  const supportRows = collectSupportDetails(activeStatus, tunnelCtrl.imported);
   const iosSignal = clientSignals?.signals.ios_app;
   const showIosCard = Boolean(iosSignal?.enabled);
-  const heroCountry = currentCountry && currentCountry !== "--" ? currentCountry : undefined;
-  const showExternalVpnLabel = isUsingExternalVpn && !(heroCountry?.toUpperCase() === "RU" && !vpnConflict);
-  const rawHeroTitle =
-    activeStatus?.active_node?.trim() ||
-    (heroCountry ? formatCountryWithCode(heroCountry) : "") ||
-    (showExternalVpnLabel ? "Через ваш VPN" : "Подключение");
-  const heroTitle = stripLeadingCountryFlag(rawHeroTitle) || rawHeroTitle;
-  const heroBackendLabel =
-    activeStatus?.state === "running"
-      ? activeStatus.active_backend === "tun_gated"
-        ? "Системный туннель"
-        : activeStatus.active_backend === "mixed_port_sidecar"
-          ? "Локальный шлюз"
-          : null
-      : null;
-  const isFullVpnActive =
-    isTunnelActive &&
-    activeStatus?.tunnel_mode === "full_vpn_except_ru" &&
-    !isTunnelSystemDegraded(activeStatus);
-  const heroSub = isFullVpnActive
-    ? "Весь зарубежный трафик идёт через этот сервер. Банки, Госуслуги и РФ-сайты идут напрямую."
-    : isTunnelActive
-      ? "ИИ видят вас здесь. Соединение защищено."
-      : showExternalVpnLabel
-        ? "Застава следит за IP поверх вашего VPN."
-        : "Добавьте ключ, подписку или работайте поверх своего VPN.";
+  const hero = resolveConnectHero({
+    activeStatus,
+    routes: c.routes,
+    hasUpstreamEnabled: Boolean(c.upstream?.enabled),
+    currentCountry,
+    vpnConflict,
+    state,
+  });
+  const { isTunnelActive, isUsingExternalVpn, heroCountry, heroTitle, heroSub, heroBadgeLabel, heroBadgeTone, heroBackendLabel } = hero;
 
   return (
     <div ref={containerRef} className="zc-screen" data-testid="connect-v51-screen">
@@ -215,8 +185,8 @@ export function ConnectV4Screen({
           </h1>
           <p className="zc-hero__sub">{heroSub}</p>
           <div className="zc-hero__tags">
-            <Badge tone={isTunnelActive || hasActiveRoute ? "ok" : "neutral"} icon="check">
-              {isTunnelActive ? "Основной сервер" : showExternalVpnLabel ? "Поверх вашего VPN" : "Готово"}
+            <Badge tone={heroBadgeTone} icon={heroBadgeTone === "ok" ? "check" : heroBadgeTone === "danger" || heroBadgeTone === "warn" ? "alert" : "check"}>
+              {heroBadgeLabel}
             </Badge>
             {heroBackendLabel && (
               <Badge tone="neutral">{heroBackendLabel}</Badge>
@@ -258,51 +228,6 @@ export function ConnectV4Screen({
                 isUsingExternalVpn={isUsingExternalVpn} thirdPartyVpnConflict={vpnConflict} onToast={onToast}
               />
             </div>
-
-            <div className="zc-g2" data-testid="connect-inline-controls">
-              <section className="zc-inline-card">
-                <h2 className="zc-inline-card__title">Если сервер упал</h2>
-                <Segmented<FailoverPolicy>
-                  aria-label="Если сервер упал"
-                  options={FAILOVER_OPTIONS.map((o) => ({ ...o, disabled: tunnelCtrl.busyFailover }))}
-                  value={activeStatus.failover_policy}
-                  onChange={(policy) => void tunnelCtrl.handleFailoverChange(policy)}
-                  getExplainProps={shellExplain?.getExplainProps}
-                />
-                <p className="zc-inline-card__note">
-                  {activeStatus.failover_policy === "manual" ? "IP и страна не меняются. ИИ подождут, пока сервер вернётся." : tunnelCopy.failover.descriptions.auto_fallback}
-                </p>
-              </section>
-              <section className="zc-inline-card">
-                <h2 className="zc-inline-card__title">Способ подключения</h2>
-                <Segmented<CoreTunnelTransportMode>
-                  aria-label="Способ подключения"
-                  options={TRANSPORT_OPTIONS}
-                  value={activeStatus.transport_mode}
-                  onChange={(mode) => void tunnelCtrl.handleTransportChange(mode)}
-                  getExplainProps={shellExplain?.getExplainProps}
-                />
-                <p className="zc-inline-card__note">Менять не нужно, если всё работает.</p>
-                <div className="zc-inline-card__links">
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    disabled={tunnelCtrl.resetting}
-                    onClick={() => void tunnelCtrl.handleResetConnections()}
-                    {...(shellExplain ? shellExplain.getExplainProps("tunnelReset") : { "data-explain": "tunnelReset" as const })}
-                  >
-                    {tunnelCtrl.resetting ? "Сбрасываем…" : "Сбросить соединения ИИ"}
-                  </Button>
-                  <Button size="sm" variant="quiet" aria-expanded={supportOpen} onClick={() => setSupportOpen((v) => !v)}>Детали для поддержки</Button>
-                </div>
-              </section>
-            </div>
-
-            <Collapse open={supportOpen}>
-              <pre className="zc-support-pre" data-testid="connect-support-details">
-                {supportRows.map((r) => `${r.label}: ${r.value}`).join("\n")}
-              </pre>
-            </Collapse>
 
             <ConnectV4KeyCard
               inputKey={c.inputKey} addScope={c.addScope} error={c.error} connecting={c.connecting}

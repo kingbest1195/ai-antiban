@@ -8,7 +8,6 @@ import { createCleanProfile, launchCleanBrowser, listCleanProfiles, selectCleanP
 import { ConnectV4Screen } from "../connect/ConnectV4Screen";
 import { CleanRoomV4CreateForm } from "./CleanRoomV4CreateForm";
 import { CleanRoomV4ProfileItem } from "./CleanRoomV4ProfileItem";
-import { CleanRoomV4SandboxCard } from "./CleanRoomV4SandboxCard";
 import { CleanRoomV4Screen } from "./CleanRoomV4Screen";
 import { CleanRoomWorkView } from "./CleanRoomWorkView";
 import { PreFlightAuditCard } from "./PreFlightAuditCard";
@@ -565,28 +564,6 @@ describe("ConnectV4Screen tariffs §11.6 & data-explain", () => {
     );
     expect(html).toContain("Маршрут профиля недоступен");
     expect(html).toContain("Cloudflare и ИИ не загрузятся");
-  });
-
-  it("рендерит opt-in переключатель CDP-часового пояса в CleanRoomV4SandboxCard", () => {
-    const html = renderToStaticMarkup(
-      createElement(CleanRoomV4SandboxCard, {
-        profiles: PROFILES,
-        activeProfileId: "cr-main",
-        routes: ROUTES,
-        readyToLaunch: true,
-        initialBrowsers: [
-          {
-            engine: "chrome",
-            display_name: "Google Chrome",
-            executable_path: "/Applications/Google Chrome.app",
-            available: true,
-          },
-        ],
-        onSelectProfile: vi.fn(),
-      }),
-    );
-    expect(html).toContain("Подмена часового пояса в браузере (CDP)");
-    expect(html).toContain("Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)");
   });
 
   it("CleanRoomWorkView (#3): показывает 1-клик «Включить маршрут» для выключенного маршрута и не смешивает красный статус с зелёным «Совпадает»", () => {

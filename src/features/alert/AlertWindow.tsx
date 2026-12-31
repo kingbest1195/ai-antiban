@@ -160,16 +160,25 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     return () => { cancelled = true; };
   }, [propHideIpMode]);
 
+  const dispatchAlertRef = useRef(dispatchAlert);
+  dispatchAlertRef.current = dispatchAlert;
+  const wakePreloaderIfHiddenRef = useRef(wakePreloaderIfHidden);
+  wakePreloaderIfHiddenRef.current = wakePreloaderIfHidden;
+
   useEffect(() => {
     const unlistenFns: Array<() => void> = [];
     let cancelled = false;
+    const safeCallUnlisten = (u: () => void | Promise<void>) => {
+      try { void Promise.resolve(u()).catch(() => {}); } catch { /* webview already closed */ }
+    };
     const track = (p: Promise<() => void>) =>
-      p.then((u) => { if (cancelled) u(); else unlistenFns.push(u); });
+      p.then((u) => { if (cancelled) safeCallUnlisten(u); else unlistenFns.push(u); }).catch(() => {});
 
+    const emitAlert = (event: AlertEvent) => dispatchAlertRef.current(event);
     const applyRiskDetected = (snapshot: RiskInterceptPayload) => {
       if (!snapshot.is_simulation) guardPausedRef.current = false;
       if (guardPausedRef.current && !snapshot.is_simulation) return;
-      dispatchAlert({ type: "detected", payload: snapshot });
+      emitAlert({ type: "detected", payload: snapshot });
     };
     const syncPendingAlert = () => {
       takePendingAlert()
@@ -183,7 +192,7 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
         .then((status) => {
           if (cancelled || interactionLockRef.current) return;
           guardPausedRef.current = Boolean(status?.paused);
-          if (guardPausedRef.current) { dispatchAlert({ type: "cleared" }); return; }
+          if (guardPausedRef.current) { emitAlert({ type: "cleared" }); return; }
           syncPendingAlert();
         })
         .catch(() => { if (!interactionLockRef.current) syncPendingAlert(); });
@@ -191,46 +200,53 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
 
     if (isTauri()) {
       track(listen<GuardPauseStatusPayload>("guard://pause-status-changed", (event) => {
+        if (cancelled) return;
         guardPausedRef.current = Boolean(event.payload?.paused);
-        if (guardPausedRef.current) dispatchAlert({ type: "cleared" });
+        if (guardPausedRef.current) emitAlert({ type: "cleared" });
         if (event.payload?.has_active_risk_alert) syncPauseAndPendingAlert();
       }));
       getGuardPauseStatus()
         .then((status) => {
           if (cancelled) return;
           guardPausedRef.current = Boolean(status?.paused);
-          if (guardPausedRef.current) dispatchAlert({ type: "cleared" });
+          if (guardPausedRef.current) emitAlert({ type: "cleared" });
         })
         .catch(() => {});
       track(listen<RiskInterceptPayload>("interceptor://risk-detected", (event) => {
+        if (cancelled) return;
         recoveryToastRef.current = null;
         setRecoveryToast(null);
         applyRiskDetected(event.payload);
       }));
       track(listen<GuardRecoveredPayload>("guard://recovered-to-trusted", (e) => {
+        if (cancelled) return;
         recoveryToastRef.current = e.payload;
         popupHiddenRef.current = false;
         setRecoveryToast(e.payload);
-        dispatchAlert({ type: "cleared" });
+        emitAlert({ type: "cleared" });
       }));
       track(listen<InterceptorResolvedPayload | string | null | undefined>("interceptor://resolved", (event) => {
+        if (cancelled) return;
         const activeId = currentAlertIdRef.current;
         if (activeId === null) return;
         const p = event.payload;
         const resolvedId = typeof p === "string" ? p || null : p && typeof p === "object" && typeof p.id === "string" && p.id.length > 0 ? p.id : null;
-        if (resolvedId === null || resolvedId === activeId) dispatchAlert({ type: "cleared" });
+        if (resolvedId === null || resolvedId === activeId) emitAlert({ type: "cleared" });
       }));
       track(listen<EnrichedPayload>("interceptor://enriched", (event) => {
+        if (cancelled) return;
         const matchesCurrent = currentAlertIdRef.current !== null && currentAlertIdRef.current === event.payload.id;
         if (guardPausedRef.current && !matchesCurrent) return;
         if (matchesCurrent) guardPausedRef.current = false;
-        dispatchAlert({ type: "enriched", payload: event.payload });
+        emitAlert({ type: "enriched", payload: event.payload });
       }));
       track(listen("popup://shown", () => {
+        if (cancelled) return;
         popupHiddenRef.current = false;
-        if (!recoveryToastRef.current && currentAlertIdRef.current !== null) wakePreloaderIfHidden();
+        if (!recoveryToastRef.current && currentAlertIdRef.current !== null) wakePreloaderIfHiddenRef.current();
       }));
       track(listen("system://wake", () => {
+        if (cancelled) return;
         if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
           window.dispatchEvent(new CustomEvent("zastava:system-wake"));
         }
@@ -241,8 +257,8 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
     syncPendingAlert();
     const hasDoc = typeof document !== "undefined";
     const onWakeSync = () => { if (hasDoc && document.visibilityState === "visible") syncPauseAndPendingAlert(); };
-    const onMockDetected = (e: Event) => dispatchAlert({ type: "detected", payload: (e as CustomEvent<RiskInterceptPayload>).detail });
-    const onMockEnriched = (e: Event) => dispatchAlert({ type: "enriched", payload: (e as CustomEvent<EnrichedPayload>).detail });
+    const onMockDetected = (e: Event) => emitAlert({ type: "detected", payload: (e as CustomEvent<RiskInterceptPayload>).detail });
+    const onMockEnriched = (e: Event) => emitAlert({ type: "enriched", payload: (e as CustomEvent<EnrichedPayload>).detail });
     window.addEventListener("focus", syncPauseAndPendingAlert);
     if (hasDoc) document.addEventListener("visibilitychange", onWakeSync);
     window.addEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
@@ -250,13 +266,14 @@ export function AlertWindow({ initialPayload, hideIpMode: propHideIpMode, onReso
 
     return () => {
       cancelled = true;
-      unlistenFns.forEach((u) => u());
+      const toUnlisten = unlistenFns.splice(0, unlistenFns.length);
+      toUnlisten.forEach(safeCallUnlisten);
       window.removeEventListener("focus", syncPauseAndPendingAlert);
       if (hasDoc) document.removeEventListener("visibilitychange", onWakeSync);
       window.removeEventListener(MOCK_ALERT_DETECTED_EVENT, onMockDetected);
       window.removeEventListener(MOCK_ALERT_ENRICHED_EVENT, onMockEnriched);
     };
-  }, [dispatchAlert, wakePreloaderIfHidden]);
+  }, []);
 
   const dismissRecoveryToast = useCallback(() => {
     if (isTauri()) { popupHiddenRef.current = true; void Promise.resolve(hideAlertPopup()).catch(() => {}); }

@@ -170,7 +170,8 @@ pub async fn collect_diagnostic_bundle_with_reports(
                 sysproxy::is_cli_protection_enabled(),
                 sysproxy::platform::collect_os_diagnostic_snapshot(),
                 crate::proxy::server::vpn_conflict::detect_windows_vpn_advisory(),
-                crate::tunnel::read_mihomo_wintun_log_tail(
+                crate::tunnel::read_mihomo_wintun_log_head_and_tail(
+                    diagnostics::MIHOMO_WINTUN_LOG_HEAD_BYTES,
                     diagnostics::MIHOMO_WINTUN_LOG_TAIL_BYTES,
                 ),
             )

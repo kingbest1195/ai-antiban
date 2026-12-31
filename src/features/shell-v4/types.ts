@@ -44,6 +44,7 @@ export interface ShellV4Status {
   uncoveredAppsCount?: number;
   bunkerLastTime?: string;
   guardian?: boolean;
+  proActive?: boolean;
   version?: string;
   updateAvailable?: boolean;
   updateVersion?: string;

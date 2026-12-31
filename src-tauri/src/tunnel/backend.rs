@@ -161,7 +161,7 @@ pub fn localize_fail_closed_reason_ru(reason: &str) -> String {
         "fail-closed"
         | "fail-closed guard active"
         | "tunnel suspended by fail-closed protection" => {
-            "Туннель приостановлен защитой fail-closed".to_string()
+            "Туннель временно приостановлен защитой".to_string()
         }
         other => other.to_string(),
     }

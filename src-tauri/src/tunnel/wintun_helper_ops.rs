@@ -77,6 +77,62 @@ pub fn read_mihomo_wintun_log_tail(max_bytes: usize) -> Option<String> {
     read_mihomo_wintun_log_tail_in(&runtime_dir, max_bytes)
 }
 
+/// Reads the first `head_bytes` and trailing `tail_bytes` of `<runtime_dir>/mihomo-wintun.log`,
+/// joining them with `... [truncated N bytes] ...` when the file exceeds `head_bytes + tail_bytes`.
+pub fn read_mihomo_wintun_log_head_and_tail_in(
+    runtime_dir: &Path,
+    head_bytes: usize,
+    tail_bytes: usize,
+) -> Option<String> {
+    if head_bytes == 0 && tail_bytes == 0 {
+        return None;
+    }
+    let path = mihomo_wintun_log_path(runtime_dir);
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    let total_cap = (head_bytes as u64).saturating_add(tail_bytes as u64);
+    if len <= total_cap {
+        let mut buf = Vec::with_capacity(len as usize);
+        file.read_to_end(&mut buf).ok()?;
+        return (!buf.is_empty()).then(|| String::from_utf8_lossy(&buf).into_owned());
+    }
+    let mut head_buf = vec![0u8; head_bytes];
+    if head_bytes > 0 {
+        let n = file.read(&mut head_buf).ok()?;
+        head_buf.truncate(n);
+    }
+    let mut tail_buf = Vec::with_capacity(tail_bytes);
+    if tail_bytes > 0 {
+        let neg_offset = i64::try_from(tail_bytes).ok()?.checked_neg()?;
+        file.seek(SeekFrom::End(neg_offset)).ok()?;
+        file.read_to_end(&mut tail_buf).ok()?;
+    }
+    let truncated = len.saturating_sub((head_buf.len() + tail_buf.len()) as u64);
+    let head_str = String::from_utf8_lossy(&head_buf);
+    let tail_str = String::from_utf8_lossy(&tail_buf);
+    if head_buf.is_empty() {
+        return Some(tail_str.into_owned());
+    }
+    if tail_buf.is_empty() {
+        return Some(head_str.into_owned());
+    }
+    Some(format!(
+        "{head_str}\n... [truncated {truncated} bytes] ...\n{tail_str}"
+    ))
+}
+
+/// Reads the startup head + trailing tail of `<app_data_dir>/tunnel/mihomo-wintun.log`.
+pub fn read_mihomo_wintun_log_head_and_tail(
+    head_bytes: usize,
+    tail_bytes: usize,
+) -> Option<String> {
+    let runtime_dir = crate::sysproxy::default_app_data_dir()?.join("tunnel");
+    read_mihomo_wintun_log_head_and_tail_in(&runtime_dir, head_bytes, tail_bytes)
+}
+
 /// Quotes a single command-line argument following Windows `CommandLineToArgvW` / CRT rules.
 /// Properly doubles backslashes preceding embedded quotes and trailing backslashes so paths
 /// like `C:\Users\Имя\dir\`, `C:\Program Files\Zastava\`, and `C:\a\\` round-trip verbatim.

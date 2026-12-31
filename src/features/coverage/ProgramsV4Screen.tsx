@@ -197,20 +197,34 @@ export function ProgramsV4Screen({ overview, getExplainProps, onRefreshState }: 
                 </>
               ) : (
                 <Rows>
-                  {model.services.map((service) => (
-                    <ServiceRow
-                      key={service.id}
-                      service={service}
-                      report={overview.reports[service.id]}
-                      state={overview.state}
-                      hideIpMode={overview.hideIpMode}
-                      onFix={overview.onFixService}
-                      onAllow={requestAllow}
-                      blockedByUser={Boolean(overview.state?.blocked_providers?.includes(service.id))}
-                      verifying={verifyingAllow === service.id}
-                      getExplainProps={resolvedExplainProps}
-                    />
-                  ))}
+                  {(() => {
+                    const seenReasonKeys = new Set<string>();
+                    return model.services.map((service) => {
+                      const rep = overview.reports[service.id];
+                      const firstFailedCode = rep?.checks?.find(
+                        (ch) => ch.status === "critical" || ch.status === "red" || ch.status === "warning" || ch.status === "yellow",
+                      )?.code;
+                      const isBlocked = Boolean(overview.state?.blocked_providers?.includes(service.id));
+                      const wantsOpen = isBlocked || service.status === "critical";
+                      const isDupReason = Boolean(firstFailedCode && seenReasonKeys.has(firstFailedCode));
+                      if (firstFailedCode) seenReasonKeys.add(firstFailedCode);
+                      return (
+                        <ServiceRow
+                          key={service.id}
+                          service={service}
+                          report={rep}
+                          state={overview.state}
+                          hideIpMode={overview.hideIpMode}
+                          defaultOpen={wantsOpen && !isDupReason}
+                          onFix={overview.onFixService}
+                          onAllow={requestAllow}
+                          blockedByUser={isBlocked}
+                          verifying={verifyingAllow === service.id}
+                          getExplainProps={resolvedExplainProps}
+                        />
+                      );
+                    });
+                  })()}
                 </Rows>
               )}
             </Card>

@@ -122,6 +122,10 @@ pub struct CleanRoomAuditReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_reachable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_disabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_missing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_error: Option<String>,
 }
 

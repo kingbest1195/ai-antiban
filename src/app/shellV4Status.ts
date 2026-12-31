@@ -84,6 +84,7 @@ export interface BuildShellV4StatusInput {
   partialAudit: PartialAudit | null;
   state: AppStateData | null;
   isGuardian: boolean;
+  proActive?: boolean;
   version: string;
   updateInfo?: UpdateCheckResult | null;
   currentIp?: string | null;
@@ -115,6 +116,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     partialAudit,
     state,
     isGuardian,
+    proActive = false,
     version,
     updateInfo,
     currentIp = null,
@@ -262,6 +264,7 @@ export function buildShellV4Status(input: BuildShellV4StatusInput): ShellV4Statu
     hygieneIssueCount: hygieneCounts.total,
     hygieneCriticalCount: hygieneCounts.critical,
     guardian: isGuardian,
+    proActive,
     version,
     updateAvailable: Boolean(updateInfo?.update_available),
     updateVersion: updateInfo?.update_available ? updateInfo.latest_version : undefined,

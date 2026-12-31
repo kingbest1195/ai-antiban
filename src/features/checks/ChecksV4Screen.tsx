@@ -127,6 +127,7 @@ export function ChecksV4Screen({
   const failed = counts.warn + counts.crit;
   const ratioPassed = waiting ? progress.done : effectivePassed;
   const ratioTotal = waiting ? progress.total : effectiveTotal;
+  const remainingIssues = waiting ? 0 : Math.max(0, ratioTotal - ratioPassed);
   const animRatioPassed = useAnimatedNumber(ratioPassed, 360);
   const animRatioTotal = useAnimatedNumber(ratioTotal, 240);
   const ip = activeReport?.telemetry.ip ?? activePartial?.telemetry?.ip ?? "";
@@ -179,6 +180,8 @@ export function ChecksV4Screen({
         passed={animRatioPassed}
         total={animRatioTotal}
         failed={failed}
+        remaining={remainingIssues}
+        unknownCount={nonExemptUnknown}
         countryCode={countryCode}
         countryLabel={countryCode}
         onRecheck={onRecheck}
@@ -190,6 +193,10 @@ export function ChecksV4Screen({
           onPreflightReport={onPreflightReportChange}
           onToast={onToast}
           onPreflightDone={() => onRecheck?.()}
+          liveAuditReport={activeReport}
+          liveCountryCode={countryCode}
+          liveOsTzSynced={resolvedOsTzStatus ? resolvedOsTzStatus.synced || Boolean(resolvedOsTzStatus.already_matches_target) : undefined}
+          liveOsTzLabel={resolvedOsTzStatus?.current_os_tz ?? null}
         />
 
         <Card className={cx(checksBusy && "za-shimmer")} data-tour="checks-list">

@@ -30,12 +30,14 @@ export function ServiceRow({
   blockedByUser,
   verifying,
   hideIpMode = false,
-  defaultOpen = false,
+  defaultOpen,
   onFix,
   onAllow,
   getExplainProps,
 }: ServiceRowProps) {
-  const [open, setOpen] = useState(defaultOpen || blockedByUser || service.status === "critical");
+  const [open, setOpen] = useState(
+    defaultOpen !== undefined ? defaultOpen : blockedByUser || service.status === "critical",
+  );
   const meta = providerCopy[service.id];
   const { status } = service;
 

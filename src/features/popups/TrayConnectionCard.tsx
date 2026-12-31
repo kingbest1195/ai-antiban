@@ -1,5 +1,5 @@
 import { tunnel as copy } from "../../shared/copy/ru";
-import { Button, Icon, cx } from "../../ui";
+import { Button, Flag, Icon, cx } from "../../ui";
 import type { CoreTunnelMode, TunnelStatusDto } from "../../types/tunnel";
 import { TunnelChannelPill } from "../tunnel";
 import type { TunnelOsPlatform } from "../tunnel/TunnelModeSelector";
@@ -68,7 +68,8 @@ export function TrayConnectionCard({
             <span className={dotClass} aria-hidden="true" />
             <div className="zp-conn__info">
               <span className="zp-conn__name" title={meta.title}>
-                {meta.title}
+                {meta.countryCode && <Flag code={meta.countryCode} size={14} className="zp-conn__flag" />}
+                <span>{meta.title}</span>
               </span>
               {isRunning && !isDegraded ? (
                 <span className="zp-tray__channel" data-testid="tray-tunnel-channel">

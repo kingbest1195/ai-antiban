@@ -42,7 +42,7 @@ export function AntiKycWarningCard({
       tone="danger"
       icon="alert"
       role="alert"
-      title={copy.title}
+      title={embedded ? copy.title : undefined}
       action={
         <Button
           size="sm"

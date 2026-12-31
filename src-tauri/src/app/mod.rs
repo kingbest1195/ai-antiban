@@ -85,6 +85,7 @@ pub fn run() {
             crate::proxy::popup_port::register_tray_guard_hook(
                 crate::tray::update_tray_from_guard_status,
             );
+            crate::proxy::popup_port::register_popup_hidden_hook(crate::popup::mark_popup_hidden);
             let (app_state, risk_auditor, ai_dna) = init_services(app, data_dir.as_deref())?;
             let (guard_for_watcher, pac_url) = start_proxy(app, &risk_auditor, &app_state);
             app.manage(guard_for_watcher.clone());

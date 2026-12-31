@@ -19,6 +19,9 @@ import {
   type PreflightStepStatus,
   type PreflightTargetAi,
 } from "../../utils/api/preflight";
+import type { RiskReport } from "../../types";
+import { normalizeCountryCode } from "../../shared/lib/country";
+import { isSanctionedOrBlockedCountry } from "../overview/overviewVerdictHelpers";
 import { PreFlightClaudeAutostartBanner } from "./PreFlightClaudeAutostartBanner";
 
 export interface PreFlightHeroCardProps {
@@ -27,6 +30,89 @@ export interface PreFlightHeroCardProps {
   onPreflightReport?: (report: PreflightReport) => void;
   initialReport?: PreflightReport | null;
   initialClaudeAutostart?: ClaudeAutostartStatus | null;
+  liveAuditReport?: RiskReport | null;
+  liveCountryCode?: string | null;
+  liveOsTzSynced?: boolean;
+  liveOsTzLabel?: string | null;
+}
+
+/**
+ * Синхронизирует шаги Pre-Flight («Зелёный свет») с живым результатом текущего аудита,
+ * чтобы кэшированный отчёт (напр. `BE` / `DNS защищён`) никогда не противоречил красным
+ * провалам `IR` / утечке IPv6 прямо под ним.
+ */
+export function reconcilePreflightSteps(
+  steps: ReadonlyArray<PreflightStepResult>,
+  live: {
+    auditReport?: RiskReport | null;
+    countryCode?: string | null;
+    osTzSynced?: boolean;
+    osTzLabel?: string | null;
+  },
+): PreflightStepResult[] {
+  const { auditReport, countryCode, osTzSynced, osTzLabel } = live;
+  if (!auditReport && !countryCode && osTzSynced === undefined) {
+    return [...steps];
+  }
+  const liveCc = normalizeCountryCode(countryCode ?? auditReport?.telemetry?.country_code) || null;
+  const sanctioned = isSanctionedOrBlockedCountry(liveCc);
+  const geoFailed = auditReport?.geo_result?.status === "critical" || auditReport?.geo_result?.status === "red";
+  const checks = auditReport?.checks ?? [];
+  const dnsFailed = checks.find(
+    (c) =>
+      (c.status === "critical" || c.status === "red" || c.status === "warning" || c.status === "yellow") &&
+      /dns|ipv6|webrtc|stun/i.test(`${c.code ?? ""} ${c.message ?? ""}`),
+  );
+  const isDnsCrit = dnsFailed?.status === "critical" || dnsFailed?.status === "red";
+
+  return steps.map((step) => {
+    if (step.id === "connection_exit") {
+      if (sanctioned || geoFailed) {
+        return {
+          ...step,
+          status: "blocked" as const,
+          summary: liveCc
+            ? `Страна выхода ${liveCc} не поддерживается — смените сервер.`
+            : "Текущая страна выхода не поддерживается — смените сервер.",
+        };
+      }
+      if (auditReport?.overall_status === "red") {
+        return {
+          ...step,
+          status: "blocked" as const,
+          summary: liveCc
+            ? `Опасный адрес выхода (${liveCc}) — проверьте детали ниже.`
+            : "Обнаружен опасный адрес выхода — проверьте детали ниже.",
+        };
+      }
+      if (liveCc && (step.status === "ok" || step.status === "fixed")) {
+        const match = step.summary.match(/:\s*([A-Z]{2})\b/);
+        if (match && match[1] !== liveCc) {
+          return {
+            ...step,
+            summary: step.summary.replace(/:\s*[A-Z]{2}\b/, `: ${liveCc}`),
+          };
+        }
+      }
+    }
+    if (step.id === "dns_webrtc" && dnsFailed) {
+      return {
+        ...step,
+        status: isDnsCrit ? ("blocked" as const) : ("warning" as const),
+        summary: dnsFailed.message?.trim() || "Обнаружена утечка DNS, IPv6 или WebRTC — проверьте детали ниже.",
+      };
+    }
+    if (step.id === "os_tz_locale" && osTzSynced === false && (step.status === "ok" || step.status === "fixed")) {
+      return {
+        ...step,
+        status: "warning" as const,
+        summary: osTzLabel
+          ? `Часовой пояс ОС (${osTzLabel}) не совпадает с регионом выхода.`
+          : "Синхронизируйте часовой пояс с регионом выхода.",
+      };
+    }
+    return step;
+  });
 }
 
 const TARGET_OPTIONS: ReadonlyArray<{ id: PreflightTargetAi; label: string }> = [
@@ -110,6 +196,10 @@ export function PreFlightHeroCard({
   onPreflightReport,
   initialReport = null,
   initialClaudeAutostart,
+  liveAuditReport = null,
+  liveCountryCode = null,
+  liveOsTzSynced,
+  liveOsTzLabel = null,
 }: PreFlightHeroCardProps) {
   const [target, setTarget] = useState<PreflightTargetAi>(initialReport?.target ?? "claude");
   const [checking, setChecking] = useState(!initialReport);
@@ -191,12 +281,18 @@ export function PreFlightHeroCard({
   }, [initialReport, onPreflightReport, target]);
 
   const targetLabel = TARGET_OPTIONS.find((item) => item.id === target)?.label ?? "Claude";
-  const steps = report?.steps ?? DEFAULT_STEPS;
-  const userActionSteps = report?.steps.filter(
+  const rawSteps = report?.steps ?? DEFAULT_STEPS;
+  const steps = reconcilePreflightSteps(rawSteps, {
+    auditReport: liveAuditReport,
+    countryCode: liveCountryCode,
+    osTzSynced: liveOsTzSynced,
+    osTzLabel: liveOsTzLabel,
+  });
+  const userActionSteps = steps.filter(
     (s) => s.status === "needs_user_action" || s.status === "blocked",
-  ) ?? [];
+  );
   const hasIssues = Boolean(
-    report && (!report.green_light || report.steps.some((s) => s.status !== "ok" && s.status !== "fixed")),
+    report && (!report.green_light || steps.some((s) => s.status !== "ok" && s.status !== "fixed")),
   );
   const allGreen = Boolean(report && report.green_light && !hasIssues);
 

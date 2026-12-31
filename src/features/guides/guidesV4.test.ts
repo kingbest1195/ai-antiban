@@ -38,8 +38,12 @@ describe("GuidesV4Screen", () => {
     expect(html).toContain("Открыть Чистую комнату");
     expect(html).toContain('<h3 class="zs-card__title">Свой сервер (VPS)</h3><span class="zs-badge zs-badge--ok">Бесплатно</span>');
     expect(html).toContain("HostVDS");
-    expect(html).toContain("🇳🇱 Нидерланды");
-    expect(html).toContain("🇺🇸 США");
+    expect(html).toContain('data-country="NL"');
+    expect(html).toContain("Нидерланды");
+    expect(html).toContain('data-country="US"');
+    expect(html).toContain("США");
+    expect(html).not.toContain("🇳🇱");
+    expect(html).not.toContain("🇺🇸");
     expect(html).toContain("Amnezia");
     expect(html).toContain("Без кода");
     expect(html).toContain("Данные из письма:");

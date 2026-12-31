@@ -70,4 +70,5 @@ export interface HumanizeOptions {
 
 export const TRANSIENT_AUTO_RECOVER_MS = 4_000;
 export const TOAST_CALM_AUTO_HIDE_MS = 5_200;
+export const TOAST_ERROR_AUTO_HIDE_MS = 12_000;
 export const MAX_VISIBLE_TOASTS = 3;

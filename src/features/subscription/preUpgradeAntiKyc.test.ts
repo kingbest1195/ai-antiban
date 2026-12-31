@@ -508,7 +508,7 @@ describe("Pre-Upgrade Shield ($20 -> $100) & Anti-KYC Crisis Card", () => {
     await flowMount.settle();
 
     const flowHtml = renderEl(flowMount.tree);
-    expect(flowHtml).toContain("не загружайте документы РФ, чтобы не потерять аккаунт");
+    expect(flowHtml).toContain("Не загружайте документы РФ, чтобы не потерять аккаунт");
     expect(flowHtml).toContain("Бункер 2.0");
 
     const antiCardFlow = collectElements(flowMount.tree, (el) => el.type === AntiKycWarningCard)[0];
@@ -528,7 +528,7 @@ describe("Pre-Upgrade Shield ($20 -> $100) & Anti-KYC Crisis Card", () => {
         onNavigateToBunker: onBunkerReadiness,
       }),
     );
-    expect(readinessHtml).toContain("не загружайте документы РФ, чтобы не потерять аккаунт");
+    expect(readinessHtml).toContain("Не загружайте документы РФ, чтобы не потерять аккаунт");
 
     // В PersonaRiskCard: и прямой onNavigateToBunker, и fallback на onFixTarget("open_bunker")
     const onBunkerPersona = vi.fn();
@@ -541,7 +541,7 @@ describe("Pre-Upgrade Shield ($20 -> $100) & Anti-KYC Crisis Card", () => {
     );
     await personaMount.settle();
     const personaHtml = renderEl(personaMount.tree);
-    expect(personaHtml).toContain("не загружайте документы РФ, чтобы не потерять аккаунт");
+    expect(personaHtml).toContain("Не загружайте документы РФ, чтобы не потерять аккаунт");
 
     const antiCardPersona = collectElements(
       personaMount.tree,

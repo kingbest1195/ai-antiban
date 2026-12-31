@@ -154,6 +154,19 @@ impl NetworkGuard {
         let any_blocked_match =
             super::policy::any_blocked_pinned_or_excepted_for(&st_pause, &unrouted_pause, &ip);
         let same_paused_ip = prev_paused_ip.is_some_and(|p| ips_equal(p, &ip));
+        let returned_to_trusted_after_offline = same_paused_ip
+            && inner.paused_due_to_offline
+            && !self.is_manual_killswitch()
+            && inner
+                .trusted_baseline_ip()
+                .is_some_and(|b| ips_equal(b, &ip));
+        if returned_to_trusted_after_offline {
+            inner.needs_reaudit = true;
+            return RegularPauseCheck::ClearAndContinue {
+                pause_cleared: false,
+                paused_recheck: true,
+            };
+        }
         if same_paused_ip && (self.is_manual_killswitch() || (!all_match_pin && !any_blocked_match))
         {
             inner.observed_ip = Some(ip);

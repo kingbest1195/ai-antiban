@@ -195,43 +195,28 @@ fn assert_common_v501_invariants(val: &Value, expect_tun_enabled: bool) {
     assert!(proxy_ns.iter().any(|s| s.starts_with("https://")));
     let direct_ns = str_list(&dns["direct-nameserver"]);
     assert!(direct_ns.iter().any(|s| s.starts_with("https://")));
-    let primary_ns = str_list(&dns["nameserver"]);
     assert_eq!(
-        primary_ns,
-        vec![
-            "https://1.1.1.1/dns-query",
-            "https://8.8.8.8/dns-query",
-            "https://dns.google/dns-query",
-        ]
+        str_list(&dns["nameserver"]),
+        vec!["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
     );
+    for k in [
+        "default-nameserver",
+        "proxy-server-nameserver",
+        "direct-nameserver",
+        "nameserver",
+    ] {
+        assert!(
+            str_list(&dns[k])
+                .iter()
+                .all(|e| !e.contains("common.dot.dns.yandex.net") && !e.contains("dns.google"))
+        );
+    }
 
     let policy = dns["nameserver-policy"]
         .as_object()
         .expect("nameserver-policy map");
-    for required in [
-        "+.ru",
-        "+.vk.com",
-        "+.userapi.com",
-        "+.yandex.net",
-        "+.yastatic.net",
-        "push.apple.com",
-        "swcdn.apple.com",
-        "ocsp.apple.com",
-        "captive.apple.com",
-        "time.apple.com",
-        "+.msftconnecttest.com",
-        "dns.msftncsi.com",
-        "crl.microsoft.com",
-        "ocsp.msocsp.com",
-        "notify.windows.com",
-        "time.windows.com",
-        "connectivitycheck.gstatic.com",
-        "detectportal.firefox.com",
-    ] {
-        assert!(
-            policy.contains_key(required),
-            "missing nameserver-policy key: {required}"
-        );
+    for required in "+.ru +.vk.com +.userapi.com +.yandex.net +.yastatic.net push.apple.com swcdn.apple.com ocsp.apple.com captive.apple.com time.apple.com +.msftconnecttest.com dns.msftncsi.com crl.microsoft.com ocsp.msocsp.com notify.windows.com time.windows.com connectivitycheck.gstatic.com detectportal.firefox.com".split_whitespace() {
+        assert!(policy.contains_key(required), "missing nameserver-policy key: {required}");
     }
 
     // fake-ip-filter entries
@@ -452,17 +437,15 @@ fn smart_ai_tunnel_uses_ru_safe_default_dns_routes_ai_dns_to_doh_and_skips_quic_
     assert_eq!(
         default_ns,
         vec![
-            "https://common.dot.dns.yandex.net/dns-query",
+            "https://77.88.8.8/dns-query",
             "77.88.8.8",
-            "https://dns.google/dns-query",
+            "77.88.8.1",
+            "https://8.8.8.8/dns-query",
         ]
     );
 
-    let expected_primary = serde_json::json!([
-        "https://1.1.1.1/dns-query",
-        "https://8.8.8.8/dns-query",
-        "https://dns.google/dns-query",
-    ]);
+    let expected_primary =
+        serde_json::json!(["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query",]);
     let policy = dns["nameserver-policy"]
         .as_object()
         .expect("nameserver-policy map");

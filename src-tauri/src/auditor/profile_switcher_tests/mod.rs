@@ -30,10 +30,11 @@ fn test_profile_creation_and_default_initialization() {
     .unwrap();
     assert_eq!(resp2.profiles.len(), 2);
     assert_eq!(resp2.profiles[1].name, "Рабочий Claude Pro");
-    assert_eq!(
-        resp2.profiles[1].bound_upstream_key.as_deref(),
-        Some("socks5://proxy.example.com:1080")
-    );
+    assert_eq!(resp2.profiles[1].bound_upstream_key, None);
+    assert!(resp2.profiles[1].bound_route_id.is_some());
+    let disk_json = fs::read_to_string(storage_dir.join("profiles.json")).unwrap();
+    assert!(!disk_json.contains("bound_upstream_key"), "{disk_json}");
+    assert!(!disk_json.contains("socks5://"), "{disk_json}");
     assert_ne!(
         resp2.profiles[0].isolated_device_id,
         resp2.profiles[1].isolated_device_id
@@ -79,10 +80,10 @@ fn test_profile_switching_and_snapshot_restoration() {
     let switch_res = switch_claude_profile_in(&storage_dir, &claude_dir, &p2_id).unwrap();
     assert_eq!(switch_res.previous_profile_id, "default");
     assert_eq!(switch_res.active_profile.id, p2_id);
-    assert_eq!(
-        switch_res.bound_upstream_key_updated.as_deref(),
-        Some("http://10.0.0.1:8080")
-    );
+    assert_eq!(switch_res.bound_upstream_key_updated, None);
+    assert!(switch_res.active_profile.bound_route_id.is_some());
+    let disk_json = fs::read_to_string(storage_dir.join("profiles.json")).unwrap();
+    assert!(!disk_json.contains("http://"), "{disk_json}");
 
     // Caches were cleaned
     assert!(!claude_dir.join("Cache").exists());
@@ -158,11 +159,10 @@ fn test_ip_binding_update() {
         Some("socks5://127.0.0.1:1080".to_string()),
     )
     .unwrap();
-    assert_eq!(
-        updated_upstream.profiles[0].bound_upstream_key.as_deref(),
-        Some("socks5://127.0.0.1:1080")
-    );
+    assert_eq!(updated_upstream.profiles[0].bound_upstream_key, None);
     assert!(updated_upstream.profiles[0].bound_route_id.is_some());
+    let disk_json = fs::read_to_string(storage_dir.join("profiles.json")).unwrap();
+    assert!(!disk_json.contains("socks5://"), "{disk_json}");
 }
 
 #[test]
@@ -234,10 +234,8 @@ fn test_delete_active_profile_switches_and_persists_cleanly() {
     assert_eq!(after_del.active_profile_id, "default");
     assert!(after_del.profiles[0].is_active);
     assert_eq!(after_del.profiles[0].bound_ip.as_deref(), Some("1.1.1.1"));
-    assert_eq!(
-        after_del.profiles[0].bound_upstream_key.as_deref(),
-        Some("socks5://127.0.0.1:1080#DefaultNL")
-    );
+    assert_eq!(after_del.profiles[0].bound_upstream_key, None);
+    assert!(after_del.profiles[0].bound_route_id.is_some());
     assert!(!storage_dir.join(&temp_id).exists());
     assert_eq!(
         fs::read_to_string(claude_dir.join("Cookies")).unwrap(),
@@ -305,9 +303,74 @@ fn test_active_profile_binding_state_in() {
         .expect("binding state must exist");
     assert_eq!(state.profile_id, work_id);
     assert_eq!(state.bound_ip.as_deref(), Some("185.10.20.30"));
-    assert_eq!(
-        state.bound_upstream_key.as_deref(),
-        Some("socks5://127.0.0.1:1080#FR")
-    );
+    assert_eq!(state.bound_upstream_key, None);
     assert!(state.bound_route_id.is_some());
+}
+
+#[test]
+fn test_legacy_profiles_json_migrates_and_purges_plaintext_secrets_using_state_json() {
+    let temp = tempfile::tempdir().unwrap();
+    let app_dir = temp.path().join(".zastava");
+    let storage_dir = app_dir.join("claude_profiles");
+    let claude_dir = temp.path().join("Claude");
+    fs::create_dir_all(&storage_dir).unwrap();
+    fs::create_dir_all(&claude_dir).unwrap();
+
+    let secret_key =
+        "zastava://alice:SUPER_SECRET_PASSWORD@proxy.example.com:1080#pro_token=SECRET_PRO_TOK";
+    fs::write(
+        app_dir.join("state.json"),
+        serde_json::json!({
+            "routes": [{
+                "id": "r-canonical-gb",
+                "raw_key": secret_key
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    fs::write(
+        storage_dir.join("profiles.json"),
+        serde_json::json!({
+            "profiles": [{
+                "id": "default",
+                "name": "Основной аккаунт",
+                "bound_ip": "198.51.100.7",
+                "bound_country": "GB",
+                "bound_upstream_key": secret_key,
+                "bound_route_id": null,
+                "isolated_device_id": "dev-123",
+                "created_at": 1700000000,
+                "last_used_at": 1700000000,
+                "is_active": true,
+                "has_saved_session": false
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let listed = list_claude_profiles_in(&storage_dir, &claude_dir, None).unwrap();
+    assert_eq!(
+        listed.profiles[0].bound_route_id.as_deref(),
+        Some("r-canonical-gb")
+    );
+    assert_eq!(listed.profiles[0].bound_upstream_key, None);
+
+    let disk_after = fs::read_to_string(storage_dir.join("profiles.json")).unwrap();
+    for forbidden in [
+        "SUPER_SECRET_PASSWORD",
+        "SECRET_PRO_TOK",
+        "zastava://",
+        "pro_token",
+        "password",
+        "bound_upstream_key",
+    ] {
+        assert!(
+            !disk_after.contains(forbidden),
+            "plaintext secret leaked ({forbidden}): {disk_after}"
+        );
+    }
+    assert!(disk_after.contains("r-canonical-gb"), "{disk_after}");
 }

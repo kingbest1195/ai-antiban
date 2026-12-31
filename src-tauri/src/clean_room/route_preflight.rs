@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::auditor::network::current_timestamp;
-use crate::routing::{Route, RouteSelection};
+use crate::routing::{Route, RouteDownReason, RouteSelection};
 
 const PREFLIGHT_CONNECT_TARGET_HOST: &str = "1.1.1.1";
 const PREFLIGHT_CONNECT_TARGET_PORT: u16 = 443;
@@ -19,13 +19,19 @@ pub struct CleanProfileRoutePreflight {
     pub route_id: Option<String>,
     pub route_label: Option<String>,
     pub latency_ms: Option<u64>,
+    #[serde(default)]
+    pub route_disabled: bool,
+    #[serde(default)]
+    pub route_missing: bool,
     pub error: Option<String>,
 }
 
-fn unavailable(
+fn unavailable_with(
     route_id: Option<String>,
     route_label: Option<String>,
-    detail: impl std::fmt::Display,
+    route_disabled: bool,
+    route_missing: bool,
+    message: impl Into<String>,
 ) -> CleanProfileRoutePreflight {
     CleanProfileRoutePreflight {
         reachable: false,
@@ -33,7 +39,50 @@ fn unavailable(
         route_id,
         route_label,
         latency_ms: None,
-        error: Some(format!("Маршрут профиля недоступен: {detail}")),
+        route_disabled,
+        route_missing,
+        error: Some(message.into()),
+    }
+}
+
+fn unavailable(
+    route_id: Option<String>,
+    route_label: Option<String>,
+    detail: impl std::fmt::Display,
+) -> CleanProfileRoutePreflight {
+    unavailable_with(
+        route_id,
+        route_label,
+        false,
+        false,
+        format!("Маршрут профиля недоступен: {detail}"),
+    )
+}
+
+fn missing_route(route_id: String) -> CleanProfileRoutePreflight {
+    unavailable_with(
+        Some(route_id),
+        None,
+        false,
+        true,
+        "Привязанный маршрут был удалён — выберите новый маршрут",
+    )
+}
+
+fn unusable_route(route: &Route, reason: RouteDownReason) -> CleanProfileRoutePreflight {
+    match reason {
+        RouteDownReason::Disabled => unavailable_with(
+            Some(route.id.clone()),
+            Some(route.label.clone()),
+            true,
+            false,
+            "Маршрут профиля отключён — включите его",
+        ),
+        _ => unavailable(
+            Some(route.id.clone()),
+            Some(route.label.clone()),
+            reason.message_ru(),
+        ),
     }
 }
 
@@ -53,21 +102,15 @@ pub async fn preflight_route_selection(
             route_id: None,
             route_label: None,
             latency_ms: None,
+            route_disabled: false,
+            route_missing: false,
             error: None,
         },
-        RouteSelection::Missing(id) => unavailable(
-            Some(id.clone()),
-            None,
-            format!("ключ «{id}» не найден или удалён"),
-        ),
+        RouteSelection::Missing(id) => missing_route(id.clone()),
         RouteSelection::Invalid(why) => unavailable(None, None, why),
         RouteSelection::Route(route) => {
             if let Err(reason) = route.check_usable(current_timestamp()) {
-                return unavailable(
-                    Some(route.id.clone()),
-                    Some(route.label.clone()),
-                    reason.message_ru(),
-                );
+                return unusable_route(route, reason);
             }
             let started = Instant::now();
             match crate::proxy::upstream::connect_via_route(
@@ -87,6 +130,8 @@ pub async fn preflight_route_selection(
                         route_id: Some(route.id.clone()),
                         route_label: Some(route.label.clone()),
                         latency_ms: Some(started.elapsed().as_millis() as u64),
+                        route_disabled: false,
+                        route_missing: false,
                         error: None,
                     }
                 }
@@ -113,21 +158,15 @@ pub async fn preflight_route_entry_for_audit(
             route_id: None,
             route_label: None,
             latency_ms: None,
+            route_disabled: false,
+            route_missing: false,
             error: None,
         },
-        RouteSelection::Missing(id) => unavailable(
-            Some(id.clone()),
-            None,
-            format!("ключ «{id}» не найден или удалён"),
-        ),
+        RouteSelection::Missing(id) => missing_route(id.clone()),
         RouteSelection::Invalid(why) => unavailable(None, None, why),
         RouteSelection::Route(route) => {
             if let Err(reason) = route.check_usable(current_timestamp()) {
-                return unavailable(
-                    Some(route.id.clone()),
-                    Some(route.label.clone()),
-                    reason.message_ru(),
-                );
+                return unusable_route(route, reason);
             }
             probe_route_entry_tcp(route, ENTRY_TCP_PROBE_TIMEOUT).await
         }
@@ -153,6 +192,8 @@ async fn probe_route_entry_tcp(route: &Route, timeout: Duration) -> CleanProfile
                 route_id: Some(route.id.clone()),
                 route_label: Some(route.label.clone()),
                 latency_ms: Some(started.elapsed().as_millis() as u64),
+                route_disabled: false,
+                route_missing: false,
                 error: None,
             }
         }
@@ -168,3 +209,7 @@ async fn probe_route_entry_tcp(route: &Route, timeout: Duration) -> CleanProfile
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "route_preflight_tests.rs"]
+mod tests;

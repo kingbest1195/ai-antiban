@@ -11,6 +11,7 @@ use crate::proxy::hold_queue::{
     DEFAULT_HOLD_TTL_SECS, PHASE_FAILED, PHASE_READY, RiskInterceptPayload,
 };
 
+use super::alerts_enrich::active_detecting_alert_id;
 use super::audit_summary::AuditSummary;
 use super::policy::{
     canonical_probe_ip, network_change, now_unix_ms, resolve_gate_reason_with_cooldown,
@@ -18,48 +19,59 @@ use super::policy::{
 pub(super) use super::types::NetworkAlertSpec;
 use super::types::{ALL_PROVIDERS, AuditResults, Baseline, Env, Inner, NetworkGuard, Pending};
 
-fn active_detecting_alert_id(
-    env: &Env,
-    inner: &Inner,
-    existing_id: Option<&str>,
-) -> Option<String> {
-    let id = existing_id?;
-    let matches_pending = inner
-        .pending
-        .as_ref()
-        .is_some_and(|p| p.id == id && p.alert_emitted);
-    let matches_shown = inner.popup_shown_alert_id.as_deref() == Some(id);
-    let matches_hq = env
-        .hold_queue
-        .current_alert()
-        .is_some_and(|a| a.id == id && a.phase == crate::proxy::hold_queue::PHASE_DETECTING);
-    (matches_pending || matches_shown || matches_hq).then(|| id.to_string())
-}
-
 impl NetworkGuard {
-    pub(super) fn maybe_show_popup_locked(
+    pub(crate) async fn has_popup_shown(&self) -> bool {
+        self.inner.lock().await.popup_shown_alert_id.is_some()
+    }
+
+    pub(crate) async fn note_detecting_popup_shown(&self, id: &str) {
+        let mut inner = self.inner.lock().await;
+        inner.popup_shown_alert_id = Some(id.to_string());
+        inner.last_popup_reason_key = Some("detecting".to_string());
+        inner.last_popup_shown_at = Some(Instant::now());
+    }
+
+    pub(super) fn maybe_show_popup_with_key_locked(
         &self,
         env: &Env,
         inner: &mut Inner,
         id: &str,
+        reason_key: &str,
         t0: Instant,
     ) {
+        const POPUP_REASON_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(10);
         if self.is_manual_killswitch()
             || self.is_paused()
             || inner.popup_shown_alert_id.as_deref() == Some(id)
         {
             return;
         }
+        if inner.last_popup_reason_key.as_deref() == Some(reason_key)
+            && inner
+                .last_popup_shown_at
+                .is_some_and(|at| at.elapsed() < POPUP_REASON_COOLDOWN)
+        {
+            return;
+        }
         inner.popup_hidden_detecting_id = None;
         inner.popup_shown_alert_id = Some(id.to_string());
-        env.io.show_alert_popup(Some((id.to_string(), t0)));
+        inner.last_popup_reason_key = Some(reason_key.to_string());
+        inner.last_popup_shown_at = Some(Instant::now());
+        let phase = match reason_key.split_once(':') {
+            Some((p, _)) if matches!(p, "detecting" | "ready" | "failed" | "offline") => p,
+            _ => "alert",
+        };
+        env.io.show_alert_popup(Some((format!("{phase}:{id}"), t0)));
     }
 
     /// Marks the popup hidden from the frontend (e.g. 5s preloader timeout or toast dismiss)
-    /// so a later `ready`/`failed` enrichment can re-show `alert-popup` with resolved data.
+    /// so a later `ready`/`failed` enrichment or new network can re-show `alert-popup`.
     pub async fn mark_popup_hidden_by_ui(&self) {
+        crate::proxy::popup_port::mark_popup_hidden();
         let mut inner = self.inner.lock().await;
         let shown_id = inner.popup_shown_alert_id.take();
+        inner.last_popup_reason_key = None;
+        inner.last_popup_shown_at = None;
         let is_detecting = self
             .env
             .get()
@@ -445,6 +457,8 @@ impl NetworkGuard {
             restored_count,
         };
         env.emit("guard://recovered-to-trusted", &payload);
-        env.io.show_alert_popup_if_main_unfocused();
+        if !self.is_wake_grace_active() {
+            env.io.show_alert_popup_if_main_unfocused();
+        }
     }
 }

@@ -435,7 +435,12 @@ impl ProxyServer {
             self.hold_queue.set_alert(payload.clone());
             if let Some(app) = &self.app_handle {
                 let _ = app.emit("interceptor://risk-detected", &payload);
-                crate::proxy::popup_port::show_alert_popup(app, None);
+                if !self.guard.is_wake_grace_active() {
+                    crate::proxy::popup_port::show_alert_popup(
+                        app,
+                        Some((format!("checkout:{hold_id}"), std::time::Instant::now())),
+                    );
+                }
             }
         }
 

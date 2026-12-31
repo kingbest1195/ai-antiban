@@ -156,24 +156,30 @@ pub(super) const BASE_FAKE_IP_FILTER: &[&str] = &[
     "+.mos.ru",
 ];
 
-pub(super) const DEFAULT_NAMESERVERS: &[&str] = &["77.88.8.8", "8.8.8.8"];
+/// IP-literal DNS servers used for `DIRECT` / RU lookups and bypassed explicitly in rules
+/// so `nameserver-policy` never loops through `ZASTAVA_PROXY` even when `bind_iface` is `None`.
+pub(super) const DIRECT_DNS_BYPASS_IPS: &[&str] = &["77.88.8.8", "77.88.8.1"];
+
+// Strictly IP-literal / IP-DoH resolvers so ISP DNS hijacking (e.g. poisoning
+// `common.dot.dns.yandex.net` / `dns.google` to `10.10.34.36`) cannot break DNS or loop.
+// `1.1.1.1` is intentionally omitted from bootstrap/direct/smart lists to avoid colliding
+// with `ZASTAVA_PROBE_RULES` (`1.1.1.1/32:443`).
+pub(super) const DEFAULT_NAMESERVERS: &[&str] = &["77.88.8.8", "77.88.8.1", "8.8.8.8"];
 pub(super) const PROXY_SERVER_NAMESERVERS: &[&str] = &[
     "77.88.8.8",
-    "https://common.dot.dns.yandex.net/dns-query",
+    "77.88.8.1",
+    "https://77.88.8.8/dns-query",
     "8.8.8.8",
-    "https://dns.google/dns-query",
 ];
 pub(super) const DIRECT_NAMESERVERS: &[&str] =
-    &["https://common.dot.dns.yandex.net/dns-query", "77.88.8.8"];
-pub(super) const PRIMARY_NAMESERVERS: &[&str] = &[
-    "https://1.1.1.1/dns-query",
-    "https://8.8.8.8/dns-query",
-    "https://dns.google/dns-query",
-];
+    &["https://77.88.8.8/dns-query", "77.88.8.8", "77.88.8.1"];
+pub(super) const PRIMARY_NAMESERVERS: &[&str] =
+    &["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"];
 pub(super) const SMART_DEFAULT_NAMESERVERS: &[&str] = &[
-    "https://common.dot.dns.yandex.net/dns-query",
+    "https://77.88.8.8/dns-query",
     "77.88.8.8",
-    "https://dns.google/dns-query",
+    "77.88.8.1",
+    "https://8.8.8.8/dns-query",
 ];
 
 fn is_suffix_bypass_domain(domain: &str) -> bool {
@@ -219,10 +225,19 @@ pub(super) fn push_os_bypass_rules(rules: &mut Vec<String>) {
     }
 }
 
+/// Returns `true` only when `iface` is safe to embed as a `mihomo` DNS `#<iface>` fragment
+/// (non-empty pure ASCII without whitespace, control chars, or URL delimiters).
+pub(super) fn is_safe_mihomo_dns_iface_fragment(iface: &str) -> bool {
+    !iface.is_empty()
+        && iface
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 pub(super) fn bind_nameservers_to_interface(list: &[&str], iface: Option<&str>) -> Vec<String> {
     let clean_iface = iface
         .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.contains(['#', '&', '=']));
+        .filter(|s| is_safe_mihomo_dns_iface_fragment(s));
     list.iter()
         .map(|entry| match clean_iface {
             Some(i) if !entry.contains('#') => format!("{entry}#{i}"),
@@ -262,8 +277,11 @@ pub(super) fn build_fake_ip_filter(extra_domains: &[String]) -> Vec<Value> {
     out
 }
 
-pub(super) fn build_nameserver_policy(ai_domains: &[String]) -> Value {
-    let direct = json!(DIRECT_NAMESERVERS);
+pub(super) fn build_nameserver_policy(ai_domains: &[String], bind_iface: Option<&str>) -> Value {
+    let direct = json!(bind_nameservers_to_interface(
+        DIRECT_NAMESERVERS,
+        bind_iface
+    ));
     let primary = json!(PRIMARY_NAMESERVERS);
     let mut policy = Map::new();
     for suffix in RU_DIRECT_DOMAIN_SUFFIXES {

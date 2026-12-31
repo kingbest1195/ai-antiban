@@ -11,6 +11,7 @@ type HideAlertFn = Arc<dyn Fn(&tauri::AppHandle) + Send + Sync>;
 type TrayReportFn = Arc<dyn Fn(&tauri::AppHandle, &RiskReport, bool, bool) + Send + Sync>;
 type TrayStatusFn = Arc<dyn Fn(&tauri::AppHandle, &str, Option<&str>) + Send + Sync>;
 type TrayGuardStatusFn = Arc<dyn Fn(&tauri::AppHandle, &GuardPauseStatus) + Send + Sync>;
+type MarkHiddenFn = Arc<dyn Fn() + Send + Sync>;
 
 struct UiHooks {
     show_popup: ShowAlertFn,
@@ -21,6 +22,7 @@ struct UiHooks {
 
 static UI_HOOKS: RwLock<Option<UiHooks>> = RwLock::new(None);
 static TRAY_GUARD_HOOK: RwLock<Option<TrayGuardStatusFn>> = RwLock::new(None);
+static POPUP_HIDDEN_HOOK: RwLock<Option<MarkHiddenFn>> = RwLock::new(None);
 
 /// Registers the Layer 3 alert-popup and tray handlers.
 pub fn register_ui_hooks<S, H, R, T>(show_popup: S, hide_popup: H, tray_report: R, tray_status: T)
@@ -47,6 +49,26 @@ where
 {
     if let Ok(mut guard) = TRAY_GUARD_HOOK.write() {
         *guard = Some(Arc::new(tray_guard_status));
+    }
+}
+
+/// Registers the Layer 3 callback invoked when the UI dismisses the alert popup.
+pub fn register_popup_hidden_hook<F>(on_hidden: F)
+where
+    F: Fn() + Send + Sync + 'static,
+{
+    if let Ok(mut guard) = POPUP_HIDDEN_HOOK.write() {
+        *guard = Some(Arc::new(on_hidden));
+    }
+}
+
+pub(crate) fn mark_popup_hidden() {
+    let hook = POPUP_HIDDEN_HOOK
+        .read()
+        .ok()
+        .and_then(|g| g.as_ref().map(Arc::clone));
+    if let Some(cb) = hook {
+        cb();
     }
 }
 

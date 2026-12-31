@@ -96,11 +96,28 @@ pub async fn reconcile_active_profile_binding_async(
         {
             crate::diagnostics::record("startup_profile", &err.to_string());
         }
-    } else if let Some(ref dangling_rid) = binding.bound_route_id {
-        if st.profile_route_id.as_deref() != Some(dangling_rid.as_str())
-            && let Err(err) = app_state
-                .set_profile_route_dangling(dangling_rid.clone())
-                .await
+    } else if let Some(ref rid) = binding.bound_route_id {
+        if let Some(route) = st.routes.iter().find(|r| r.id == *rid) {
+            let needs_apply = st.profile_route_invalid.is_some()
+                || st.profile_route_id.as_deref() != Some(rid.as_str());
+            if needs_apply
+                && let Err(err) =
+                    crate::routing::apply_profile_key(app_state, Some(&route.raw_key)).await
+            {
+                crate::diagnostics::record("startup_profile", &err);
+            }
+            let st_after = app_state.get_data().await;
+            if st_after.profile_route_invalid.is_none()
+                && st_after.profile_route_id.is_some()
+                && st_after
+                    .blocked_providers
+                    .contains(state::PROVIDER_ANTHROPIC)
+                && let Err(err) = app_state.unblock_provider(state::PROVIDER_ANTHROPIC).await
+            {
+                crate::diagnostics::record("startup_profile", &err.to_string());
+            }
+        } else if st.profile_route_id.as_deref() != Some(rid.as_str())
+            && let Err(err) = app_state.set_profile_route_dangling(rid.clone()).await
         {
             crate::diagnostics::record("startup_profile", &err.to_string());
         }

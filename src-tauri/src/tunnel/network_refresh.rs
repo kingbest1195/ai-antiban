@@ -26,8 +26,9 @@ use adapter_helpers::{
     TUNNEL_SLEEPING, WAKE_REBIND_DEPTH,
 };
 pub use adapter_helpers::{
-    NetworkRefreshAction, WakeAction, detect_primary_physical_interface,
+    NetworkRefreshAction, WakeAction, WindowsAdapterCandidate, detect_primary_physical_interface,
     detect_windows_physical_adapter, is_physical_adapter_candidate, is_virtual_adapter_name,
+    select_windows_physical_adapter,
 };
 
 /// Pure debounce predicate: returns `true` when no prior refresh fired or at least `window_ms`

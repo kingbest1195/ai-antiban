@@ -135,7 +135,7 @@ button.zs-row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; 
 .za-prov__warn { display: flex; gap: 6px; font-size: 12px; line-height: 16px; color: var(--warn-text); }
 .za-prov__warn .zi { margin-top: 2px; }
 .za-prov__spacer { flex: 1; }
-.za-chipx { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--radius-pill); background: var(--bg-2); font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.za-chipx { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--bg-2); font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .za-numlist { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
 .za-numlist li { display: flex; gap: 12px; align-items: flex-start; }
 .za-num { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-pill); background: var(--bg-3); font-family: var(--font-mono); font-size: 12px; font-weight: 600; }

@@ -124,6 +124,15 @@ async fn e2e_telemetry_shield_blocks_sentry_ingest_allows_anthropic_and_sentry_a
     );
     assert_eq!(server.telemetry_blocked_count(), 2);
 
+    // 2b. Safe mode also counts Datadog blocks (CONNECT & plain HTTP).
+    let blocked_dd = send_connect_status(server.bound_addr, "browser-intake-datadoghq.com").await;
+    assert!(
+        blocked_dd.starts_with("HTTP/1.1 403 Forbidden"),
+        "{blocked_dd}"
+    );
+    assert_eq!(server.telemetry_blocked_count(), 3);
+    assert_eq!(state.stats().telemetry_blocked_count(), 3);
+
     // 3. api.anthropic.com and api.sentry.io pass through on both main and alias proxies.
     for allowed in ["api.anthropic.com", "api.sentry.io", "sentry.io"] {
         let resp_main = send_connect_status(server.bound_addr, allowed).await;
@@ -137,7 +146,7 @@ async fn e2e_telemetry_shield_blocks_sentry_ingest_allows_anthropic_and_sentry_a
             "alias {allowed}: {resp_alias}"
         );
     }
-    assert_eq!(server.telemetry_blocked_count(), 2);
+    assert_eq!(server.telemetry_blocked_count(), 3);
 
     // 4. statsig.anthropic.com is allowed in Safe, blocked in Strict.
     let safe_statsig = send_connect_status(server.bound_addr, "statsig.anthropic.com").await;
@@ -160,7 +169,7 @@ async fn e2e_telemetry_shield_blocks_sentry_ingest_allows_anthropic_and_sentry_a
         strict_statsig.starts_with("HTTP/1.1 403 Forbidden"),
         "{strict_statsig}"
     );
-    assert_eq!(server.telemetry_blocked_count(), 3);
+    assert_eq!(server.telemetry_blocked_count(), 4);
 
     alias_task.abort();
     srv_task.abort();

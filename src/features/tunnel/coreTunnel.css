@@ -181,6 +181,9 @@
 .zl-row__name { min-width: 0; flex: 1 1 auto; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zl-row--active .zl-row__name { font-weight: 600; }
 .zl-row__meta { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
+.zl-row__select--stack { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px var(--space-3); }
+.zl-row__select--stack .zl-row__main { width: 100%; min-width: 140px; }
+.zl-row__meta--wrap { flex-wrap: wrap; gap: 4px var(--space-2); }
 .zl-row__check { width: 16px; height: 16px; display: inline-grid; place-items: center; flex: none; color: var(--brand-text); }
 .zl-row__trail { display: inline-flex; align-items: center; gap: var(--space-2); padding-right: var(--space-2); flex: 0 0 auto; }
 .zl-row__actions { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); flex: 0 0 auto; }

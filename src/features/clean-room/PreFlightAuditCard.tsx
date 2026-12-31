@@ -7,11 +7,13 @@ import type {
   CleanRoomState,
   ProviderId,
   RouteView,
+  RoutesSnapshot,
 } from "../../types";
 import {
   checkCleanProfileRoute,
   cleanAppCache,
   runCleanRoomAudit,
+  setRouteEnabled,
   syncOsTimezone,
   untaintCleanRoomIp,
 } from "../../utils/api";
@@ -40,6 +42,7 @@ export interface PreFlightAuditCardProps {
   /** Предзагруженный отчёт (синхронизируется с родителем и используется для SSR/тестов). */
   audit?: CleanRoomAuditReport | null;
   onAuditUpdated?: (report: CleanRoomAuditReport) => void;
+  onRoutesUpdated?: (snapshot: RoutesSnapshot) => void;
   onTaintedStateUpdated?: (nextState: CleanRoomState) => Promise<unknown> | void;
   onNavigateToConnect?: () => void;
   onAcknowledgeIsolation?: () => void;
@@ -66,6 +69,7 @@ export function PreFlightAuditCard({
   manualKillswitch = false,
   audit: externalAudit,
   onAuditUpdated,
+  onRoutesUpdated,
   onTaintedStateUpdated,
   onNavigateToConnect,
   onAcknowledgeIsolation,
@@ -75,6 +79,7 @@ export function PreFlightAuditCard({
   const [localAudit, setLocalAudit] = useState<CleanRoomAuditReport | null>(externalAudit ?? null);
   const [scanning, setScanning] = useState<boolean>(false);
   const [fixingId, setFixingId] = useState<string | null>(null);
+  const [enablingRoute, setEnablingRoute] = useState<boolean>(false);
   const [untainting, setUntainting] = useState<boolean>(false);
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,22 +226,57 @@ export function PreFlightAuditCard({
     }
   };
 
+  const effectiveProfileRouteId =
+    manualRouteChoice === null ? (activeProfileRouteId ?? resolvedRouteId) : resolvedRouteId;
+  const boundRoute = useMemo(
+    () =>
+      effectiveProfileRouteId ? routes.find((r) => r.id === effectiveProfileRouteId) : undefined,
+    [effectiveProfileRouteId, routes],
+  );
+  const routeDisabled =
+    Boolean(boundRoute && !boundRoute.enabled) ||
+    audit?.route_disabled === true ||
+    (manualRouteChoice === null && routePreflight?.route_disabled === true);
+  const routeMissing =
+    Boolean(activeProfileRouteId && manualRouteChoice === null && routes.length > 0 && !routes.some((r) => r.id === activeProfileRouteId)) ||
+    audit?.route_missing === true ||
+    (manualRouteChoice === null && routePreflight?.route_missing === true);
   const routeUnreachable =
+    routeDisabled ||
+    routeMissing ||
     audit?.route_reachable === false ||
     (manualRouteChoice === null && routePreflight !== null && routePreflight.reachable === false);
   const routeErrorRaw =
     (audit?.route_reachable === false ? audit.route_error : null) ??
     (manualRouteChoice === null && routePreflight?.reachable === false ? routePreflight.error : null);
-  const routeErrorMsg = routeErrorRaw?.trim()
-    ? routeErrorRaw.startsWith("Маршрут профиля недоступен")
-      ? `${routeErrorRaw} — Cloudflare и ИИ не загрузятся.`
-      : `Маршрут профиля недоступен: ${routeErrorRaw} — Cloudflare и ИИ не загрузятся.`
-    : "Маршрут профиля недоступен — Cloudflare и ИИ не загрузятся.";
+  const routeErrorMsg = routeMissing
+    ? "Привязанный маршрут был удалён — выберите новый маршрут."
+    : routeDisabled
+      ? `Маршрут «${boundRoute?.label ?? ""}» отключён — включите его, чтобы запустить песочницу.`.replace("«» ", "")
+      : routeErrorRaw?.trim()
+        ? routeErrorRaw.startsWith("Маршрут профиля недоступен")
+          ? `${routeErrorRaw} — Cloudflare и ИИ не загрузятся.`
+          : `Маршрут профиля недоступен: ${routeErrorRaw} — Cloudflare и ИИ не загрузятся.`
+        : "Маршрут профиля недоступен — Cloudflare и ИИ не загрузятся.";
+
+  const handleEnableBoundRoute = async () => {
+    if (!boundRoute || enablingRoute) return;
+    setEnablingRoute(true);
+    try {
+      const nextSnap = await setRouteEnabled(boundRoute.id, true);
+      onRoutesUpdated?.(nextSnap);
+      await onStateUpdated?.();
+      await runScan();
+      toast?.(copy.work.routeEnabledTitle, copy.work.routeEnabledText(boundRoute.label), "success");
+    } catch (err) {
+      toast?.(copy.audit.toast.error, humanizeErrorText(err), "error");
+    } finally {
+      setEnablingRoute(false);
+    }
+  };
 
   const ready = isCleanRoomReadyToLaunch(audit, manualKillswitch) && !routeUnreachable;
   const rawFindings = audit ? sortFindingsBySeverity(audit.findings) : [];
-  // Дедупликация (photo_348): если показан баннер tainted-IP или баннер недоступного маршрута, убираем дубль из списка.
-  // Если !requires_os_sync (активна подмена часового пояса в песочнице), не пугаем предупреждением windows_os_tz_mismatch.
   const findings = rawFindings.filter((f) => {
     if (audit?.ip_is_tainted && (f.id === "exit_ip_tainted" || f.id === "ip_tainted")) return false;
     if (routeUnreachable && f.id === "profile_route_unreachable") return false;
@@ -245,21 +285,19 @@ export function PreFlightAuditCard({
   });
 
   const gateBadge = manualKillswitch ? (
-    <Badge tone="danger" icon="lock">
-      {copy.audit.gate.blockedKillswitch}
-    </Badge>
+    <Badge tone="danger" icon="lock">{copy.audit.gate.blockedKillswitch}</Badge>
   ) : !audit ? (
-    <Badge tone="neutral" busy={scanning}>
-      {copy.audit.gate.pending}
-    </Badge>
+    <Badge tone="neutral" busy={scanning}>{copy.audit.gate.pending}</Badge>
   ) : ready ? (
-    <Badge tone="ok" icon="check">
-      {copy.audit.gate.ready}
-    </Badge>
+    <Badge tone="ok" icon="check">{copy.audit.gate.ready}</Badge>
+  ) : routeMissing ? (
+    <Badge tone="warn" icon="alert">Нужно выбрать маршрут</Badge>
+  ) : routeDisabled ? (
+    <Badge tone="warn" icon="alert">Маршрут выключен</Badge>
+  ) : audit.critical_count === 0 ? (
+    <Badge tone="warn" icon="alert">{routeUnreachable ? "Маршрут недоступен" : "Нужна проверка"}</Badge>
   ) : (
-    <Badge tone="danger" icon="alert">
-      {copy.audit.gate.blockedCritical(audit.critical_count)}
-    </Badge>
+    <Badge tone="danger" icon="alert">{copy.audit.gate.blockedCritical(audit.critical_count)}</Badge>
   );
 
   return (
@@ -357,13 +395,28 @@ export function PreFlightAuditCard({
 
           {routeUnreachable && (
             <Banner
-              tone="danger"
+              tone={routeDisabled || routeMissing ? "warn" : "danger"}
               role="alert"
-              title="Маршрут профиля недоступен"
+              title={
+                routeMissing
+                  ? "Нужно выбрать маршрут"
+                  : routeDisabled
+                    ? "Маршрут профиля отключён"
+                    : "Маршрут профиля недоступен"
+              }
               action={
-                onNavigateToConnect ? (
+                routeDisabled && boundRoute ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={enablingRoute}
+                    onClick={() => void handleEnableBoundRoute()}
+                  >
+                    {enablingRoute ? "Включаем…" : "Включить маршрут"}
+                  </Button>
+                ) : onNavigateToConnect ? (
                   <Button size="sm" variant="secondary" onClick={onNavigateToConnect}>
-                    {copy.audit.fix.switchRoute}
+                    {routeMissing ? "Выбрать маршрут" : copy.audit.fix.switchRoute}
                   </Button>
                 ) : undefined
               }

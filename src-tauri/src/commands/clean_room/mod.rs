@@ -250,28 +250,45 @@ pub async fn run_clean_room_audit_with_route_env<E: DetectorEnv>(
             now_secs: current_timestamp(),
         },
     );
-    if risk_report.is_some() && !route_preflight.reachable {
-        let detail = route_preflight
-            .error
-            .clone()
-            .unwrap_or_else(|| "Маршрут профиля недоступен.".to_string());
-        report.findings.push(CleanRoomFinding::simple(
-            "profile_route_unreachable",
-            "network_leak",
-            "Маршрут профиля недоступен",
-            detail,
-            TraceSeverity::Critical,
-            None,
-            Some(CleanRoomFixAction::SwitchRouteOrVpn),
-        ));
-        report.critical_count = report
-            .findings
-            .iter()
-            .filter(|f| f.severity == TraceSeverity::Critical)
-            .count();
+    if !route_preflight.reachable {
+        if risk_report.is_some() {
+            let (title, fallback) = if route_preflight.route_disabled {
+                (
+                    "Маршрут профиля отключён",
+                    "Маршрут профиля отключён — включите его",
+                )
+            } else if route_preflight.route_missing {
+                (
+                    "Маршрут профиля удалён",
+                    "Привязанный маршрут был удалён — выберите новый маршрут",
+                )
+            } else {
+                ("Маршрут профиля недоступен", "Маршрут профиля недоступен.")
+            };
+            let detail = route_preflight
+                .error
+                .clone()
+                .unwrap_or_else(|| fallback.to_string());
+            report.findings.push(CleanRoomFinding::simple(
+                "profile_route_unreachable",
+                "network_leak",
+                title,
+                detail,
+                TraceSeverity::Critical,
+                None,
+                Some(CleanRoomFixAction::SwitchRouteOrVpn),
+            ));
+            report.critical_count = report
+                .findings
+                .iter()
+                .filter(|f| f.severity == TraceSeverity::Critical)
+                .count();
+        }
         report.ready_to_launch = false;
     }
     report.route_reachable = Some(route_preflight.reachable);
+    report.route_disabled = Some(route_preflight.route_disabled);
+    report.route_missing = Some(route_preflight.route_missing);
     report.route_error = route_preflight.error;
     Ok(report)
 }

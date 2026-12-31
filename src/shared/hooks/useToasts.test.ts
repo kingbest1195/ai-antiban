@@ -171,7 +171,7 @@ describe("useToasts & ToastsOverlay (B1B-5)", () => {
     api.showToast("Ошибка", "Маршрут упал", "error", undefined, "err:1");
     api = render();
     expect(api.toasts).toHaveLength(2);
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(2);
 
     vi.advanceTimersByTime(5199);
     api = render();
@@ -181,6 +181,12 @@ describe("useToasts & ToastsOverlay (B1B-5)", () => {
     api = render();
     expect(api.toasts).toHaveLength(1);
     expect(api.toasts[0]?.tone).toBe("danger");
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Ошибка (danger) тоже не висит вечно: автоскрытие через 12 000 мс
+    vi.advanceTimersByTime(6800);
+    api = render();
+    expect(api.toasts).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
 
     // dismissToast и clearAll очищают таймеры

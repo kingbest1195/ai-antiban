@@ -335,6 +335,7 @@ mod offline_fail_closed_tests;
 mod partial_block_stability_tests;
 mod pause_reaudit_tests;
 mod pinning_and_pause_tests;
+mod popup_dedup_and_recovery_tests;
 mod provider_isolation_tests;
 mod real_ticker_changed_tests;
 mod real_ticker_tests;

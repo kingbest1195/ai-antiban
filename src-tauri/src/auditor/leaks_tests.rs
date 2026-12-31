@@ -578,3 +578,118 @@ async fn bug2_dns_and_ipv6_warnings_point_to_guide_os_network() {
     assert_eq!(v6_mismatch.code, "IPV6_LEAK_MISMATCH");
     assert_eq!(v6_mismatch.guide_ref.as_deref(), Some(GUIDE_OS_NETWORK));
 }
+
+#[tokio::test]
+async fn smart_ai_sidecar_isolates_os_ipv6_while_full_vpn_stays_strict() {
+    use crate::auditor::geo_matrix::ProviderId;
+    use crate::auditor::network::current_timestamp;
+    use crate::auditor::seams::LookupOutcome;
+    use crate::auditor::seams::fakes::{FakeDns, FakeProbe, FakeUdp};
+    use crate::auditor::{AuditEnv, Auditor, NetworkTelemetry};
+    use crate::state::{AppState, CoreTunnelMode, CoreTunnelTransportMode};
+    use crate::tunnel::profile_store::{
+        TunnelGlobalsResetGuard, set_active_mixed_port, tunnel_global_test_lock,
+    };
+    use std::sync::Arc;
+
+    let _lock = tunnel_global_test_lock().lock().await;
+    let _reset = TunnelGlobalsResetGuard;
+    set_active_mixed_port(Some(55627));
+
+    let env = AuditEnv {
+        dns: Arc::new(FakeDns::new(LookupOutcome::NotFound)),
+        probe: Arc::new(FakeProbe::body(200, "ip=2a02::1\nloc=IR\n")),
+        udp: Arc::new(FakeUdp::new()),
+        system: Arc::new(FakeSystem {
+            global_ipv6: Some(true),
+            ..FakeSystem::healthy()
+        }),
+    };
+    let auditor = Auditor::with_env(env).expect("offline auditor");
+    auditor
+        .resolver
+        .set_cached(NetworkTelemetry {
+            ip: "70.34.208.239".to_string(),
+            country_code: "SE".to_string(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: None,
+            resolved_at: current_timestamp(),
+        })
+        .await;
+
+    let state = AppState::new_in_memory();
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+        w.v50.transport_mode = CoreTunnelTransportMode::Auto;
+    }
+
+    let rep_smart = auditor
+        .evaluate_all(ProviderId::Anthropic, &state, false)
+        .await
+        .expect("smart ai audit");
+    assert_eq!(rep_smart.ipv6_result.status, CheckStatus::Ok);
+    assert_eq!(rep_smart.ipv6_result.code, "IPV6_KEY_TCP_ISOLATED");
+
+    // Switching to FullVpnExceptRu must NOT reuse the cached SmartAiTunnel OK verdict.
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_mode = CoreTunnelMode::FullVpnExceptRu;
+    }
+    let rep_full = auditor
+        .evaluate_all(ProviderId::Anthropic, &state, false)
+        .await
+        .expect("full vpn audit");
+    assert_eq!(rep_full.ipv6_result.status, CheckStatus::Critical);
+    assert_eq!(rep_full.ipv6_result.code, "IPV6_LEAK_SANCTIONED_CRITICAL");
+
+    // Even in SmartAiTunnel, if proxy exit itself leaks IR/RU or tunnel is fail-closed, stay CRITICAL.
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+    }
+    for (ip, cc) in [("5.216.89.163", "IR"), ("91.198.174.1", "RU")] {
+        auditor
+            .resolver
+            .set_cached(NetworkTelemetry {
+                ip: ip.to_string(),
+                country_code: cc.to_string(),
+                hostname: None,
+                asn: None,
+                org: None,
+                isp: None,
+                timezone: None,
+                resolved_at: current_timestamp(),
+            })
+            .await;
+        let rep = auditor
+            .evaluate_all(ProviderId::Anthropic, &state, false)
+            .await
+            .expect("smart ai leaked audit");
+        assert_eq!(rep.ipv6_result.status, CheckStatus::Critical, "cc={cc}");
+        assert_eq!(rep.ipv6_result.code, "IPV6_LEAK_SANCTIONED_CRITICAL");
+    }
+    crate::tunnel::profile_store::set_tunnel_fail_closed(true);
+    auditor
+        .resolver
+        .set_cached(NetworkTelemetry {
+            ip: "70.34.208.239".to_string(),
+            country_code: "SE".to_string(),
+            hostname: None,
+            asn: None,
+            org: None,
+            isp: None,
+            timezone: None,
+            resolved_at: current_timestamp(),
+        })
+        .await;
+    let rep_fc = auditor
+        .evaluate_all(ProviderId::Anthropic, &state, false)
+        .await
+        .expect("fail-closed audit");
+    assert_eq!(rep_fc.ipv6_result.status, CheckStatus::Critical);
+    assert_eq!(rep_fc.ipv6_result.code, "IPV6_LEAK_SANCTIONED_CRITICAL");
+}

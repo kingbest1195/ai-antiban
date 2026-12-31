@@ -215,7 +215,11 @@ export function TrayPopoverWindow(props: TrayPopoverWindowProps) {
               <Icon name="info" size={16} />
               <div className="zp-row__b">
                 <p className="zp-row__t">Часовой пояс</p>
-                <p className="zp-row__s">Определяем пояс выхода…</p>
+                <p className="zp-row__s">
+                  {!c.state.protection_active || c.state.manual_killswitch
+                    ? "Пояс выхода пока не определён"
+                    : "Определяем пояс выхода…"}
+                </p>
               </div>
             </div>
           )}

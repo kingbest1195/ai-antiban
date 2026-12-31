@@ -1,4 +1,6 @@
 /** Строки экрана «Бэкап». */
+import { isWindowsPlatform } from "../../lib/platform";
+
 export const backup = {
   archive: {
     section: "Архив Claude",
@@ -61,18 +63,24 @@ export const backup = {
     title: "Отдельные аккаунты",
     text: "У каждого профиля свои сессии, идентификатор устройства и кэш. Блокировка одного аккаунта не затрагивает остальные.",
     scopeTitle: "Что переключает и очищает Застава",
-    scopeBadges: [
-      "Claude Desktop",
-      "Claude Code CLI + Keychain",
-      "Метки устройства",
-      "Браузер — через Чистую комнату",
-    ] as const,
+    get scopeBadges(): readonly string[] {
+      return [
+        "Claude Desktop",
+        isWindowsPlatform() ? "Claude Code CLI + хранилище ОС" : "Claude Code CLI + Keychain",
+        "Метки устройства",
+        "Браузер — через Чистую комнату",
+      ];
+    },
     scopeStepsTitle: "Как происходит переключение",
-    scopeSteps: [
-      "1) Застава сама закроет Claude Desktop и сохранит текущую сессию",
-      "2) Переключит учётку, CLI/Keychain и привязанный IP",
-      "3) Откройте Claude заново (а браузерные аккаунты ведите в «Чистой комнате»)",
-    ] as const,
+    get scopeSteps(): readonly string[] {
+      return [
+        "1) Застава сама закроет Claude Desktop и сохранит текущую сессию",
+        isWindowsPlatform()
+          ? "2) Переключит учётку, CLI, хранилище ОС и привязанный IP"
+          : "2) Переключит учётку, CLI/Keychain и привязанный IP",
+        "3) Откройте Claude заново (а браузерные аккаунты ведите в «Чистой комнате»)",
+      ];
+    },
     create: "Создать профиль",
     refresh: "Обновить список профилей",
     active: "Активен",

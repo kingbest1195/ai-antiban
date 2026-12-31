@@ -3,6 +3,8 @@
  * Перенесено из `design/v4-prototype/source/script.js` (§11.2) и расширено (F0.6.1).
  */
 
+import { isWindowsPlatform } from "../../lib/platform";
+
 export type ExplainTone = "ok" | "warn" | "danger";
 
 export type ExplainKey =
@@ -314,7 +316,11 @@ export const EX_TEXTS: Record<ExplainKey, ExplainEntry> = {
   claudeMultiAccount: {
     tone: "ok",
     title: "Отдельные аккаунты Claude",
-    text: "Переключает сохранённые сессии Claude Desktop, Claude Code CLI (включая Keychain) и метки устройства. Браузерные аккаунты держите раздельно в «Чистой комнате».",
+    get text() {
+      return isWindowsPlatform()
+        ? "Переключает сохранённые сессии Claude Desktop, Claude Code CLI (включая хранилище ОС) и метки устройства. Браузерные аккаунты держите раздельно в «Чистой комнате»."
+        : "Переключает сохранённые сессии Claude Desktop, Claude Code CLI (включая Keychain) и метки устройства. Браузерные аккаунты держите раздельно в «Чистой комнате».";
+    },
   },
   tour: {
     tone: "ok",

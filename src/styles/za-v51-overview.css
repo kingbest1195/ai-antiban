@@ -196,7 +196,7 @@ svg.za5-l.is-dr { stroke: var(--ink-3); animation-duration: 1.6s; }
   .za5-cmp .za5-hero--overview .za5-acts.is-multi { width: auto; }
   .za5-cmp .za5-hero--overview .za5-hdog { z-index: 2; }
   .za5-cmp .za5-d1 { font-size: 30px; line-height: 32px; }
-  .za5-cmp .za5-d2 { font-size: 25px; line-height: 27px; letter-spacing: -0.03em; overflow-wrap: break-word; }
+  .za5-cmp .za5-d2 { font-size: 22px; line-height: 26px; letter-spacing: -0.025em; overflow-wrap: normal; word-break: normal; hyphens: none; }
   .za5-cmp .za5-acts { left: 12px; right: 12px; flex-wrap: wrap; }
   .za5-cmp .za5-pth { grid-template-columns: 38px minmax(12px, 1fr) 48px minmax(10px, 1fr) auto; }
   .za5-cmp .za5-pth .za5-me { width: 38px; }

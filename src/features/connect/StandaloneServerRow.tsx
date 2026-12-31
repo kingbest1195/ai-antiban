@@ -129,13 +129,13 @@ export function LegacyRouteRow({
   const titleText = route.label || connectCopy.key.defaultLabel;
 
   return (
-    <div className={cx("zl-row", isSelected && "zl-row--active", isSelected && route.enabled && "zl-row--running")}>
+    <div className={cx("zl-row zl-row--legacy", isSelected && "zl-row--active", isSelected && route.enabled && "zl-row--running")}>
       <button
         type="button"
         role="option"
         aria-selected={isSelected}
         disabled={toggling || deleting}
-        className="zl-row__select"
+        className="zl-row__select zl-row__select--stack"
         onClick={onSelect}
         data-explain="key"
         data-testid={`legacy-route-row-${route.id}`}
@@ -143,8 +143,9 @@ export function LegacyRouteRow({
         <span className="zl-row__main">
           {cc ? <Flag code={cc} size="sm" /> : <Icon name="key" size={14} className="zl-row__globe" />}
           <span className="zl-row__name">{titleText}</span>
+          <span className="zl-row__check" aria-hidden="true">{isSelected && <Icon name="check" size={14} />}</span>
         </span>
-        <span className="zl-row__meta">
+        <span className="zl-row__meta zl-row__meta--wrap">
           <Badge tone={isVpnRoute(route.id) ? "info" : "neutral"}>{typeLabel}</Badge>
           {tierLabel && <Badge tone="neutral">{tierLabel}</Badge>}
           {quotaLabel && <Badge tone="neutral">{quotaLabel}</Badge>}
@@ -160,7 +161,6 @@ export function LegacyRouteRow({
           {isTrialRoute(route) && !isExpired && route.expires_at && (
             <Badge tone="neutral">{formatRemainingTimeRu(route.expires_at)}</Badge>
           )}
-          <span className="zl-row__check" aria-hidden="true">{isSelected && <Icon name="check" size={14} />}</span>
         </span>
       </button>
 

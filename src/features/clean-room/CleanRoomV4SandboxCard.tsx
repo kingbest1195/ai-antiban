@@ -17,6 +17,7 @@ import { Button, Card, ConfirmModal, EmptyState, HintCard, InfoTip, Switch } fro
 import type { ShowToast } from "../../shared/hooks";
 import { humanizeErrorText } from "../../shared/errors";
 import { cleanRoom as copy } from "../../shared/copy/ru/cleanRoom";
+import { isWindowsPlatform } from "../../shared/lib/platform";
 import { QuarantineOverrideModal } from "../subscription/QuarantineOverrideModal";
 import { useQuarantineGuard } from "../subscription/useQuarantineGuard";
 import { pickPreferredActiveRouteId } from "./auditRadarModel";
@@ -163,9 +164,21 @@ export function CleanRoomV4SandboxCard({
     e.preventDefault();
     const defaultLabel =
       purpose === "primary" ? "Основная (все AI)" : `Аккаунт ${profiles.length + 1}`;
+    const resolvedLabel = label.trim() || defaultLabel;
+    const duplicate = profiles.some(
+      (p) => p.label.trim().toLowerCase() === resolvedLabel.toLowerCase(),
+    );
+    if (duplicate) {
+      toast?.(
+        copy.sandbox.toast.error,
+        "Профиль с таким названием уже существует. Выберите уникальное имя.",
+        "error",
+      );
+      return;
+    }
     void runAction("__create__", async () => {
       const created = await createCleanProfile({
-        label: label.trim() || defaultLabel,
+        label: resolvedLabel,
         provider,
         browser_engine: engine,
         bound_route_id: routeChoice === DIRECT_VALUE ? null : routeChoice,
@@ -310,20 +323,22 @@ export function CleanRoomV4SandboxCard({
             </ul>
           )}
 
-          <div className="cr-cdp-tz-row">
-            <div className="cr-cdp-tz-row__info">
-              <p className="cr-cdp-tz-row__title">Подмена часового пояса в браузере (CDP)</p>
-              <p className="cr-cdp-tz-row__sub">
-                Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)
-              </p>
+          {isWindowsPlatform() && (
+            <div className="cr-cdp-tz-row">
+              <div className="cr-cdp-tz-row__info">
+                <p className="cr-cdp-tz-row__title">Подмена часового пояса в браузере (CDP)</p>
+                <p className="cr-cdp-tz-row__sub">
+                  Только если системный пояс не помог (на Windows по умолчанию выкл., чтобы не триггерить Cloudflare)
+                </p>
+              </div>
+              <Switch
+                checked={cdpTzFallback}
+                disabled={cdpTzBusy}
+                aria-label="Подмена часового пояса в браузере (CDP)"
+                onChange={(next) => void handleToggleCdpTz(next)}
+              />
             </div>
-            <Switch
-              checked={cdpTzFallback}
-              disabled={cdpTzBusy}
-              aria-label="Подмена часового пояса в браузере (CDP)"
-              onChange={(next) => void handleToggleCdpTz(next)}
-            />
-          </div>
+          )}
 
           <HintCard
             hintId={copy.sandbox.chromeFlagHint.id}

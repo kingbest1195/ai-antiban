@@ -44,7 +44,7 @@ pub struct ClaudeProfile {
     pub name: String,
     pub bound_ip: Option<String>,
     pub bound_country: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bound_upstream_key: Option<String>,
     #[serde(default)]
     pub bound_route_id: Option<String>,

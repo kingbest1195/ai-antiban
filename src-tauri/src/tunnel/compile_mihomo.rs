@@ -127,6 +127,17 @@ pub(crate) fn find_process_mode_for_os(
     }
 }
 
+/// Returns `true` when Windows Wintun must claim IPv6 routes (`::/0`) and immediately
+/// reject non-local IPv6 traffic so IPv6 never leaks over the physical adapter.
+/// macOS NE (`tun_enabled = false`) and `SmartAiTunnel` keep root `ipv6: false`.
+pub(crate) fn should_capture_and_reject_ipv6_tun(
+    mode: CoreTunnelMode,
+    tun_enabled: bool,
+    is_windows: bool,
+) -> bool {
+    is_windows && mode == CoreTunnelMode::FullVpnExceptRu && tun_enabled
+}
+
 /// Compiles normalized upstream nodes and tunnel policy into a deterministic, injection-proof
 /// `mihomo` configuration for the host OS.
 pub fn compile_mihomo(
@@ -174,7 +185,7 @@ pub(crate) fn compile_mihomo_for_os(
     let proxy_groups = build_proxy_groups(&proxy_names, &compiled_nodes, opts);
     let rules = build_rules_for_os(nodes, opts, geo_avail, is_windows);
     let dns = build_dns_block_for_os(nodes, opts, is_macos, is_windows);
-    let tun = build_tun_block_for_os(opts, is_windows);
+    let tun = build_tun_block_for_os(nodes, opts, is_windows);
 
     let mut root = Map::new();
     root.insert("mixed-port".to_string(), json!(opts.mixed_port));
@@ -188,7 +199,14 @@ pub(crate) fn compile_mihomo_for_os(
         root.insert("interface-name".to_string(), json!(iface));
     }
     root.insert("allow-lan".to_string(), json!(false));
-    root.insert("ipv6".to_string(), json!(false));
+    root.insert(
+        "ipv6".to_string(),
+        json!(should_capture_and_reject_ipv6_tun(
+            opts.mode,
+            opts.tun_enabled,
+            is_windows
+        )),
+    );
     root.insert("mode".to_string(), json!("rule"));
     root.insert("log-level".to_string(), json!("warning"));
     root.insert("tcp-concurrent".to_string(), json!(true));

@@ -88,9 +88,16 @@ export function TunnelStatusBanners({
     }
   };
 
+  const needsElevationRetry =
+    isWindows &&
+    !status.tun_elevated &&
+    Boolean(
+      !status.last_error?.trim() ||
+        /UAC|elevation|elevate|WinTun|TUN-адаптер|helper/i.test(status.last_error),
+    );
   const retryLabel = retrying
     ? "Запускаем…"
-    : isWindows
+    : needsElevationRetry
       ? "Повторить (с правами)"
       : "Повторить";
   const conflictTitle = conflictName

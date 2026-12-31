@@ -84,6 +84,7 @@ export function useExplainProps(key: ExplainKey) {
 function resolveStageTone(section: ShellV4SectionId, status: ShellV4Status): FloodTone {
   if (section === "overview") return status.floodTone ?? deriveShellVerdictCopy(status).tone;
   if (section === "cleanroom") return "room";
+  if (section === "sos") return "warn";
   return "quiet";
 }
 
@@ -109,6 +110,7 @@ export interface ShellV4LayoutProps {
   onRefreshState?: () => Promise<unknown> | void;
   openTelegramModalSeq?: number;
   modalOpen?: boolean;
+  hasAlertAnchor?: boolean;
   tourOpen?: boolean;
   tourOverlay?: ReactNode;
   onStartTour?: () => void;
@@ -144,6 +146,7 @@ export function ShellV4Layout({
   onRefreshState,
   openTelegramModalSeq = 0,
   modalOpen = false,
+  hasAlertAnchor = false,
   tourOpen = false,
   tourOverlay,
   onStartTour,
@@ -232,7 +235,7 @@ export function ShellV4Layout({
                 section={section}
                 status={status}
                 isCompact={isCompact}
-                scrolled={scrolled}
+                scrolled={scrolled || hasAlertAnchor}
                 stageTone={stageTone}
                 onRefresh={onRefresh}
                 refreshing={refreshing}

@@ -379,3 +379,72 @@ async fn manual_start_clears_stale_non_killswitch_cooldown_and_localizes_errors(
         "raw English leaked in save_routing_rules_core: {routing_err}"
     );
 }
+
+#[tokio::test]
+async fn set_tunnel_mode_clears_non_killswitch_cooldown_and_hides_fail_closed_jargon() {
+    use super::lifecycle_helpers::set_tunnel_mode_core;
+    use crate::commands::tunnel::tunnel_pinning::format_tunnel_error_ru;
+
+    let _lock = crate::tunnel::profile_store::tunnel_global_test_lock()
+        .lock()
+        .await;
+    let _reset_globals = crate::tunnel::profile_store::TunnelGlobalsResetGuard;
+
+    let err_msg = format_tunnel_error_ru(&TunnelError::FailClosedActive(
+        "ip-change cooldown or network guard block is active".to_string(),
+    ));
+    assert!(
+        err_msg.contains("Защита остановила запуск подключения:"),
+        "expected plain Russian message, got: {err_msg}"
+    );
+    assert!(
+        !err_msg.to_ascii_lowercase().contains("fail-closed"),
+        "jargon leaked: {err_msg}"
+    );
+
+    let state = AppState::new_in_memory();
+    let fake = Arc::new(crate::tunnel::fakes::FakeTunnelBackend::new());
+    let rt = TunnelRuntime::with_backend(fake);
+    *rt.active_profile.write().await = Some(super::super::tunnel::ActiveTunnelProfile {
+        id: "p1".to_string(),
+        name: "test".to_string(),
+        nodes: vec![ParsedProxyNode::new(
+            "SE",
+            ProxyProtocol::Vless,
+            "70.34.208.239",
+            443,
+        )],
+        source_url: None,
+    });
+    {
+        let mut w = state.write().await;
+        w.v50.tunnel_profile_id = Some("p1".to_string());
+        w.v50.transport_mode = CoreTunnelTransportMode::Auto;
+        w.v50.tunnel_mode = CoreTunnelMode::SmartAiTunnel;
+    }
+    rt.mark_hydration_attempted();
+    start_tunnel_core_with_repin(&state, None, &rt, false)
+        .await
+        .unwrap();
+
+    // Active non-killswitch cooldown is cleared when user explicitly switches mode while running.
+    state
+        .start_ip_change_cooldown_with_reason(1800, "unexpected_ip_change")
+        .await
+        .unwrap();
+    let dto = set_tunnel_mode_core(CoreTunnelMode::FullVpnExceptRu, &state, None, &rt)
+        .await
+        .unwrap();
+    assert_eq!(dto.tunnel_mode, CoreTunnelMode::FullVpnExceptRu);
+    assert_eq!(state.get_data().await.ip_change_cooldown_until, None);
+
+    // Under manual_killswitch, cooldown must NOT be cleared and mode reload stays blocked.
+    state
+        .start_ip_change_cooldown_with_reason(1800, "unexpected_ip_change")
+        .await
+        .unwrap();
+    state.set_manual_killswitch_saved(true).await.unwrap();
+    let res = set_tunnel_mode_core(CoreTunnelMode::SmartAiTunnel, &state, None, &rt).await;
+    assert!(res.is_err());
+    assert!(state.get_data().await.ip_change_cooldown_until.is_some());
+}

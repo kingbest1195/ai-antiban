@@ -125,7 +125,9 @@ pub use wintun_backend::{
     Win32ElevationAdapter, WinTunBackend, WinTunStartOutcome,
 };
 pub use wintun_helper_ops::{
-    mihomo_wintun_log_path, read_mihomo_wintun_log_tail, read_mihomo_wintun_log_tail_in,
+    mihomo_wintun_log_path, read_mihomo_wintun_log_head_and_tail,
+    read_mihomo_wintun_log_head_and_tail_in, read_mihomo_wintun_log_tail,
+    read_mihomo_wintun_log_tail_in,
 };
 
 #[cfg(test)]
@@ -140,6 +142,8 @@ mod tests;
 mod tests_bypass;
 #[cfg(test)]
 mod tests_bypass_v513;
+#[cfg(test)]
+mod tests_v514;
 #[cfg(test)]
 mod wave45b_tests;
 

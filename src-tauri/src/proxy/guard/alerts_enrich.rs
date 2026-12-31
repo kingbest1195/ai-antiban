@@ -9,7 +9,63 @@ use super::audit_summary::AuditSummary;
 use super::policy::{canonical_probe_ip, network_change, resolve_gate_reason_with_cooldown};
 use super::types::{Baseline, Env, Inner, NetworkGuard};
 
+pub(super) fn active_detecting_alert_id(
+    env: &Env,
+    inner: &Inner,
+    existing_id: Option<&str>,
+) -> Option<String> {
+    let id = existing_id?;
+    let matches_pending = inner
+        .pending
+        .as_ref()
+        .is_some_and(|p| p.id == id && p.alert_emitted);
+    let matches_shown = inner.popup_shown_alert_id.as_deref() == Some(id);
+    let matches_hq = env
+        .hold_queue
+        .current_alert()
+        .is_some_and(|a| a.id == id && a.phase == crate::proxy::hold_queue::PHASE_DETECTING);
+    (matches_pending || matches_shown || matches_hq).then(|| id.to_string())
+}
+
 impl NetworkGuard {
+    pub(super) fn maybe_show_popup_locked(
+        &self,
+        env: &Env,
+        inner: &mut Inner,
+        id: &str,
+        t0: Instant,
+    ) {
+        let pending_ip = inner
+            .pending
+            .as_ref()
+            .filter(|p| p.id == id)
+            .map(|p| p.target_ip.as_str())
+            .unwrap_or("");
+        let reason_key = env
+            .hold_queue
+            .current_alert()
+            .filter(|a| a.id == id)
+            .map(|a| {
+                let ip = a
+                    .network_change
+                    .as_ref()
+                    .and_then(|nc| nc.new_ip.as_deref())
+                    .unwrap_or(pending_ip);
+                format!(
+                    "{}:{}:{ip}",
+                    a.phase,
+                    a.gate_reason.as_deref().unwrap_or("")
+                )
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "alert:{}:{pending_ip}",
+                    self.gate_reason().unwrap_or_else(|| "default".to_string())
+                )
+            });
+        self.maybe_show_popup_with_key_locked(env, inner, id, &reason_key, t0);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn enrich_ready_alert_locked(
         self: &Arc<Self>,
@@ -73,12 +129,17 @@ impl NetworkGuard {
             network_change: net_change,
             gate_reason: Some(reason),
         };
+        let reason_key = format!(
+            "ready:{}:{}",
+            enriched.gate_reason.as_deref().unwrap_or(""),
+            enriched.network_change.new_ip.as_deref().unwrap_or("")
+        );
         env.hold_queue.update_alert(&enriched);
         self.update_tray(env, &worst_newly).await;
         env.emit("interceptor://enriched", &enriched);
         log_timing(id, "enriched_ready", t0);
         inner.popup_hidden_detecting_id = None;
-        self.maybe_show_popup_locked(env, inner, id, t0);
+        self.maybe_show_popup_with_key_locked(env, inner, id, &reason_key, t0);
         env.emit("network://changed", &worst_newly);
     }
 
@@ -134,10 +195,15 @@ impl NetworkGuard {
             network_change: network_change(old_baseline, Some(new_ip), None),
             gate_reason: Some(reason),
         };
+        let reason_key = format!(
+            "failed:{}:{}",
+            enriched.gate_reason.as_deref().unwrap_or(""),
+            enriched.network_change.new_ip.as_deref().unwrap_or("")
+        );
         env.hold_queue.update_alert(&enriched);
         env.emit("interceptor://enriched", &enriched);
         inner.popup_hidden_detecting_id = None;
-        self.maybe_show_popup_locked(env, inner, id, t0);
+        self.maybe_show_popup_with_key_locked(env, inner, id, &reason_key, t0);
         self.emit_pause_status();
         log_timing(id, "enriched_failed", t0);
     }
@@ -189,10 +255,12 @@ impl NetworkGuard {
             network_change: network_change(old_baseline, None, None),
             gate_reason: Some(reason),
         };
+        let reason_key = format!("offline:{}:", enriched.gate_reason.as_deref().unwrap_or(""));
+        inner.paused_due_to_offline = true;
         env.hold_queue.update_alert(&enriched);
         env.emit("interceptor://enriched", &enriched);
         inner.popup_hidden_detecting_id = None;
-        self.maybe_show_popup_locked(env, inner, id, t0);
+        self.maybe_show_popup_with_key_locked(env, inner, id, &reason_key, t0);
         self.emit_pause_status();
         log_timing(id, "enriched_offline_failed", t0);
     }

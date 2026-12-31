@@ -71,6 +71,7 @@ impl NetworkGuard {
             let mut inner = self.inner.lock().await;
             let already_waiting_bind = inner.pending_pause_ip_bind;
             inner.pause_epoch = inner.pause_epoch.wrapping_add(1);
+            inner.paused_due_to_offline = false;
             let target_ip = inner.pending.as_ref().map(|p| p.target_ip.clone());
             let detecting_unresolved = inner.probe_in_flight
                 || inner.route_dirty
@@ -116,6 +117,7 @@ impl NetworkGuard {
         self.set_pause_mode_raw(PauseMode::UntilNetworkChange);
         let mut inner = self.inner.lock().await;
         inner.pause_epoch = inner.pause_epoch.wrapping_add(1);
+        inner.paused_due_to_offline = false;
         let target_ip = inner.pending.as_ref().map(|p| p.target_ip.clone());
         let detecting_unresolved = inner.probe_in_flight
             || inner.route_dirty
@@ -185,6 +187,7 @@ impl NetworkGuard {
         inner.paused_ip = None;
         inner.pending_pause_ip_bind = false;
         inner.paused_route_fp = None;
+        inner.paused_due_to_offline = false;
         if was_until_change {
             self.set_gate_reason(None);
         }

@@ -28,6 +28,8 @@ impl NetworkGuard {
         });
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        inner.last_popup_reason_key = None;
+        inner.last_popup_shown_at = None;
         inner.reset_transient_pinned_backoff();
         self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);
@@ -220,6 +222,8 @@ impl NetworkGuard {
         env.hold_queue.cancel_all_superseded().await;
         inner.handled_ip = None;
         inner.needs_reaudit = false;
+        inner.last_popup_reason_key = None;
+        inner.last_popup_shown_at = None;
         inner.reset_transient_pinned_backoff();
         self.clear_wake_grace();
         self.clear_until_network_change_locked(inner);

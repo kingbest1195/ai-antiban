@@ -21,6 +21,13 @@ function ringToneForLevel(level: PersonaRiskLevel): "ok" | "warn" | "danger" {
   return "ok";
 }
 
+function sanitizeRiskFactorLabel(raw: string): string {
+  return raw
+    .replace(/активный\s+cooldown/giu, "активная пауза после смены сети")
+    .replace(/\bactive\s+cooldown\b/giu, "активная пауза после смены сети")
+    .replace(/\bcooldown\b/giu, "пауза после смены сети");
+}
+
 /**
  * Герой-карточка оценки риска Persona DS v4:
  * - Кольцо оценки риска `.za-ring` (`RiskRing`) 0–100
@@ -75,7 +82,7 @@ export function AccountsRiskSummaryCard({
           </div>
 
           {report.level === "high" && (
-            <Banner tone="danger" icon="alert" title={t.levels.high} className="zs-accounts-risk__gap">
+            <Banner tone="danger" icon="alert" title="Нужна экстренная защита" className="zs-accounts-risk__gap">
               <p className="zs-t-body">{t.highRiskWarning}</p>
               <div className="zs-accounts-risk__actions">
                 <Button
@@ -120,7 +127,7 @@ export function AccountsRiskSummaryCard({
                         <Icon name="alert" />
                       </span>
                       <div className="zs-accounts-risk__factor-body">
-                        <p className="zs-accounts-risk__factor-title">{`${factor.label} (+${factor.weight})`}</p>
+                        <p className="zs-accounts-risk__factor-title">{`${sanitizeRiskFactorLabel(factor.label)} (+${factor.weight})`}</p>
                         <p className="zs-accounts-risk__factor-detail">{factor.detail}</p>
                       </div>
                     </div>

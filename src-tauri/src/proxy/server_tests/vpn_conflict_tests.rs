@@ -45,6 +45,7 @@ fn windows_vpn_conflict_classifier_handles_markers_tunnel_type_and_noise() {
         "Happ TUN",
         "Hiddify Next",
         "sing-box TUN",
+        "singbox_tun",
         "Clash Meta",
         "xray-tun",
         "v2rayN",

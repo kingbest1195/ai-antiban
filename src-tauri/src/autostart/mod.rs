@@ -246,6 +246,9 @@ pub fn reconcile_on_startup(saved_enabled: bool) -> AutostartReconcileOutcome {
         {
             return AutostartReconcileOutcome::SkippedUntrustedLocation(msg);
         }
+        if let Some(home) = user_home_dir() {
+            let _ = macos::cleanup_legacy_macos_launch_agent_once(&home);
+        }
         let probe = macos::probe_macos_autostart(user_home_dir().as_deref());
         if probe.requires_approval {
             return AutostartReconcileOutcome::NeedsApproval;
