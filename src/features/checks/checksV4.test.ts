@@ -164,4 +164,63 @@ describe("PreFlightHeroCard и ChecksV4Screen", () => {
     expect(okHtml).not.toContain(`${summary.zero_leak_streak_days} дн.`);
     expect(okHtml).not.toContain("Доверие к адресу");
   });
+
+  it("v5.1.4: PreFlightHeroCard показывает warning на vpn_conflict при стороннем singbox_tun/v2rayN и не ломает собственный FullVPN / «Через ваш VPN»", () => {
+    const baseReport: PreflightReport = {
+      target: "claude", checked_at: 1, duration_ms: 90, green_light: true, auto_fix_applied: false, can_rollback: false,
+      steps: [
+        { step: 1, id: "connection_exit", title: "Подключение", status: "ok", summary: "Ок", auto_fixed: false },
+        { step: 2, id: "dns_webrtc", title: "DNS", status: "ok", summary: "Ок", auto_fixed: false },
+        { step: 3, id: "os_tz_locale", title: "Время", status: "ok", summary: "Ок", auto_fixed: false },
+        {
+          step: 4,
+          id: "vpn_conflict",
+          title: "Конфликт других VPN / прокси",
+          status: "ok",
+          summary: "Конфликтующих сторонних VPN и прокси-хвостов не обнаружено.",
+          auto_fixed: false,
+        },
+        { step: 5, id: "client_privacy", title: "Приватность", status: "ok", summary: "Ок", auto_fixed: false },
+      ],
+    };
+
+    const conflictHtml = renderToStaticMarkup(
+      createElement(PreFlightHeroCard, {
+        initialReport: baseReport,
+        liveVpnConflict: "singbox_tun",
+        ownFullVpnActive: false,
+      }),
+    );
+    expect(conflictHtml).not.toContain("Конфликтующих сторонних VPN и прокси-хвостов не обнаружено.");
+    expect(conflictHtml).toContain("singbox_tun");
+    expect(conflictHtml).toContain("zs-row__icon--warn");
+    expect(conflictHtml).toContain("Внимание");
+    expect(conflictHtml).not.toContain("Готово к работе");
+
+    const ownFullHtml = renderToStaticMarkup(
+      createElement(PreFlightHeroCard, {
+        initialReport: baseReport,
+        liveVpnConflict: "singbox_tun",
+        ownFullVpnActive: true,
+      }),
+    );
+    expect(ownFullHtml).toContain("Готово к работе");
+    expect(ownFullHtml).not.toContain("zs-row__icon--warn");
+
+    const directVpnReport: PreflightReport = {
+      ...baseReport,
+      steps: baseReport.steps.map((s) =>
+        s.id === "vpn_conflict" ? { ...s, summary: "Работает через ваш VPN — конфликтов нет." } : s,
+      ),
+    };
+    const directVpnHtml = renderToStaticMarkup(
+      createElement(PreFlightHeroCard, {
+        initialReport: directVpnReport,
+        liveVpnConflict: "singbox_tun",
+        ownFullVpnActive: false,
+      }),
+    );
+    expect(directVpnHtml).toContain("Готово к работе");
+    expect(directVpnHtml).toContain("Работает через ваш VPN — конфликтов нет.");
+  });
 });

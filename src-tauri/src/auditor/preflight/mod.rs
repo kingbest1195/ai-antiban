@@ -154,16 +154,10 @@ impl PreflightEnv for RealPreflightEnv {
         #[cfg(target_os = "windows")]
         {
             let adapters = crate::win_native::network::get_adapters_addresses().ok()?;
-            adapters
-                .into_iter()
-                .find(|a| a.is_up && a.if_type == 131)
-                .map(|a| {
-                    if !a.friendly_name.trim().is_empty() {
-                        a.friendly_name
-                    } else {
-                        a.description
-                    }
-                })
+            crate::proxy::server::vpn_conflict::detect_windows_vpn_conflict_for_tunnel(
+                &adapters,
+                self.is_tunnel_tun_elevated(),
+            )
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {

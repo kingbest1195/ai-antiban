@@ -112,7 +112,14 @@ export function ChecksV4Screen({
   const handleSyncOsTz = () => (onSyncOsTimezone ? void onSyncOsTimezone() : void sharedOsTz.syncOsTimezone(targetTz ?? undefined));
   const handleRestoreOsTz = () => (onRestoreOsTimezone ? void onRestoreOsTimezone() : void sharedOsTz.restoreOsTimezone());
 
+  const ownFullVpnActive = Boolean(coverageSnapshot?.own_full_vpn_active);
   const activeVpnNames = (coverageSnapshot?.vpn_connected ?? []).map((n) => n.trim()).filter(Boolean);
+  const liveVpnConflict = ownFullVpnActive
+    ? null
+    : (coverageSnapshot?.third_party_vpn_conflict?.vpn_name?.trim() ||
+        activeVpnNames.join(", ") ||
+        (coverageSnapshot?.windows_vpn_advisory?.adapters ?? []).map((a) => a.trim()).filter(Boolean).join(", ") ||
+        null);
   const activePartial = partial?.provider === activeProvider ? partial : null;
   const built = activeReport
     ? buildChecks(activeReport, state, { systemVpnActive: activeVpnNames.length > 0 })
@@ -197,6 +204,8 @@ export function ChecksV4Screen({
           liveCountryCode={countryCode}
           liveOsTzSynced={resolvedOsTzStatus ? resolvedOsTzStatus.synced || Boolean(resolvedOsTzStatus.already_matches_target) : undefined}
           liveOsTzLabel={resolvedOsTzStatus?.current_os_tz ?? null}
+          liveVpnConflict={liveVpnConflict}
+          ownFullVpnActive={ownFullVpnActive}
         />
 
         <Card className={cx(checksBusy && "za-shimmer")} data-tour="checks-list">

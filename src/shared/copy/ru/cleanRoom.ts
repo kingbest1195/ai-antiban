@@ -63,6 +63,8 @@ export const cleanRoom = {
       ipClean: "IP чистый",
       ipTainted: "IP отмечен (бан / проверка)",
       unknown: "Не определён",
+      unknownFem: "Не определена",
+      tzUnchecked: "Не проверено",
     },
     detailsTitle: (count: number) => `Детали проверки (${count})`,
     detailsSub: "Неблокирующие заметки и подсказки",

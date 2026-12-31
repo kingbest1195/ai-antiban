@@ -276,6 +276,9 @@ export function PreFlightAuditCard({
   };
 
   const ready = isCleanRoomReadyToLaunch(audit, manualKillswitch) && !routeUnreachable;
+  const tzUnchecked = Boolean(
+    audit && (!audit.exit_timezone?.trim() || routeDisabled || routeMissing),
+  );
   const rawFindings = audit ? sortFindingsBySeverity(audit.findings) : [];
   const findings = rawFindings.filter((f) => {
     if (audit?.ip_is_tainted && (f.id === "exit_ip_tainted" || f.id === "ip_tainted")) return false;
@@ -338,7 +341,15 @@ export function PreFlightAuditCard({
       </div>
 
       <div style={{ marginTop: "var(--space-3)" }}>
-        <CleanRoomRadarAnim scanning={scanning} layers={buildRadarLayers(audit, scanning)} />
+        <CleanRoomRadarAnim
+          scanning={scanning}
+          layers={buildRadarLayers(
+            audit && (routeDisabled || routeMissing)
+              ? { ...audit, route_disabled: routeDisabled || audit.route_disabled, route_missing: routeMissing || audit.route_missing }
+              : audit,
+            scanning,
+          )}
+        />
       </div>
 
       {error && (
@@ -364,7 +375,7 @@ export function PreFlightAuditCard({
             <div className="cr-meta-item">
               <span className="cr-meta-item__label">{copy.audit.meta.country}</span>
               <span className="cr-meta-item__value">
-                {audit.exit_country ? formatCountryWithCode(audit.exit_country) : copy.audit.meta.unknown}
+                {audit.exit_country ? formatCountryWithCode(audit.exit_country) : copy.audit.meta.unknownFem}
               </span>
             </div>
             <div className="cr-meta-item">
@@ -380,14 +391,16 @@ export function PreFlightAuditCard({
               </span>
               <span className="cr-meta-item__value">
                 <Badge
-                  tone={!audit.requires_os_sync ? "ok" : "warn"}
-                  icon={!audit.requires_os_sync ? "check" : "alert"}
+                  tone={tzUnchecked ? "neutral" : !audit.requires_os_sync ? "ok" : "warn"}
+                  icon={tzUnchecked ? undefined : !audit.requires_os_sync ? "check" : "alert"}
                 >
-                  {audit.requires_os_sync
-                    ? copy.audit.meta.tzMismatch
-                    : audit.os_tz_matches_exit
-                      ? copy.audit.meta.tzMatch
-                      : copy.audit.meta.tzAutoSandbox}
+                  {tzUnchecked
+                    ? copy.audit.meta.tzUnchecked
+                    : audit.requires_os_sync
+                      ? copy.audit.meta.tzMismatch
+                      : audit.os_tz_matches_exit
+                        ? copy.audit.meta.tzMatch
+                        : copy.audit.meta.tzAutoSandbox}
                 </Badge>
               </span>
             </div>

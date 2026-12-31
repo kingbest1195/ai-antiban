@@ -119,6 +119,9 @@ describe("Clean Room v5.1.4 regressions (P0-5)", () => {
     expect(launchpadHtml).toContain("Включить маршрут");
     expect(launchpadHtml).toContain("Маршрут выключен");
     expect(launchpadHtml).not.toContain("Заблокировано · замечаний: 0");
+    expect(launchpadHtml).toContain("Не определена");
+    expect(launchpadHtml).toContain("Не проверено");
+    expect(launchpadHtml).not.toContain(">Совпадает<");
 
     const workHtml = renderToStaticMarkup(
       createElement(CleanRoomV4Screen, {
